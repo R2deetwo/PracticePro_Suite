@@ -1,13 +1,13 @@
 ---
 skillKey: document_qa
 name: Document Quality Assurance
-description: Category-aware draft review against the deterministic QC rules; engine QC on pipeline outputs, model-level best effort on live drafts.
+description: Category-aware draft review against the deterministic QC rules — engine verdict on pipeline, best effort on live drafts.
 domain: institutional
 jurisdiction: NG
 product: all
 status: tested
-version: 2
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the eval spec (DEF-001); Skills Upgrade Phase 3 close — FOUNDER decision promoted experimental → tested (never approved) after the eval battery and fixtures passed; G11 activation phrases added.
+version: 3
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the eval spec (DEF-001); Skills Upgrade Phase 3 close — FOUNDER decision promoted experimental → tested (never approved) after the eval battery and fixtures passed; G11 activation phrases added; Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: review this draft, check this draft, quality check, proofread, finalisation gate, review this affidavit, review this document, missing information
 taskTypes: document_analysis, document_production, general_question
 requiredContext: 

@@ -1,14 +1,14 @@
 ---
 skillKey: engineering_intelligence
 name: Engineering Intelligence
-description: Internal meta-skill: deepen the task before execution — evidence first, smallest effective solution, acceptance criteria, honest verification.
+description: Internal meta-skill: deepen the task — evidence first, smallest solution, acceptance criteria, honest verification.
 domain: engineering
 jurisdiction: all
 product: all
 visibility: internal
 status: tested
-version: 1
-changelog: 2026-12-20 Engineering Intelligence (owner decision): registered as the first internal-visibility meta-skill — task deepening, original-evidence investigation, smallest effective solution, acceptance-criteria-first execution, honest verification loop, app-builder prompt contract. Admin-only activation via the includeInternal gate.
+version: 2
+changelog: 2026-12-20 Engineering Intelligence (owner decision): registered as the first internal-visibility meta-skill — task deepening, original-evidence investigation, smallest effective solution, acceptance-criteria-first execution, honest verification loop, app-builder prompt contract. Admin-only activation via the includeInternal gate; Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: production bug, engineering task, refactor, architecture review, implementation plan, acceptance criteria, app builder, builder prompt, tech debt
 taskTypes: engineering_task, app_builder_prompt
 requiredContext: 

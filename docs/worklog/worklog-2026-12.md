@@ -1120,3 +1120,75 @@ paths/tests/status). It grants no permissions and never bypasses gates.
   503); `sentryPrivacy:exportSentrySubjectData` is deployed and validating; Playwright responsive acceptance re-run
   **against production** — ALL VIEWPORTS PASS. Rollback path: both deploy workflows accept an older main sha (always a
   known-good ancestor); data changes are additive only.
+
+## 2026-12-20 — Skills Upgrade COMPLETION: §1.3 cap+budget, §1.4 validator, §4.2 catalogue budget restored, §6.7 bindings, §5.3/5.4 cleanup (one continuous execution, owner instruction)
+
+Owner instruction after the Phase 0 verification report: resolve every reported deviation — implement the
+activation cap and procedure budget, enforce the §1.4 validator rules, restore the 2,600 catalogue budget,
+restore the §6.7 bindings, complete the orphaned-pack cleanup — then test, commit, push, deploy and verify,
+without re-opening settled founder decisions.
+
+**§1.3 activation limits (src/agent-system/skillCatalogue.ts)** — `MAX_ACTIVE_SKILLS = 3` and
+`SKILL_PROCEDURE_BUDGET_CHARS = 7000` are enforced inside matchSkills: surviving skills are RANKED by distinct
+trigger matches (ties by catalogue order; selection independent of object iteration order), the cap rejects the
+rest `over_cap`, and the rank-ordered walk keeps a skill only while its rendered section (measured exactly by the
+new `skillSectionChars`) fits the remaining budget — non-fitters are rejected whole (`over_budget`, never
+truncated mid-step) and the walk CONTINUES so smaller lower-ranked skills still serve. `requires` partners are
+resolved order-free (viability fixed point) and re-checked against the final kept set. No catalogue skill
+declares requires/conflicts, so every real input converges in one pass; tests exercise the loop synthetically.
+
+**§1.4 validator (validateSkillCatalogue + stemToken)** — new exported `stemToken` (spec's suggested rules,
+2 passes) with the pinned stem classes (file/files/filed/filing, verify/verifies/verified/verifying, …;
+notice ≠ notion) and `GENERIC_SINGLE_TOKEN_DENYLIST` (compared at stem level). The validator now REJECTS:
+denylisted single-token triggers (by stem), triggers containing commas or newlines, limitations containing `|`
+or newlines, newlines in single-line fields, and descriptions over 120 chars — and it runs at GATE level
+(scripts/agent-system-check.ts now imports and runs it with folderKeys + qualityProfileKeys; regen-skill-md.ts
+refuses to regenerate an invalid catalogue). §1.5 trigger edits (validator-driven, fixture-safe — all golden
+prompts activate on retained phrases): court_rules_compliance compliance→"compliance check",
+deadline→"deadline to file", filing→"filing window"; authority_verification verify→"verify citation" /
+"verify the cases" / "cases i cited"; matter_intelligence deadlines→"my deadlines";
+motions_and_applications dropped the bare generic tokens motion/application for phrases (notice of motion,
+motion paper, draft/file a motion, court application, draft/file an application).
+
+**§4.2 catalogue budget RESTORED to 2600** — `renderSkillCatalogueBlock` now emits identity + purpose only
+(`- key (vN): description`; the per-entry trigger list left the block — matching is server-side) and nine
+descriptions were tightened to the §1.4 120-char budget (meaning unchanged, listed in the evidence). Actual
+rendered sizes: aloa 1,945 chars (12 user-facing skills), aria 848, full-catalogue 1,945+ — all inside 2,600
+with NO skill dropped and engineering_intelligence still internal-only (never renders). Version bumps +1 with
+changelog lines for every edited skill; all 15 ai/skills/*/SKILL.md regenerated through renderSkillMarkdown
+(scripts/regen-skill-md.ts is the new authoring utility; drift pins green).
+
+**§6.7 bindings restored (src/agent-system/registry.ts)** — research += legal_research; aldia +=
+contract_review; drafting − contract_review (the §6.7 map is now exact; aloa keeps the documented
+engineering_intelligence internal extra; matter_intelligence stays out of ARIA).
+
+**§5.3/5.4 cleanup COMPLETED** — docs/skills-authoring.md created (authoring guide: add-a-skill loop, §4.7
+procedure standard, trigger rules, validator rules, budgets, lifecycle, jurisdiction safeguards, placeholder
+conventions, §6.7 map) carrying the two facts worth keeping from nigerian-litigation-drafting/README.md (the
+litigation document-type list cross-checked against DOCUMENT_TYPE_CATEGORIES — all exist as AST types except
+"Notice of Intention to Defend", noted as a gap — and the maximum-context-extraction-before-asking principle);
+the pack's {BLUE}/[ORANGE] syntax is explicitly marked non-production. ai/README.md file tree now shows
+skills/. The orphaned pack was removed with git rm -r after the D8 grep showed only worklog mentions.
+
+**Preserved founder decisions** (verified untouched): document_qa `tested` (DEF-001), six QC profiles (DEF-002),
+ASSISTANT_ENGINE_ACCESS map + ARIA-only tenancy tool (DEF-003), Lagos-only encoded notice engine with honest
+not-encoded refusals (DEF-004), AloaChat executor wiring (DEF-005), single [DATE] protocol, live placeholder
+pill [n: …], diary semantics, Sentry boundaries, design-token + UI-primitive gates.
+
+**Tests** — tests/agent-system/skillCatalogue.test.ts: 10 new pins (stem classes; zero/one/two/three/four-match
+cap; ranking + deterministic ties; over_cap reason; exact-fit budget; combined-overflow drop of the lowest;
+high-ranked non-fitter with smaller skills still serving; boundary reasons alongside over_cap; validator
+denylist/comma/pipe/newline/120-char cases; denylist stem coverage; §6.7 binding map) + updated pins
+(catalogue-block format without triggers; 2600 budget; authority_verification v4). Gates (verbatim):
+test:agent-system 153/153 · check:agent-system 76/76 · skill-probe 58/58 (full + --phase 5, exit 0) ·
+skillDrivenRound 9/9 · tsc 0 · vitest full + build + lint results below. DEFERRED.md gained a completion
+review (no row altered, none reopened).
+
+**Files**: src/agent-system/skillCatalogue.ts, src/agent-system/registry.ts, scripts/agent-system-check.ts,
+scripts/regen-skill-md.ts (new), tests/agent-system/skillCatalogue.test.ts, tests/unit/skillDrivenRound.test.ts,
+ai/skills/*/SKILL.md (12 regenerated), ai/README.md, docs/skills-authoring.md (new),
+docs/skills-upgrade/DEFERRED.md, docs/worklog/worklog-2026-12.md; deleted nigerian-litigation-drafting/.
+
+**Limitation**: none functional. Matching remains exact-phrase by design (the narrower documented Phase 1
+approach; stemToken serves the validator, not the matcher). Production skill ROWS pick up the new versions/
+triggers on the next founder seed (seedSkillDirectory is idempotent by skillKey).

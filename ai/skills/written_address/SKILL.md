@@ -1,13 +1,13 @@
 ---
 skillKey: written_address
 name: Written Address Drafting
-description: Nigerian litigation closing addresses: issues for determination, structured argument on the record, verified authorities, honest placeholders.
+description: Closing addresses: issues for determination, argument on the record, verified authorities, honest placeholders.
 domain: drafting
 jurisdiction: NG
 product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 Skills Upgrade Phase 4: registered as an operational litigation-drafting skill (golden fixtures G8/G13/G23/G24/G25; negative boundary N2/N3).
+version: 2
+changelog: 2026-12-20 Skills Upgrade Phase 4: registered as an operational litigation-drafting skill (golden fixtures G8/G13/G23/G24/G25; negative boundary N2/N3); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: written address, final written address, closing address, address in support, brief of argument, written submission, final submissions
 taskTypes: document_production
 requiredContext: 

@@ -1,14 +1,14 @@
 ---
 skillKey: motions_and_applications
 name: Motions & Applications Drafting
-description: Nigerian court applications — originating motion, ex parte, motion on notice, notice of application — with supporting affidavit and honest rules handling.
+description: Nigerian court applications — originating motion, ex parte, motion on notice — with honest rules handling.
 domain: drafting
 jurisdiction: NG
 product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the dedicated motions/applications skill; pleading_drafting surrendered the 'motion' trigger to it (golden fixtures G9/G15/G26/G27/G28; negative boundary N4).
-triggers: motion, motion ex parte, ex parte, motion on notice, notice of application, originating motion, interlocutory application, injunction, interim injunction, interlocutory injunction, set aside, default judgment, extension of time, stay of execution, application
+version: 2
+changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the dedicated motions/applications skill; pleading_drafting surrendered the 'motion' trigger to it (golden fixtures G9/G15/G26/G27/G28; negative boundary N4); Skills Upgrade completion: §1.4 denylist replaced the generic single tokens motion/application with phrases (notice of motion, motion paper, draft/file a motion, court application, draft/file an application); description tightened to the 120-char budget.
+triggers: motion on notice, motion ex parte, ex parte, notice of motion, motion paper, draft a motion, file a motion, originating motion, interlocutory application, notice of application, court application, draft an application, file an application, interlocutory injunction, interim injunction, injunction, set aside, default judgment, extension of time, stay of execution
 taskTypes: document_production, general_question
 requiredContext: 
 references: knowledge-reference

@@ -1,13 +1,13 @@
 ---
 skillKey: tenancy_compliance
 name: Tenancy & Property Compliance
-description: State-aware tenancy guidance from the encoded notice engine: Lagos periods with sources, every other state honestly not encoded.
+description: State-aware tenancy guidance from the encoded notice engine: Lagos periods sourced, other states honestly not encoded.
 domain: property
 jurisdiction: NG
 product: atrium
 status: tested
-version: 2
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 5 rewrote the scope around the get_tenancy_notice_period engine (DEF-004 closed: Lagos encoded, all other states/FCT "not encoded — requires verification"; DEF-003 closed: ARIA-only tool via ASSISTANT_ENGINE_ACCESS).
+version: 3
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 5 rewrote the scope around the get_tenancy_notice_period engine (DEF-004 closed: Lagos encoded, all other states/FCT "not encoded — requires verification"; DEF-003 closed: ARIA-only tool via ASSISTANT_ENGINE_ACCESS); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: tenancy, notice to quit, rent demand, service charge, eviction, recovery of premises, tenant, landlord, notice period, quit notice, recovery of possession
 taskTypes: matter_advice, document_production, general_question
 requiredContext: 

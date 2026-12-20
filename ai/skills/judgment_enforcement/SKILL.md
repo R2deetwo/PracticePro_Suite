@@ -1,13 +1,13 @@
 ---
 skillKey: judgment_enforcement
 name: Judgment Enforcement
-description: Post-judgment recovery through the encoded enforcement chains — garnishee, writ of fieri facias, committal — plus exact post-judgment interest.
+description: Post-judgment recovery through encoded chains (garnishee, fieri facias, committal) plus exact post-judgment interest.
 domain: litigation
 jurisdiction: NG
 product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the operational enforcement skill over the existing plan_enforcement/compute_post_judgment_interest engines (golden fixtures G29/G30; negative boundary N5).
+version: 2
+changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the operational enforcement skill over the existing plan_enforcement/compute_post_judgment_interest engines (golden fixtures G29/G30; negative boundary N5); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: enforce the judgment, enforce judgment, enforcement of judgment, garnishee, garnishee proceedings, writ of fifa, fieri facias, judgment debtor, charging order, post judgment interest, judgment interest, recover the judgment, execute the judgment, sheriff
 taskTypes: general_question, matter_advice
 requiredContext: 

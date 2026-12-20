@@ -1,13 +1,13 @@
 ---
 skillKey: legal_research
 name: Legal Research
-description: Answers Nigerian law research questions, distinguishing verified authorities from unverified suggestions — never fabricating cases, statutes or citations.
+description: Law research separating verified authorities from unverified suggestions — never fabricating cases or citations.
 domain: research
 jurisdiction: NG
 product: vega
 status: tested
-version: 1
-changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the operational research skill with the explicit no-fabrication honesty contract (golden fixtures G33/G34; negative boundary N8/N9).
+version: 2
+changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the operational research skill with the explicit no-fabrication honesty contract (golden fixtures G33/G34; negative boundary N8/N9); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: research the law, legal research, research whether, any authority, authority on, find authority, state of the law, what does the law say, position of the law
 taskTypes: general_question
 requiredContext: 

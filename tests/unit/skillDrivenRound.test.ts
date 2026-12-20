@@ -58,7 +58,10 @@ describe('Phase 3 — progressive loading: the per-turn skill context', () => {
     expect(chat).toContain('api.skillDirectory.getSkillCatalogue');
     expect(chat).toContain('renderSkillCatalogueBlock(skillCatalogueQuery as any)');
     const catalogue = read('src/agent-system/skillCatalogue.ts');
-    expect(catalogue).toContain('SKILL_CATALOGUE_BUDGET_CHARS = 3600');
+    // Skills Upgrade completion (§4.2 restored): the budget is back to the
+    // spec's 2,600 — the trigger list left the block (matching is server-side)
+    // and descriptions were tightened to the §1.4 120-char one-line budget.
+    expect(catalogue).toContain('SKILL_CATALOGUE_BUDGET_CHARS = 2600');
     const hub = read('src/agents/AgencyHub.ts');
     expect(hub).toContain('skillCatalogueBlock'); // injected with the protocol blocks
   });

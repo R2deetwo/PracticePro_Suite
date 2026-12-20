@@ -6,9 +6,9 @@ domain: practice_mgmt
 jurisdiction: NG
 product: vega
 status: tested
-version: 2
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the next-date/holding-brief/diary triggers and narrowed the skill to the vega product (firm-record matters) — it left the ARIA binding accordingly.
-triggers: my matters, what is pending, status of, deadlines, who is on, roll call, case list, needs attention, this week in court, next date, holding brief, diary
+version: 3
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the next-date/holding-brief/diary triggers and narrowed the skill to the vega product (firm-record matters) — it left the ARIA binding accordingly; Skills Upgrade completion: §1.4 denylist replaced the generic single token deadlines with the phrase my deadlines (spec §1.5).
+triggers: my matters, what is pending, status of, my deadlines, who is on, roll call, case list, needs attention, this week in court, next date, holding brief, diary
 taskTypes: matter_advice, portfolio_intelligence, general_question
 requiredContext: 
 references: 

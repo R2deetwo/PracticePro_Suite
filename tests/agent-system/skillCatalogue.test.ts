@@ -17,6 +17,12 @@ import {
   renderSkillProcedures,
   skillVersionsOf,
   validateSkillCatalogue,
+  stemToken,
+  isGenericSingleTokenTrigger,
+  GENERIC_SINGLE_TOKEN_DENYLIST,
+  MAX_ACTIVE_SKILLS,
+  SKILL_PROCEDURE_BUDGET_CHARS,
+  skillSectionChars,
   type SkillSpec,
 } from '../../src/agent-system/skillCatalogue.ts';
 import { AGENT_REGISTRY } from '../../src/agent-system/registry.ts';
@@ -531,21 +537,32 @@ test('Phase 4/5: portfolio intelligence owns ARIA portfolio prompts; tenancy com
   assert.ok(n11.matched.some((s) => s.skillKey === 'tenancy_compliance'));
 });
 
-test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinned, per-agent budget held)', () => {
-  const matter = findSkillSpec('matter_intelligence')!;
-  assert.deepEqual(
-    matter.activation.triggers.slice(0, 5),
-    ['my matters', 'what is pending', 'status of', 'deadlines', 'who is on'],
-    'new Phase 3 triggers must be appended AFTER the existing entries (always-present block byte-stability)',
-  );
+test('Skills Upgrade completion: denylist-compliant trigger phrases + catalogue block carries identity only (§1.4/§1.5/§4.2)', () => {
+  // §1.5 trigger edits — the generic single tokens became phrases, appended so
+  // the always-present block order stays stable for the remaining entries.
   const court = findSkillSpec('court_rules_compliance')!;
-  assert.deepEqual(
-    court.activation.triggers.slice(0, 5),
-    ['court rules', 'compliance', 'deadline', 'limitation', 'filing'],
-  );
-  // Phase 4: the REAL renders are per-agent (bound ∩ product) — AloaChat
-  // never renders the whole catalogue at once. Both stay inside the budget
-  // with the six operational skills listed.
+  assert.ok(court.activation.triggers.includes('compliance check'));
+  assert.ok(court.activation.triggers.includes('deadline to file'));
+  assert.ok(court.activation.triggers.includes('filing window'));
+  assert.ok(!court.activation.triggers.includes('compliance'));
+  assert.ok(!court.activation.triggers.includes('deadline'));
+  assert.ok(!court.activation.triggers.includes('filing'));
+  const authority = findSkillSpec('authority_verification')!;
+  assert.ok(authority.activation.triggers.includes('verify citation'));
+  assert.ok(authority.activation.triggers.includes('verify the cases'));
+  assert.ok(authority.activation.triggers.includes('cases i cited'));
+  assert.ok(!authority.activation.triggers.includes('verify'));
+  const matter = findSkillSpec('matter_intelligence')!;
+  assert.ok(matter.activation.triggers.includes('my deadlines'));
+  assert.ok(!matter.activation.triggers.includes('deadlines'));
+  const motions = findSkillSpec('motions_and_applications')!;
+  assert.ok(!motions.activation.triggers.includes('motion'));
+  assert.ok(!motions.activation.triggers.includes('application'));
+  assert.ok(motions.activation.triggers.includes('notice of motion'));
+  // G28 (set-aside boundary) keeps its activation phrase
+  assert.ok(motions.activation.triggers.includes('set aside'));
+
+  // §4.2: the block is identity + purpose only — NO trigger list.
   const aloa = AGENT_REGISTRY.find((a) => a.agentKey === 'aloa')!;
   const aria = AGENT_REGISTRY.find((a) => a.agentKey === 'aria')!;
   const boundBlock = (agent: typeof aloa) => {
@@ -560,8 +577,197 @@ test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinn
   const aloaBlock = boundBlock(aloa);
   assert.ok(aloaBlock.includes('matter_intelligence'));
   assert.ok(aloaBlock.includes('written_address'));
-  assert.ok(aloaBlock.length <= SKILL_CATALOGUE_BUDGET_CHARS, `aloa block is ${aloaBlock.length} chars`);
+  assert.ok(!aloaBlock.includes('activates on'), 'the trigger list left the catalogue block (§4.2)');
+  // §4.2 (restored): both per-agent renders meet the ORIGINAL 2,600 budget.
+  assert.ok(aloaBlock.length <= SKILL_CATALOGUE_BUDGET_CHARS, `aloa block is ${aloaBlock.length} chars (budget ${SKILL_CATALOGUE_BUDGET_CHARS})`);
   assert.ok(boundBlock(aria).length <= SKILL_CATALOGUE_BUDGET_CHARS, 'aria block inside budget');
+});
+
+// ─── Skills Upgrade §1.1: stemToken classes ─────────────────────────────────
+
+test('stemToken collapses the spec stem classes and keeps notice/notion distinct (§1.1)', () => {
+  const collapse = (words: string[]) => new Set(words.map(stemToken)).size === 1;
+  assert.ok(collapse(['file', 'files', 'filed', 'filing']));
+  assert.ok(collapse(['citation', 'citations']));
+  assert.ok(collapse(['deadline', 'deadlines']));
+  assert.ok(collapse(['affidavit', 'affidavits']));
+  assert.ok(collapse(['tenant', 'tenants']));
+  assert.ok(collapse(['verify', 'verifies', 'verified', 'verifying']));
+  assert.ok(collapse(['draft', 'drafts', 'drafted', 'drafting']));
+  assert.ok(collapse(['hearing', 'hearings']));
+  // distinct by spec
+  assert.notEqual(stemToken('notice'), stemToken('notion'));
+  // pure / deterministic
+  assert.equal(stemToken('Deadlines'), stemToken('deadlines'));
+  assert.equal(stemToken(''), '');
+});
+
+// ─── Skills Upgrade §1.3: ranking, cap, budget ───────────────────────────
+
+function syntheticSpec(key: string, opts: Partial<SkillSpec> & { triggers?: string[]; sectionPad?: number } = {}): SkillSpec {
+  const base = findSkillSpec('affidavit_drafting')!;
+  const pad = opts.sectionPad ?? 0;
+  const spec: SkillSpec = {
+    ...base,
+    skillKey: key,
+    activation: {
+      triggers: opts.triggers ?? [`trigger ${key}`],
+      taskTypes: [],
+      requiredContext: [],
+    },
+    requires: opts.requires ?? [],
+    conflictsWith: opts.conflictsWith ?? [],
+    procedure: pad > 0 ? `${'x'.repeat(pad)}` : base.procedure,
+  };
+  return spec;
+}
+
+test('matchSkills §1.3: zero, one, two and three matches activate in full (cap is an upper bound)', () => {
+  const hints = [
+    ['no match at all here'],
+    ['trigger skill_a'],
+    ['trigger skill_a trigger skill_b'],
+    ['trigger skill_a trigger skill_b trigger skill_c'],
+  ];
+  const skills = ['skill_a', 'skill_b', 'skill_c'].map((k) => syntheticSpec(k));
+  for (const [i, hint] of hints.entries()) {
+    const result = matchSkills(skills, { product: 'vega', topicHint: hint[0]!, taskType: null });
+    assert.equal(result.matched.length, i, `hint "${hint}" matched ${result.matched.length}`);
+    assert.ok(result.rejected.every((r) => r.reason !== 'over_cap' || i > MAX_ACTIVE_SKILLS));
+  }
+});
+
+test('matchSkills §1.3: a fourth match is rejected over_cap — never silently activated', () => {
+  const skills = ['skill_a', 'skill_b', 'skill_c', 'skill_d'].map((k) => syntheticSpec(k));
+  const result = matchSkills(skills, { product: 'vega', topicHint: 'trigger skill_a trigger skill_b trigger skill_c trigger skill_d', taskType: null });
+  assert.equal(result.matched.length, MAX_ACTIVE_SKILLS);
+  assert.ok(result.matched.every((s) => s.skillKey !== 'skill_d'));
+  assert.ok(result.rejected.some((r) => r.skillKey === 'skill_d' && r.reason === 'over_cap'));
+  // ranking: the DROPPED skill is the lowest-ranked (fewest distinct triggers →
+  // here all tie → catalogue order), not an arbitrary one
+  assert.deepEqual(result.matched.map((s) => s.skillKey), ['skill_a', 'skill_b', 'skill_c']);
+});
+
+test('matchSkills §1.3: ranking prefers more distinct trigger matches; ties break by catalogue order', () => {
+  const a = syntheticSpec('skill_a', { triggers: ['alpha'] });
+  const b = syntheticSpec('skill_b', { triggers: ['alpha', 'beta'] });
+  // b declared SECOND but matches two distinct triggers — it must rank first
+  const result = matchSkills([a, b], { product: 'vega', topicHint: 'alpha beta', taskType: null });
+  assert.deepEqual(result.matched.map((s) => s.skillKey), ['skill_b', 'skill_a']);
+  // equal scores → catalogue order (deterministic, independent of iteration)
+  const tie = matchSkills([a, syntheticSpec('skill_c', { triggers: ['alpha'] })], { product: 'vega', topicHint: 'alpha', taskType: null });
+  assert.deepEqual(tie.matched.map((s) => s.skillKey), ['skill_a', 'skill_c']);
+});
+
+test('matchSkills §1.3: the procedure budget is enforced whole — no mid-step truncation, smaller skills still serve', () => {
+  const big = syntheticSpec('skill_big', { triggers: ['alpha'], sectionPad: SKILL_PROCEDURE_BUDGET_CHARS + 500 });
+  const small1 = syntheticSpec('skill_small1', { triggers: ['alpha', 'beta'] });
+  const small2 = syntheticSpec('skill_small2', { triggers: ['alpha'] });
+  // the high-ranked big skill cannot fit; the smaller ones must still serve
+  const result = matchSkills([big, small1, small2], { product: 'vega', topicHint: 'alpha beta', taskType: null });
+  assert.ok(result.rejected.some((r) => r.skillKey === 'skill_big' && r.reason === 'over_budget'));
+  assert.ok(result.matched.some((s) => s.skillKey === 'skill_small1'));
+  assert.ok(result.matched.some((s) => s.skillKey === 'skill_small2'));
+  assert.equal(big.procedure.length, SKILL_PROCEDURE_BUDGET_CHARS + 500); // never truncated
+});
+
+test('matchSkills §1.3: a procedure that exactly fits the budget activates; combined overflow drops the lowest', () => {
+  const unit = syntheticSpec('skill_unit', { triggers: ['alpha'], sectionPad: 0 });
+  const unitChars = skillSectionChars(unit);
+  // sectionPad REPLACES the procedure, so sectionChars(pad) = overhead + pad
+  // with overhead = unitChars − unit.procedure.length; the EXACT fit is
+  // pad = BUDGET − overhead. It must activate (not be rejected over_budget).
+  const overhead = unitChars - unit.procedure.length;
+  // sectionChars is linear in the pad (slope 1), so measure once and correct
+  // to the exact fit — deterministic, no guesswork about join/separator chars.
+  let pad = SKILL_PROCEDURE_BUDGET_CHARS - overhead;
+  pad -= skillSectionChars(syntheticSpec('skill_exact', { triggers: ['alpha'], sectionPad: pad })) - SKILL_PROCEDURE_BUDGET_CHARS;
+  const exactFit = syntheticSpec('skill_exact', { triggers: ['alpha'], sectionPad: pad });
+  assert.equal(skillSectionChars(exactFit), SKILL_PROCEDURE_BUDGET_CHARS);
+  const fitResult = matchSkills([exactFit], { product: 'vega', topicHint: 'alpha', taskType: null });
+  assert.equal(fitResult.matched.length, 1, 'exactly-fitting procedure activates');
+
+  // two skills whose combined sections exceed the budget: the lower-ranked is
+  // dropped whole (over_budget), the higher-ranked stays
+  const half = Math.floor((SKILL_PROCEDURE_BUDGET_CHARS - overhead) / 2);
+  const s1 = syntheticSpec('skill_s1', { triggers: ['alpha', 'beta'], sectionPad: half });
+  const s2 = syntheticSpec('skill_s2', { triggers: ['alpha'], sectionPad: half + 10 });
+  const combined = matchSkills([s1, s2], { product: 'vega', topicHint: 'alpha beta', taskType: null });
+  assert.ok(combined.matched.some((s) => s.skillKey === 'skill_s1'), 'the higher-ranked skill fits and stays');
+  assert.ok(combined.rejected.some((r) => r.skillKey === 'skill_s2' && r.reason === 'over_budget'), 'the combined overflow drops the lower-ranked skill whole');
+});
+
+test('matchSkills §1.3: ineligible and boundary rejections keep their distinct reasons alongside over_cap', () => {
+  const skills = [
+    syntheticSpec('skill_a'),
+    syntheticSpec('skill_b'),
+    syntheticSpec('skill_c'),
+    syntheticSpec('skill_d'),
+    { ...syntheticSpec('skill_experimental'), status: 'experimental' as const },
+    { ...syntheticSpec('skill_other_product'), product: 'atrium' as const },
+  ];
+  const result = matchSkills(skills, { product: 'vega', topicHint: 'trigger skill_a trigger skill_b trigger skill_c trigger skill_d trigger skill_experimental trigger skill_other_product', taskType: null });
+  assert.ok(result.rejected.some((r) => r.skillKey === 'skill_experimental' && r.reason === 'status_not_allowed'));
+  assert.ok(result.rejected.some((r) => r.skillKey === 'skill_other_product' && r.reason === 'product_mismatch'));
+  assert.ok(result.rejected.some((r) => r.skillKey === 'skill_d' && r.reason === 'over_cap'));
+  assert.equal(result.matched.length, MAX_ACTIVE_SKILLS);
+  // cross-agent boundary: allowedSkillKeys still gates binding BEFORE the cap
+  const bound = matchSkills(skills, { product: 'vega', topicHint: 'trigger skill_a trigger skill_b trigger skill_c trigger skill_d', taskType: null, allowedSkillKeys: ['skill_a', 'skill_b', 'skill_c', 'skill_d', 'skill_nonexistent'] });
+  assert.equal(bound.matched.length, MAX_ACTIVE_SKILLS);
+});
+
+// ─── Skills Upgrade §1.4: validator denylist + field rules ─────────────────
+
+test('validator §1.4: denylist, commas, pipes, newlines and the 120-char description budget are hard errors', () => {
+  const base = findSkillSpec('pleading_drafting')!;
+  const cases: { label: string; mutate: (s: SkillSpec) => SkillSpec; expected: RegExp }[] = [
+    { label: 'denylist single token', expected: /generic \(denylist\)/, mutate: (s) => ({ ...s, activation: { ...s.activation, triggers: [...s.activation.triggers.slice(0, 2), 'draft'] } }) },
+    { label: 'denylist plural via stem', expected: /generic \(denylist\)/, mutate: (s) => ({ ...s, activation: { ...s.activation, triggers: [...s.activation.triggers.slice(0, 2), 'deadlines'] } }) },
+    { label: 'comma in trigger', expected: /contains ","/, mutate: (s) => ({ ...s, activation: { ...s.activation, triggers: [...s.activation.triggers.slice(0, 2), 'statement of claim, defence'] } }) },
+    { label: 'newline in trigger', expected: /contains a newline/, mutate: (s) => ({ ...s, activation: { ...s.activation, triggers: [...s.activation.triggers.slice(0, 2), 'multi\nword'] } }) },
+    { label: 'pipe in limitation', expected: /limitation contains "\|"/, mutate: (s) => ({ ...s, outputContract: { ...s.outputContract, limitations: [...s.outputContract.limitations, 'never | assert'] } }) },
+    { label: 'newline in limitation', expected: /limitation contains a newline/, mutate: (s) => ({ ...s, outputContract: { ...s.outputContract, limitations: [...s.outputContract.limitations, 'never\nassert'] } }) },
+    { label: 'description over 120', expected: /<= 120 chars/, mutate: (s) => ({ ...s, description: 'a'.repeat(121) }) },
+    { label: 'newline in description', expected: /single-line fields/, mutate: (s) => ({ ...s, description: 'two\nlines' }) },
+  ];
+  for (const { label, mutate, expected } of cases) {
+    const errors = validateSkillCatalogue([mutate(base)]);
+    assert.ok(errors.some((e) => expected.test(e)), `${label}: ${JSON.stringify(errors)}`);
+  }
+  // positive control: legitimate multi-word Nigerian legal phrases pass, and
+  // the real catalogue is clean
+  assert.ok(!isGenericSingleTokenTrigger('statement of claim'));
+  assert.ok(!isGenericSingleTokenTrigger('garnishee'));
+  assert.ok(!isGenericSingleTokenTrigger('statute barred'));
+  assert.equal(validateSkillCatalogue(SKILL_CATALOGUE).length, 0);
+});
+
+test('the denylist covers exactly the spec vocabulary and matches inflected variants by stem (§1.4)', () => {
+  assert.deepEqual([...GENERIC_SINGLE_TOKEN_DENYLIST].sort(), ['case', 'check', 'compliance', 'court', 'deadline', 'document', 'draft', 'filing', 'matter', 'motion', 'notice', 'rent', 'review', 'verify'].sort());
+  for (const word of ['compliance', 'compliances', 'filing', 'filings', 'deadline', 'deadlines', 'motion', 'motions', 'review', 'reviews', 'verify', 'verified', 'checking', 'checks', 'notice', 'notices', 'rent', 'rents']) {
+    assert.ok(isGenericSingleTokenTrigger(word), `${word} must hit the denylist via its stem`);
+  }
+  // legitimate domain nouns stay allowed
+  for (const word of ['garnishee', 'affidavit', 'jurisdiction', 'tenancy', 'arbitration', 'portfolio']) {
+    assert.ok(!isGenericSingleTokenTrigger(word), `${word} is a domain noun, not generic`);
+  }
+});
+
+// ─── Skills Upgrade §6.7: registry bindings ───────────────────────────────
+
+test('§6.7 registry bindings: the intended agent→skills map is exact (plus the documented EI internal extra)', () => {
+  const skillsOf = (key: string) => [...(AGENT_REGISTRY.find((a) => a.agentKey === key)!.skills ?? [])].sort();
+  assert.deepEqual(skillsOf('aloa'), [
+    'affidavit_drafting', 'authority_verification', 'contract_review', 'court_rules_compliance',
+    'document_qa', 'engineering_intelligence', 'judgment_enforcement', 'legal_opinion', 'legal_research',
+    'matter_intelligence', 'motions_and_applications', 'pleading_drafting', 'written_address',
+  ]);
+  assert.deepEqual(skillsOf('aria'), ['contract_review', 'document_qa', 'portfolio_intelligence', 'tenancy_compliance']);
+  assert.deepEqual(skillsOf('drafting'), ['affidavit_drafting', 'document_qa', 'legal_opinion', 'motions_and_applications', 'pleading_drafting', 'written_address']);
+  assert.deepEqual(skillsOf('research'), ['authority_verification', 'legal_research']);
+  assert.deepEqual(skillsOf('aldia'), ['contract_review', 'document_qa']);
+  // preserved Phase 3 decision: matter_intelligence is never bound to ARIA
+  assert.ok(!skillsOf('aria').includes('matter_intelligence'));
 });
 
 // ─── Prompt rendering + budgets ─────────────────────────────────────────────
@@ -569,11 +775,11 @@ test('Phase 3 D2 stability: catalogue block triggers stay appended (first-5 pinn
 test('the always-present catalogue block stays tiny (prompt-size budget gate)', () => {
   const block = renderSkillCatalogueBlock(SKILL_CATALOGUE)!;
   assert.ok(block, 'the block renders');
-  // Phase 4 raised the budget 2600 → 3600 for the six operational skills;
-  // the real per-agent renders (the D2 stability pin above) stay well inside.
-  // Engineering Intelligence (owner decision): internal-visibility skills are
-  // excluded from the block, so the budget did NOT move for this addition.
-  assert.ok(block.length <= SKILL_CATALOGUE_BUDGET_CHARS + 1200, `full-catalogue block is ${block.length} chars (per-agent renders are the production surfaces)`);
+  // Skills Upgrade completion (§4.2 restored): the trigger list left the block
+  // and descriptions were tightened to the §1.4 120-char budget, so even the
+  // FULL-catalogue render meets the original 2,600 budget again. Engineering
+  // Intelligence (owner decision) stays excluded (internal visibility).
+  assert.ok(block.length <= SKILL_CATALOGUE_BUDGET_CHARS, `full-catalogue block is ${block.length} chars (budget ${SKILL_CATALOGUE_BUDGET_CHARS})`);
   for (const skill of SKILL_CATALOGUE.filter((s) => PRODUCTION_SKILL_STATUSES.includes(s.status) && s.visibility !== 'internal')) {
     assert.ok(block.includes(skill.skillKey), `${skill.skillKey} listed`);
   }
@@ -609,7 +815,9 @@ test('renderSkillProcedures: matched procedures carry contract + honest limits; 
 test('skillVersionsOf records key + version for the turn and execution ledger', () => {
   const matched = matchSkills(catalogue, { product: 'vega', topicHint: 'verify this nwlr citation precedent', taskType: 'citation_check' });
   const versions = skillVersionsOf(matched.matched);
-  assert.ok(versions.some((v) => v.skillKey === 'authority_verification' && v.version === 3));
+  // v4: the §1.4 denylist completion replaced the generic single token 'verify'
+  // with phrases (verify citation / verify the cases / cases i cited).
+  assert.ok(versions.some((v) => v.skillKey === 'authority_verification' && v.version === 4));
 });
 
 // ─── Cross-check with the static gate ───────────────────────────────────────

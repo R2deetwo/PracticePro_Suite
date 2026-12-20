@@ -1,13 +1,13 @@
 ---
 skillKey: contract_review
 name: Contract & Agreement Review
-description: Clause-by-clause commercial, legal, drafting and enforceability risk review for the client's side of an agreement, with minimal redlines.
+description: Clause-by-clause risk review for the client's side of an agreement, with minimal redlines and honest gaps.
 domain: drafting
 jurisdiction: NG
 product: all
 status: tested
-version: 1
-changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the operational contract/lease risk-review skill for both products (golden fixtures G14/G31/G32/G40; negative boundary N6/N7).
+version: 2
+changelog: 2026-12-20 Skills Upgrade Phase 4: registered as the operational contract/lease risk-review skill for both products (golden fixtures G14/G31/G32/G40; negative boundary N6/N7); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: review this contract, review this agreement, review this lease, review this tenancy agreement, clause by clause, risks, risk, enforceability, loophole, ambiguity
 taskTypes: document_analysis, general_question
 requiredContext: 

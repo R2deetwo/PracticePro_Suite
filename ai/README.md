@@ -15,6 +15,10 @@ Inspired by Jake Van Clief's Interpretable Context Methodology (ICM):
 ```
 ai/
 ├── README.md                          ← This file
+├── skills/                            ← Skill registry (markdown-portable copies)
+│   └── <skill_key>/SKILL.md           ← One copy per SKILL_CATALOGUE spec;
+│                                        regenerate via scripts/regen-skill-md.ts
+│                                        (authoring guide: docs/skills-authoring.md)
 └── prompts/
     ├── 01-aloa-legal-identity.md      ← ALOA system identity (Vega)
     ├── 02-aria-property-identity.md   ← ARIA system identity (Atrium)

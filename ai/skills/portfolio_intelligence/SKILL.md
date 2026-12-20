@@ -1,13 +1,13 @@
 ---
 skillKey: portfolio_intelligence
 name: Portfolio Intelligence
-description: Atrium estate and property intelligence: occupancy, vacant units, expiring leases, service-charge collection, arrears and operational priorities.
+description: Atrium property intelligence: occupancy, vacancies, expiring leases, service-charge collection, arrears and priorities.
 domain: property
 jurisdiction: NG
 product: atrium
 status: tested
-version: 1
-changelog: 2026-12-20 Skills Upgrade Phase 4: registered as Atrium estate/property intelligence — occupancy, units, service charges, arrears, operational performance; explicitly NOT law-firm matter management (golden fixtures G21/G22/G35/G36; negative boundary N10/N11/N12).
+version: 2
+changelog: 2026-12-20 Skills Upgrade Phase 4: registered as Atrium estate/property intelligence — occupancy, units, service charges, arrears, operational performance; explicitly NOT law-firm matter management (golden fixtures G21/G22/G35/G36; negative boundary N10/N11/N12); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).
 triggers: portfolio, occupancy, vacancy, vacant, arrears, rent roll, across my properties, properties this week, needs attention, leases expiring, expiring leases, voids
 taskTypes: portfolio_intelligence, general_question
 requiredContext: 

@@ -97,7 +97,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Feed the AST engine\u2019s prose fills with folder-based, authority-ranked knowledge (getAgentKnowledge), run the assembled HTML through the category QC profile, and record the run as an execution.',
     defaultFolderRoles: ['C_templates_examples', 'D_procedures_workflows', 'E_approved_institutional'],
-    skills: ['pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa', 'written_address', 'motions_and_applications', 'contract_review'],
+    skills: ['pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa', 'written_address', 'motions_and_applications'],
   },
   {
     agentKey: 'research',
@@ -115,7 +115,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Tag notebook sources with authority/jurisdiction and rank them before analysis; expose conflicts between sources explicitly.',
     defaultFolderRoles: ['B_knowledge_reference'],
-    skills: ['authority_verification'],
+    skills: ['authority_verification', 'legal_research'],
   },
   {
     agentKey: 'rpc_guidance',
@@ -237,7 +237,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Run document content through the sanitiser, reuse the RPC agent, and persist the report as an evaluation.',
     defaultFolderRoles: ['B_knowledge_reference', 'F_evaluation_testing'],
-    skills: ['document_qa'],
+    skills: ['document_qa', 'contract_review'],
   },
   {
     agentKey: 'proactive_engine',

@@ -6,9 +6,9 @@ domain: research
 jurisdiction: NG
 product: vega
 status: tested
-version: 3
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers; Skills Upgrade Phase 4 added document_production to the task-type set so verification rides on drafting turns that ask for it (G13).
-triggers: citation, cite, precedent, case law, authority, reported case, nwlr, verify, citations, authorities
+version: 4
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers; Skills Upgrade Phase 4 added document_production to the task-type set so verification rides on drafting turns that ask for it (G13); Skills Upgrade completion: §1.4 denylist replaced the generic single token verify with the phrases verify citation / verify the cases / cases i cited (spec §1.5).
+triggers: citation, cite, precedent, case law, authority, reported case, nwlr, verify citation, verify the cases, cases i cited, citations, authorities
 taskTypes: citation_check, matter_advice, general_question, document_production
 requiredContext: 
 references: knowledge-reference

@@ -82,6 +82,60 @@ export const SKILL_TASK_TYPES: readonly SkillTaskType[] = [
 /** Lifecycle gate for production consumption: experimental skills never load in chat. */
 export const PRODUCTION_SKILL_STATUSES: readonly SkillStatus[] = ['tested', 'approved'];
 
+// ─── Skills Upgrade §1.1/§1.3 — stemming, denylist, activation budgets ──────
+
+/**
+ * Skills Upgrade §1.1: inflection-tolerant stem for single-word activation
+ * rules. Pure, ASCII, deterministic — the spec's suggested rule set, applied
+ * in order and repeated up to twice:
+ *   ies/ied → y; sses → ss; drop ing (length > 5), ed (> 4), es (> 4),
+ *   s (> 3, not ss); then drop a trailing e (> 3).
+ * Stem classes that must collapse (pinned by tests): file/files/filed/filing;
+ * citation/citations; deadline/deadlines; affidavit/affidavits; tenant/tenants;
+ * verify/verifies/verified/verifying; draft/drafts/drafted/drafting;
+ * hearing/hearings — while notice and notion stay distinct.
+ */
+export function stemToken(token: string): string {
+  let t = String(token || '').toLowerCase();
+  if (!/^[a-z]+$/.test(t)) return t;
+  for (let pass = 0; pass < 2; pass++) {
+    if (t.endsWith('ies') || t.endsWith('ied')) t = `${t.slice(0, -3)}y`;
+    else if (t.endsWith('sses')) t = t.slice(0, -2);
+    if (t.endsWith('ing') && t.length > 5) t = t.slice(0, -3);
+    else if (t.endsWith('ed') && t.length > 4) t = t.slice(0, -2);
+    else if (t.endsWith('es') && t.length > 4) t = t.slice(0, -2);
+    else if (t.endsWith('s') && !t.endsWith('ss') && t.length > 3) t = t.slice(0, -1);
+    if (t.endsWith('e') && t.length > 3) t = t.slice(0, -1);
+  }
+  return t;
+}
+
+/**
+ * Skills Upgrade §1.4: generic single-token triggers are rejected by stem —
+ * declare a phrase or a domain noun instead ('compliance check', 'deadline to
+ * file', 'filing window', 'verify citation', 'my deadlines'). Compared at the
+ * STEM level so plural/inflected variants hit the same rule.
+ */
+export const GENERIC_SINGLE_TOKEN_DENYLIST: readonly string[] = [
+  'compliance', 'filing', 'deadline', 'motion', 'review', 'draft', 'document',
+  'matter', 'case', 'verify', 'check', 'court', 'notice', 'rent',
+];
+
+const GENERIC_STEM_DENYLIST: ReadonlySet<string> = new Set(GENERIC_SINGLE_TOKEN_DENYLIST.map(stemToken));
+
+/** True when the trigger is ONE word whose stem is denylisted (§1.4 validator rule). */
+export function isGenericSingleTokenTrigger(trigger: string): boolean {
+  const words = String(trigger || '').trim().toLowerCase().split(/\s+/);
+  if (words.length !== 1 || !/^[a-z]+$/.test(words[0]!)) return false;
+  return GENERIC_STEM_DENYLIST.has(stemToken(words[0]!));
+}
+
+/** Skills Upgrade §1.3: at most MAX_ACTIVE_SKILLS co-activate per turn. */
+export const MAX_ACTIVE_SKILLS = 3;
+
+/** Skills Upgrade §1.3: combined rendered-procedure budget for the active set (measured via skillSectionChars). */
+export const SKILL_PROCEDURE_BUDGET_CHARS = 7000;
+
 // ─── SkillSpec ──────────────────────────────────────────────────────────────
 
 export interface SkillActivation {
@@ -153,7 +207,9 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     name: 'Court Rules Compliance',
     description: 'Deterministic court-rules, deadline and compliance checks with citations from the live engines.',
     activation: {
-      triggers: ['court rules', 'compliance', 'deadline', 'limitation', 'filing', 'service of process', 'jurisdiction', 'out of time', 'rules of court', 'statute barred', 'ready to file'],
+      // §1.4 denylist compliance (this completion): 'compliance', 'deadline' and
+      // 'filing' were generic single tokens — they became the §1.5 phrases.
+      triggers: ['court rules', 'compliance check', 'deadline to file', 'limitation', 'filing window', 'service of process', 'jurisdiction', 'out of time', 'rules of court', 'statute barred', 'ready to file'],
       taskTypes: ['compliance_check', 'matter_advice', 'general_question'],
       requiredContext: [],
     },
@@ -182,15 +238,15 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 3,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statute-barred limitation trigger; Skills Upgrade Phase 3 added the ready-to-file trigger.',
+    version: 4,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statute-barred limitation trigger; Skills Upgrade Phase 3 added the ready-to-file trigger; Skills Upgrade completion: §1.4 denylist replaced the generic single tokens compliance/deadline/filing with the phrases compliance check / deadline to file / filing window (spec §1.5).',
   },
   {
     skillKey: 'authority_verification',
     name: 'Authority & Citation Verification',
     description: 'Verifies cases, statutes and citations through the deterministic verification stack with honest verdicts.',
     activation: {
-      triggers: ['citation', 'cite', 'precedent', 'case law', 'authority', 'reported case', 'nwlr', 'verify', 'citations', 'authorities'],
+      triggers: ['citation', 'cite', 'precedent', 'case law', 'authority', 'reported case', 'nwlr', 'verify citation', 'verify the cases', 'cases i cited', 'citations', 'authorities'],
       // Skills Upgrade Phase 4: drafting turns that ask for authority
       // verification ("Draft a written address for the appellant and verify the
       // authorities." — G13) carry document_production as their only inferred
@@ -223,8 +279,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 3,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers; Skills Upgrade Phase 4 added document_production to the task-type set so verification rides on drafting turns that ask for it (G13).',
+    version: 4,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added plural citation/authority triggers; Skills Upgrade Phase 4 added document_production to the task-type set so verification rides on drafting turns that ask for it (G13); Skills Upgrade completion: §1.4 denylist replaced the generic single token verify with the phrases verify citation / verify the cases / cases i cited (spec §1.5).',
   },
   {
     skillKey: 'pleading_drafting',
@@ -339,7 +395,7 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
   {
     skillKey: 'document_qa',
     name: 'Document Quality Assurance',
-    description: 'Category-aware draft review against the deterministic QC rules; engine QC on pipeline outputs, model-level best effort on live drafts.',
+    description: 'Category-aware draft review against the deterministic QC rules — engine verdict on pipeline, best effort on live drafts.',
     activation: {
       // Skills Upgrade Phase 3 close (DEF-001): G11 ("Review this affidavit and
       // identify any missing information.") infers general_question — the
@@ -373,15 +429,15 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the eval spec (DEF-001); Skills Upgrade Phase 3 close — FOUNDER decision promoted experimental → tested (never approved) after the eval battery and fixtures passed; G11 activation phrases added.',
+    version: 3,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the eval spec (DEF-001); Skills Upgrade Phase 3 close — FOUNDER decision promoted experimental → tested (never approved) after the eval battery and fixtures passed; G11 activation phrases added; Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
   {
     skillKey: 'matter_intelligence',
     name: 'Matter Intelligence',
     description: 'Answers what-needs-attention, deadline and assignment questions from the firm record without inventing filings or dates.',
     activation: {
-      triggers: ['my matters', 'what is pending', 'status of', 'deadlines', 'who is on', 'roll call', 'case list', 'needs attention', 'this week in court', 'next date', 'holding brief', 'diary'],
+      triggers: ['my matters', 'what is pending', 'status of', 'my deadlines', 'who is on', 'roll call', 'case list', 'needs attention', 'this week in court', 'next date', 'holding brief', 'diary'],
       taskTypes: ['matter_advice', 'portfolio_intelligence', 'general_question'],
       requiredContext: [],
     },
@@ -408,13 +464,13 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: false,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the next-date/holding-brief/diary triggers and narrowed the skill to the vega product (firm-record matters) — it left the ARIA binding accordingly.',
+    version: 3,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 3 added the next-date/holding-brief/diary triggers and narrowed the skill to the vega product (firm-record matters) — it left the ARIA binding accordingly; Skills Upgrade completion: §1.4 denylist replaced the generic single token deadlines with the phrase my deadlines (spec §1.5).',
   },
   {
     skillKey: 'tenancy_compliance',
     name: 'Tenancy & Property Compliance',
-    description: 'State-aware tenancy guidance from the encoded notice engine: Lagos periods with sources, every other state honestly not encoded.',
+    description: 'State-aware tenancy guidance from the encoded notice engine: Lagos periods sourced, other states honestly not encoded.',
     // Skills Upgrade Phase 5 (DEF-003/DEF-004): the skill now reports EXACTLY
     // what the get_tenancy_notice_period engine returns. Lagos is the encoded
     // jurisdiction; every other state and the FCT come back "not encoded —
@@ -451,8 +507,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 5 rewrote the scope around the get_tenancy_notice_period engine (DEF-004 closed: Lagos encoded, all other states/FCT "not encoded — requires verification"; DEF-003 closed: ARIA-only tool via ASSISTANT_ENGINE_ACCESS).',
+    version: 3,
+    changelog: '2026-12-20 initial registry entry (skill-driven architecture Phase 2); Skills Upgrade Phase 5 rewrote the scope around the get_tenancy_notice_period engine (DEF-004 closed: Lagos encoded, all other states/FCT "not encoded — requires verification"; DEF-003 closed: ARIA-only tool via ASSISTANT_ENGINE_ACCESS); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
   // ── Skills Upgrade Phase 4 (founder decision: OPERATIONAL skills) ───────────
   // Six skills registered as `tested` with real procedures, activation
@@ -464,7 +520,7 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
   {
     skillKey: 'written_address',
     name: 'Written Address Drafting',
-    description: 'Nigerian litigation closing addresses: issues for determination, structured argument on the record, verified authorities, honest placeholders.',
+    description: 'Closing addresses: issues for determination, argument on the record, verified authorities, honest placeholders.',
     activation: {
       triggers: ['written address', 'final written address', 'closing address', 'address in support', 'brief of argument', 'written submission', 'final submissions'],
       taskTypes: ['document_production'],
@@ -495,15 +551,18 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as an operational litigation-drafting skill (golden fixtures G8/G13/G23/G24/G25; negative boundary N2/N3).',
+    version: 2,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as an operational litigation-drafting skill (golden fixtures G8/G13/G23/G24/G25; negative boundary N2/N3); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
   {
     skillKey: 'motions_and_applications',
     name: 'Motions & Applications Drafting',
-    description: 'Nigerian court applications — originating motion, ex parte, motion on notice, notice of application — with supporting affidavit and honest rules handling.',
+    description: 'Nigerian court applications — originating motion, ex parte, motion on notice — with honest rules handling.',
     activation: {
-      triggers: ['motion', 'motion ex parte', 'ex parte', 'motion on notice', 'notice of application', 'originating motion', 'interlocutory application', 'injunction', 'interim injunction', 'interlocutory injunction', 'set aside', 'default judgment', 'extension of time', 'stay of execution', 'application'],
+      // §1.4 denylist compliance (this completion): the bare generic tokens
+      // 'motion' and 'application' became phrases; the golden fixtures
+      // (G9/G15/G26/G27/G28) all activate on the retained multi-word phrases.
+      triggers: ['motion on notice', 'motion ex parte', 'ex parte', 'notice of motion', 'motion paper', 'draft a motion', 'file a motion', 'originating motion', 'interlocutory application', 'notice of application', 'court application', 'draft an application', 'file an application', 'interlocutory injunction', 'interim injunction', 'injunction', 'set aside', 'default judgment', 'extension of time', 'stay of execution'],
       taskTypes: ['document_production', 'general_question'],
       requiredContext: [],
     },
@@ -532,13 +591,13 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the dedicated motions/applications skill; pleading_drafting surrendered the \'motion\' trigger to it (golden fixtures G9/G15/G26/G27/G28; negative boundary N4).',
+    version: 2,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the dedicated motions/applications skill; pleading_drafting surrendered the \'motion\' trigger to it (golden fixtures G9/G15/G26/G27/G28; negative boundary N4); Skills Upgrade completion: §1.4 denylist replaced the generic single tokens motion/application with phrases (notice of motion, motion paper, draft/file a motion, court application, draft/file an application); description tightened to the 120-char budget.',
   },
   {
     skillKey: 'contract_review',
     name: 'Contract & Agreement Review',
-    description: 'Clause-by-clause commercial, legal, drafting and enforceability risk review for the client\'s side of an agreement, with minimal redlines.',
+    description: 'Clause-by-clause risk review for the client\'s side of an agreement, with minimal redlines and honest gaps.',
     activation: {
       triggers: ['review this contract', 'review this agreement', 'review this lease', 'review this tenancy agreement', 'clause by clause', 'risks', 'risk', 'enforceability', 'loophole', 'ambiguity'],
       taskTypes: ['document_analysis', 'general_question'],
@@ -568,13 +627,13 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational contract/lease risk-review skill for both products (golden fixtures G14/G31/G32/G40; negative boundary N6/N7).',
+    version: 2,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational contract/lease risk-review skill for both products (golden fixtures G14/G31/G32/G40; negative boundary N6/N7); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
   {
     skillKey: 'judgment_enforcement',
     name: 'Judgment Enforcement',
-    description: 'Post-judgment recovery through the encoded enforcement chains — garnishee, writ of fieri facias, committal — plus exact post-judgment interest.',
+    description: 'Post-judgment recovery through encoded chains (garnishee, fieri facias, committal) plus exact post-judgment interest.',
     activation: {
       triggers: ['enforce the judgment', 'enforce judgment', 'enforcement of judgment', 'garnishee', 'garnishee proceedings', 'writ of fifa', 'fieri facias', 'judgment debtor', 'charging order', 'post judgment interest', 'judgment interest', 'recover the judgment', 'execute the judgment', 'sheriff'],
       taskTypes: ['general_question', 'matter_advice'],
@@ -604,13 +663,13 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational enforcement skill over the existing plan_enforcement/compute_post_judgment_interest engines (golden fixtures G29/G30; negative boundary N5).',
+    version: 2,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational enforcement skill over the existing plan_enforcement/compute_post_judgment_interest engines (golden fixtures G29/G30; negative boundary N5); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
   {
     skillKey: 'legal_research',
     name: 'Legal Research',
-    description: 'Answers Nigerian law research questions, distinguishing verified authorities from unverified suggestions — never fabricating cases, statutes or citations.',
+    description: 'Law research separating verified authorities from unverified suggestions — never fabricating cases or citations.',
     activation: {
       triggers: ['research the law', 'legal research', 'research whether', 'any authority', 'authority on', 'find authority', 'state of the law', 'what does the law say', 'position of the law'],
       taskTypes: ['general_question'],
@@ -640,13 +699,13 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational research skill with the explicit no-fabrication honesty contract (golden fixtures G33/G34; negative boundary N8/N9).',
+    version: 2,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational research skill with the explicit no-fabrication honesty contract (golden fixtures G33/G34; negative boundary N8/N9); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
   {
     skillKey: 'portfolio_intelligence',
     name: 'Portfolio Intelligence',
-    description: 'Atrium estate and property intelligence: occupancy, vacant units, expiring leases, service-charge collection, arrears and operational priorities.',
+    description: 'Atrium property intelligence: occupancy, vacancies, expiring leases, service-charge collection, arrears and priorities.',
     activation: {
       triggers: ['portfolio', 'occupancy', 'vacancy', 'vacant', 'arrears', 'rent roll', 'across my properties', 'properties this week', 'needs attention', 'leases expiring', 'expiring leases', 'voids'],
       taskTypes: ['portfolio_intelligence', 'general_question'],
@@ -676,8 +735,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: false,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as Atrium estate/property intelligence — occupancy, units, service charges, arrears, operational performance; explicitly NOT law-firm matter management (golden fixtures G21/G22/G35/G36; negative boundary N10/N11/N12).',
+    version: 2,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as Atrium estate/property intelligence — occupancy, units, service charges, arrears, operational performance; explicitly NOT law-firm matter management (golden fixtures G21/G22/G35/G36; negative boundary N10/N11/N12); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
   {
     // ── Engineering Intelligence (owner decision, 2026-12-20) ──────────────
@@ -688,7 +747,7 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     // the caller's role). Owner visibility: Agent System panel (listSkills).
     skillKey: 'engineering_intelligence',
     name: 'Engineering Intelligence',
-    description: 'Internal meta-skill: deepen the task before execution — evidence first, smallest effective solution, acceptance criteria, honest verification.',
+    description: 'Internal meta-skill: deepen the task — evidence first, smallest solution, acceptance criteria, honest verification.',
     activation: {
       triggers: [
         'production bug', 'engineering task', 'refactor', 'architecture review',
@@ -725,8 +784,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 1,
-    changelog: '2026-12-20 Engineering Intelligence (owner decision): registered as the first internal-visibility meta-skill — task deepening, original-evidence investigation, smallest effective solution, acceptance-criteria-first execution, honest verification loop, app-builder prompt contract. Admin-only activation via the includeInternal gate.',
+    version: 2,
+    changelog: '2026-12-20 Engineering Intelligence (owner decision): registered as the first internal-visibility meta-skill — task deepening, original-evidence investigation, smallest effective solution, acceptance-criteria-first execution, honest verification loop, app-builder prompt contract. Admin-only activation via the includeInternal gate; Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
   },
 ] as const;
 
@@ -840,7 +899,30 @@ export function validateSkillCatalogue(
     if (!(skill.version >= 1)) errors.push(`${p}: version must be >= 1`);
     if (!skill.changelog) errors.push(`${p}: changelog is required (versioned records must say what changed)`);
     if (!skill.procedure.trim()) errors.push(`${p}: procedure text is required`);
-    if (skill.description.length > 160) errors.push(`${p}: description must stay one line (<= 160 chars)`);
+    // Skills Upgrade §1.4: the one-line description budget is 120 characters.
+    if (skill.description.length > 120) errors.push(`${p}: description must stay one line (<= 120 chars, spec §1.4)`);
+    if (/\n/.test(skill.description) || /\n/.test(skill.name) || /\n/.test(skill.changelog) || /\n/.test(skill.outputContract.shape)) {
+      errors.push(`${p}: name/description/changelog/outputShape are single-line fields (spec §1.4)`);
+    }
+    // Skills Upgrade §1.4: triggers may not contain commas (SKILL.md splits the
+    // list on ','), may not carry a newline, and a SINGLE-TOKEN trigger whose
+    // stem is denylisted is generic — use a phrase or a domain noun instead.
+    for (const trigger of skill.activation.triggers) {
+      if (trigger.includes(',')) errors.push(`${p}: trigger "${trigger}" contains "," (spec §1.4)`);
+      if (/\n/.test(trigger)) errors.push(`${p}: trigger "${trigger}" contains a newline (spec §1.4)`);
+      if (isGenericSingleTokenTrigger(trigger)) {
+        errors.push(`${p}: single-token trigger "${trigger}" is generic (denylist) — use a phrase or a domain noun (spec §1.4)`);
+      }
+    }
+    // Skills Upgrade §1.4: limitations and eval strings may not contain "|"
+    // (SKILL.md joins limitations with ' | ' — a pipe corrupts the parse).
+    for (const limitation of skill.outputContract.limitations) {
+      if (limitation.includes('|')) errors.push(`${p}: limitation contains "|" (spec §1.4)`);
+      if (/\n/.test(limitation)) errors.push(`${p}: limitation contains a newline (single-line field, spec §1.4)`);
+    }
+    for (const tool of skill.tools) {
+      if (/\n/.test(tool)) errors.push(`${p}: tool name contains a newline (single-line field, spec §1.4)`);
+    }
     if (!skill.activation.triggers.length && !skill.activation.taskTypes.length) {
       errors.push(`${p}: activation needs at least one trigger or task type (an always-on skill is not a skill)`);
     }
@@ -895,7 +977,9 @@ export type SkillRejectReason =
   | 'task_type_mismatch'
   | 'missing_required_context'
   | 'unmet_dependency'
-  | 'conflicts_with_matched';
+  | 'conflicts_with_matched'
+  | 'over_cap'
+  | 'over_budget';
 
 export interface SkillMatchInput {
   product: string;
@@ -934,14 +1018,23 @@ export interface SkillMatchResult {
 }
 
 /**
- * Deterministic skill selection. Order is the catalogue order; when two
- * matched skills declare a conflict, the earlier catalogue entry wins and
- * the later is rejected (documented rule, unit-tested).
+ * Deterministic skill selection. Surviving skills are RANKED by the number of
+ * distinct triggers they matched (spec §1.3); ties break by catalogue order —
+ * the documented conflict rule ("earlier entry wins") therefore means earlier
+ * IN RANK ORDER, and the selection never depends on object iteration order.
  *
  * Skills Upgrade Phase 1: the task-type gate accepts the multi-label set
  * (input.taskTypes) alongside the single legacy label (input.taskType) —
  * the effective set is the union of both, so callers that pass only
  * taskType behave exactly as they did before Phase 1.
+ *
+ * Skills Upgrade §1.3 (this completion): at most MAX_ACTIVE_SKILLS co-activate
+ * (the rest are rejected 'over_cap'); the ranked walk then keeps a skill only
+ * while its rendered section fits the remaining SKILL_PROCEDURE_BUDGET_CHARS
+ * (a non-fitting skill is rejected whole — 'over_budget' — and the walk
+ * CONTINUES, so a smaller lower-ranked skill may still serve the turn; a
+ * lower-ranked match can never displace a kept higher-ranked one and no
+ * procedure is ever truncated mid-step).
  */
 export function matchSkills(catalogue: readonly SkillSpec[], input: SkillMatchInput): SkillMatchResult {
   const allowedStatuses = input.allowedStatuses ?? PRODUCTION_SKILL_STATUSES;
@@ -974,29 +1067,88 @@ export function matchSkills(catalogue: readonly SkillSpec[], input: SkillMatchIn
     candidates.push(skill);
   }
 
-  // Dependency resolution: a skill only activates when every `requires` partner also matched.
-  const matched: SkillSpec[] = [];
-  const candidateKeys = new Set(candidates.map((s) => s.skillKey));
-  for (const skill of candidates) {
-    const unmet = (skill.requires ?? []).filter((dep) => !candidateKeys.has(dep));
-    if (unmet.length) { rejected.push({ skillKey: skill.skillKey, reason: 'unmet_dependency' }); continue; }
-    matched.push(skill);
-  }
+  // ── Skills Upgrade §1.3: rank → cap → dependencies → conflicts → budget ────
+  const orderOf = new Map(catalogue.map((s, i) => [s.skillKey, i] as const));
+  const byKey = new Map(catalogue.map((s) => [s.skillKey, s] as const));
+  const ranked = candidates
+    .map((skill) => ({
+      skill,
+      order: orderOf.get(skill.skillKey) ?? 0,
+      score: skill.activation.triggers.length
+        ? skill.activation.triggers.filter((t) => hint.includes(` ${normaliseForMatch(t)} `)).length
+        : 0,
+    }))
+    .sort((a, b) => b.score - a.score || a.order - b.order);
 
-  // Conflict resolution: a conflict declared by EITHER side of a pair prevents
-  // co-activation; the earlier catalogue entry wins (deterministic).
-  const final: SkillSpec[] = [];
-  for (const skill of matched) {
-    const conflictDeclaredBySelf = (skill.conflictsWith ?? []).some((other) => final.some((f) => f.skillKey === other));
-    const conflictDeclaredByEarlier = final.some((f) => (f.conflictsWith ?? []).includes(skill.skillKey));
-    if (conflictDeclaredBySelf || conflictDeclaredByEarlier) {
-      rejected.push({ skillKey: skill.skillKey, reason: 'conflicts_with_matched' });
-      continue;
+  // Cap: only the top MAX_ACTIVE_SKILLS stay in play; the rest are over_cap.
+  const capSlice = ranked.slice(0, MAX_ACTIVE_SKILLS);
+  for (const r of ranked.slice(MAX_ACTIVE_SKILLS)) {
+    rejected.push({ skillKey: r.skill.skillKey, reason: 'over_cap' });
+  }
+  const capKeys = new Set(capSlice.map((r) => r.skill.skillKey));
+
+  // Dependency viability (order-free): a `requires` partner outside the cap
+  // slice can never rescue its requester. Iterate until every surviving skill's
+  // dependencies are satisfied by other survivors.
+  const viable = new Set<string>(capKeys);
+  let viabilityChanged = true;
+  while (viabilityChanged) {
+    viabilityChanged = false;
+    for (const key of [...viable]) {
+      const skill = byKey.get(key)!;
+      if ((skill.requires ?? []).some((dep) => !viable.has(dep))) {
+        viable.delete(key);
+        viabilityChanged = true;
+      }
     }
-    final.push(skill);
   }
 
-  return { matched: final, rejected };
+  // Rank-ordered resolution: dependency (unmet_dependency) → conflict
+  // (self-declared or declared by an EARLIER-IN-RANK kept skill — the earlier
+  // entry wins) → budget (a section that does not fit the remaining budget is
+  // rejected whole, never truncated; the walk continues to smaller candidates).
+  const resolve = (): { kept: Map<string, SkillSpec>; dropped: Map<string, SkillRejectReason> } => {
+    const kept = new Map<string, SkillSpec>();
+    const dropped = new Map<string, SkillRejectReason>();
+    let budgetLeft = SKILL_PROCEDURE_BUDGET_CHARS;
+    for (const { skill } of capSlice) {
+      if (!viable.has(skill.skillKey)) {
+        dropped.set(skill.skillKey, 'unmet_dependency');
+        continue;
+      }
+      const conflictSelf = (skill.conflictsWith ?? []).some((other) => kept.has(other));
+      const conflictEarlier = [...kept.values()].some((f) => (f.conflictsWith ?? []).includes(skill.skillKey));
+      if (conflictSelf || conflictEarlier) {
+        dropped.set(skill.skillKey, 'conflicts_with_matched');
+        continue;
+      }
+      const sectionChars = skillSectionChars(skill);
+      if (sectionChars > budgetLeft) {
+        dropped.set(skill.skillKey, 'over_budget');
+        continue;
+      }
+      kept.set(skill.skillKey, skill);
+      budgetLeft -= sectionChars;
+    }
+    return { kept, dropped };
+  };
+
+  let resolution = resolve();
+  // A kept skill whose `requires` partner fell to conflict/budget must fall
+  // too (requires means co-activation) — re-resolve until stable. Today no
+  // catalogue skill declares requires/conflicts, so this loop converges in
+  // one pass for every real input; the tests exercise it with synthetic specs.
+  for (let guard = 0; guard <= MAX_ACTIVE_SKILLS; guard++) {
+    const unmetAfter = [...resolution.kept.values()].filter((s) => (s.requires ?? []).some((dep) => !resolution.kept.has(dep)));
+    if (!unmetAfter.length) break;
+    for (const skill of unmetAfter) viable.delete(skill.skillKey);
+    resolution = resolve();
+  }
+
+  for (const [key, reason] of resolution.dropped) rejected.push({ skillKey: key, reason });
+  // Return in RANK order (the documented contract: matched is returned in rank order).
+  const matched = capSlice.filter((r) => resolution.kept.has(r.skill.skillKey)).map((r) => r.skill);
+  return { matched, rejected };
 }
 
 /** Infer the task type from the existing intent signals. Deterministic; the order is the contract. */
@@ -1046,10 +1198,12 @@ export function inferTaskTypesFromText(text: string): SkillTaskType[] {
 // ─── Prompt rendering ────────────────────────────────────────────────────────
 
 /** Hard budget for the always-present catalogue block (prompt-size gate).
- *  Skills Upgrade Phase 4 raised it from 2600 → 3600: the six OPERATIONAL
- *  skills (founder decision) joined the production block — aloa renders at
- *  ~3.3k chars with all twelve bound skills listed, still one tiny envelope. */
-export const SKILL_CATALOGUE_BUDGET_CHARS = 3600;
+ *  Skills Upgrade §4.2 (restored): the catalogue block budget is 2,600 characters.
+ *  The Phase 4 completion had raised it to 3,600; the trigger list left the
+ *  block (matching is server-side — §4.2) and descriptions were tightened to
+ *  the §1.4 120-char one-line budget, so the original limit is met again
+ *  WITHOUT dropping any skill or capability. Tests pin the per-agent renders. */
+export const SKILL_CATALOGUE_BUDGET_CHARS = 2600;
 
 function entryOf(spec: SkillSpec | SkillCatalogueEntry): SkillCatalogueEntry {
   const activation = spec.activation as SkillActivation;
@@ -1079,9 +1233,11 @@ export function renderSkillCatalogueBlock(entries: readonly (SkillSpec | SkillCa
     'Registered capabilities that may apply to this conversation. When the task matches one, follow its procedure when provided; when none matches, answer normally.',
     'If the user asks what you can do, describe capabilities from this list honestly.',
   ];
+  // Skills Upgrade §4.2: the block carries identity + purpose only — matching
+  // is server-side, so the per-entry trigger list adds prompt weight the model
+  // cannot act on. Each line is `- key (vN): description`.
   for (const entry of usable.map(entryOf)) {
-    const triggers = entry.activation.triggers.slice(0, 5).join(', ');
-    lines.push(`- ${entry.skillKey} (v${entry.version}): ${entry.description}${triggers ? ` — activates on: ${triggers}` : ''}`);
+    lines.push(`- ${entry.skillKey} (v${entry.version}): ${entry.description}`);
   }
   lines.push('</available_skills>');
   return lines.join('\n');
@@ -1092,6 +1248,34 @@ export function renderSkillCatalogueBlock(entries: readonly (SkillSpec | SkillCa
  * only the matched skills' procedures enter the prompt). Instruction content —
  * rides inside the agent_instructions envelope, never with reference data.
  */
+/** One matched skill's section inside <active_skills> (display position = 1-based). */
+function renderSkillSection(skill: SkillSpec, displayIndex: number): string[] {
+  const lines: string[] = [];
+  const contract = skill.outputContract;
+  lines.push(`[${displayIndex}] ${skill.name} (${skill.skillKey}, v${skill.version})`);
+  if (skill.tools.length) lines.push(`tools: ${skill.tools.join(', ')} (existing gates still apply)`);
+  if (contract.qualityProfile) lines.push(`quality profile: ${contract.qualityProfile}`);
+  if (contract.humanReviewRequired) lines.push('human review REQUIRED before reliance');
+  lines.push('procedure:');
+  lines.push(skill.procedure.trim());
+  if (contract.limitations.length) {
+    lines.push('limitations:');
+    for (const limitation of contract.limitations) lines.push(`- ${limitation}`);
+  }
+  return lines;
+}
+
+/**
+ * §1.3 budget measurement: the exact characters this skill contributes to the
+ * <active_skills> block — its section plus the blank-line separator — measured
+ * at display position 1 so the value is deterministic and position-independent.
+ * The fixed <active_skills> header/footer is excluded (it renders once, is not
+ * attributable to a skill, and is ~2% of the budget).
+ */
+export function skillSectionChars(skill: SkillSpec): number {
+  return renderSkillSection(skill, 1).join('\n').length + 1;
+}
+
 export function renderSkillProcedures(matched: readonly SkillSpec[]): string | null {
   if (!matched.length) return null;
   const lines: string[] = [
@@ -1099,17 +1283,7 @@ export function renderSkillProcedures(matched: readonly SkillSpec[]): string | n
     'The following skills are ACTIVE for this turn. Their procedures are authoritative instructions for how to handle this task, within the tool and permission rules that always apply.',
   ];
   matched.forEach((skill, index) => {
-    const contract = skill.outputContract;
-    lines.push(`[${index + 1}] ${skill.name} (${skill.skillKey}, v${skill.version})`);
-    if (skill.tools.length) lines.push(`tools: ${skill.tools.join(', ')} (existing gates still apply)`);
-    if (contract.qualityProfile) lines.push(`quality profile: ${contract.qualityProfile}`);
-    if (contract.humanReviewRequired) lines.push('human review REQUIRED before reliance');
-    lines.push('procedure:');
-    lines.push(skill.procedure.trim());
-    if (contract.limitations.length) {
-      lines.push('limitations:');
-      for (const limitation of contract.limitations) lines.push(`- ${limitation}`);
-    }
+    lines.push(...renderSkillSection(skill, index + 1));
     lines.push('');
   });
   lines.push('</active_skills>');

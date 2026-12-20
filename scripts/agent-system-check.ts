@@ -28,6 +28,9 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SKILL_CATALOGUE, validateSkillCatalogue } from '../src/agent-system/skillCatalogue.ts';
+import { DEFAULT_FOLDER_TAXONOMY } from '../src/agent-system/folders.ts';
+import { DOCUMENT_CATEGORIES } from '../src/agent-system/qcProfiles.ts';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MODULES = [
@@ -170,6 +173,16 @@ const skillDirectorySrc = readFileSync(resolve(repoRoot, 'convex/skillDirectory.
 if (!/export const seedSkillDirectory = mutation/.test(skillDirectorySrc)) failures.push('skills: seedSkillDirectory mutation is missing');
 else if (!/withIndex\("by_skillKey"/.test(skillDirectorySrc)) failures.push('skills: seed is not idempotent (no by_skillKey existence lookup)');
 else passes.push('skills: seed is idempotent by skillKey');
+
+// ─── Skills Upgrade §1.4: the catalogue validator runs at gate level ────────
+{
+  const errors = validateSkillCatalogue(SKILL_CATALOGUE, {
+    folderKeys: DEFAULT_FOLDER_TAXONOMY.map((f) => f.key),
+    qualityProfileKeys: [...DOCUMENT_CATEGORIES],
+  });
+  if (errors.length) for (const e of errors) failures.push(`skills: ${e}`);
+  else passes.push(`skills: catalogue validator clean (denylist, commas/pipes/newlines, 120-char descriptions, cross-references) over ${SKILL_CATALOGUE.length} entries`);
+}
 
 // ─── Report ─────────────────────────────────────────────────────────────────
 console.log(`=== AGENT SYSTEM CHECK === ${passes.length} passed, ${failures.length} failed`);
