@@ -1065,3 +1065,17 @@ paths/tests/status). It grants no permissions and never bypasses gates.
   10 touched files · design-token gate held (roundedXl 74/74, textPx 72/72, gray 0) ·
   UI-primitives ratchet held 2121 · vitest **7,080 passed / 0 failed** · npm run build success.
   Pre-existing failures: NONE.
+
+### Promotion of the EII commit — LIVE (one documented owner step remains)
+
+- Promote run **50573122563** (Deploy to Production, pinned `sha=d19cfe3d00d7…` from
+  `git rev-parse HEAD`): **success** — quality gate green, Vercel prod + Convex prod deployed.
+- Direct post-promote probes: `version.json` → **sha d19cfe3d, healthy**. Convex production
+  (`gregarious-malamute-537`): `skillDirectory:getSkillCatalogue` answers with its current
+  validator (live); `skillDirectory:listSkills` correctly rejects an unauthenticated caller
+  ("Unauthenticated: a verified session is required") — the visibility gates are live.
+- REMAINING OWNER STEP (privileged action, by design): the `skills` table seeds via the
+  admin-only `seedSkillDirectory` mutation, triggered from Agent System → seed skills. Until
+  the owner clicks it, the 14 existing skills keep serving and `engineering_intelligence`
+  stays dormant (the designed graceful degradation — "empty result → chat degrades to
+  today's behaviour"). Re-seeding is idempotent and cannot disturb the existing rows.
