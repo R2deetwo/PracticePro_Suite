@@ -364,7 +364,11 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     onSaveAndClose,
     linkedMatterId,
     citations,
-    promptWasTrivial = false,
+    /* promptWasTrivial stays part of the host contract (WordProcessor keeps
+       passing it) but DraftPro no longer renders a banner from it — owner
+       decision 2026-12-20: a blank open is a normal, clean editor state.
+       The LOAD-BEARING trivial-prompt SUPPRESSION GUARD lives upstream in
+       WordProcessor (shouldSuppress → disableAutoDraft) and is untouched. */
     draftBundle,
 }) => {
     const { addToast, navigateTo } = useUI();
@@ -983,6 +987,10 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     // zoom in/out with their fingers (like Google Docs mobile). The gesture
     // listener is attached to the scroll area div below.
     const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
+    // ZOOM ISOLATION (2026-12-20): set by every EXPLICIT user zoom gesture
+    // (wheel/pinch/shortcut). The auto-fit effect reads it so a desktop
+    // window resize never silently resets the user's chosen zoom.
+    const userZoomedRef = useRef(false);
     const handleTouchStart = (e: React.TouchEvent) => {
         if (e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -1001,6 +1009,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             const dist = Math.hypot(dx, dy);
             const ratio = dist / pinchRef.current.startDist;
             const newZoom = Math.max(0.3, Math.min(2.5, pinchRef.current.startZoom * ratio));
+            userZoomedRef.current = true;
             setZoom(newZoom);
         }
     };
@@ -1008,8 +1017,12 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
 
     const [isHeaderDesignerOpen, setIsHeaderDesignerOpen] = useState(false);
     const [isSaved, setIsSaved] = useState(true);
-    // Trivial-prompt hint dismissal (user clicked the X on the banner)
-    const [promptWasTrivialDismissed, setPromptWasTrivialDismissed] = useState(false);
+    // (2026-12-20) The trivial-prompt hint banner was REMOVED (owner brief:
+    // "no banner, no full-width hint strip" — a blank open is a normal editor
+    // state). Its dismissal state is gone with it. The upstream trivial-prompt
+    // suppression guard in WordProcessor — which stops ALOA inventing a
+    // phantom court-captioned document from a stray "hello" — is load-bearing
+    // and remains untouched.
     const [placeholderCount, setPlaceholderCount] = useState(0);
 
     // ─── Unsaved-changes Navigation Guardrail ──────────────────────────
@@ -1821,12 +1834,18 @@ ${sourceList}
         }
     }, [editor, initialContent]);
 
-    // Auto-zoom for mobile / Fit to width
+    // Auto-zoom for mobile / Fit to width — REFINED (2026-12-20 zoom
+    // isolation): desktop no longer re-fits on EVERY window resize (that
+    // silently reset a user's chosen zoom). Fit runs ONCE on mount; after
+    // that only WIDTH-CONSTRAINED (narrow) viewports keep auto-fit on
+    // resize, and any explicit user zoom (wheel/pinch/shortcut) is respected
+    // via userZoomedRef. Fit reserves a balanced ≥24px gutter each side (−48).
     useEffect(() => {
         const fitToWidth = () => {
+            if (userZoomedRef.current) return;
             const scrollArea = document.getElementById('draftpro-scroll-area');
             if (scrollArea) {
-                const availableWidth = scrollArea.clientWidth - 40;
+                const availableWidth = scrollArea.clientWidth - 48;
                 if (availableWidth > 0) {
                     if (availableWidth < PAGE_WIDTH_PX) {
                         setZoom(Math.max(0.1, availableWidth / PAGE_WIDTH_PX));
@@ -1838,9 +1857,14 @@ ${sourceList}
         };
 
         const timer = setTimeout(fitToWidth, 100);
-        window.addEventListener('resize', fitToWidth);
+        const onResize = () => {
+            // Width-constrained conditions keep auto-fit (phones / split
+            // panes); a desktop window resize never overrides the user's zoom.
+            if (window.innerWidth < 1024) fitToWidth();
+        };
+        window.addEventListener('resize', onResize);
         return () => {
-            window.removeEventListener('resize', fitToWidth);
+            window.removeEventListener('resize', onResize);
             clearTimeout(timer);
         };
     }, [editor]); // Re-run when editor is ready
@@ -2563,9 +2587,11 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         const onKey = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
                 e.preventDefault();
+                userZoomedRef.current = true;
                 setZoom(z => Math.min(3.0, z + 0.1));
             } else if ((e.ctrlKey || e.metaKey) && e.key === '-') {
                 e.preventDefault();
+                userZoomedRef.current = true;
                 setZoom(z => Math.max(0.3, z - 0.1));
             } else if ((e.ctrlKey || e.metaKey) && e.key === '0') {
                 e.preventDefault();
@@ -2577,6 +2603,36 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
+    }, []);
+
+    // ─── Zoom Isolation: Ctrl+wheel / trackpad pinch zoom the DOCUMENT ───
+    // (2026-12-20 owner brief). Browsers deliver trackpad pinch as a
+    // ctrlKey-modified wheel event. Without a handler here, Ctrl+wheel over
+    // the page fell through to the BROWSER's page zoom and scaled the entire
+    // application shell — ribbon, tab bar, action bar, everything.
+    // The handler lives ONLY on the document scroll area, attached as a
+    // native listener with `{ passive: false }` (React's onWheel is passive
+    // and a preventDefault inside it would never stick). Plain wheel is
+    // untouched — it scrolls the document exactly as before, and the shell
+    // keeps native browser behaviour everywhere outside this element. The
+    // footer % and View-tab zoom controls read the SAME zoom state, so they
+    // stay in sync automatically.
+    useEffect(() => {
+        const el = document.getElementById('draftpro-scroll-area');
+        if (!el) return;
+        const onWheel = (e: WheelEvent) => {
+            if (!(e.ctrlKey || e.metaKey)) return; // plain wheel scrolls natively
+            e.preventDefault();
+            // Mouse notches fire deltaY ≈ ±100; trackpad pinch sends small
+            // deltas. Scale the step to the delta (≈10%/notch, 2–4% per
+            // trackpad tick), clamped to the editor's 0.3–3.0 zoom ladder.
+            const magnitude = Math.min(0.1, Math.max(0.02, Math.abs(e.deltaY) * 0.004));
+            const direction = e.deltaY < 0 ? 1 : -1;
+            userZoomedRef.current = true;
+            setZoom(z => Math.min(3.0, Math.max(0.3, z + direction * magnitude)));
+        };
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return () => el.removeEventListener('wheel', onWheel);
     }, []);
 
     // Insertion Handlers
@@ -2736,8 +2792,9 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
     return (
         <div className="flex flex-col h-full bg-slate-100 dark:bg-zinc-950 overflow-hidden font-sans">
 
-            {/* ── Top bar (Title + Meta) ── */}
-            <div className={`flex-shrink-0 bg-white dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 px-4 h-12 flex items-center justify-between ${Z_CLASS.panelRaise} no-print`}>
+            {/* ── Top bar (Title + Meta) — h-11 so the action bar + slimmed
+                two-row ribbon read as one compact stack ── */}
+            <div className={`flex-shrink-0 bg-white dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 px-4 h-11 flex items-center justify-between ${Z_CLASS.panelRaise} no-print`}>
                 <div className="flex items-center gap-3 min-w-0">
                     {/* ── Back button ─────────────────────────────────────────
                         Only shown when DraftPro is NOT in a dedicated new tab.
@@ -2899,34 +2956,12 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 </div>
             </div>
 
-            {/* ── Trivial-prompt hint (2026-09-23 phantom-document fix) ──
-                When the incoming draft prompt carried no substantive
-                instruction (e.g. a stray "hello"), auto-drafting was
-                suppressed. Explain WHY the canvas is blank and what to do,
-                instead of leaving the user wondering or letting the AI
-                invent a phantom court-captioned document. */}
-            {promptWasTrivial && !promptWasTrivialDismissed && !isDrafting && (
-                <div className="flex-shrink-0 flex items-start gap-2.5 px-4 py-2.5 bg-sky-50 dark:bg-sky-900/20 border-b border-sky-200 dark:border-sky-800/50 no-print">
-                    <svg className="w-4 h-4 mt-0.5 text-sky-600 dark:text-sky-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
-                    </svg>
-                    <p className="text-xs leading-relaxed text-sky-800 dark:text-sky-200 flex-1">
-                        <span className="font-bold">No drafting instruction was provided</span> — the blank page is intentional; I did not
-                        invent a document. Tell me what to draft: the <span className="font-semibold">document type</span> (letter, agreement, affidavit…), the{' '}
-                        <span className="font-semibold">parties</span>, and <span className="font-semibold">what it must achieve</span> — or ask {getAssistantName(isProperty)} in the chat.
-                    </p>
-                    <Button
-                        variant="bare"
-                        onClick={() => setPromptWasTrivialDismissed(true)}
-                        className="flex-shrink-0 p-1 rounded text-sky-500 hover:text-sky-700 dark:hover:text-sky-300 transition-colors"
-                        aria-label="Dismiss"
-                    >
-                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </Button>
-                </div>
-            )}
+            {/* ── (2026-12-20) The trivial-prompt hint banner was REMOVED.
+                A blank open is a normal, clean editor state — no banner, no
+                full-width hint strip. The upstream trivial-prompt suppression
+                guard (WordProcessor shouldSuppress, the 2026-09-23
+                phantom-document fix) is untouched and still prevents ALOA
+                from inventing a document from a stray "hello". */}
 
             {/* ── VOICE → DRAFTPRO BUNDLE STRIP (owner spec 2026-11-19, §7) ──
                 Bundle tabs (documents in dependency order), the non-printing
@@ -3474,13 +3509,19 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                  * small breath under the ribbon instead of floating.
                  */}
                 <div
-                    className="flex justify-center mb-20 shrink-0 pt-6"
+                    className="flex justify-center mb-6 shrink-0 pt-6"
                     style={{
+                        // BALANCED GUTTERS (2026-12-20): ≈24px above AND ≈32px
+                        // below. The scale wrapper is absolutely positioned, so
+                        // its top offset (not padding) creates the visible top
+                        // gap — +24 here and +24 in the reserved height below.
                         width: `${PAGE_WIDTH_PX * zoom}px`,
-                        minHeight: `${(PAGE_HEIGHT_PX * pageCount + PAGE_GAP_PX * Math.max(0, pageCount - 1)) * zoom}px`,
-                        margin: '0 auto',
+                        minHeight: `${(PAGE_HEIGHT_PX * pageCount + PAGE_GAP_PX * Math.max(0, pageCount - 1)) * zoom + 24}px`,
+                        // Inline shorthand (centring) overrides the mb-6 class —
+                        // the 24px bottom margin must live HERE to actually apply.
+                        margin: '0 auto 24px',
                         position: 'relative',
-                        paddingBottom: `${40 * zoom}px`,
+                        paddingBottom: `${8 * zoom}px`,
                     }}
                 >
                     {/* Scale wrapper — everything inside scales uniformly */}
@@ -3491,7 +3532,10 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             transform: `scale(${zoom})`,
                             transformOrigin: 'top center',
                             position: 'absolute',
-                            top: 0,
+                            // 24px top gutter: an absolute child anchors at the
+                            // padding EDGE, so the holder's pt-6 alone never
+                            // showed — the offset must live HERE.
+                            top: 24,
                             left: '50%',
                             marginLeft: `${-(PAGE_WIDTH_PX / 2)}px`,
                         }}
@@ -3709,7 +3753,8 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                 <button
                                     onClick={() => {
                                         const scrollArea = document.getElementById('draftpro-scroll-area');
-                                        if (scrollArea) setZoom((scrollArea.clientWidth - 40) / PAGE_WIDTH_PX);
+                                        // −48 = balanced ≥24px gutter on each side at fit.
+                                        if (scrollArea) setZoom((scrollArea.clientWidth - 48) / PAGE_WIDTH_PX);
                                         setOpenDropdown(null);
                                     }}
                                     className="block w-full text-left px-3 py-1 text-xs hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-400"

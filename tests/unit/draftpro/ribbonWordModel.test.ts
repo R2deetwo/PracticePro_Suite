@@ -26,6 +26,14 @@ const ribbonSrc = readFileSync(resolve(repoRoot, 'src/components/documents/draft
 const editorSrc = readFileSync(resolve(repoRoot, 'src/components/documents/tiptap/DraftProEditor.tsx'), 'utf8');
 const groupSrc = readFileSync(resolve(repoRoot, 'src/components/documents/draftpro/components/ToolbarPrimitives.tsx'), 'utf8');
 const indexCss = readFileSync(resolve(repoRoot, 'src/index.css'), 'utf8');
+const wordProcessorSrc = readFileSync(resolve(repoRoot, 'src/components/documents/WordProcessor.tsx'), 'utf8');
+
+/** The Home-tab slice of the ribbon source (between the Home and Insert
+ *  tab conditionals) — where stacked sub-rows used to live. */
+const homeSlice = ribbonSrc.slice(
+    ribbonSrc.indexOf("{tab === 'Home' && ("),
+    ribbonSrc.indexOf("{tab === 'Insert' && ("),
+);
 
 describe('ribbonModel — the Word-conventional tab strip', () => {
     it('carries the exact Microsoft Word desktop tab order', () => {
@@ -100,7 +108,10 @@ describe('ribbon layout — the anti-clustering fix', () => {
     it('ribbon groups keep Word-scale control sizing (28px small buttons, readable labels)', () => {
         expect(groupSrc).toContain('w-7 h-7');          // small buttons
         expect(groupSrc).toContain('text-2xs');         // large-button labels (10px compiled scale)
-        expect(groupSrc).toContain('min-w-[46px]');     // large buttons
+        // PIN UPDATED (two-row compaction, owner brief 2026-12-20): large
+        // buttons are 40px (was 46px) — still an 18px icon + 10px label.
+        expect(groupSrc).toContain('min-w-[40px] h-[40px]');
+        expect(groupSrc).not.toContain('min-w-[46px]');
     });
 
     it('the ribbon renders tabs through the persona model (visibleTabsFor)', () => {
@@ -111,6 +122,108 @@ describe('ribbon layout — the anti-clustering fix', () => {
         expect(ribbonSrc).toContain("label={isProperty ? 'Signature & Schedule' : 'Legal Structure'}");
         expect(ribbonSrc).toContain('{!isProperty && (');
         expect(ribbonSrc).toContain('Court Caption');
+    });
+});
+
+describe('two-row ribbon compaction (owner brief 2026-12-20)', () => {
+    it('the tab-content row is ONE compact control row (61px floor, was 96px)', () => {
+        // 40px controls + py-0.5 + 13px caption + pt/pb-0.5 — the floor fits
+        // exactly one control row; nothing in the ribbon stacks below it.
+        expect(ribbonSrc).toContain('style={{ minHeight: 61 }}');
+        expect(ribbonSrc).not.toContain('minHeight: 96');
+        expect(ribbonSrc).not.toContain('minHeight: 96px');
+    });
+
+    it('NO Home group stacks internal sub-rows (single horizontal row everywhere)', () => {
+        // The old Clipboard (Paste over cut/copy), Font (selects over marks)
+        // and Paragraph (4×2 grid) all stacked sub-rows. The slice pins the
+        // fix: no vertical stacks, no wrapping grids inside any Home group.
+        expect(homeSlice).not.toContain('flex flex-col');
+        expect(homeSlice).not.toContain('grid grid-cols-');
+        // And no ToolbarBtn-lg column stacks: each Home group's children are
+        // horizontal siblings of the group's control row.
+        expect(homeSlice).toContain('<ToolbarGroup label="Clipboard" grow');
+        expect(homeSlice).toContain('<ToolbarGroup label="Font" grow');
+        expect(homeSlice).toContain('<ToolbarGroup label="Paragraph" grow');
+        expect(homeSlice).toContain('<ToolbarGroup label="Styles" grow');
+        expect(homeSlice).toContain('<ToolbarGroup label="Editing" grow');
+    });
+
+    it('Styles: exactly FIVE primary tiles + a More menu holding the rest', () => {
+        // The model still owns the full 7-entry gallery (pinned above); only
+        // the RENDER splits primary (Normal + H1–4) from overflow (H5–6).
+        expect(ribbonSrc).toContain('STYLE_GALLERY.slice(0, 5)');
+        expect(ribbonSrc).toContain('STYLE_GALLERY.slice(5)');
+        // The More control is a real, wired control on the ONE Menu primitive.
+        expect(ribbonSrc).toContain('aria-label="More styles"');
+        expect(ribbonSrc).toContain('ariaLabel="More styles"');
+        // H5/H6 apply through the same schema commands (no dead menu entries).
+        expect(ribbonSrc).toContain('applyStyle(item); setMenu(null);');
+    });
+
+    it('Page Break lives ONCE (Insert → Pages) — the duplicate Layout group is gone', () => {
+        expect((ribbonSrc.match(/setPageBreak\(\)/g) || []).length).toBe(1);
+        expect(ribbonSrc).not.toContain('label="Breaks"');
+    });
+
+    it('Layout has no static Page Setup text group — the tab strip carries the readout', () => {
+        expect(ribbonSrc).not.toContain('label="Page Setup"');
+        expect(ribbonSrc).toContain('A4 · 25mm margins · Times New Roman 12pt');
+    });
+});
+
+describe('blank-document banner — removed, suppression guard intact (owner brief 2026-12-20)', () => {
+    it('no banner node exists anywhere in DraftProEditor', () => {
+        expect(editorSrc).not.toContain('No drafting instruction was provided');
+        expect(editorSrc).not.toContain('promptWasTrivialDismissed');
+        expect(editorSrc).not.toContain("bg-sky-50 dark:bg-sky-900/20");
+    });
+
+    it('the host contract keeps promptWasTrivial; the upstream guard is untouched', () => {
+        // WordProcessor's shouldSuppress gate (the 2026-09-23 phantom-document
+        // fix) is LOAD-BEARING and must never be removed with the banner.
+        expect(editorSrc).toContain('promptWasTrivial?: boolean;');
+        expect(wordProcessorSrc).toContain('isTrivialDraftPrompt(resolvedPromptForGate)');
+        expect(wordProcessorSrc).toContain('shouldSuppress');
+        expect(wordProcessorSrc).toContain('promptWasTrivial={promptWasTrivial}');
+    });
+});
+
+describe('document zoom isolation + balanced gutters (owner brief 2026-12-20)', () => {
+    it('Ctrl+wheel / trackpad pinch zooms the DOCUMENT only — native listener on the scroll area', () => {
+        // React's onWheel is passive — preventDefault only sticks on a native
+        // { passive: false } listener attached to the scroll area element.
+        expect(editorSrc).toContain("el.addEventListener('wheel', onWheel, { passive: false })");
+        expect(editorSrc).toContain("document.getElementById('draftpro-scroll-area')");
+        // Ctrl/meta (mouse Ctrl+wheel AND browser-delivered trackpad pinch)
+        // is the ONLY modifier that zooms; plain wheel must scroll natively.
+        expect(editorSrc).toContain('if (!(e.ctrlKey || e.metaKey)) return;');
+        // Clamped to the editor's existing 0.3–3.0 ladder.
+        expect(editorSrc).toMatch(/setZoom\(z => Math\.min\(3\.0, Math\.max\(0\.3, z \+ direction \* magnitude\)\)\)/);
+    });
+
+    it('auto-fit no longer resets the user\u2019s zoom on every desktop resize', () => {
+        // Explicit user zoom (wheel/pinch/shortcut) wins over auto-fit…
+        expect(editorSrc).toContain('if (userZoomedRef.current) return;');
+        // …auto-fit on resize is kept ONLY for width-constrained viewports…
+        expect(editorSrc).toContain('window.innerWidth < 1024');
+        // …and the resize handler is the narrow-aware one, not the old
+        // fit-everything callback.
+        expect(editorSrc).toContain("window.addEventListener('resize', onResize);");
+        expect(editorSrc).not.toContain("window.addEventListener('resize', fitToWidth);");
+    });
+
+    it('page gutters are balanced (\u224824px top AND \u224832px bottom) — not 24 vs \u2248120', () => {
+        expect(editorSrc).toContain('mb-6 shrink-0 pt-6');
+        expect(editorSrc).not.toContain('mb-20 shrink-0 pt-6');
+        expect(editorSrc).toContain('paddingBottom: `${8 * zoom}px`');
+    });
+
+    it('every Fit Width path reserves a \u226524px gutter on each side (\u221248, not \u221240)', () => {
+        expect(ribbonSrc).toContain('scrollArea.clientWidth - 48');
+        expect(editorSrc).toContain('scrollArea.clientWidth - 48');
+        expect(ribbonSrc).not.toContain('clientWidth - 40');
+        expect(editorSrc).not.toContain('clientWidth - 40');
     });
 });
 

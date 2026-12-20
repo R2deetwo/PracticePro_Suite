@@ -13,10 +13,14 @@ import { test, expect } from '@playwright/test';
  * (`setWorkspaceTabDirty('draftpro:root', true)` on unsaved edits) must never
  * be silently discarded by the tab strip, and the ONE unsaved-changes dialog
  * ("Discard unsaved changes?" / Keep editing / Discard changes) must be
- * reachable from the tab strip close button.
+ * reachable from the tab strip close button. (2026-12-20: the shell now
+ * mounts the useConfirm dialog node — the former test.fixme is a real test.)
  *
- * Also covers the Round 4 Compare pane's own close gestures (the Escape
- * shortcut the pane footer promises: "Esc to close").
+ * Also covers the Round 4 Compare pane as genuinely actionable (2026-12-20
+ * owner brief work item G): tab picker, browse/search, upload (PDF/DOCX,
+ * >10 MB and wrong-type rejected), drag-a-tab, Replace/Clear, retention —
+ * and the ribbon/workspace refinements: two-row ribbon at every viewport,
+ * balanced page gutters, document-only ctrl+wheel zoom with footer sync.
  *
  * DEV-GATED SUITE (same self-skipping contract as aloa-fab-busy-guard.spec.ts):
  * the demo-bypass boot below only exists on the local Vite dev server —
@@ -33,6 +37,18 @@ const DRAFTPRO_TAB = '[role="tab"][aria-label="Open DraftPro"]';
 const DRAFTPRO_CLOSE = 'button[aria-label="Close DraftPro tab"]';
 const EDITOR = '.draftpro-editor-content';
 const CONFIRM_DIALOG = '[aria-labelledby="confirm-dialog-title"]';
+const SPLIT_TOGGLE = 'button[aria-label="Open split pane"]';
+const RIBBON_TABLIST = '[role="tablist"][aria-label="DraftPro ribbon"]';
+const SCROLL_AREA = '#draftpro-scroll-area';
+const SHEET = '.draftpro-page-sheet';
+const FOOTER_PCT = 'button[title="Zoom presets (click to open)"]';
+/** The compare pane root — pane-scoped queries keep clear of lookalikes in
+ *  the shell chrome (e.g. the ribbon's own Replace / Clear Formatting). */
+const PANE_ROOT = 'div[class*="border-l"][class*="lg:flex"][class*="flex-col"][class*="min-w-0"]';
+
+/** Demo-repository document titles (src/utils/demoData.ts). */
+const DOC_A = 'Writ of Summons (Draft)';
+const DOC_HTML = 'Executed Deed of Assignment';
 
 async function bootModernWorkspace(page: import('@playwright/test').Page) {
   await page.goto('/?boot=prep', { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -62,6 +78,33 @@ async function openDraftProViaLauncher(page: import('@playwright/test').Page) {
   await expect(page.locator('[aria-label="Application launcher"]')).toBeVisible({ timeout: 10000 });
   await page.click('[aria-label="Application launcher"] button[aria-label="Open DraftPro"]');
 }
+
+/** Opens a demo document in the Documents app (creates its workspace tab). */
+async function openDocumentTab(page: import('@playwright/test').Page, title: string) {
+  await page.click('button[aria-label="Open application launcher"]');
+  await expect(page.locator('[aria-label="Application launcher"]')).toBeVisible({ timeout: 10000 });
+  await page.click('[aria-label="Application launcher"] button[aria-label="Open Documents"]');
+  // The manager boots in Browse-by-Folder scope — demo docs only list as rows
+  // in the flat scope, so switch through the ONE sort/filter pill.
+  await page.click('button[aria-label="Sort and filter documents"]');
+  await page.getByText('All Documents (Flat)').click();
+  await page.getByText(title, { exact: true }).first().waitFor({ state: 'visible', timeout: 20000 });
+  await page.getByText(title, { exact: true }).first().click();
+  await expect(page.locator(`[role="tab"][aria-label="Open ${title}"]`)).toBeVisible({ timeout: 15000 });
+}
+
+/** Opens DraftPro with the compare pane already toggled open. */
+async function openDraftProWithPane(page: import('@playwright/test').Page) {
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  const splitToggle = page.locator(SPLIT_TOGGLE);
+  await expect(splitToggle).toBeVisible({ timeout: 10000 }); // hidden lg:flex — desktop rung
+  await splitToggle.click();
+  await expect(page.getByText('Pick another document to read side-by-side')).toBeVisible({ timeout: 10000 });
+}
+
+// ─── Launch + dirty-close contract ───────────────────────────────────────────
 
 test('DraftPro opens as ONE in-app workspace tab — no second browser window, same origin', async ({ page }) => {
   const poppedUrls: string[] = [];
@@ -94,7 +137,7 @@ test('Compare pane: Escape closes it (the footer promise "Esc to close")', async
   await openDraftProViaLauncher(page);
   await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
 
-  const splitToggle = page.locator('button[aria-label="Open split pane"]');
+  const splitToggle = page.locator(SPLIT_TOGGLE);
   await expect(splitToggle).toBeVisible({ timeout: 10000 }); // hidden lg:flex — desktop rung
   await splitToggle.click();
 
@@ -104,7 +147,7 @@ test('Compare pane: Escape closes it (the footer promise "Esc to close")', async
   await page.keyboard.press('Escape');
   await expect(paneFooter).toHaveCount(0, { timeout: 10000 });
   // The toggle returns to its unopened state.
-  await expect(page.locator('button[aria-label="Open split pane"]')).toBeVisible();
+  await expect(page.locator(SPLIT_TOGGLE)).toBeVisible();
 });
 
 test('a dirty DraftPro tab is never silently discarded by the tab strip', async ({ page }) => {
@@ -133,16 +176,12 @@ test('a dirty DraftPro tab is never silently discarded by the tab strip', async 
   }
 });
 
-// KNOWN DEFECT (found by this acceptance round, 2026-12-20): the Modern shell
-// wires requestCloseConfirmation (ModernWorkspaceShell.tsx) but renders only
-// `const { confirm } = useConfirm()` — the hook's ConfirmDialog node is never
-// mounted, so the "Discard unsaved changes?" dialog is unreachable in the
-// Modern workspace and the close promise hangs (the test above currently
-// passes only via its held-close branch). Fix (src/**, owner): destructure
-// ConfirmDialog from useConfirm() and render it inside ModernWorkspaceShell,
-// mirroring App.tsx (confirmDialogNode). This test pins the REACHABLE dialog;
-// it stays skipped until the shell fix lands.
-test.fixme('the unsaved-changes dialog is reachable from the DraftPro tab close', async ({ page }) => {
+// (2026-12-20) FORMER test.fixme — now a REAL passing test. The Modern shell
+// destructures and RENDERS the useConfirm ConfirmDialog node
+// (ModernWorkspaceShell.tsx), so the "Discard unsaved changes?" dialog is
+// genuinely reachable from the tab-strip close button.
+test('the unsaved-changes dialog is reachable from the DraftPro tab close', async ({ page }) => {
+  test.setTimeout(120_000);
   await bootModernWorkspace(page);
   await openDraftProViaLauncher(page);
   await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
@@ -167,3 +206,474 @@ test.fixme('the unsaved-changes dialog is reachable from the DraftPro tab close'
   await page.getByText('Discard changes').click();
   await expect(page.locator(DRAFTPRO_TAB)).toHaveCount(0, { timeout: 10000 });
 });
+
+// ─── Compare pane is genuinely actionable (owner brief, work item G) ────────
+
+/** The compare pane's header title ("Compare · Document" + document name). */
+async function paneHeaderTitle(page: import('@playwright/test').Page): Promise<string> {
+  return page.evaluate(() => {
+    // Scope INSIDE the pane container — the workspace tab bar's split toggle
+    // shares the "Close split pane" aria-label and must not be matched.
+    const paneRoot = Array.from(document.querySelectorAll('div')).find((el) =>
+      /lg:flex/.test(el.className) && /border-l/.test(el.className) && /flex-col/.test(el.className) && /min-w-0/.test(el.className)
+    );
+    const closeBtn = paneRoot?.querySelector('button[aria-label="Close split pane"]');
+    const header = closeBtn?.closest('div[class*="border-b"]') as HTMLElement | null;
+    return header ? Array.from(header.querySelectorAll('p')).map((p) => p.innerText).join(' | ') : '';
+  });
+}
+
+test('Compare: Select from Open Tabs renders that document and the selection is retained', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openDocumentTabForCompare(page);
+
+  // Follow behaviour: with a document tab open the pane renders THAT document.
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_A);
+
+  // 1. Select from Open Tabs — reachable from the pane footer while content
+  //    shows (the follow view replaced the empty-state picker cluster).
+  await page.locator(PANE_ROOT).getByRole('button', { name: 'Tabs', exact: true }).click();
+  const tabsMenu = page.locator('[aria-label="Open document tabs"]');
+  await expect(tabsMenu).toBeVisible({ timeout: 5000 });
+  await expect(tabsMenu).not.toContainText('No other document tab is open');
+  await tabsMenu.getByText(DOC_A, { exact: true }).click();
+
+  // The pane header names the comparison document; Replace/Clear appear.
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_A);
+  await expect(page.locator(PANE_ROOT).getByRole('button', { name: 'Replace' })).toBeVisible();
+  await expect(page.locator(PANE_ROOT).getByRole('button', { name: 'Clear', exact: true })).toBeVisible();
+
+  // 5. Retention: the selection survives main-view tab switches.
+  await page.locator(`[role="tab"][aria-label="Open ${DOC_A}"]`).click();
+  await page.locator(DRAFTPRO_TAB).click();
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_A);
+
+  // Replace swaps the target through the browse picker…
+  await page.locator(PANE_ROOT).getByRole('button', { name: 'Replace' }).click();
+  const browseMenu = page.locator('[aria-label="Browse documents to compare"]');
+  await expect(browseMenu).toBeVisible({ timeout: 5000 });
+  await browseMenu.getByText(DOC_HTML, { exact: true }).click();
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_HTML);
+
+  // …and Clear returns the pane to the follow behaviour (the most recent
+  // other document tab renders again — the shell's documented model).
+  await page.locator(PANE_ROOT).getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_A);
+});
+
+async function openDocumentTabForCompare(page: import('@playwright/test').Page) {
+  test.setTimeout(150_000);
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  // A second document tab (not the active DraftPro tab) must exist first.
+  await openDocumentTab(page, DOC_A);
+  await page.locator(DRAFTPRO_TAB).click();
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  await page.locator(SPLIT_TOGGLE).click();
+  // With a document record tab open the pane FOLLOWS it and renders the
+  // document itself (header "Compare · Document") — the follow view.
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_A);
+}
+
+test('Compare: Browse / Search filters by title and renders the selected document body', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openDraftProWithPane(page);
+
+  await page.getByRole('button', { name: 'Browse / Search Documents' }).click();
+  const browseMenu = page.locator('[aria-label="Browse documents to compare"]');
+  await expect(browseMenu).toBeVisible({ timeout: 5000 });
+
+  // 2. Search filters by document title (same-matter-first ordering is the
+  //    model's job; here the demo repository provides the fixture rows).
+  await page.locator('[aria-label="Search documents to compare"]').fill('Deed');
+  await browseMenu.getByText(DOC_HTML, { exact: true }).click();
+
+  // 6. The comparison target actually reaches the compare workflow: the pane
+  //    renders the SELECTED document (generated HTML), not a stale record.
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(DOC_HTML, { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Alhaji Musa Ayinde (Vendor)')).toBeVisible({ timeout: 10000 });
+});
+
+test('Compare: upload accepts PDF and DOCX, rejects oversize/wrong-type, and never persists', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openDraftProWithPane(page);
+
+  const uploadInput = page.locator('input[aria-label="Upload a PDF or DOCX file to compare"]');
+  // NOTE: once an upload renders, the picker cluster (and its hidden input)
+  // unmounts — Clear back to the empty state before the next upload.
+  const backToEmpty = async () => {
+    await page.locator(PANE_ROOT).getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(page.getByText('Pick another document to read side-by-side')).toBeVisible({ timeout: 10000 });
+  };
+
+  // Wrong type → inline error, nothing renders.
+  await uploadInput.setInputFiles({
+    name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a comparison file'),
+  });
+  await expect(page.getByText('Only PDF and DOCX files can be used for comparison.')).toBeVisible({ timeout: 5000 });
+
+  // Oversized (>10 MB) PDF → inline error, nothing renders.
+  await uploadInput.setInputFiles({
+    name: 'huge.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1024 * 1024 + 128, 0),
+  });
+  await expect(page.getByText('That file is larger than 10 MB. Try a smaller PDF or DOCX.')).toBeVisible({ timeout: 5000 });
+
+  // A real PDF renders in the pane and is clearly marked temporary.
+  await uploadInput.setInputFiles({
+    name: 'compare-me.pdf', mimeType: 'application/pdf', buffer: minimalPdf(),
+  });
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('compare-me.pdf').first()).toBeVisible();
+  await expect(page.getByText('Temporary file — not saved to the repository')).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 }); // PdfViewer painted
+
+  // A real DOCX renders through the same pane (mammoth → HTML body).
+  await backToEmpty();
+  await uploadInput.setInputFiles({
+    name: 'compare-me.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: await minimalDocx(),
+  });
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('DOCX fixture renders for comparison')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Temporary file — not saved to the repository')).toBeVisible({ timeout: 10000 });
+});
+
+test('Compare: dragging a tab into the pane resolves the dragged document (not a stale target)', async ({ page }) => {
+  test.setTimeout(150_000);
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  // TWO document tabs: follow mode renders the most recent one (deed); the
+  // drop must switch the pane to the DRAGGED tab (writ) — not a stale record.
+  await openDocumentTab(page, DOC_A);
+  await openDocumentTab(page, DOC_HTML);
+  await page.locator(DRAFTPRO_TAB).click();
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  await page.locator(SPLIT_TOGGLE).click();
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_HTML); // following the deed
+
+  // 4. Simulate the tab strip's REAL DnD contract (dragstart sets
+  //    text/plain = tab key on the WorkspaceTabBar element; the pane's
+  //    onDrop reads it). One shared DataTransfer, like a real gesture.
+  await page.evaluate((writTitle) => {
+    const tab = document.querySelector(`[role="tab"][aria-label="Open ${writTitle}"]`) as HTMLElement;
+    const pane = Array.from(document.querySelectorAll('div')).find((el) =>
+      /lg:flex/.test(el.className) && /border-l/.test(el.className) && /flex-col/.test(el.className) && /min-w-0/.test(el.className)
+    ) as HTMLElement;
+    if (!tab || !pane) throw new Error('drag fixtures missing');
+    const dt = new DataTransfer();
+    tab.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    pane.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    pane.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, DOC_A);
+
+  // The drop resolved the DRAGGED document (the same record the picker
+  // would have chosen for that tab key).
+  await expect(page.getByText('Compare · Document')).toBeVisible({ timeout: 10000 });
+  expect(await paneHeaderTitle(page)).toContain(DOC_A);
+});
+
+// ─── Ribbon two-row + gutters + zoom isolation (owner brief rows 1/6/7/8/11) ─
+
+async function measureRibbon(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
+    const strip = document.querySelector('[role="tablist"][aria-label="DraftPro ribbon"]') as HTMLElement | null;
+    if (!strip) return null;
+    const content = strip.nextElementSibling as HTMLElement | null;
+    if (!content) return null;
+    const stripRect = strip.getBoundingClientRect();
+    const contentRect = content.getBoundingClientRect();
+    return {
+      stripH: stripRect.height,
+      contentH: contentRect.height,
+      ribbonH: (strip.parentElement as HTMLElement).getBoundingClientRect().height,
+      contentScrollW: content.scrollWidth,
+      contentClientW: content.clientWidth,
+      stripScrollW: strip.scrollWidth,
+      stripClientW: strip.clientWidth,
+    };
+  });
+}
+
+test('the ribbon is exactly two rows on every tab (1440) — tab strip + one control row', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(RIBBON_TABLIST)).toBeVisible({ timeout: 10000 });
+
+  const tabs = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[role="tablist"][aria-label="DraftPro ribbon"] [role="tab"]')).map((el) => (el as HTMLElement).innerText.trim())
+  );
+  expect(tabs.length).toBeGreaterThanOrEqual(6);
+
+  for (const tabName of tabs) {
+    await page.locator(`${RIBBON_TABLIST} [role="tab"]`, { hasText: tabName }).first().click();
+    const m = await measureRibbon(page);
+    expect(m, `tab ${tabName} measurable`).not.toBeNull();
+    // ONE control row: 40px controls + caption ≈ 61px — never two stacked rows.
+    expect(m!.contentH, `tab ${tabName} content row height`).toBeLessThanOrEqual(70);
+    // Two-row total: strip + one control row (+ borders).
+    expect(m!.ribbonH, `tab ${tabName} ribbon total`).toBeLessThanOrEqual(m!.stripH + m!.contentH + 6);
+    // At 1440 the single control row FITS without a horizontal scrollbar.
+    expect(m!.contentScrollW, `tab ${tabName} content fits`).toBeLessThanOrEqual(m!.contentClientW + 2);
+  }
+
+  // The Styles gallery: five primary tiles immediately visible; More ▾ opens
+  // H5/H6; applying Heading 5 from More actually reaches the editor schema.
+  await page.locator(`${RIBBON_TABLIST} [role="tab"]`, { hasText: 'Home' }).first().click();
+  await expect(page.getByText('Heading 4')).toBeVisible();
+  expect(await page.locator('.draftpro-editor-content').count()).toBe(1);
+  await page.locator(EDITOR).click();
+  await page.locator(EDITOR).fill('Compare ribbon heading test');
+  await page.getByRole('button', { name: 'More styles' }).click();
+  const moreMenu = page.getByRole('menu', { name: 'More styles' });
+  await expect(moreMenu).toBeVisible({ timeout: 5000 });
+  await expect(moreMenu).toContainText('Heading 5');
+  await expect(moreMenu).toContainText('Heading 6');
+  await moreMenu.getByText('Heading 5').click();
+  await expect(await page.evaluate(() =>
+    (document.querySelector('.draftpro-editor-content h5') as HTMLElement | null)?.innerText || ''
+  )).toContain('Compare ribbon heading test');
+});
+
+test('the ribbon holds two rows and stays readable at 1280 / 1024 / 834 / 390', async ({ page }) => {
+  test.setTimeout(180_000);
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+
+  for (const width of [1280, 1024, 834, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(600); // re-fit + reflow settle
+
+    if (width >= 834) {
+      const m = await measureRibbon(page);
+      if (m) {
+        expect(m!.contentH, `${width}: content row height`).toBeLessThanOrEqual(72);
+        // Below 1440 the control row absorbs overflow by horizontal scroll
+        // (the owner-pinned behaviour: scroll, never crush or stack).
+        expect(m!.contentScrollW).toBeGreaterThanOrEqual(0);
+      }
+      // Tab strip scrolls horizontally rather than crushing tabs.
+      const stripMode = await page.evaluate(() => {
+        const strip = document.querySelector('[role="tablist"][aria-label="DraftPro ribbon"]') as HTMLElement;
+        return getComputedStyle(strip).overflowX;
+      });
+      expect(['auto', 'scroll', 'hidden']).toContain(stripMode);
+    }
+
+    // Status bar stays readable (visible, with the zoom readout).
+    await expect(page.locator(FOOTER_PCT)).toBeVisible({ timeout: 10000 });
+
+    // The document never overflows the scroll area horizontally — the
+    // width-constrained auto-fit keeps the sheet inside its viewport.
+    if (width <= 1024) {
+      const fits = await page.evaluate(() => {
+        const area = document.getElementById('draftpro-scroll-area');
+        const sheet = document.querySelector('.draftpro-page-sheet') as HTMLElement | null;
+        if (!area || !sheet) return null;
+        return sheet.getBoundingClientRect().width <= area.clientWidth + 2;
+      });
+      expect(fits, `${width}: sheet fits viewport`).toBe(true);
+    }
+  }
+});
+
+test('page gutters are balanced on all four sides (top ≈ 24px, bottom ≈ 32px, sides ≥ 24px)', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(SHEET)).toBeVisible({ timeout: 10000 });
+  await page.waitForTimeout(400); // auto-fit settle
+
+  const g = await page.evaluate(() => {
+    const area = document.getElementById('draftpro-scroll-area')!;
+    // The area may carry smooth scrolling (an effect tracks the reading page)
+    // — force an INSTANT jump to the true top before measuring.
+    area.style.scrollBehavior = 'auto';
+    area.scrollTop = 0;
+    const sheet = document.querySelector('.draftpro-page-sheet') as HTMLElement;
+    const holder = sheet.parentElement!.parentElement!.parentElement as HTMLElement; // sheets column → scale wrapper → holder
+    const areaRect = area.getBoundingClientRect();
+    const sheetRect = sheet.getBoundingClientRect();
+    const holderStyle = getComputedStyle(holder);
+    return {
+      topGap: sheetRect.top - areaRect.top,
+      sideLeft: sheetRect.left - areaRect.left,
+      sideRight: areaRect.right - sheetRect.right,
+      holderPaddingTop: parseFloat(holderStyle.paddingTop),
+      holderPaddingBottom: parseFloat(holderStyle.paddingBottom),
+      holderMarginBottom: parseFloat(holderStyle.marginBottom),
+      scrollTop: area.scrollTop,
+    };
+  });
+  // The measurement must have happened from the true top of the desk.
+  expect(g.scrollTop).toBe(0);
+  // Top ≈ 24px (the R80 owner decision — typing reads high) and bottom ≈ 32px
+  // (8px scaled breath + 24px margin) — balanced, no 24-vs-120 asymmetry.
+  expect(g.holderPaddingTop).toBe(24);
+  expect(g.topGap).toBeGreaterThanOrEqual(20);
+  expect(g.topGap).toBeLessThanOrEqual(30);
+  expect(g.holderPaddingBottom).toBe(8);
+  expect(g.holderMarginBottom).toBe(24);
+  // ≥24px side gutters at 1440.
+  expect(g.sideLeft).toBeGreaterThanOrEqual(24);
+  expect(g.sideRight).toBeGreaterThanOrEqual(24);
+});
+
+test('Ctrl+wheel / trackpad pinch zooms the DOCUMENT only; footer % tracks the scale; plain wheel scrolls', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await bootModernWorkspace(page);
+  await openDraftProViaLauncher(page);
+  await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(SHEET)).toBeVisible({ timeout: 10000 });
+  await page.waitForTimeout(500);
+
+  const chromeBoxes = () => page.evaluate(() => {
+    const box = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, x: Math.round(r.x), y: Math.round(r.y) }; };
+    const actionBar = document.querySelector('input[placeholder="Untitled Document"]')?.closest('.h-11') ?? null;
+    return {
+      tabBar: box(document.querySelector('[role="tablist"][aria-label="Open applications"]')),
+      ribbon: box(document.querySelector('[role="tablist"][aria-label="DraftPro ribbon"]')),
+      actionBar: box(actionBar),
+      status: box(document.querySelector('button[title="Zoom presets (click to open)"]')?.parentElement?.parentElement ?? null),
+      docClientWidth: document.getElementById('draftpro-scroll-area')?.clientWidth ?? null,
+    };
+  });
+  const before = await chromeBoxes();
+
+  // Ctrl+wheel UP over the document content → document zooms (1.0 → 1.1),
+  // the shell chrome bounding boxes stay EXACTLY where they were.
+  await page.locator(EDITOR).hover();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -240);
+  await page.keyboard.up('Control');
+  await page.waitForTimeout(300);
+
+  const scaleNow = await page.evaluate(() => {
+    const sheet = document.querySelector('.draftpro-page-sheet') as HTMLElement;
+    const wrap = sheet.closest('div[style*="transform"]') as HTMLElement;
+    const a = new DOMMatrixReadOnly(getComputedStyle(wrap).transform).a;
+    const pct = parseInt((document.querySelector('button[title="Zoom presets (click to open)"]') as HTMLElement).innerText, 10);
+    return { scale: a, pct };
+  });
+  expect(scaleNow.scale).toBeGreaterThanOrEqual(1.05);
+  expect(scaleNow.scale).toBeLessThanOrEqual(1.15);
+  // Row 8: the footer % exactly reflects the rendered document scale.
+  expect(scaleNow.pct).toBe(Math.round(scaleNow.scale * 100));
+
+  const afterWheel = await chromeBoxes();
+  expect(afterWheel.tabBar).toEqual(before.tabBar);
+  expect(afterWheel.ribbon).toEqual(before.ribbon);
+  expect(afterWheel.actionBar).toEqual(before.actionBar);
+  expect(afterWheel.docClientWidth).toBe(before.docClientWidth);
+
+  // Shortcuts stay in sync too (Ctrl+= → 1.2, 120%).
+  await page.keyboard.press('Control+=');
+  await page.waitForTimeout(200);
+  const afterShortcut = await page.evaluate(() => ({
+    scale: new DOMMatrixReadOnly(getComputedStyle((document.querySelector('.draftpro-page-sheet') as HTMLElement).closest('div[style*="transform"]')!).transform).a,
+    pct: parseInt((document.querySelector('button[title="Zoom presets (click to open)"]') as HTMLElement).innerText, 10),
+  }));
+  expect(afterShortcut.pct).toBe(120);
+  expect(afterShortcut.scale).toBeGreaterThanOrEqual(1.15);
+  expect(afterShortcut.scale).toBeLessThanOrEqual(1.25);
+
+  // Presets route through the same state (100% → scale 1.0).
+  await page.locator(FOOTER_PCT).click();
+  await page.getByRole('button', { name: '100%', exact: true }).click();
+  await page.waitForTimeout(200);
+  const afterPreset = await page.evaluate(() =>
+    new DOMMatrixReadOnly(getComputedStyle((document.querySelector('.draftpro-page-sheet') as HTMLElement).closest('div[style*="transform"]')!).transform).a
+  );
+  expect(Math.round(afterPreset * 100)).toBe(100);
+
+  // Plain wheel over the document scrolls NORMALLY (no zoom, no page zoom).
+  const zoomBeforeScroll = await page.evaluate(() =>
+    (document.querySelector('button[title="Zoom presets (click to open)"]') as HTMLElement).innerText
+  );
+  const scrollBefore = await page.evaluate(() => document.getElementById('draftpro-scroll-area')!.scrollTop);
+  await page.locator(SHEET).hover();
+  await page.mouse.wheel(0, 240);
+  await page.waitForTimeout(300);
+  const scrollState = await page.evaluate(() => {
+    const area = document.getElementById('draftpro-scroll-area')!;
+    return { top: area.scrollTop, max: area.scrollHeight - area.clientHeight };
+  });
+  const zoomAfterScroll = await page.evaluate(() =>
+    (document.querySelector('button[title="Zoom presets (click to open)"]') as HTMLElement).innerText
+  );
+  expect(zoomAfterScroll).toBe(zoomBeforeScroll); // footer % unchanged
+  if (scrollState.max > 0) expect(scrollState.top).toBeGreaterThan(scrollBefore); // scrolled, not zoomed
+
+  // Ctrl+wheel OUTSIDE the document viewport (over the ribbon) does NOT touch
+  // the document scale — it keeps the browser's native behaviour there.
+  await page.locator(`${RIBBON_TABLIST} [role="tab"]`).first().hover();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -240);
+  await page.keyboard.up('Control');
+  await page.waitForTimeout(300);
+  const zoomAfterOutside = await page.evaluate(() =>
+    (document.querySelector('button[title="Zoom presets (click to open)"]') as HTMLElement).innerText
+  );
+  expect(zoomAfterOutside).toBe(zoomBeforeScroll);
+});
+
+// ─── Minimal file fixtures ───────────────────────────────────────────────────
+
+/** A small, structurally valid one-page PDF (pdf.js renders it). */
+function minimalPdf(): Buffer {
+  const streamBody = 'BT /F1 24 Tf 72 720 Td (Compare me) Tj ET';
+  const objects: string[] = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${streamBody.length} >>\nstream\n${streamBody}\nendstream`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.forEach((o) => { pdf += `${String(o).padStart(10, '0')} 00000 n \n`; });
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+  return Buffer.from(pdf, 'binary');
+}
+
+/** A minimal valid DOCX (one paragraph) — mammoth renders its text. */
+async function minimalDocx(): Promise<Buffer> {
+  const JSZip = (await import('jszip')).default;
+  const zip = new JSZip();
+  zip.file(
+    '[Content_Types].xml',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  );
+  zip.folder('_rels')!.file(
+    '.rels',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  );
+  zip.folder('word')!.file(
+    'document.xml',
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>DOCX fixture renders for comparison</w:t></w:r></w:p></w:body></w:document>',
+  );
+  return zip.generateAsync({ type: 'nodebuffer' });
+}

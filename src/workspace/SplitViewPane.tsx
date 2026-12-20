@@ -236,6 +236,58 @@ export const RecordSummaryPane: React.FC<SplitViewPaneProps> = ({
   const hasContent = !!compareDocument;
   const eligibleTabs = openTabs.filter((t) => !t.isActive);
 
+  // The THREE working compare actions (Select from Open Tabs / Browse /
+  // Upload) as ONE reusable cluster. RENDER FIX (2026-12-20 owner brief,
+  // work item G): the cluster used to exist ONLY in the empty state — and
+  // the pane follows the most recent other record tab whenever one is open,
+  // so "Select from Open Tabs" was unreachable EXACTLY when it could list
+  // something. The same cluster now also renders under the record summary
+  // (same buttons, same menus, same refs — never a second system). Only one
+  // instance is mounted at a time, so the shared refs stay unambiguous.
+  const pickerCluster = (
+    <>
+      <div className="flex w-full max-w-[220px] flex-col gap-1.5">
+        <Button
+          ref={tabsButtonRef}
+          size="sm"
+          variant="secondary"
+          onClick={() => { setUploadError(null); setTabsMenuOpen(true); }}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          Select from Open Tabs
+        </Button>
+        <Button
+          ref={browseButtonRef}
+          size="sm"
+          variant="secondary"
+          onClick={() => { setUploadError(null); setBrowseMenuOpen(true); }}
+        >
+          <Search className="h-3.5 w-3.5" />
+          Browse / Search Documents
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <FileUp className="h-3.5 w-3.5" />
+          Upload Comparison File
+        </Button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          className="hidden"
+          onChange={handleFileInput}
+          aria-label="Upload a PDF or DOCX file to compare"
+        />
+      </div>
+      {uploadError && (
+        <p role="alert" className="text-2xs text-rose-600 dark:text-rose-400 max-w-[220px]">{uploadError}</p>
+      )}
+    </>
+  );
+
   return (
     <div
       ref={containerRef}
@@ -302,60 +354,33 @@ export const RecordSummaryPane: React.FC<SplitViewPaneProps> = ({
         {hasContent ? (
           <CompareDocumentBody content={compareDocument!} />
         ) : summary ? (
-          <div className="p-4">
-            <dl className="space-y-3">
-              {summary.rows.map(([label, value]) => (
-                <div key={label} className="flex items-start justify-between gap-3">
-                  <dt className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 shrink-0 pt-0.5">{label}</dt>
-                  <dd className="text-xs text-slate-700 dark:text-zinc-200 text-right leading-snug break-words">{value || '—'}</dd>
-                </div>
-              ))}
-            </dl>
+          <div className="flex h-full flex-col overflow-y-auto custom-scrollbar">
+            <div className="p-4">
+              <dl className="space-y-3">
+                {summary.rows.map(([label, value]) => (
+                  <div key={label} className="flex items-start justify-between gap-3">
+                    <dt className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 shrink-0 pt-0.5">{label}</dt>
+                    <dd className="text-xs text-slate-700 dark:text-zinc-200 text-right leading-snug break-words">{value || '—'}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            {/* Same three compare actions as the empty state — reachable even
+                while the pane follows a record tab (work item G render fix). */}
+            <div className="mt-auto border-t border-slate-200/70 dark:border-zinc-800/80 px-4 py-4 flex flex-col items-center gap-3 text-center">
+              <p className="text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">
+                Compare a document alongside
+              </p>
+              {pickerCluster}
+              <p className="text-2xs text-slate-400 dark:text-zinc-500">Drag a tab here or pick a document.</p>
+            </div>
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-4 py-6 text-center">
             <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed max-w-[240px]">
               Pick another document to read side-by-side with the main view.
             </p>
-            <div className="flex w-full max-w-[220px] flex-col gap-1.5">
-              <Button
-                ref={tabsButtonRef}
-                size="sm"
-                variant="secondary"
-                onClick={() => { setUploadError(null); setTabsMenuOpen(true); }}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                Select from Open Tabs
-              </Button>
-              <Button
-                ref={browseButtonRef}
-                size="sm"
-                variant="secondary"
-                onClick={() => { setUploadError(null); setBrowseMenuOpen(true); }}
-              >
-                <Search className="h-3.5 w-3.5" />
-                Browse / Search Documents
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <FileUp className="h-3.5 w-3.5" />
-                Upload Comparison File
-              </Button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                className="hidden"
-                onChange={handleFileInput}
-                aria-label="Upload a PDF or DOCX file to compare"
-              />
-            </div>
-            {uploadError && (
-              <p role="alert" className="text-2xs text-rose-600 dark:text-rose-400 max-w-[220px]">{uploadError}</p>
-            )}
+            {pickerCluster}
             <p className="text-2xs text-slate-400 dark:text-zinc-500">Drag a tab here or pick a document.</p>
           </div>
         )}
@@ -375,7 +400,30 @@ export const RecordSummaryPane: React.FC<SplitViewPaneProps> = ({
               {compareDocument!.upload ? 'Temporary file — not saved to the repository' : 'Drag the edge to resize'}
             </p>
             <div className="flex shrink-0 items-center gap-1">
-              <Button size="sm" variant="bare" onClick={() => setBrowseMenuOpen(true)}>
+              {/* Work item G (2026-12-20): the tab picker must be reachable
+                  while a comparison is pinned — the pane auto-follows the most
+                  recent document tab and renders IT, so without this control
+                  "Select from Open Tabs" was unreachable exactly when it could
+                  list something. Same Menu, same intent → not a second system.
+                  The cluster's copy of tabsButtonRef is unmounted in this
+                  state, so the shared anchor is unambiguous. */}
+              {eligibleTabs.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="bare"
+                  ref={tabsButtonRef}
+                  onClick={() => { setUploadError(null); setTabsMenuOpen(true); }}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  Tabs
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="bare"
+                ref={browseButtonRef}
+                onClick={() => setBrowseMenuOpen(true)}
+              >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Replace
               </Button>
