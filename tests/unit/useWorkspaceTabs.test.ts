@@ -12,6 +12,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useWorkspaceTabs, MAX_OPEN_TABS, type WorkspaceTabsOptions } from '../../src/workspace/useWorkspaceTabs';
 import { WorkspaceTab } from '../../src/workspace/tabMapping';
+import { clearWorkspaceTabDirty, isWorkspaceTabDirty, setWorkspaceTabDirty } from '../../src/workspace/workspaceTabHost';
 
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 
@@ -35,6 +36,7 @@ const TAB = (key: string, over: Partial<WorkspaceTab> = {}): WorkspaceTab => ({
 const renderTabs = (initialOpts: {
     userId?: string | null;
     currentTab: WorkspaceTab | null;
+    requestCloseConfirmation?: WorkspaceTabsOptions['requestCloseConfirmation'];
 }) => {
     const navigateToTab = vi.fn();
     const host = document.createElement('div');
@@ -208,6 +210,118 @@ describe('useWorkspaceTabs — pinning, reordering, reopening', () => {
         act(() => tabs.current.closeOthers('dashboard:root')); // closes matters:root
         act(() => tabs.current.reopen(0)); // reopens matters:root
         expect(tabs.current.activeKey).toBe('matters:root');
+    });
+});
+
+describe('useWorkspaceTabs — dirty-close guard (DraftPro unsaved work)', () => {
+    /** The host's dirty store is MODULE scope — never leak a flag between tests. */
+    afterEach(() => {
+        clearWorkspaceTabDirty('draftpro:root');
+        clearWorkspaceTabDirty('matters:m1');
+    });
+
+    const DRAFTPRO_TAB = () => TAB('draftpro:root', { appId: 'draftpro', view: 'editor' as any, title: 'DraftPro' });
+
+    /** Fire the close gesture and drain the async confirmation round-trip
+     *  (microtasks + a macrotask) inside ONE act scope. */
+    const drainClose = (trigger: () => void) => act(async () => {
+        trigger();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    it('a dirty tab routes closeTab through requestCloseConfirmation and stays when it resolves false', async () => {
+        const confirm = vi.fn(async () => false);
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root'), requestCloseConfirmation: confirm });
+        tabs.setTab(DRAFTPRO_TAB());
+        setWorkspaceTabDirty('draftpro:root', true);
+
+        await drainClose(() => tabs.current.closeTab('draftpro:root'));
+
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(confirm).toHaveBeenCalledWith({ key: 'draftpro:root', title: 'DraftPro' });
+        // The vetoed close leaves the strip untouched.
+        expect(tabs.current.tabs.some((t) => t.key === 'draftpro:root')).toBe(true);
+        expect(tabs.current.closedTabs.some((c) => c.tab.key === 'draftpro:root')).toBe(false);
+        // The draft is still unpublished work — the flag must survive.
+        expect(isWorkspaceTabDirty('draftpro:root')).toBe(true);
+        expect(tabs.navigateToTab).not.toHaveBeenCalled();
+    });
+
+    it('confirmation resolving true removes the tab, clears the dirty flag and activates the neighbour', async () => {
+        const confirm = vi.fn(async () => true);
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root'), requestCloseConfirmation: confirm });
+        tabs.setTab(DRAFTPRO_TAB());
+        setWorkspaceTabDirty('draftpro:root', true);
+
+        await drainClose(() => tabs.current.closeTab('draftpro:root'));
+
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(tabs.current.tabs.map((t) => t.key)).toEqual(['dashboard:root']);
+        expect(tabs.current.activeKey).toBe('dashboard:root');
+        expect(tabs.current.closedTabs.map((c) => c.tab.key)).toEqual(['draftpro:root']);
+        // The discard was confirmed — the stale dirty flag must not survive
+        // the tab (a reopen must not resurrect a phantom prompt).
+        expect(isWorkspaceTabDirty('draftpro:root')).toBe(false);
+        expect(tabs.navigateToTab).toHaveBeenCalledWith(expect.objectContaining({ key: 'dashboard:root' }));
+    });
+
+    it('the clean fast path closes synchronously with no confirmation round-trip', async () => {
+        const confirm = vi.fn(async () => true);
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root'), requestCloseConfirmation: confirm });
+        tabs.setTab(DRAFTPRO_TAB());
+        // Nothing published a dirty flag for this tab.
+        expect(isWorkspaceTabDirty('draftpro:root')).toBe(false);
+
+        await drainClose(() => tabs.current.closeTab('draftpro:root'));
+
+        expect(confirm).not.toHaveBeenCalled();
+        expect(tabs.current.tabs.map((t) => t.key)).toEqual(['dashboard:root']);
+        expect(tabs.current.closedTabs.map((c) => c.tab.key)).toEqual(['draftpro:root']);
+    });
+
+    it('without a confirmation callback wired, a dirty tab still closes (documented fallback)', async () => {
+        // The hook contract: `requestCloseConfirmation` is optional — hosts
+        // that do not wire it get the old silent close rather than a stuck tab.
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root') });
+        tabs.setTab(DRAFTPRO_TAB());
+        setWorkspaceTabDirty('draftpro:root', true);
+
+        await drainClose(() => tabs.current.closeTab('draftpro:root'));
+
+        expect(tabs.current.tabs.map((t) => t.key)).toEqual(['dashboard:root']);
+    });
+
+    it('closeOthers prompts once for the first dirty tab and aborts the WHOLE batch on false', async () => {
+        const confirm = vi.fn(async () => false);
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root'), requestCloseConfirmation: confirm });
+        tabs.setTab(TAB('matters:m1', { view: 'matterDetail', recordId: 'm1', title: 'Chukwu v. Ade' }));
+        tabs.setTab(DRAFTPRO_TAB());
+        setWorkspaceTabDirty('matters:m1', true);
+        setWorkspaceTabDirty('draftpro:root', true);
+
+        await drainClose(() => tabs.current.closeOthers('dashboard:root'));
+
+        // One prompt for the first dirty tab in the doomed set, not one per tab.
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(confirm).toHaveBeenCalledWith({ key: 'matters:m1', title: 'Chukwu v. Ade' });
+        // Nothing was closed — the batch is atomic.
+        expect(tabs.current.tabs.map((t) => t.key)).toEqual(['dashboard:root', 'matters:m1', 'draftpro:root']);
+        expect(tabs.current.closedTabs).toHaveLength(0);
+    });
+
+    it('a dirty flag never reaches persistence (the tab descriptor stays clean)', async () => {
+        const tabs = renderTabs({ userId: 'user_dirty', currentTab: TAB('dashboard:root') });
+        tabs.setTab(DRAFTPRO_TAB());
+        setWorkspaceTabDirty('draftpro:root', true);
+
+        // The persistence effect runs after the state settles.
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+        const raw = window.localStorage.getItem('practicepro_workspace_tabs_user_dirty');
+        expect(raw).toBeTruthy();
+        expect(raw).not.toContain('dirty');
+        void tabs;
     });
 });
 

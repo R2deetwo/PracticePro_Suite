@@ -1,0 +1,106 @@
+# Convex receipt audit — duplicate-receipt forensics (R1–R5) against the
+# Convex PRODUCTION deployment, using the repo's CONVEX_DEPLOY_KEY secret —
+# the same authentication/invocation pattern as convex-tenancy-reconcile.yml.
+#
+# WHY (F-F4 / P0 brief §9 — backlog recovery audit 2026-12-20): the
+# duplicate-receipt code fix is live (172a1cd1) but remediation items
+# R1/R2/R4/R5 remain PROPOSED and need an authorised, per-item decision
+# against REAL production record IDs
+# (docs/financial/RECEIPT_DUPLICATION_REMEDIATION.md). This workflow is the
+# "detection/audit tooling" that fills that gap: it runs
+# scripts/audit-receipts.mjs, which prints the R1–R5 classification counts
+# and the affected record IDs (receipt numbers, portal-message ids,
+# notification ids, conversation ids, period stamps).
+#
+# SAFETY (every mode, by construction):
+#   - READ-ONLY. The default path is `npx convex run --inline-query`
+#     (inline queries cannot mutate — the same deploy-key read invocation
+#     convex-tenancy-reconcile.yml uses for discovery/locate). The optional
+#     staff-token path calls `receipts:auditDuplicateReceiptIssues`, which
+#     is a `query` (convex/receipts.ts:567) — queries cannot mutate either.
+#   - No mutation function is invoked anywhere. Nothing is deleted, voided,
+#     superseded, re-stamped or re-delivered. R1–R5 corrections stay a
+#     separate, per-item authorised process (remediation doc §3–§4).
+#   - permissions: contents: read. No deploy, no writeback, no checkout push.
+#
+# WHY the default path is an inline query and not the app query directly:
+# `receipts:auditDuplicateReceiptIssues` is STAFF-GATED —
+# requireStaffCaller → resolveCaller requires a bearer session token
+# (convex/callerAuth.ts; R16 strict identity, Phase B burned in). A
+# CONVEX_DEPLOY_KEY carries NO user identity, so a bare
+# `npx convex run receipts:auditDuplicateReceiptIssues` fails with
+# "Unauthenticated: a verified session is required." The script therefore
+#   (a) defaults to an inline query replicating that query's logic verbatim
+#       (stampedPeriods filter, RC- extraction, same take caps) plus a
+#       notifications scan for the R3 classification, and
+#   (b) calls the real `receipts:auditDuplicateReceiptIssues` query as a
+#       cross-check ONLY when firm_id AND session_token are both supplied.
+#
+# MODES (all selected via workflow_dispatch inputs):
+#   firm_id blank                  → discovery: lists firms (id + name) and
+#                                    stops. Writes nothing.
+#   firm_id set                    → read-only R1–R5 audit for that firm.
+#   firm_id + session_token set    → additionally runs the app-gated
+#                                    receipts:auditDuplicateReceiptIssues
+#                                    query as a cross-check.
+
+name: Convex receipt audit (duplicate receipts R1–R5)
+
+on:
+  workflow_dispatch:
+    inputs:
+      firm_id:
+        description: 'Firm id (blank = list firms and stop)'
+        required: false
+        default: ''
+      session_token:
+        description: 'Optional staff bearer session token for the receipts:auditDuplicateReceiptIssues cross-check. Leave blank unless cross-checking — never required for the read-only audit.'
+        required: false
+        default: ''
+      message_window:
+        description: 'Scan window for portal messages / notifications (newest first, max 2000)'
+        required: false
+        default: '500'
+      note:
+        description: 'Audit note recorded on the run summary'
+        required: false
+        default: 'owner-authorized production receipt audit (read-only)'
+
+concurrency:
+  group: convex-receipt-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Duplicate-receipt audit (production Convex, read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      FIRM_ID: ${{ inputs.firm_id }}
+      SESSION_TOKEN: ${{ inputs.session_token }}
+      MESSAGE_WINDOW: ${{ inputs.message_window }}
+      NOTE: ${{ inputs.note }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run read-only receipt audit (R1–R5)
+        run: |
+          set -euo pipefail
+          node scripts/audit-receipts.mjs

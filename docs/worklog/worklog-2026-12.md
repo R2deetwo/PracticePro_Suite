@@ -972,3 +972,30 @@ blindly. Patch-level Dependabot branches are already lockfile-resolved.
 
 Execution order: R1 Sentry Phase 3 → R2 financial corrections (after approval) → R3 Skills P4 → R4 DraftPro/
 interaction acceptance → R5 Atrium verification → R6 dependency spike → R7 documentation recovery → R8 Sentry P4/P5.
+
+## 2026-12-20 — Delivery round: Sentry Phase 3, Skills close-3/4/5, acceptance tests, Vite 8 security upgrade
+
+- **Sentry Phase 3 (authorised)**: `convex/sentryTiers.ts` — `SENTRY_TIERS` (Starter/Growth/Pro/Enterprise,
+  `published: false`, capacity dimensions incl. the ₦7,500 add-on unit floor); `convex/sentryPlanBilling.ts` —
+  plan>add-on>trial>founder precedence, amount-vs-plan validation + plan allow-list, purchase guards
+  (no double-billing, no repurchase while active, trial→plan), lifecycle (activate/upgrade/downgrade prospective-
+  only/cancel/expire), `getSentryPlanUsage`; `completePaystackPayment` maps to the SENTRY catalogue; direct-API
+  bypass tests; usage panel `SentryPlanUsagePanel.tsx` on `/sentry/admin` (query-only, never the catalogue).
+- **Skills close-3/4/5**: DEF-001 resolved — `document_qa` promoted `experimental→tested` (founder decision,
+  never `approved`); Phase 4 six operational skills (written_address, motions_and_applications, contract_review,
+  judgment_enforcement, legal_research, portfolio_intelligence = Atrium estate intelligence only) with evals and
+  fixtures; Phase 5 `get_tenancy_notice_period` gated to ARIA via the EXISTING engine-access mapping (DEF-003),
+  Lagos-only honest "not encoded — verify" returns (DEF-004); catalogue budget 2600→3600 for the six new entries.
+- **Acceptance**: dirty-close unit tests (useWorkspaceTabs), e2e specs (DraftPro tab strip, escape stack, ALOA FAB
+  viewport matrix at 1280/834/390).
+- **Security**: Vite 5.4.21→**8.4.4** + `@vitejs/plugin-react@6.3.1`. ALL ten standing Dependabot alerts are
+  dev-server vulnerabilities in vite/launch-editor/esbuild (critical = GHSA-p4f5-76q4-ffq7, fixed only in ≥6.4.6 —
+  no 5.x fix exists). `npm audit`: **0 vulnerabilities**. Spike evidence: build ✓, tsc 0, subset 20/20.
+- **Ops**: `.github/workflows/convex-receipt-audit.yml` + `scripts/audit-receipts.mjs` — read-only R1–R5
+  duplicate-receipt audit for production, fail-closed without the deploy key, never mutates.
+- **Gates**: vitest **367 files / 7,080 passed / 0 failed** · tsc app+convex 0 · eslint 0 · design tokens green ·
+  ui-primitives ratchet held 2121/2121 · eval:skills green (six skills `tested`, coverage covered) ·
+  test:agent-system 109/109 · check:agent-system 75/75 · `npm run build` success.
+- **Deferred to the next round**: overlay D1–D20 round report recovery; Atrium worklog entries
+  (82c6b14a/4a3c490e/8ffaebb4/eceab391); live receipt R1–R5 execution (workflow ready — dispatch + prod key);
+  tenancy duplicate dry-run dispatch; Sentry Phase 4 (landing/copy) and Phase 5.
