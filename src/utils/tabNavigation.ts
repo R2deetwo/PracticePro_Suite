@@ -30,6 +30,12 @@
  *   - Popup-blocked fallback: return false so caller can fall back
  */
 
+import {
+  hasWorkspaceTabHost,
+  openInWorkspaceTab,
+  requestClassicDraftProLaunch,
+} from '../workspace/workspaceTabHost';
+
 /**
  * Returns true if we're on a mobile viewport or running inside the
  * Capacitor native shell. On these platforms, opening new tabs is
@@ -227,133 +233,119 @@ export function makeDraftKey(title: string): string {
  * (ALOA start_drafting, handleDraftInDraftPro, executeStoredAction,
  * task card clicks, sidebar links, etc.) MUST route through this function.
  *
- * ROOT CAUSE OF PRIOR REGRESSIONS:
- *   The old code had 4+ copy-pasted blocks that tried window.open() then
- *   fell back to openEditorRef.current() (same-tab) on failure. When the
- *   popup was blocked, the fallback silently navigated in-place —
- *   destroying the ALOA chat session. This happened specifically when
- *   the AI finished generating (async callback after await), because by
- *   then the user's click gesture had expired and the popup blocker
- *   kicked in.
+ * ROUTING (DraftPro in-tab upgrade, 2026-12):
+ *   1. Mobile / native — returns 'in-place' (no tab strip on phones).
+ *   2. Modern Workspace — the workspace OWNS the tab strip, so the draft is
+ *      handed to the registered tab host and opens as a workspace tab. No
+ *      window.open, ever.
+ *   3. Classic Workspace — a DraftPro launch must NOT silently spawn a
+ *      separate window. A notice is raised (DRAFTPRO_CLASSIC_LAUNCH_EVENT)
+ *      offering "Switch to Modern Workspace" or an explicit
+ *      "Open in Separate Window"; returns 'notice'.
  *
- * SOLUTION:
- *   - On DESKTOP: always try window.open first. If blocked, try
- *     openDraftInTab (dedup). If both fail, return false — the caller
- *     shows a "popup blocked" toast but does NOT navigate in-place.
- *   - On MOBILE: return false immediately — caller falls back to
- *     in-place navigateTo (correct on mobile, no tabs).
- *
- * @returns 'new-tab' | 'existing-tab' | 'in-place' (mobile only) | 'blocked' (desktop popup blocked)
+ * @returns 'new-tab' | 'existing-tab' | 'in-place' (mobile only) | 'blocked' | 'notice'
  */
+export type DraftProOpenResult =
+  | 'new-tab'
+  | 'existing-tab'
+  | 'in-place'
+  | 'blocked'
+  | 'notice';
+
+/** Long prompts are omitted from URLs (callers persist them in the draft session). */
+const MAX_URL_PROMPT_CHARS = 1200;
+
+/**
+ * The context WordProcessor reads from an in-app navigation (see its canonical
+ * carrier chain: URL params → hash context → history-entry context → stored
+ * session). draftKey is included so an in-app tab resolves the SAME session
+ * the URL route would have.
+ */
+export function buildDraftProContext(
+  draftKey: string,
+  title: string,
+  prompt?: string,
+  context?: Record<string, any>,
+): Record<string, any> {
+  return {
+    ...(context ?? {}),
+    draftKey,
+    draftTitle: title,
+    draftPrompt: prompt,
+  };
+}
+
+/** Build the /editor URL the separate-window fallback opens. */
+export function buildDraftProUrl(
+  draftKey: string,
+  title: string,
+  prompt?: string,
+  context?: Record<string, any>,
+): string {
+  const urlSafePrompt = prompt && prompt.length <= MAX_URL_PROMPT_CHARS ? prompt : undefined;
+  let url = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(title)}${urlSafePrompt ? `&prompt=${encodeURIComponent(urlSafePrompt)}` : ''}`;
+  if (context && (context.citations || context.matterId)) {
+    url = buildRouteUrlWithHashContext('editor', context);
+    const hashPart = url.split('#')[1];
+    url = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(title)}${urlSafePrompt ? `&prompt=${encodeURIComponent(urlSafePrompt)}` : ''}#${hashPart}`;
+  }
+  return url;
+}
+
 export function openDraftProNewTab(
-    draftKey: string,
-    title: string,
-    prompt?: string,
-    context?: Record<string, any>,  // FIX 5b: pass citations + matterId via hash
-): 'new-tab' | 'existing-tab' | 'in-place' | 'blocked' {
-    if (typeof window === 'undefined') return 'in-place';
+  draftKey: string,
+  title: string,
+  prompt?: string,
+  context?: Record<string, any>,
+): DraftProOpenResult {
+  if (typeof window === 'undefined') return 'in-place';
 
-    // Mobile: in-place is correct (no tabs on mobile)
-    if (isMobileOrNative()) return 'in-place';
+  // Mobile: in-place is correct (no tabs on mobile)
+  if (isMobileOrNative()) return 'in-place';
 
-    // Build the URL — base params for scalar values
-    // 2026-09-24 (Task 69): packet-aware drafting prompts can run to several
-    // thousand characters. Browsers cap practical URL length (~2k for some
-    // servers/proxies), and an over-long ?prompt= param breaks the open.
-    // Long prompts are intentionally OMITTED from the URL — every caller
-    // that matters (ALOA start_drafting, packet drafts) persists the full
-    // prompt in the localStorage draft session FIRST, and WordProcessor's
-    // carrier chain (urlPrompt || ctx.draftPrompt || stored?.draftPrompt)
-    // falls back to the stored session when the URL param is absent.
-    const MAX_URL_PROMPT_CHARS = 1200;
-    const urlSafePrompt = prompt && prompt.length <= MAX_URL_PROMPT_CHARS ? prompt : undefined;
-    let url = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(title)}${urlSafePrompt ? `&prompt=${encodeURIComponent(urlSafePrompt)}` : ''}`;
+  // MODERN WORKSPACE: the tab strip owns DraftPro. Navigation is tab creation
+  // in this model, so the host navigates and the draft appears as a tab —
+  // no window.open, no duplicate tab manager.
+  if (hasWorkspaceTabHost()) {
+    openInWorkspaceTab({
+      view: 'editor',
+      recordId: null,
+      context: buildDraftProContext(draftKey, title, prompt, context),
+    });
+    return 'new-tab';
+  }
 
-    // FIX 5b: If context contains citations or matterId, encode them in the hash
-    // so the new tab can read them via readHashContext()
-    if (context && (context.citations || context.matterId)) {
-        url = buildRouteUrlWithHashContext('editor', context);
-        // buildRouteUrlWithHashContext returns /editor#__ctx=... — we need to
-        // merge the query params back in (urlSafePrompt — see Task 69 note above)
-        const hashPart = url.split('#')[1];
-        url = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(title)}${urlSafePrompt ? `&prompt=${encodeURIComponent(urlSafePrompt)}` : ''}#${hashPart}`;
+  // CLASSIC WORKSPACE: never spawn a window silently — raise the notice that
+  // offers a mode switch or an explicit separate window.
+  requestClassicDraftProLaunch({ draftKey, title, prompt, context });
+  return 'notice';
+}
+
+/**
+ * The EXPLICIT separate-window fallback — only reachable after the user
+ * chooses "Open in Separate Window" in the Classic launch notice. Named
+ * window so the same draft dedupes instead of spawning duplicates.
+ */
+export function openDraftProSeparateWindow(
+  draftKey: string,
+  title: string,
+  prompt?: string,
+  context?: Record<string, any>,
+): DraftProOpenResult {
+  if (typeof window === 'undefined') return 'blocked';
+  const url = buildDraftProUrl(draftKey, title, prompt, context);
+  const tabName = `draftpro-${draftKey.replace(/[^a-z0-9]/gi, '-').slice(0, 80)}`;
+  try {
+    const win = window.open(url, tabName);
+    if (win) {
+      try { (win as any).opener = null; } catch { /* cross-origin fine */ }
+      win.focus?.();
+      return 'new-tab';
     }
-
-    // Strategy 1: Direct window.open — with a NAMED window.
-    //
-    // 2026-09-23 ALOA audit fix: the features string used to include
-    // 'noopener,noreferrer' — per spec, window.open() then ALWAYS returns
-    // null, so the success check below never passed: the tab DID open, the
-    // code believed it failed, strategy 2 opened a SECOND tab, and (before
-    // the 'blocked' fix) the main tab was navigated in-place as well — three
-    // editors at once. The standard pattern is used instead: open normally,
-    // then sever the opener reference manually (same security property,
-    // but we keep the Window reference for the success check + focus).
-    //
-    // 2026-09-23 phantom-document follow-up: the window is now NAMED
-    // (`draftpro-<key>`) instead of '_blank'. Two reasons:
-    //   1. The receiving tab detects "dedicated DraftPro tab" via
-    //      window.name.startsWith('draftpro-') — an unnamed '_blank' tab
-    //      has window.name === '' and (opener severed) window.opener ===
-    //      null, so DraftProEditor's isInNewTab check used to misfire and
-    //      show a dead Back button with no Close button.
-    //   2. Naming also dedupes: re-opening the same draft focuses the
-    //      existing tab instead of spawning a duplicate.
-    const tabName = `draftpro-${draftKey.replace(/[^a-z0-9]/gi, '-').slice(0, 80)}`;
-    try {
-        const win = window.open(url, tabName);
-        if (win) {
-            try { (win as any).opener = null; } catch { /* cross-origin fine */ }
-            win.focus?.();
-            return 'new-tab';
-        }
-    } catch {
-        // window.open threw — continue to fallback
-    }
-
-    // Strategy 2: openDraftInTab (has dedup + registry logic)
-    // Dynamically import to avoid circular deps
-    try {
-        // We can't import openDraftInTab here (circular dep with draftTabs.ts),
-        // so we replicate the registry write inline.
-        const tabName = `draftpro-${draftKey.replace(/[^a-z0-9]/gi, '-')}`;
-        const regKey = 'practicepro:draft-tabs:registry';
-        const raw = localStorage.getItem(regKey);
-        const reg = raw ? JSON.parse(raw) : {};
-        reg[draftKey] = {
-            key: draftKey,
-            tabName,
-            url,
-            title,
-            lastHeartbeat: Date.now(),
-        };
-        localStorage.setItem(regKey, JSON.stringify(reg));
-
-        // Try window.open again with the named window (dedup).
-        // Same noopener-via-opener-severing pattern as strategy 1.
-        const win2 = window.open(url, tabName);
-        if (win2) {
-            try { (win2 as any).opener = null; } catch { /* cross-origin fine */ }
-            win2.focus?.();
-            return 'existing-tab';
-        }
-    } catch {
-        // localStorage or window.open failed
-    }
-
-    // Desktop: BOTH strategies failed (popup blocked).
-    //
-    // 2026-09-23 ALOA audit fix: we NO LONGER navigate in-place here. The
-    // in-place fallback hijacked the ALOA chat tab mid-conversation whenever
-    // the browser blocked the popup (which is the common case — this code
-    // runs after several awaits, so the user's click gesture has usually
-    // expired). AloaChat's start_drafting handler has a dedicated 'blocked'
-    // branch that keeps the chat intact and tells the user to allow
-    // pop-ups. Returning 'blocked' (as this function's own architecture
-    // doc above prescribes) routes the UX there instead of destroying the
-    // conversation.
-    console.warn('[openDraftProNewTab] Both window.open strategies failed — popup likely blocked. Returning "blocked"; caller must surface an in-chat affordance.');
-    return 'blocked';
+  } catch {
+    /* window.open threw — report blocked */
+  }
+  return 'blocked';
 }
 
 /**

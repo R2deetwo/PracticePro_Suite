@@ -898,3 +898,55 @@ report with exact commands/outputs/hashes: docs/audits/2026-12-20-sentry-phase1-
 
 **STOP recorded (S-DEC-1): Phase 1 evidence awaits founder review before Phase 2 (functional
 completion) starts.**
+
+## 2026-12-20 — Sentry Phase 2 (functional completion) + DraftPro in-tab & actionable Compare pane
+
+### Sentry Phase 2 — functional completion (audit §14-PH2, STOP gate)
+
+Two workstreams landed in one tree; both are gated green and both stop at evidence reports.
+
+**Sentry Phase 2.** Standalone host/resident/authorised-person directory (`convex/sentryDirectory.ts`:
+`listSentryHosts` / `upsertSentryHost` / `setSentryHostStatus` + pure filters; `SentryHostDirectoryPanel` on
+`/sentry/admin`) decoupled from the Atrium tenant portal and reusing the tenancy roster. Admin-authored
+authorisation + walk-in: `issueVisitorPass` (H-1 estate binding, active-host/suspended-unit guards, phone
+validation, mint throttle) and `recordWalkInVisitor` (station/portal session only, `WALK_IN_DISABLED` when the
+estate policy is off) both feed the ONE shared mint (`mintVisitorPass`) and the unchanged verify → check-in →
+check-out path; `setSentryWalkInPolicy` flips the estate policy; `SentryVerifier` auto-verifies via `prefillCode`.
+Gates as objects (S-DEC-3 station-count semantics): a `gatehouse_accounts` row IS the access point;
+`SENTRY_LIMITS` + `sentryCapacityForPlan` in `convex/tierLimits.ts`; `assertCreationAllowed(..., additional)`
+branches to `assertSentryCreationAllowed` for standalone firms with codes ESTATES / GATES (active stations;
+revocation frees a slot) / STAFF_ACCOUNTS / UNITS (new roster rows). Creation-only, Atrium branches untouched.
+Two defects fixed in review: `additional=0` re-import no longer consumes a unit slot; phone search strips digits
+on both sides. Evidence: docs/audits/2026-12-20-sentry-phase2-evidence.md — **STOP, Phase 3 awaits approval.**
+
+**DraftPro in-tab (Modern Workspace) + actionable Compare pane.** DraftPro is now a workspace app
+(`appRegistry`: `id: 'draftpro'`, `view: 'editor'`; `appForView('editor')`), so `openDraftProNewTab` — the single
+launch path — hands the draft to the registered tab host (`workspaceTabHost.ts`) and it opens as a tab in the
+existing strip: no `window.open`, no second tab manager, no duplicate tabs (the `draftpro:root` key upserts).
+The editor renders INSIDE the Modern shell (the full-screen early-return now applies to Classic only).
+`WordProcessor` reads `ctx.draftKey` so an in-app tab resolves the same session the URL route would.
+Classic never spawns a window silently: `DraftProLaunchNotice` offers **Switch to Modern Workspace** (opens the
+draft as a tab; the mode swap does not remount the content node) or an explicit **Open in Separate Window**
+(`openDraftProSeparateWindow`). The direct `window.open` sites were routed/guarded: DocumentList (DOCX edit +
+DraftPro pill) and AloaChat action cards; the in-editor "open in new tab" affordance hides when the draft is
+already a workspace tab. Unsaved-work protection: `setWorkspaceTabDirty('draftpro:root', !isSaved)` in
+DraftProEditor; `useWorkspaceTabs` gained `requestCloseConfirmation` and guards `closeTab` / `closeOthers` /
+`closeToRight`, and `activateTab` guards switching away — all through the ONE existing `useConfirm` dialog
+(no second warning system). Compare pane: the passive empty state is now three working actions — **Select from
+Open Tabs** (document tabs only, excludes the main document, deduped), **Browse / Search Documents** (the SAME
+firm-scoped `getFirmData` repository, same-matter first, newest filed first; no new query, no new permission
+surface), **Upload Comparison File** (PDF/DOCX only, 10 MB cap, type/size validation, local object URL labelled
+"Temporary file — not saved to the repository", nothing written to the document repository). Documents now
+render in the pane (PdfViewer / DocxPreview / image / generated HTML via the exported `FileViewer` +
+`useResolvedFileUrl`), Replace/Clear are in the footer, and the pane is a drop target for the existing tab DnD
+(payload = tab key) so the "Drag a tab here or pick a document." hint is true. Non-document records keep the
+original summary rendering; `SplitViewPane` stays presentational (the shell owns the compare target).
+
+Gates: `npx tsc --noEmit` 0 · `npx tsc --noEmit -p convex` 0 · eslint 0 on every changed file · `npx vitest run`
+**364 files passed / 7,006 passed / 1 skipped / 0 failed** · `test:agent-system` 109/109 · `check:agent-system`
+75/75 · design tokens green (roundedXl 74/74, textPx 72/72, gray zero-tolerance) · ui-primitives ratchet HELD at
+2121/2121 (two new raw buttons avoided; one Signup text button migrated to `Button`) · all five writer allowlists
+green · `npm run build` success (28.99 s). New pins: `tests/unit/draftProInTab.test.ts` (7) and the evolved
+`modernWorkspaceRender` empty-state contract; `appRegistry` pin updated for the editor→DraftPro mapping.
+
+**STOP (Sentry Phase 2) — Phase 3 awaits founder approval.**

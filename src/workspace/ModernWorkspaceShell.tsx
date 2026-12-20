@@ -36,7 +36,9 @@ import {
 } from './appRegistry';
 import { AppLauncher } from './AppLauncher';
 import { APP_ICONS } from './appIcons';
-import { RecordSummaryPane, type RecordSummary } from './SplitViewPane';
+import { RecordSummaryPane, type RecordSummary, type CompareDocumentContent, type CompareDocumentOption, type CompareTabOption } from './SplitViewPane';
+import { registerWorkspaceTabOpener, isWorkspaceTabDirty } from './workspaceTabHost';
+import { useConfirm } from '../components/ui';
 import { LAUNCHER_OPEN_EVENT } from './workspaceMode';
 import { Z_CLASS } from '../overlays/constants';
 import { loadSplitRatio, saveSplitRatio } from './workspacePreferences';
@@ -64,12 +66,17 @@ interface ModernWorkspaceShellProps {
   resolveRecordTitle?: (appId: WorkspaceAppId, recordId: string) => string | undefined;
   /** Read-only record summary for the Round 4 compare pane (existing subscriptions only). */
   describeRecord?: (appId: WorkspaceAppId, recordId: string) => RecordSummary | null;
+  /** The firm's documents (already subscribed via getFirmData) for the Compare pane pickers. */
+  documents?: any[];
+  /** Resolve a matter title for the Compare pane's matter prioritisation. */
+  matterTitleOf?: (matterId: string) => string | undefined;
   /** The existing Header, rendered above the tab bar. */
   header?: React.ReactNode;
 }
 
 export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   children, apps, currentView, selectedId, navigateTo, currentUser, contactsLabel, resolveRecordTitle, describeRecord, header,
+  documents, matterTitleOf,
 }) => {
   const { openModal } = useUI();
   const [launcherOpen, setLauncherOpen] = useState(false);
@@ -100,9 +107,30 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     return buildTabDescriptor(activeApp, currentView, recordId ? selectedId : null, title);
   }, [activeApp, currentView, selectedId, resolveRecordTitle, labelOverrides]);
 
+  // Navigation IS tab creation in this model: the shell's navigateTo is the only
+  // tab-opening mechanism. DraftPro launch paths hand their draft over through
+  // the workspace tab host — no window.open, no second tab manager.
   const navigateToTab = useCallback((tab: WorkspaceTab) => {
     navigateTo(tab.view, tab.recordId ?? null);
   }, [navigateTo]);
+
+  useEffect(() => registerWorkspaceTabOpener((target) => {
+    navigateTo(target.view, target.recordId ?? null, target.context);
+  }), [navigateTo]);
+
+  // ── Unsaved-work protection ─────────────────────────────────────────
+  // DraftPro publishes a dirty flag through the tab host; closing or leaving
+  // such a tab gets the SAME confirm dialog the rest of the app uses, so there
+  // is one unsaved-changes flow, not a tab-specific one.
+  const { confirm } = useConfirm();
+  const requestCloseConfirmation = useCallback(async (tab: { key: string; title: string }) =>
+    confirm({
+      title: 'Discard unsaved changes?',
+      message: `“${tab.title}” has unsaved changes. Closing this tab will discard them.`,
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      danger: true,
+    }), [confirm]);
 
   // Round 5: the command palette can open the launcher.
   useEffect(() => {
@@ -113,26 +141,145 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
 
   const {
     tabs, activeKey, closedTabs, closeTab, closeOthers, closeToRight, togglePin, moveTab, reopen,
-  } = useWorkspaceTabs({ userId: currentUser?.id, currentTab, navigateToTab });
-  // ── Split compare pane (Round 4) ───────────────────────────────────
-  // The pane previews the most recent RECORD tab that is NOT the active
-  // one — navigate a record and the pane follows to the other one, so
-  // 'Swap' is a true A/B exchange with no extra state to keep in sync.
+  } = useWorkspaceTabs({ userId: currentUser?.id, currentTab, navigateToTab, requestCloseConfirmation });
+
+  // Switching away from a dirty tab is guarded the same way closing it is.
+  const activateTab = useCallback(async (tab: WorkspaceTab) => {
+    const active = tabs.find((t) => t.key === activeKey);
+    if (active && active.key !== tab.key && isWorkspaceTabDirty(active.key)) {
+      const ok = await confirm({
+        title: 'Unsaved changes',
+        message: `“${active.title}” has unsaved changes. Leave this tab without saving?`,
+        confirmLabel: 'Leave without saving',
+        cancelLabel: 'Stay on this tab',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    navigateToTab(tab);
+  }, [tabs, activeKey, confirm, navigateToTab]);
+
+  // ── Split compare pane ──────────────────────────────────────────────
+  // The pane follows the most recent OTHER record tab (Round 4 behaviour) until
+  // the user pins a comparison explicitly; the pin then wins and Clear returns
+  // to the follow behaviour. The pane never replaces the main document.
+  type CompareTarget =
+    | { kind: 'tab'; key: string }
+    | { kind: 'document'; documentId: string }
+    | { kind: 'upload'; file: File; url: string; name: string };
+  const [explicitCompare, setExplicitCompare] = useState<CompareTarget | null>(null);
+
   const paneTarget = useMemo<WorkspaceTab | null>(() => {
     if (!splitOpen) return null;
+    if (explicitCompare?.kind === 'tab') {
+      return tabs.find((t) => t.key === explicitCompare.key) ?? null;
+    }
     const activeKey = currentTab?.key ?? null;
     for (let i = tabs.length - 1; i >= 0; i--) {
       const candidate = tabs[i];
       if (candidate.recordId && candidate.key !== activeKey) return candidate;
     }
     return null;
-  }, [splitOpen, tabs, currentTab?.key]);
+  }, [splitOpen, tabs, currentTab?.key, explicitCompare]);
 
   const paneSummary = useMemo<RecordSummary | null>(() => {
     if (!paneTarget?.recordId) return null;
     return describeRecord?.(paneTarget.appId, paneTarget.recordId)
       ?? { title: paneTarget.title, appLabel: paneTarget.title, rows: [] };
   }, [paneTarget, describeRecord]);
+
+  const compareDocument = useMemo<CompareDocumentContent | null>(() => {
+    if (!splitOpen) return null;
+    if (explicitCompare?.kind === 'upload') {
+      return {
+        title: explicitCompare.name,
+        upload: { file: explicitCompare.file, url: explicitCompare.url, name: explicitCompare.name },
+      };
+    }
+    const resolveDoc = (id: string | null) => documents?.find((d: any) => d.id === id || d._id === id);
+    if (explicitCompare?.kind === 'document') {
+      const doc = resolveDoc(explicitCompare.documentId);
+      return doc ? { title: doc.title || 'Untitled', document: doc, html: doc.content || null } : null;
+    }
+    if (paneTarget?.appId === 'documents' && paneTarget.recordId) {
+      const doc = resolveDoc(paneTarget.recordId);
+      return doc ? { title: doc.title || 'Untitled', document: doc, html: doc.content || null } : null;
+    }
+    return null;
+  }, [splitOpen, explicitCompare, paneTarget, documents]);
+
+  // Eligible tabs: open DOCUMENT tabs only, minus the document in the main
+  // view (comparing a document with itself is pointless).
+  const activeDocumentId = currentView === 'documentDetail' ? (selectedId ?? null) : null;
+  const activeDocument = activeDocumentId
+    ? documents?.find((d: any) => d.id === activeDocumentId || d._id === activeDocumentId)
+    : undefined;
+  const activeMatterId: string | null = activeDocument?.matterId ?? null;
+
+  const openCompareTabs = useMemo<CompareTabOption[]>(() => {
+    const seen = new Set<string>();
+    const out: CompareTabOption[] = [];
+    for (const tab of tabs) {
+      const isDocumentTab = tab.appId === 'documents' || tab.view === 'documentDetail';
+      if (!isDocumentTab || !tab.recordId) continue;
+      if (tab.recordId === activeDocumentId) continue;
+      if (seen.has(tab.recordId)) continue;
+      seen.add(tab.recordId);
+      out.push({ key: tab.key, title: tab.title, isActive: tab.key === currentTab?.key });
+    }
+    return out;
+  }, [tabs, activeDocumentId, currentTab?.key]);
+
+  // Browse/Search: the SAME repository the app already subscribes to (firm-
+  // scoped by getFirmData + matter visibility) — no new query, no new permission
+  // surface. Same-matter documents sort first.
+  const compareDocuments = useMemo<CompareDocumentOption[]>(() => {
+    return (documents ?? [])
+      .filter((d: any) => (d.id ?? d._id) !== activeDocumentId)
+      .map((d: any) => ({
+        id: d.id ?? d._id,
+        title: d.title || 'Untitled document',
+        matterId: d.matterId ?? null,
+        matterTitle: d.matterId ? (matterTitleOf?.(String(d.matterId)) ?? null) : null,
+        fileType: d.file?.type ?? null,
+        dateFiled: d.dateFiled ?? null,
+      }))
+      .sort((a, b) => {
+        const aSame = !!(a.matterId && activeMatterId && a.matterId === activeMatterId);
+        const bSame = !!(b.matterId && activeMatterId && b.matterId === activeMatterId);
+        if (aSame !== bSame) return aSame ? -1 : 1;
+        return (b.dateFiled || '').localeCompare(a.dateFiled || '');
+      });
+  }, [documents, activeDocumentId, activeMatterId, matterTitleOf]);
+
+  const revokeCompareUpload = useCallback((target: CompareTarget | null) => {
+    if (target?.kind === 'upload') URL.revokeObjectURL(target.url);
+  }, []);
+
+  const clearCompare = useCallback(() => {
+    revokeCompareUpload(explicitCompare);
+    setExplicitCompare(null);
+  }, [explicitCompare, revokeCompareUpload]);
+
+  const selectCompareTab = useCallback((key: string) => {
+    revokeCompareUpload(explicitCompare);
+    setExplicitCompare({ kind: 'tab', key });
+  }, [explicitCompare, revokeCompareUpload]);
+
+  const selectCompareDocument = useCallback((documentId: string) => {
+    revokeCompareUpload(explicitCompare);
+    setExplicitCompare({ kind: 'document', documentId });
+  }, [explicitCompare, revokeCompareUpload]);
+
+  const uploadCompareFile = useCallback((file: File) => {
+    revokeCompareUpload(explicitCompare);
+    setExplicitCompare({ kind: 'upload', file, url: URL.createObjectURL(file), name: file.name });
+  }, [explicitCompare, revokeCompareUpload]);
+
+  // Release the temporary object URL when the pane changes or unmounts.
+  useEffect(() => () => {
+    if (explicitCompare?.kind === 'upload') URL.revokeObjectURL(explicitCompare.url);
+  }, [explicitCompare]);
 
   useEffect(() => {
     if (!splitOpen) return;
@@ -272,7 +419,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           activeKey={activeKey}
           closedTabs={closedTabs}
           labelOverrides={labelOverrides}
-          onActivate={navigateToTab}
+          onActivate={activateTab}
           onClose={closeTab}
           onTogglePin={togglePin}
           onMove={moveTab}
@@ -286,12 +433,20 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           </main>
           {splitOpen && (
             <RecordSummaryPane
-              summary={paneSummary}
+              summary={compareDocument ? null : paneSummary}
               ratio={splitRatio}
               onRatioChange={(r) => { setSplitRatioState(r); saveSplitRatio(currentUser?.id, r); }}
               onClose={() => setSplitOpen(false)}
-              onSwap={() => paneTarget && navigateToTab(paneTarget)}
+              onSwap={() => paneTarget && activateTab(paneTarget)}
               userId={currentUser?.id}
+              compareDocument={compareDocument}
+              openTabs={openCompareTabs}
+              documents={compareDocuments}
+              onSelectTab={selectCompareTab}
+              onSelectDocument={selectCompareDocument}
+              onUploadFile={uploadCompareFile}
+              onClearCompare={clearCompare}
+              onDropTabKey={(key) => { if (tabs.some((t) => t.key === key)) selectCompareTab(key); }}
             />
           )}
         </div>

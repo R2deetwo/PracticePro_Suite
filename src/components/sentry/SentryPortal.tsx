@@ -23,6 +23,12 @@
  * Authenticated surfaces (Chunk 4): BOTH roles get the focused
  * Verify Visitor Pass screen + the estate gate log; the CSO additionally
  * gets the credentials/rotation/dispatch console (SentryCsoConsole).
+ *
+ * Phase 2 (walk-in gate flow): both roles also get SentryWalkInPanel — when
+ * the estate admin has allowed walk-ins, the signed-in operator records a
+ * visitor who arrived without a pass; the fresh code is handed to the
+ * verifier (prefillCode) which verifies it through the unchanged state
+ * machine before the operator admits. Disabled estates see the honest line.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAction, useMutation, useQuery } from 'convex/react';
@@ -49,6 +55,7 @@ import { isAppShell, openMainSiteExternal, websiteUrlForShell } from '../../util
 import { SentryVerifier } from './SentryVerifier';
 import { SentryGateLog } from './SentryGateLog';
 import { SentryCsoConsole } from './SentryCsoConsole';
+import { SentryWalkInPanel } from './SentryWalkInPanel';
 
 // ─── Session storage (scope-aware: installed-PWA vs browser tabs) ─────────
 const SESSION_KEY = scopedAuthKey('practicepro_sentry_portal_session');
@@ -110,6 +117,8 @@ export const SentryPortal: React.FC = () => {
     const [csoContact, setCsoContact] = useState('');
     const [csoCode, setCsoCode] = useState('');
     const [csoCodeSent, setCsoCodeSent] = useState(false);
+    // Phase 2: the walk-in recorder hands its fresh code to the verifier.
+    const [walkInCode, setWalkInCode] = useState<string | null>(null);
 
     const login = useAction(api.sentryPortal.sentryPortalLogin);
     const quickLogin = useMutation(api.sentryPortal.sentryQuickLogin);
@@ -248,7 +257,13 @@ export const SentryPortal: React.FC = () => {
             <div className="min-h-[100dvh] bg-slate-950 text-slate-100 flex flex-col">
                 <SentryPortalHeader session={session} onSignOut={signOut} />
                 <main className="flex-1 w-full max-w-3xl mx-auto px-4 py-6 flex flex-col gap-6">
-                    <SentryVerifier portalToken={session.token} propertyId={session.propertyId} />
+                    <SentryVerifier portalToken={session.token} propertyId={session.propertyId} prefillCode={walkInCode} />
+                    <SentryWalkInPanel
+                        propertyId={session.propertyId}
+                        portalToken={session.token}
+                        onRecorded={setWalkInCode}
+                        dark
+                    />
                     {session.kind === 'cso' && (
                         <SentryCsoConsole
                             portalToken={session.token}

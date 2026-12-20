@@ -122,6 +122,7 @@ import type * as seedLegalRepo from "../seedLegalRepo.js";
 import type * as seedSentry from "../seedSentry.js";
 import type * as seedVmsPersonas from "../seedVmsPersonas.js";
 import type * as sentry from "../sentry.js";
+import type * as sentryDirectory from "../sentryDirectory.js";
 import type * as sentryExternalSync from "../sentryExternalSync.js";
 import type * as sentryOnboarding from "../sentryOnboarding.js";
 import type * as sentryPortal from "../sentryPortal.js";
@@ -277,6 +278,7 @@ declare const fullApi: ApiFromModules<{
   seedSentry: typeof seedSentry;
   seedVmsPersonas: typeof seedVmsPersonas;
   sentry: typeof sentry;
+  sentryDirectory: typeof sentryDirectory;
   sentryExternalSync: typeof sentryExternalSync;
   sentryOnboarding: typeof sentryOnboarding;
   sentryPortal: typeof sentryPortal;

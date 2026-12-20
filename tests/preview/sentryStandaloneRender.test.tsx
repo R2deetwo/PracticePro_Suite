@@ -20,6 +20,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 vi.mock('../../src/contexts/AuthContext', async () => {
     const React = (await import('react')).default;
@@ -85,7 +90,9 @@ vi.mock('../../src/contexts/DataContext', async () => {
 // Entitled state (vmsEnabled true, productMode not 'legal') renders children.
 vi.mock('convex/react', () => ({
     useQuery: (_ref: unknown, args: any) => {
-        if (args && 'firmId' in args && 'userEmail' in args) {
+        // 'skip' (a string) is the repo's "not subscribed yet" sentinel —
+        // only OBJECT args carry the firm-scoped shape the gate/org queries use.
+        if (args && typeof args === 'object' && 'firmId' in args && 'userEmail' in args) {
             return { name: 'Blue Harbour Estates Ltd', vmsEnabled: true, productMode: 'sentry' };
         }
         return null;
@@ -134,6 +141,28 @@ describe('SentryAdminSurface (standalone admin extraction, Phase 1)', () => {
         expect(html).toContain('data-stub="gatehouse-accounts-panel"');
         expect(html).toContain('data-stub="staff-passes-panel"');
         expect(html).toContain('data-stub="sentry-reports-panel"');
+    });
+
+    it('Phase 2: the host directory and the authorisation panel render as real sections (no Atrium portal context)', () => {
+        // The two Phase 2 panels are NOT stubbed — they render for real in
+        // their initial (no facility picked) state against the mocked convex.
+        expect(html).toContain('sentry-admin-section-directory');
+        expect(html).toContain('sentry-admin-section-authorisation');
+        expect(html).toContain('sentry-host-directory');
+        expect(html).toContain('sentry-visitor-authorisation');
+        expect(html).toContain('Hosts — residents &amp; authorised persons');
+        expect(html).toContain('Visitor authorisation &amp; walk-ins');
+        // the Atrium tenant-portal context these used to depend on is NOT here
+        expect(html).not.toContain('TenantPortal');
+    });
+
+    it('the chrome carries no raw form element — sign-out is the ui/ Button primitive (ADR-0004)', () => {
+        const src = readFileSync(resolve(repoRoot, 'src/components/sentry/SentryAdminSurface.tsx'), 'utf8');
+        expect(src).toContain("import { Button } from '../ui'");
+        expect(src).not.toMatch(/<button(?=[\s>/])/);
+        // the Phase 1 raw sign-out element is gone: this file no longer
+        // contributes to the ui-primitives debt baseline.
+        expect(src).not.toContain('<button');
     });
 
     it('links the operations portal and carries no Atrium workspace chrome', () => {

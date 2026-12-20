@@ -45,6 +45,8 @@ import { requireFirmUser } from "./authHelpers";
 import { randomHex, paddedDigitCode } from "./secureRandom";
 import { sha256Hex } from "./sha256";
 import { assertVmsEntitlement } from "./visitorManagement";
+// Phase 2 (gates-as-objects): the gate-capacity choke point — code GATES.
+import { assertCreationAllowed } from "./capacity";
 import {
   wooshBaseUrl,
   wooshConfigured,
@@ -136,6 +138,11 @@ export const provisionGatehouseStationViaWoosh = mutation({
     if (!wooshConfigured()) {
       throw new Error("WOOSH_NOT_CONFIGURED: set WOOSH_API_KEY on the Convex deployment to provision email identities.");
     }
+
+    // GATES AS OBJECTS (Phase 2, S-DEC-3): the SAME gate-capacity choke point
+    // the PIN-only provisioning path runs through (code GATES) — a Woosh
+    // station is just as much a gate / access point as a PIN-only one.
+    await assertCreationAllowed(ctx, args.firmId, "gatehouse_accounts", { propertyId: args.propertyId });
 
     const estateName: string = args.estateLabel || property.name || property.address || "estate";
     const salt = randomHex(16);

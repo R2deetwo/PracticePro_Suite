@@ -110,8 +110,10 @@ export const WordProcessor: React.FC = () => {
         // Merge: URL params > hash > memory (memory is fallback for same-tab)
         const ctx = { ...memCtx, ...hashCtx };
 
-        // Determine the draft key
-        const key = urlDraftKey || draftSessionKey({
+        // Determine the draft key. ctx.draftKey carries the exact key when
+        // DraftPro opens INSIDE the Modern Workspace tab strip (in-app
+        // navigation has no ?draftKey= URL param to read).
+        const key = urlDraftKey || ctx.draftKey || draftSessionKey({
             matterId: ctx.matterId,
             title: ctx.draftTitle || urlTitle,
             documentId: ctx.documentId,

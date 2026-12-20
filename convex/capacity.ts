@@ -16,6 +16,11 @@
  *   - ATRIUM units     (properties)   included 10/25/100; hard cap 25/70/400;
  *                                     between them: allowed, TRACKED, unbilled
  *   - ATRIUM tenants   (contacts)     15 / 40 / unlimited
+ *   - SENTRY (Phase 2, firms.product === 'sentry' ONLY — tierLimits.SENTRY_LIMITS):
+ *     estates (properties) · gates (active gatehouse stations) ·
+ *     staffAccounts (non-portal users) · units (roster tenancies).
+ *     Codes ESTATES / GATES / STAFF_ACCOUNTS / UNITS. Atrium/Vega/Komplete
+ *     firms never read the Sentry table — their branches are byte-identical.
  *
  * Trial awareness: every limit resolves through effectiveFirmPlan — a firm
  * trialing Growth gets Growth limits; an expired firm is on Core.
@@ -34,6 +39,8 @@ import {
   ATRIUM_LIMITS,
   effectiveFirmPlan,
   getTierLimitsForFirm,
+  sentryCapacityForPlan,
+  type SentryCapacity,
 } from "./tierLimits";
 
 /** Roles that do NOT consume a staff seat (mirror of FirmSettings' filter). */
@@ -42,7 +49,25 @@ const PORTAL_ROLES = new Set(["Client", "Tenant", "External Counsel", "Pending"]
 /** Structured error prefix — the client's SoftGate wiring matches on this. */
 export const CAPACITY_LIMIT = "CAPACITY_LIMIT";
 
-export type CapacityCode = "SEATS" | "MATTERS" | "UNITS" | "TENANTS";
+export type CapacityCode =
+  | "SEATS" | "MATTERS" | "UNITS" | "TENANTS"
+  // Sentry (Phase 2): the standalone organisation's dimension set.
+  | "ESTATES" | "GATES" | "STAFF_ACCOUNTS";
+
+/** Tables whose CREATION is capacity-gated for standalone Sentry organisations. */
+export const SENTRY_CAPACITY_TABLES = ["properties", "tenancies", "gatehouse_accounts", "users"] as const;
+
+/** A standalone Sentry organisation (firms.product === 'sentry'). */
+export function isSentryProduct(firm: any): boolean {
+  return String(firm?.product ?? "").toLowerCase() === "sentry";
+}
+
+/** The Sentry capacity for a firm record (trial-aware plan), or null when the
+ *  firm is not a standalone Sentry organisation. */
+export function sentryCapacityFor(firm: any): SentryCapacity | null {
+  if (!isSentryProduct(firm)) return null;
+  return sentryCapacityForPlan(effectiveFirmPlan(firm));
+}
 
 /** The 7-day read-only-grace window after trial expiry (doc 05 §4). */
 export const TRIAL_GRACE_DAYS = 7;
@@ -104,6 +129,117 @@ async function countTenantContacts(ctx: any, firmId: string): Promise<number> {
   return (contacts as any[]).filter((c) => String(c?.category || "") === "Tenant").length;
 }
 
+async function countSentryActiveUnits(ctx: any, firmId: string): Promise<number> {
+  const tenancies = await takeByFirm(ctx, "tenancies", firmId);
+  return (tenancies as any[]).filter((t) => String(t?.status || "") === "active").length;
+}
+
+async function countSentryActiveStations(ctx: any, firmId: string): Promise<number> {
+  const stations: any[] = await ctx.db
+    .query("gatehouse_accounts")
+    .withIndex("by_firm_status", (q: any) => q.eq("firmId", firmId).eq("status", "active"))
+    .take(5000);
+  return stations.length;
+}
+
+/** Firm lookup that also accepts the legacy custom `id` field (the two-form
+ *  lookup the Sentry engine uses — firms.id OR the Convex _id). Used ONLY by
+ *  the Sentry branch; the pre-existing branches keep their exact `get` semantics. */
+async function resolveFirmLoose(ctx: any, firmId: string): Promise<any | null> {
+  const direct = await ctx.db.get(firmId as any).catch(() => null);
+  if (direct) return direct;
+  try {
+    return await ctx.db
+      .query("firms")
+      .filter((q: any) => q.eq(q.field("id"), firmId))
+      .first();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * SENTRY (Phase 2): the standalone organisation's creation gate. Same rules
+ * as every other branch — creation only, structured CAPACITY_LIMIT[code] error,
+ * existing records untouched. `additional` is the number of things the
+ * caller is about to create (roster imports create many rows in one call).
+ */
+async function assertSentryCreationAllowed(
+  ctx: any,
+  firm: any,
+  firmId: string,
+  table: string,
+  additional: number,
+): Promise<void> {
+  const plan = effectiveFirmPlan(firm);
+  const limits = sentryCapacityForPlan(plan);
+  const grace = trialGraceSuffix(firm, Date.now());
+  // The gate counts CREATIONS. `additional` is how many rows the caller is
+  // about to create; a roster re-import that matches only existing units
+  // passes 0 — nothing is created, so nothing is gated (the cap is never a
+  // trap for the records an organisation already holds). A non-finite or
+  // negative count is a caller bug and resolves to the safe default: one.
+  const floored = Math.floor(Number(additional));
+  const adding = Number.isFinite(floored) && floored >= 0 ? floored : 1;
+  if (adding === 0) return;
+
+  if (table === "properties") {
+    const cap = limits.estates;
+    if (cap === null) return;
+    const estates = (await takeByFirm(ctx, "properties", firmId)).length;
+    if (estates + adding > cap) {
+      throw capacityError(
+        "ESTATES",
+        `This Sentry organisation holds ${estates} of its ${cap} facilities. ` +
+          `Every existing facility keeps working — only the next one is paused until capacity is added.${grace}`,
+      );
+    }
+    return;
+  }
+
+  if (table === "gatehouse_accounts") {
+    const cap = limits.gates;
+    if (cap === null) return;
+    const gates = await countSentryActiveStations(ctx, firmId);
+    if (gates + adding > cap) {
+      throw capacityError(
+        "GATES",
+        `This Sentry organisation has ${gates} of its ${cap} gate stations (access points) active. ` +
+          `Existing gates keep working — revoke a station to free a slot, or add capacity for another gate.${grace}`,
+      );
+    }
+    return;
+  }
+
+  if (table === "users") {
+    const cap = limits.staffAccounts;
+    if (cap === null) return;
+    const staff = await countStaffUsers(ctx, firmId);
+    if (staff + adding > cap) {
+      throw capacityError(
+        "STAFF_ACCOUNTS",
+        `This Sentry organisation has ${staff} of its ${cap} staff accounts. ` +
+          `Existing accounts keep full access — only the next one is paused until capacity is added.${grace}`,
+      );
+    }
+    return;
+  }
+
+  if (table === "tenancies") {
+    const cap = limits.units;
+    if (cap === null) return;
+    const units = await countSentryActiveUnits(ctx, firmId);
+    if (units + adding > cap) {
+      throw capacityError(
+        "UNITS",
+        `This Sentry organisation manages ${units} of its ${cap} units. ` +
+          `Existing units and their passes keep working — only new units are paused until capacity is added.${grace}`,
+      );
+    }
+    return;
+  }
+}
+
 export interface UnitLadder {
   included: number | null; // null = unlimited
   forcedCap: number | null; // null = unlimited
@@ -131,13 +267,30 @@ export function unitLadderFor(firm: any): UnitLadder {
  * CAPACITY_LIMIT[code] error when the creation would cross a published cap;
  * recomputes firms.overageUnits after a legitimate overage-unit creation.
  * READ-ONLY for every existing record.
+ *
+ * `additional` (default 1) is how many records the caller is about to create
+ * in this operation — a roster import of N rows passes N. Existing callers
+ * are unchanged (they create one record per call).
+ *
+ * SENTRY (Phase 2): for firms.product === 'sentry' the four Sentry tables
+ * route to assertSentryCreationAllowed (codes ESTATES / GATES /
+ * STAFF_ACCOUNTS / UNITS). Non-Sentry firms never reach that branch — the
+ * Atrium/Vega/Komplete behaviour below is byte-identical to before.
  */
 export async function assertCreationAllowed(
   ctx: any,
   firmId: string,
   table: string,
-  data: Record<string, any>
+  data: Record<string, any>,
+  additional = 1,
 ): Promise<void> {
+  if ((SENTRY_CAPACITY_TABLES as readonly string[]).includes(table)) {
+    const sentryFirm = await resolveFirmLoose(ctx, firmId);
+    if (isSentryProduct(sentryFirm)) {
+      await assertSentryCreationAllowed(ctx, sentryFirm, firmId, table, additional);
+      return;
+    }
+  }
   const firm: any = await ctx.db.get(firmId as any).catch(() => null);
   if (!firm) return; // unknown firm → other auth layers already handled it
   const now = Date.now();

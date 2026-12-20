@@ -24,6 +24,13 @@
  *   The gatekeeper UI caches the last 100 verified tokens in
  *   localStorage. If the network is down, the gatekeeper can still
  *   verify against the cache (with a warning that it's offline mode).
+ *
+ * PASS AUTHORS (Sentry standalone productisation Phase 2):
+ *   Resident — generateVisitorToken (the tenant-portal path, unchanged).
+ *   Estate admin — issueVisitorPass (pre-authorisation for a directory host).
+ *   Gate operator — recordWalkInVisitor (the walk-in flow, when the estate
+ *   allows it). All three mint through ONE core (mintVisitorPass) into ONE
+ *   table and verify through ONE state machine below.
  */
 
 import { mutation, query, internalMutation, internalAction } from "./_generated/server";
@@ -43,6 +50,7 @@ import {
   recordSecurityEvent,
   resolvePortalSession,
   touchPortalSession,
+  getSentryEstateSettingsRow,
   type ResolvedPortalSession,
 } from "./sentryPortalCore";
 // SENTRY EXTERNAL SYNC (standalone plan Phase 1): the outbound gate-event
@@ -532,63 +540,235 @@ export const generateVisitorToken = mutation({
       }
     }
 
-    // Generate unique 6-digit code + non-guessable passRef (ROUND SENTRY 4).
-    // passRef collision is a 31^-12 event; we still re-roll once on a hit.
-    const tokenCode = await generateUniqueCode(ctx, args.propertyId);
-    let passRef = generatePassRef();
-    for (let i = 0; i < 3; i++) {
-      const clash = await ctx.db
-        .query("visitor_tokens")
-        .withIndex("by_property_passref", (q: any) => q.eq("propertyId", args.propertyId).eq("passRef", passRef))
-        .first();
-      if (!clash) break;
-      passRef = generatePassRef();
-    }
+    // ─── THE SHARED MINT (Sentry Phase 2) ────────────────────────────────
+    // Everything from the unique code to the WhatsApp leg is the ONE pass
+    // pipeline — now a shared core so the administrator pre-authorisation
+    // (issueVisitorPass) and the gate walk-in recorder (recordWalkInVisitor)
+    // mint through the IDENTICAL rules instead of a fork. The resident-only
+    // checks stay above: identity, unit ownership, the suspended-unit guard.
+    return mintVisitorPass(ctx, {
+      firmId: args.firmId,
+      propertyId: args.propertyId,
+      property,
+      residentId: args.residentId,
+      residentName,
+      residentPhone,
+      unitId: args.unitId,
+      unitName,
+      visitorName: args.visitorName,
+      visitorPhone: visitorPhoneE164,
+      visitDate: args.visitDate,
+      expiryWindowHours: args.expiryWindowHours,
+      deliveryMethod: args.deliveryMethod,
+      visitType: args.visitType ?? "personal",
+      reusable: args.reusable,
+      expectedArrival: args.expectedArrival,
+      accessNote: args.accessNote,
+    });
+  },
+});
 
-    // ── EXPIRY ANCHOR (Unified Pass fix, 2026-12-15) ──────────────────
-    // The old math anchored the window at visitDate 00:00 — a 6-hour pass
-    // generated at 14:00 expired at 06:00 that morning: born expired, and
-    // the resident saw "Active" flip to "Expired" the moment the cron
-    // swept. The window now anchors at max(visitDate 00:00, NOW):
-    //   • same-day pass  → NOW + window (a fresh 6h pass is live for 6h)
-    //   • future-dated pass → visitDate 00:00 + window (unchanged: a pass
-    //     for Friday is still not_yet_valid until Friday's grace opens)
-    const visitStart = new Date(args.visitDate + "T00:00:00");
-    if (isNaN(visitStart.getTime())) {
-      throw new Error("Invalid visit date — use YYYY-MM-DD.");
-    }
+// ═══════════════════════════════════════════════════════════════════════════
+// SENTRY STANDALONE PRODUCTISATION PHASE 2 (brief §14-PH2, §7C):
+// ADMIN-AUTHORED VISITOR AUTHORISATION + THE WALK-IN GATE FLOW.
+//
+// Before this block the ONLY author was the signed-in resident. A standalone
+// customer has no tenant portal, so its hosts could never mint — the estate
+// administrator now pre-authorises a visitor for a host from the directory
+// (issueVisitorPass), and a signed-in gate operator can record a walk-in at
+// the gate when the estate allows it (recordWalkInVisitor). Both mint through
+// mintVisitorPass — the SAME integrity checks the resident path enforces
+// (entitlement, H-1 estate binding, suspended-unit guard, phone validation,
+// validity window, duplicate-pass guard) and the SAME verify → check-in →
+// check-out state machine. No second pass table, no second verification.
+// ═══════════════════════════════════════════════════════════════════════════
 
-    // Read grace period + business window from portal settings
-    // (admin-configurable). Previously hardcoded to 30 minutes — now honors
-    // the admin setting from PortalAccessSettings (vmsGracePeriodMinutes).
-    const portalSettings = await ctx.db
-      .query("portal_settings")
-      .withIndex("by_firm", (q) => q.eq("firmId", args.firmId))
+/** The one pass-mint throttle (identity-keyed; budgets differ by author). */
+async function assertMintThrottle(
+  ctx: any,
+  key: string,
+  hourlyCap: number,
+  dailyCap: number,
+): Promise<void> {
+  const mintHourly = await checkRateLimit(ctx, `vms-mint-hour:${key}`, hourlyCap, 60 * 60 * 1000);
+  const mintDaily = await checkRateLimit(ctx, `vms-mint-day:${key}`, dailyCap, 24 * 60 * 60 * 1000);
+  if (!mintHourly || !mintDaily) {
+    throw new Error(
+      !mintHourly
+        ? "You have created several visitor passes in the last hour. Please wait a bit before creating another."
+        : `You have reached today's visitor pass limit (${dailyCap}). Please try again tomorrow.`
+    );
+  }
+}
+
+/** Canonical TASK 94 phone normalisation at INSERT time — "0801…", "+234801…",
+ *  "234801…", the double-prefix shapes — all land in the row as clean E.164
+ *  digits; an unrecognisable number is rejected UP FRONT with a clear
+ *  message instead of failing silently at dispatch time. */
+function normaliseVisitorPhone(raw: string): string {
+  const e164 = normaliseNgPhone(raw);
+  if (!e164) {
+    throw new Error(
+      `VISITOR_PHONE_INVALID: "${raw}" is not a valid Nigerian phone number. Use a local format (0801…, 0701…, 0812…, 0901…, 0913…, 020…) or international (+234… / 234…).`
+    );
+  }
+  return e164;
+}
+
+/**
+ * A host tenancy at THIS estate for THIS firm, resolved by id. Returns the
+ * row only when it belongs to the property's firm, sits on the named estate
+ * and is ACTIVE — a deactivated (moved-out) host can never be named on a new
+ * pass. `reason` names the rejection for the caller's error.
+ */
+async function resolveActiveHostTenancy(
+  ctx: any,
+  tenancyId: string,
+  property: any,
+): Promise<{ host: any | null; reason: string | null }> {
+  const host: any = await ctx.db.get(tenancyId as any).catch(() => null);
+  if (!host) return { host: null, reason: "That host record no longer exists — pick another from the directory." };
+  if (String(host.firmId ?? property.firmId) !== String(property.firmId)) {
+    return { host: null, reason: "That host belongs to another organisation." };
+  }
+  if (String(host.propertyId) !== String(property._id)) {
+    return { host: null, reason: "That host lives at another estate — pick a host at this facility." };
+  }
+  if (String(host.status ?? "active") !== "active") {
+    return { host: null, reason: "That host is deactivated — reactivate them in the directory first." };
+  }
+  return { host, reason: null };
+}
+
+/** The host's linked contact row (the roster writes tenantContactId). */
+async function hostContact(ctx: any, host: any): Promise<any | null> {
+  if (!host?.tenantContactId) return null;
+  try {
+    return await ctx.db.get(host.tenantContactId);
+  } catch {
+    return null;
+  }
+}
+
+/** The suspended-unit guard (enforceActiveUnitStatus) for a NAMED host — the
+ *  same integrity rule the resident path applies to the caller's own unit. */
+async function assertHostUnitNotSuspended(ctx: any, property: any, host: any): Promise<void> {
+  if (property.enforceActiveUnitStatus !== true) return;
+  const contact = await hostContact(ctx, host);
+  if (host?.accessStatus === "suspended" || contact?.accessStatus === "suspended") {
+    throw new Error(
+      "UNIT_ACCESS_SUSPENDED: this host's unit access is currently suspended at this estate (synced from the property manager's system). Contact the property manager — existing passes are unaffected."
+    );
+  }
+}
+
+/** The host's display identity for the pass row (name + WhatsApp-able phone). */
+async function hostIdentity(ctx: any, host: any): Promise<{ name: string; phone: string }> {
+  const contact = await hostContact(ctx, host);
+  return {
+    name: String(host?.tenantName || contact?.name || "Resident"),
+    phone: String(host?.tenantPhone || contact?.phone || ""),
+  };
+}
+
+export interface VisitorPassMintInput {
+  firmId: string;
+  propertyId: string;
+  /** ALREADY firm-bound by the caller (H-1) — the core never re-checks. */
+  property: any;
+  /** The pass's resident/host anchor (a users._id when one exists). */
+  residentId: string;
+  residentName: string;
+  residentPhone: string;
+  unitId?: string;
+  unitName?: string;
+  visitorName: string;
+  /** Already normalised E.164 (normaliseVisitorPhone) — "" when absent. */
+  visitorPhone: string;
+  visitDate: string;                // YYYY-MM-DD
+  expiryWindowHours: number;        // 1, 2, 6, 12, or 24
+  deliveryMethod: "client_share" | "portal_api" | "none";
+  visitType: "personal" | "business";
+  reusable?: boolean;
+  expectedArrival?: string;         // "HH:MM" 24h, display-only
+  accessNote?: string;              // ≤120 chars, display-only gate instructions
+  passCategory?: "visitor" | "walk_in";
+  issuedBy?: string;
+  issuedByName?: string;
+}
+
+/**
+ * THE SHARED MINT — the one pass pipeline. Verbatim behaviour of the
+ * generateVisitorToken tail before Phase 2 extracted it: unique 6-digit code
+ * + non-guessable passRef, visit-date validity, the estate's grace + business
+ * window, the Unified Pass expiry anchor (max(visitDate 00:00, NOW)), the
+ * duplicate-pass guard, the display-only caps, the insert and the WhatsApp
+ * leg. Callers own identity, entitlement, H-1, throttling, phone validation
+ * and host/unit resolution BEFORE calling in.
+ */
+async function mintVisitorPass(ctx: any, args: VisitorPassMintInput): Promise<any> {
+  const property = args.property;
+
+  // Generate unique 6-digit code + non-guessable passRef (ROUND SENTRY 4).
+  // passRef collision is a 31^-12 event; we still re-roll once on a hit.
+  const tokenCode = await generateUniqueCode(ctx, args.propertyId);
+  let passRef = generatePassRef();
+  for (let i = 0; i < 3; i++) {
+    const clash = await ctx.db
+      .query("visitor_tokens")
+      .withIndex("by_property_passref", (q: any) => q.eq("propertyId", args.propertyId).eq("passRef", passRef))
       .first();
-    const gracePeriodMinutes = portalSettings?.vmsGracePeriodMinutes ?? 30;
+    if (!clash) break;
+    passRef = generatePassRef();
+  }
 
-    // Business / Delivery passes cap at the estate's configured tight
-    // window (default 2h) — a courier should not hold a 24h estate code.
-    const visitType = args.visitType ?? "personal";
-    const businessWindowHours = Math.max(1, Math.min(24, portalSettings?.vmsBusinessExpiryHours ?? 2));
-    const windowHours = visitType === "business"
-      ? Math.min(Math.max(args.expiryWindowHours, 1), businessWindowHours)
-      : Math.min(Math.max(args.expiryWindowHours, 1), 24);
+  // ── EXPIRY ANCHOR (Unified Pass fix, 2026-12-15) ──────────────────
+  // The old math anchored the window at visitDate 00:00 — a 6-hour pass
+  // generated at 14:00 expired at 06:00 that morning: born expired, and
+  // the resident saw "Active" flip to "Expired" the moment the cron
+  // swept. The window now anchors at max(visitDate 00:00, NOW):
+  //   • same-day pass  → NOW + window (a fresh 6h pass is live for 6h)
+  //   • future-dated pass → visitDate 00:00 + window (unchanged: a pass
+  //     for Friday is still not_yet_valid until Friday's grace opens)
+  const visitStart = new Date(args.visitDate + "T00:00:00");
+  if (isNaN(visitStart.getTime())) {
+    throw new Error("Invalid visit date — use YYYY-MM-DD.");
+  }
 
-    const anchor = Math.max(visitStart.getTime(), Date.now());
-    const expiresAt = anchor + windowHours * 60 * 60 * 1000;
+  // Read grace period + business window from portal settings
+  // (admin-configurable). Previously hardcoded to 30 minutes — now honors
+  // the admin setting from PortalAccessSettings (vmsGracePeriodMinutes).
+  const portalSettings = await ctx.db
+    .query("portal_settings")
+    .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+    .first();
+  const gracePeriodMinutes = portalSettings?.vmsGracePeriodMinutes ?? 30;
 
-    // ─── DUPLICATE-PASS GUARD (owner report 2026-12-08: the gatehouse kept
-    //     seeing several records for ONE visitor). A second active pass for
-    //     the same visitor + property + visit date is returned as-is instead
-    //     of inserted — double-taps and repeat generations reuse the SAME
-    //     code, so the gate lookup never splits one visit across records.
+  // Business / Delivery passes cap at the estate's configured tight
+  // window (default 2h) — a courier should not hold a 24h estate code.
+  const visitType = args.visitType ?? "personal";
+  const businessWindowHours = Math.max(1, Math.min(24, portalSettings?.vmsBusinessExpiryHours ?? 2));
+  const windowHours = visitType === "business"
+    ? Math.min(Math.max(args.expiryWindowHours, 1), businessWindowHours)
+    : Math.min(Math.max(args.expiryWindowHours, 1), 24);
+
+  const anchor = Math.max(visitStart.getTime(), Date.now());
+  const expiresAt = anchor + windowHours * 60 * 60 * 1000;
+
+  // ─── DUPLICATE-PASS GUARD (owner report 2026-12-08: the gatehouse kept
+  //     seeing several records for ONE visitor). A second active pass for
+  //     the same visitor + property + visit date is returned as-is instead
+  //     of inserted — double-taps and repeat generations reuse the SAME
+  //     code, so the gate lookup never splits one visit across records.
+  //     Phase 2: a PHONE-LESS pass (a walk-in without a number) has no
+  //     identity key — it never joins the guard, in either direction.
+  if (args.visitorPhone) {
     const existingRows = await ctx.db
       .query("visitor_tokens")
       .withIndex("by_property", (q: any) => q.eq("propertyId", args.propertyId))
       .filter((q: any) =>
         q.and(
-          q.eq(q.field("visitorPhone"), visitorPhoneE164),
+          q.eq(q.field("visitorPhone"), args.visitorPhone),
           q.eq(q.field("visitDate"), args.visitDate),
           q.eq(q.field("status"), "active"),
         ),
@@ -607,86 +787,394 @@ export const generateVisitorToken = mutation({
         whatsappScheduled: false,
       };
     }
+  }
 
-    // ROUND SENTRY 1: enforce the display-only caps before insert.
-    const expectedArrival = args.expectedArrival?.trim() || undefined;
-    if (expectedArrival && !/^([01]\d|2[0-3]):[0-5]\d$/.test(expectedArrival)) {
-      throw new Error("Invalid expected arrival time — use HH:MM (24-hour).");
-    }
-    const accessNote = args.accessNote?.trim().slice(0, 120) || undefined;
+  // ROUND SENTRY 1: enforce the display-only caps before insert.
+  const expectedArrival = args.expectedArrival?.trim() || undefined;
+  if (expectedArrival && !/^([01]\d|2[0-3]):[0-5]\d$/.test(expectedArrival)) {
+    throw new Error("Invalid expected arrival time — use HH:MM (24-hour).");
+  }
+  const accessNote = args.accessNote?.trim().slice(0, 120) || undefined;
 
-    const now = Date.now();
-    const tokenId = await ctx.db.insert("visitor_tokens", {
-      firmId: args.firmId,
-      propertyId: args.propertyId,
-      propertyName: property.name,
-      propertyAddress: property.address,
-      unitId: args.unitId,
-      unitName,
-      residentId: args.residentId,
-      residentName,
-      residentPhone,
+  const now = Date.now();
+  const tokenId = await ctx.db.insert("visitor_tokens", {
+    firmId: args.firmId,
+    propertyId: args.propertyId,
+    propertyName: property.name,
+    propertyAddress: property.address,
+    unitId: args.unitId,
+    unitName: args.unitName,
+    residentId: args.residentId,
+    residentName: args.residentName,
+    residentPhone: args.residentPhone || undefined,
+    visitorName: args.visitorName,
+    visitorPhone: args.visitorPhone,
+    expectedArrival,
+    accessNote,
+    visitType,
+    tokenCode,
+    passRef,
+    deliveryMethod: args.deliveryMethod,
+    status: "active",
+    reusable: args.reusable === true,
+    visitDate: args.visitDate,
+    expiresAt,
+    expiryWindowHours: windowHours,
+    gracePeriodMinutes,
+    ...(args.passCategory ? { passCategory: args.passCategory } : {}),
+    ...(args.issuedBy ? { issuedBy: args.issuedBy } : {}),
+    ...(args.issuedByName ? { issuedByName: args.issuedByName } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // If portal_api delivery, schedule the WhatsApp send as an action
+  // (mutations can't call actions directly, so we return a flag and
+  // the frontend triggers the send action, OR we use scheduler)
+  if (args.deliveryMethod === "portal_api") {
+    // Schedule the WhatsApp send — non-blocking, runs after mutation completes
+    await ctx.scheduler.runAfter(0, internal.visitorManagement.sendVisitorWhatsApp, {
+      tokenId,
       visitorName: args.visitorName,
-      visitorPhone: visitorPhoneE164,
-      expectedArrival,
-      accessNote,
-      visitType,
+      visitorPhone: args.visitorPhone,
+      estateName: property.name || "the estate",
       tokenCode,
-      passRef,
-      deliveryMethod: args.deliveryMethod,
-      status: "active",
-      reusable: args.reusable === true,
       visitDate: args.visitDate,
       expiresAt,
-      expiryWindowHours: windowHours,
-      gracePeriodMinutes,
-      createdAt: now,
-      updatedAt: now,
+      address: property.address || "",
+      firmId: args.firmId,
+      unitName: args.unitName,
+      residentName: args.residentName,
+      visitType,
     });
+  }
 
-    // If portal_api delivery, schedule the WhatsApp send as an action
-    // (mutations can't call actions directly, so we return a flag and
-    // the frontend triggers the send action, OR we use scheduler)
-    let whatsappResult: any = null;
-    if (args.deliveryMethod === "portal_api") {
-      // Schedule the WhatsApp send — non-blocking, runs after mutation completes
-      await ctx.scheduler.runAfter(0, internal.visitorManagement.sendVisitorWhatsApp, {
-        tokenId,
-        visitorName: args.visitorName,
-        visitorPhone: visitorPhoneE164,
-        estateName: property.name || "the estate",
-        tokenCode,
-        visitDate: args.visitDate,
-        expiresAt,
-        address: property.address || "",
-        firmId: args.firmId,
-        unitName,
-        residentName,
-        visitType,
-      });
+  return {
+    tokenId,
+    tokenCode,
+    passRef,
+    expiresAt,
+    visitorPhone: args.visitorPhone,
+    message: args.deliveryMethod === "client_share"
+      ? buildVisitorMessage(
+          args.visitorName,
+          property.name || "the estate",
+          tokenCode,
+          args.visitDate,
+          expiresAt,
+          property.address || "",
+          buildMapsLink(property.address || ""),
+          args.residentName,
+          args.unitName,
+          visitType,
+        )
+      : undefined,
+    whatsappScheduled: args.deliveryMethod === "portal_api",
+  };
+}
+
+// ─── Mutation: issueVisitorPass — ADMIN pre-authorisation (Phase 2) ──────
+// An estate administrator pre-authorises a visitor FOR A HOST from the
+// directory. Same integrity checks as the resident path: VMS entitlement,
+// H-1 estate↔firm binding, the host must be an ACTIVE tenancy at this estate,
+// the suspended-unit guard, canonical phone validation, the mint throttle,
+// then the SHARED mint (unique code/passRef, validity window, duplicate-pass
+// guard). The pass is an ordinary VISITOR pass (passCategory 'visitor'): it
+// verifies, checks in and out through the unchanged gate state machine;
+// issuedBy/issuedByName record the authorising administrator.
+//   residentId = the host's portal user when one exists (so the host sees
+//   the pass in their own portal and may revoke it), else the issuing admin
+//   (the same possession anchor staff passes use, so the admin can revoke).
+export const issueVisitorPass = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    hostTenancyId: v.id("tenancies"),    // the host — an ACTIVE directory/tenancy row at this estate
+    visitorName: v.string(),
+    visitorPhone: v.string(),
+    visitDate: v.string(),              // YYYY-MM-DD
+    expiryWindowHours: v.number(),      // 1, 2, 6, 12, or 24
+    deliveryMethod: v.union(v.literal("client_share"), v.literal("portal_api")),
+    visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
+    reusable: v.optional(v.boolean()),
+    expectedArrival: v.optional(v.string()),
+    accessNote: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (user.firmId && user.firmId !== args.firmId) {
+      throw new Error("Not authorized: firm mismatch.");
+    }
+    // ─── VMS ENTITLEMENT GATE (canonical) — the SAME gate as the resident path.
+    await assertVmsEntitlement(ctx, args.firmId);
+
+    // ─── H-1 TENANT ISOLATION — the estate must belong to this firm.
+    const property: any = await ctx.db.get(args.propertyId as any);
+    if (!property) throw new Error("Property not found");
+    if (String(property.firmId) !== String(args.firmId)) {
+      throw new Error("Property not found in this firm — pick one of your estates.");
     }
 
-    return {
-      tokenId,
-      tokenCode,
-      passRef,
-      expiresAt,
+    // ─── MINT THROTTLE — an office authors for many hosts, so the budget is
+    //    the administrator's (30/hour, 100/day) — still bounded, still keyed
+    //    on the authenticated identity (never a client-supplied one).
+    await assertMintThrottle(ctx, `admin:${user._id}`, 30, 100);
+
+    // ─── TASK 94: canonical phone normalisation at INSERT time.
+    const visitorPhoneE164 = normaliseVisitorPhone(args.visitorPhone);
+
+    // ─── THE HOST — an ACTIVE tenancy at THIS estate, or nothing mints.
+    const { host, reason } = await resolveActiveHostTenancy(ctx, args.hostTenancyId, property);
+    if (!host) throw new Error(reason || "Pick a host at this estate.");
+
+    // ─── SUSPENDED-UNIT GUARD (same rule as the resident path).
+    await assertHostUnitNotSuspended(ctx, property, host);
+
+    const visitorName = args.visitorName?.trim().slice(0, 80);
+    if (!visitorName) throw new Error("Visitor name is required.");
+
+    const identity = await hostIdentity(ctx, host);
+    const minted = await mintVisitorPass(ctx, {
+      firmId: args.firmId,
+      propertyId: args.propertyId,
+      property,
+      residentId: String(host.tenantUserId || user._id),
+      residentName: identity.name,
+      residentPhone: identity.phone,
+      unitId: host.unitId ? String(host.unitId) : undefined,
+      unitName: host.unitName ? String(host.unitName) : undefined,
+      visitorName,
       visitorPhone: visitorPhoneE164,
-      message: args.deliveryMethod === "client_share"
-        ? buildVisitorMessage(
-            args.visitorName,
-            property.name || "the estate",
-            tokenCode,
-            args.visitDate,
-            expiresAt,
-            property.address || "",
-            buildMapsLink(property.address || ""),
-            residentName,
-            unitName,
-            visitType,
-          )
-        : undefined,
-      whatsappScheduled: args.deliveryMethod === "portal_api",
+      visitDate: args.visitDate,
+      expiryWindowHours: args.expiryWindowHours,
+      deliveryMethod: args.deliveryMethod,
+      visitType: args.visitType ?? "personal",
+      reusable: args.reusable,
+      expectedArrival: args.expectedArrival,
+      accessNote: args.accessNote,
+      passCategory: "visitor",
+      issuedBy: String(user._id),
+      issuedByName: user.name || user.email || "",
+    });
+
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: String(user._id),
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "create",
+        resource: "sentry_visitor_pass_admin",
+        resourceId: String(minted.tokenId),
+        metadata: {
+          visitorName, propertyId: args.propertyId, hostTenancyId: String(args.hostTenancyId),
+          unitName: host.unitName ?? null, visitDate: args.visitDate, reused: minted.reused === true,
+        },
+        timestamp: Date.now(),
+      });
+    } catch { /* best-effort audit */ }
+
+    return {
+      ...minted,
+      visitorName,
+      hostName: identity.name,
+      unitName: host.unitName ? String(host.unitName) : null,
+      issuedByName: user.name || user.email || "",
+    };
+  },
+});
+
+// ─── Walk-in gate flow (Phase 2) ──────────────────────────────────────────
+
+/** A walk-in pass is short: the visitor is already at the gate. */
+export const WALK_IN_WINDOW_HOURS = 4;
+
+/** Lagos operational date for a walk-in (WAT = UTC+1, no DST). */
+function walkInToday(): string {
+  return new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** Does the estate allow walk-in recording at the gate? (pure over the row) */
+export function walkInAllowed(settingsRow: any): boolean {
+  return settingsRow?.walkInPolicy === "allowed";
+}
+
+/**
+ * STRICT gate-operator proof for the walk-in surfaces: a valid station session
+ * OR a /sentry portal session scoped to THIS estate. Unlike
+ * requireGatehouseAccess there is NO legacy-anonymous fall-through — minting
+ * a pass at the gate is never an unauthenticated write, even on an estate
+ * that never provisioned a station. `touch` refreshes lastSeenAt (mutations
+ * only — queries cannot write).
+ */
+async function requireGatehouseOperator(
+  ctx: any,
+  propertyId: string,
+  stationToken?: string,
+  portalToken?: string,
+  touch = true,
+): Promise<{ kind: "station" | "portal"; label: string; issuedBy: string }> {
+  const station = await resolveStationSession(ctx, propertyId, stationToken);
+  if (station) {
+    if (touch) await touchStationSession(ctx, stationToken);
+    return { kind: "station", label: station.stationName, issuedBy: `station:${station.accountId}` };
+  }
+  const portal: ResolvedPortalSession | null = await resolvePortalSession(ctx, portalToken || undefined);
+  if (portal && String(portal.propertyId) === String(propertyId)) {
+    if (touch) await touchPortalSession(ctx, portalToken);
+    return {
+      kind: "portal",
+      label: portal.shiftLabel || "Gatehouse portal",
+      issuedBy: portal.shiftId ? `shift:${portal.shiftId}` : "portal",
+    };
+  }
+  throw new Error(
+    "GATEHOUSE_SESSION_REQUIRED: recording a walk-in needs a gate session — sign the gate tablet in with its station PIN, or use the /sentry portal. Provisioning a station requires the estate admin."
+  );
+}
+
+/** Public policy read for the gate panels: may this estate record walk-ins,
+ *  and for how long is a walk-in pass valid? A boolean policy + a window —
+ *  no PII; unknown estates read as disabled. */
+export const getEstateWalkInPolicy = query({
+  args: { propertyId: v.string() },
+  handler: async (ctx, args) => {
+    const row = await getSentryEstateSettingsRow(ctx, args.propertyId);
+    return {
+      walkInPolicy: walkInAllowed(row) ? ("allowed" as const) : ("disabled" as const),
+      windowHours: WALK_IN_WINDOW_HOURS,
+    };
+  },
+});
+
+/** The estate's ACTIVE hosts for the gate's "visiting" pick — names + units
+ *  only (no phones), gated behind a station or portal session scoped to the
+ *  estate (the gate must not become a resident directory oracle). */
+export const listEstateHostsForGate = query({
+  args: {
+    propertyId: v.string(),
+    stationToken: v.optional(v.string()),
+    portalToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireGatehouseOperator(ctx, args.propertyId, args.stationToken, args.portalToken, false);
+    const rows: any[] = await ctx.db
+      .query("tenancies")
+      .withIndex("by_property", (q: any) => q.eq("propertyId", args.propertyId))
+      .filter((q: any) => q.eq(q.field("status"), "active"))
+      .take(200);
+    return rows
+      .map((t: any) => ({
+        tenancyId: String(t._id),
+        tenantName: t.tenantName || null,
+        unitName: t.unitName || t.unitKey || null,
+      }))
+      .sort((a: any, b: any) => String(a.unitName ?? "").localeCompare(String(b.unitName ?? "")));
+  },
+});
+
+// ─── Mutation: recordWalkInVisitor — the walk-in gate flow (Phase 2) ──────
+// A visitor arrives with no pass. When the estate allows walk-ins, the
+// signed-in gate operator (station PIN or /sentry portal) records them here:
+// the SAME mint (unique code/passRef, window anchored at NOW, duplicate-pass
+// guard) writes an ordinary VISITOR pass flagged passCategory 'walk_in', which
+// then walks the UNCHANGED gate state machine — verifyToken → checkInVisitor
+// → checkOutVisitor — so the gate log carries a real record. Disabled estates
+// refuse; no session refuses; a suspended host unit refuses.
+export const recordWalkInVisitor = mutation({
+  args: {
+    propertyId: v.string(),
+    stationToken: v.optional(v.string()),   // station session (the gate tablet)
+    portalToken: v.optional(v.string()),    // /sentry portal session (CSO or shift)
+    visitorName: v.string(),
+    visitorPhone: v.optional(v.string()),  // optional — the visitor is present
+    hostTenancyId: v.optional(v.id("tenancies")), // who they are visiting (optional)
+    purpose: v.optional(v.string()),       // ≤120 chars → the pass's access note
+    visitType: v.optional(v.union(v.literal("personal"), v.literal("business"))),
+  },
+  handler: async (ctx, args) => {
+    // Per-estate creation throttle (the gate endpoints' 30/min family).
+    const allowed = await checkRateLimit(ctx, `vms-walkin:${args.propertyId}`, 30, 60_000);
+    if (!allowed) {
+      throw new Error("Too many walk-in recordings. Please wait a moment and try again.");
+    }
+    // ─── VMS ENTITLEMENT GATE — the estate's firm must hold the capability.
+    await assertVmsEntitlementForProperty(ctx, args.propertyId, true);
+    // ─── OPERATOR — a gate session is mandatory (never anonymous minting).
+    const operator = await requireGatehouseOperator(ctx, args.propertyId, args.stationToken, args.portalToken);
+
+    const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+    if (!property?.firmId) throw new Error("Estate not found.");
+
+    // ─── CONFIGURATION — the estate admin opts the estate in.
+    const settingsRow = await getSentryEstateSettingsRow(ctx, args.propertyId);
+    if (!walkInAllowed(settingsRow)) {
+      throw new Error(
+        "WALK_IN_DISABLED: this estate has not enabled walk-in recording. The estate admin turns it on under Sentry admin → Visitor authorisation."
+      );
+    }
+
+    const visitorName = args.visitorName?.trim().slice(0, 80);
+    if (!visitorName) throw new Error("Visitor name is required.");
+    // Optional phone — validated when present (the same canonical rule).
+    const visitorPhoneE164 = args.visitorPhone?.trim() ? normaliseVisitorPhone(args.visitorPhone) : "";
+
+    let host: any = null;
+    if (args.hostTenancyId) {
+      const resolved = await resolveActiveHostTenancy(ctx, args.hostTenancyId, property);
+      if (!resolved.host) throw new Error(resolved.reason || "Pick a host at this estate.");
+      host = resolved.host;
+      await assertHostUnitNotSuspended(ctx, property, host);
+    }
+    const identity = host ? await hostIdentity(ctx, host) : { name: "Walk-in (no host)", phone: "" };
+
+    const minted = await mintVisitorPass(ctx, {
+      firmId: String(property.firmId),
+      propertyId: args.propertyId,
+      property,
+      residentId: host?.tenantUserId ? String(host.tenantUserId) : `walk-in:${args.propertyId}`,
+      residentName: identity.name,
+      residentPhone: identity.phone,
+      unitId: host?.unitId ? String(host.unitId) : undefined,
+      unitName: host?.unitName ? String(host.unitName) : undefined,
+      visitorName,
+      visitorPhone: visitorPhoneE164,
+      visitDate: walkInToday(),
+      expiryWindowHours: WALK_IN_WINDOW_HOURS,
+      deliveryMethod: "none",          // the visitor is at the gate — nothing to dispatch
+      visitType: args.visitType ?? "personal",
+      accessNote: args.purpose,
+      passCategory: "walk_in",
+      issuedBy: operator.issuedBy,
+      issuedByName: operator.label,
+    });
+
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: String(property.firmId),
+        actorId: operator.issuedBy,
+        actorName: operator.label,
+        actorRole: "gatehouse",
+        action: "create",
+        resource: "sentry_walk_in",
+        resourceId: String(minted.tokenId),
+        metadata: {
+          propertyId: args.propertyId, visitorName, hostTenancyId: args.hostTenancyId ? String(args.hostTenancyId) : null,
+          unitName: host?.unitName ?? null, visitType: args.visitType ?? "personal", reused: minted.reused === true,
+        },
+        timestamp: Date.now(),
+      });
+    } catch { /* best-effort audit */ }
+
+    return {
+      ...minted,
+      visitorName,
+      walkIn: true,
+      hostName: host ? identity.name : null,
+      unitName: host?.unitName ? String(host.unitName) : null,
+      recordedBy: operator.label,
     };
   },
 });

@@ -3495,9 +3495,16 @@ export default defineSchema({
     // no WhatsApp, and the gate badge reads STAFF so guards know it is a
     // worker movement, not a guest visit. Arrival/departure ride the same
     // checkedInAt/checkedOutAt the gate already stamps.
-    passCategory: v.optional(v.string()),   // 'visitor' | 'staff' (absent = visitor)
-    issuedBy: v.optional(v.string()),       // admin userId (staff passes)
-    issuedByName: v.optional(v.string()),   // admin display name
+    // Sentry Phase 2 (brief §7C) adds one visitor-side value: 'walk_in' —
+    // a pass RECORDED AT THE GATE by a signed-in station/portal operator
+    // (visitorManagement.recordWalkInVisitor) when the estate allows
+    // walk-ins. Still a VISITOR pass (verify / check-in / check-out / the
+    // reports are unchanged) — only the mint path and the badge differ.
+    // Admin pre-authorised passes (issueVisitorPass) stay 'visitor' with
+    // issuedBy/issuedByName naming the authorising administrator.
+    passCategory: v.optional(v.string()),   // 'visitor' | 'staff' | 'walk_in' (absent = visitor)
+    issuedBy: v.optional(v.string()),       // issuing admin userId (staff passes, admin pre-authorisation)
+    issuedByName: v.optional(v.string()),   // issuer display name (admin, or the gate station/shift for walk-ins)
     staffRole: v.optional(v.string()),       // e.g. 'Cleaner', 'Security', 'Technician'
     // ── TASK 94: non-silent WhatsApp delivery diagnostics on the pass ──
     // portal_api sends used to fail into a console.error only; the resident
@@ -3539,6 +3546,12 @@ export default defineSchema({
   // a station session can ONLY reach the Sentry Pass verification
   // surface — no financials, leases, tenant directories or settings
   // exist anywhere in the terminal or in the endpoints it can call.
+  //
+  // GATES AS OBJECTS (Sentry Phase 2, decision S-DEC-3 "station-count
+  // semantics"): a station IS the estate's gate / access point. No second
+  // access-point table — the per-plan gate capacity (tierLimits
+  // SENTRY_LIMITS.gates) counts ACTIVE rows here and is enforced at every
+  // provisioning path through capacity.assertCreationAllowed (code GATES).
   gatehouse_accounts: defineTable({
     firmId: v.string(),
     propertyId: v.string(),          // the estate this station guards
@@ -3685,6 +3698,15 @@ export default defineSchema({
     // purges concluded visit records older than this window per estate and
     // writes an audit row per purge batch. Clamped to 30–180 on write.
     logRetentionDays: v.optional(v.number()),
+    // ── WALK-IN GATE FLOW (Sentry standalone productisation Phase 2,
+    // brief §7C). Per-estate configuration for the gate operator's walk-in
+    // recording (visitorManagement.recordWalkInVisitor): 'allowed' lets a
+    // signed-in gatehouse station / portal session record a walk-in visitor
+    // at the gate (minted through the SAME pass pipeline, passCategory
+    // 'walk_in'); absent / 'disabled' = no walk-in recording (every
+    // pre-Phase-2 estate keeps that default — no behaviour change). Set via
+    // setSentryWalkInPolicy (estate admin), never by the gate itself.
+    walkInPolicy: v.optional(v.union(v.literal("disabled"), v.literal("allowed"))),
     // ── In-flight CSO OTP (login codes) ────────────────────────────────
     // sha256 of the 6-digit code; TTL + attempt rules from
     // codeVerification.ts (the shared login-code rules — no second copy).

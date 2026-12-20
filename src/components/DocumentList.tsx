@@ -14,6 +14,7 @@ import { DocumentsFileManager, DocumentsManagerActions } from './documents/Docum
 import DocumentPreviewModal from './documents/DocumentPreviewModal';
 import { useSplitControls } from './layout/SplitMasterDetail';
 import { Button, Menu, MenuItem, MenuLabel, MenuSeparator } from './ui';
+import { openDraftProNewTab } from '../utils/tabNavigation';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DocumentList — the Documents section's middle panel host (Round 39 build,
@@ -94,11 +95,16 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
         const isDocx = doc.file?.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
                        doc.file?.name?.toLowerCase().endsWith('.docx');
         if (isDocx && doc.file?.storageId) {
-            // Open DraftPro in a new tab with the DOCX file ID.
+            // Open DraftPro through the single launch path: inside the Modern
+            // Workspace it opens as a workspace tab, in Classic it raises the
+            // launch notice — never a silent window.
             const draftKey = `draft:docx:${doc.id}`;
-            const url = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(doc.title)}&fileId=${encodeURIComponent(doc.file.storageId)}&type=docx`;
             if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-                window.open(url, '_blank', 'noopener');
+                openDraftProNewTab(draftKey, doc.title, undefined, {
+                    documentId: doc.id,
+                    disableAutoDraft: true,
+                    openedByAloa: false,
+                });
             } else {
                 navigateTo('editor', null, {
                     draftTitle: doc.title,
@@ -182,7 +188,7 @@ export const DocumentList: React.FC<{ isCompact?: boolean; onPreviewLocalFile?: 
                             variant="bare"
                             onClick={() => {
                                 if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-                                    window.open('/editor?draftKey=new&title=New%20Document', 'draftpro-new');
+                                    openDraftProNewTab('new', 'New Document');
                                 } else {
                                     openEditor();
                                 }

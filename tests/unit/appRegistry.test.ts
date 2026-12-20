@@ -136,7 +136,8 @@ describe('workspace app registry', () => {
   });
 
   it('returns undefined for views the launcher does not own', () => {
-    expect(appForView('editor')).toBeUndefined();
+    // DraftPro (the editor view) IS a workspace app now — it opens as a tab.
+    expect(appForView('editor')?.id).toBe('draftpro');
     expect(appForView('quickCapture')).toBeUndefined();
   });
 

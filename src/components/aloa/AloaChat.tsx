@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { hasWorkspaceTabHost } from '../../workspace/workspaceTabHost';
 import { useAloa } from '../../contexts/AloaProvider';
 import { useConvex, useMutation, useAction, useQuery } from 'convex/react';
 import { AloaMessage, ModalType, AppState, AloaHint, InteractiveFormSchema } from '../../types';
@@ -4128,7 +4129,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         const tabName = cfg.__draftKey
                             ? `draftpro-${String(cfg.__draftKey).replace(/[^a-z0-9]/gi, '-').slice(0, 80)}`
                             : '_blank';
-                        const win = window.open(cfg.__draftUrl, tabName);
+                        const win = hasWorkspaceTabHost() ? null : window.open(cfg.__draftUrl, tabName);
                         if (win && !win.closed) {
                             win.focus();
                             opened = true;
@@ -4215,7 +4216,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         // Strategy 2: Direct window.open (if Strategy 1 fell back to in-place)
                         if (!openedNewTab) {
                             try {
-                                const win = window.open(editorUrl, '_blank');
+                                const win = hasWorkspaceTabHost() ? null : window.open(editorUrl, '_blank');
                                 if (win && !win.closed) {
                                     win.focus();
                                     openedNewTab = true;

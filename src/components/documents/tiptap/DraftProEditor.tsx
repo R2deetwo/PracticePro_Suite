@@ -289,6 +289,7 @@ const HIGHLIGHTS = [
 
 import * as aiService from '../../../services/aiService';
 import { installBeforeUnloadGuard, shouldBlockNavigation, openInNewTab, buildRouteUrlWithHashContext } from '../../../utils/tabNavigation';
+import { hasWorkspaceTabHost, setWorkspaceTabDirty } from '../../../workspace/workspaceTabHost';
 import { Button } from '../../ui';
 import { Menu } from '../../ui/Menu';
 
@@ -1031,6 +1032,20 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
         const cleanup = installBeforeUnloadGuard(!isSaved);
         return cleanup;
     }, [isSaved]);
+
+    // Publish the dirty flag to the Modern Workspace tab model so closing or
+    // leaving the DraftPro tab goes through the same unsaved-changes flow.
+    // DraftPro has ONE workspace tab (`draftpro:root`), so the flag is tab-wide.
+    useEffect(() => {
+        setWorkspaceTabDirty('draftpro:root', !isSaved);
+        return () => setWorkspaceTabDirty('draftpro:root', false);
+    }, [isSaved]);
+
+    // DraftPro opened as a Modern Workspace tab: the "open in new tab"
+    // affordance is redundant (the draft already lives in the tab strip).
+    // Resolved after mount so the shell has registered its tab host.
+    const [workspaceHosted, setWorkspaceHosted] = useState(false);
+    useEffect(() => { setWorkspaceHosted(hasWorkspaceTabHost()); }, []);
 
     // Modals
     const [activeModal, setActiveModal] = useState<'placeholder' | 'link' | 'image' | 'table' | 'fill_placeholders' | 'save_template' | 'auto_format_rules' | 'redraft' | 'shortcuts' | null>(null);
@@ -2792,7 +2807,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         can load it. Without this, the new tab opens with an
                         empty editor because the draft content only exists in
                         this tab's in-memory state. */}
-                    {!isInNewTab && (
+                    {!isInNewTab && !workspaceHosted && (
                         <button
                             onClick={() => {
                                 // Save the current draft to localStorage so

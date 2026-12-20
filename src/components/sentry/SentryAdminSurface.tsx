@@ -1,19 +1,26 @@
 /**
  * SentryAdminSurface — the STANDALONE Sentry admin console
  * (Sentry standalone productisation Phase 1; brief §14-PH1 "standalone admin
- * surface extraction").
+ * surface extraction" + Phase 2 functional completion, brief §14-PH2).
  * ═══════════════════════════════════════════════════════════════════════
  *
  * Route: /sentry/admin (App.tsx, firm-session required — never public).
  *
  * This is the Sentry estate admin, extracted from the Atrium workspace
- * shell: the four Sentry panels that used to live only inside
+ * shell: the Sentry panels that used to live only inside
  * SecurityAccessView (behind the workspace Sidebar/Settings) render here
  * under SENTRY chrome — the Gatehouse dark header, the product's own mark,
  * the organisation name — with no Atrium nav, no workspace sidebar and no
  * billing/legal surfaces. The panels themselves are REUSED, never copied:
  *   • SentryCsoPanel        — estates, CSO assignments, credential rotation,
  *                             estate onboarding (create estate / roster)
+ *   • SentryHostDirectoryPanel (Phase 2) — the standalone host / resident /
+ *                             authorised-person directory: add, edit,
+ *                             search, deactivate / reactivate — no tenant
+ *                             portal needed
+ *   • SentryVisitorAuthorisationPanel (Phase 2) — admin pre-authorisation of
+ *                             a visitor for a directory host + the estate's
+ *                             walk-in gate switch
  *   • GatehouseAccountsPanel — guard stations + PINs, /gatehouse terminal
  *   • StaffPassesPanel      — staff passes + attendance
  *   • SentryReportsPanel    — daily / on-site / historical / security reports
@@ -36,10 +43,15 @@ import { SentryCsoPanel } from '../settings/SentryCsoPanel';
 import { GatehouseAccountsPanel } from '../settings/GatehouseAccountsPanel';
 import { StaffPassesPanel } from '../settings/StaffPassesPanel';
 import { SentryReportsPanel } from '../settings/SentryReportsPanel';
+import { SentryHostDirectoryPanel } from './SentryHostDirectoryPanel';
+import { SentryVisitorAuthorisationPanel } from './SentryVisitorAuthorisationPanel';
+import { Button } from '../ui';
 
 const SECTIONS = [
     { id: 'facilities', label: 'Facilities & credentials', panel: <SentryCsoPanel /> },
-    { id: 'gatehouse', label: 'Gatehouse stations', panel: <GatehouseAccountsPanel /> },
+    { id: 'directory', label: 'Hosts — residents & authorised persons', panel: <SentryHostDirectoryPanel /> },
+    { id: 'authorisation', label: 'Visitor authorisation & walk-ins', panel: <SentryVisitorAuthorisationPanel /> },
+    { id: 'gatehouse', label: 'Gatehouse stations (gates)', panel: <GatehouseAccountsPanel /> },
     { id: 'staff', label: 'Staff passes', panel: <StaffPassesPanel /> },
     { id: 'reports', label: 'Reports', panel: <SentryReportsPanel /> },
 ] as const;
@@ -77,12 +89,13 @@ export const SentryAdminSurface: React.FC = () => {
                             Gatehouse portal
                         </a>
                         {logout && (
-                            <button
+                            <Button
+                                variant="bare"
                                 onClick={() => logout()}
-                                className="px-3 py-1.5 rounded-full text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
+                                className="!px-3 !py-1.5 !text-xs rounded-full font-bold text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
                             >
                                 Sign out
-                            </button>
+                            </Button>
                         )}
                     </nav>
                 </div>

@@ -44,7 +44,7 @@ import { Skeleton } from '../ui/Skeleton';
 // fetched ONCE here and shared by the inline preview and the expanded reader.
 // Previously the expanded reader only received `file.dataUrl`, which left
 // storage-backed PDFs blank in expanded mode.
-const useResolvedFileUrl = (file: any, documentId?: string) => {
+export const useResolvedFileUrl = (file: any, documentId?: string) => {
     const { bearerToken } = useAuth();
     const secureLink = useMutation(api.myFunctions.getSecureFileLink);
     const storageUrl = useQuery(
@@ -141,7 +141,7 @@ const useResolvedFileUrl = (file: any, documentId?: string) => {
 // (documents/previewSurfaces.tsx) so expanding a file shows the same thing
 // the inline pane shows — previously expanding an image or DOCX opened a
 // blank sheet because the expanded reader only understood PDFs and HTML.
-const FileViewer: React.FC<{ file: any; rawUrl?: string | null }> = ({ file, rawUrl }) => {
+export const FileViewer: React.FC<{ file: any; rawUrl?: string | null }> = ({ file, rawUrl }) => {
     if (!file) return <div className="p-8 text-center text-slate-400 italic">No file attached.</div>;
 
     const activeUrl = rawUrl || file.dataUrl;

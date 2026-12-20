@@ -7,6 +7,7 @@ import { isNativePlatform } from '../../utils/capacitor';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { EyeIcon, EyeOffIcon, MailIcon, CheckCircleIcon, ZapIcon } from '../../constants';
+import { Button } from '../ui';
 import { AppMode, SubscriptionPlan } from '../../types';
 // R13: the signup form's ToS + Privacy checkboxes are a REAL legal consent —
 // record them so the app never re-prompts the same acceptance.
@@ -385,13 +386,14 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
        }
       </button>
 
-      <button
+      <Button
        type="button"
+       variant="ghost"
        onClick={() => closeModal()}
        className="w-full py-2 text-sm text-slate-500 hover:text-slate-700 transition-colors"
       >
        Skip for now — I'll do this later via Feedback
-      </button>
+      </Button>
 
       <p className="text-center text-xs text-slate-400">
        We'll contact you at <strong>{email}</strong> once your workspace is restored.

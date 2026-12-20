@@ -31,6 +31,71 @@ export const VEGA_LIMITS: Record<string, { maxUsers: number | null; maxActiveMat
   Enterprise: { maxUsers: null, maxActiveMatters: null, maxCaseFileStorageGb: null },
 };
 
+// ════════════════════════════════════════════════════════════════════════
+// SENTRY CAPACITY (Sentry standalone productisation Phase 2, 2026-12-20 —
+// audit §12 S-ARCH-4 + decision S-DEC-3 "station-count semantics").
+//
+// Backend-enforced CREATION caps for STANDALONE Sentry organisations only
+// (firms.product === 'sentry'). The choke point is capacity.assertCreationAllowed
+// (the existing capacity gate); the dimensions are the brief's §6A list:
+//   estates       — facilities (`properties` rows)
+//   gates         — gatehouse stations / access points (`gatehouse_accounts`,
+//                   ACTIVE rows — a station IS the gate under S-DEC-3)
+//   staffAccounts — non-portal team seats (`users`)
+//   units         — units under management (roster tenancies)
+//
+// PUBLICATION RULE (the repo's own rule, capacity.ts header): publish only
+// what is enforced, enforce only what is published. `units` honours the ONE
+// figure the product has already published — the ₦7,500 add-on's "up to 50
+// units". Every other number here is an UNPUBLISHED enforcement default: no
+// price, tier name or limit is surfaced in any UI or copy until the Phase 3
+// catalogue (S-ARCH-2 / S-DEC-2) owns them. This table is the single place
+// Phase 3 edits — it is keyed by the SAME plan vocabulary the other limit
+// tables use, so the per-plan gate capacity concept already resolves by
+// effective plan (trial-aware via capacity.ts) while every key maps to the
+// same default today.
+//
+// Atrium / Vega / Komplete firms NEVER read this table — their ladders are
+// the ATRIUM_LIMITS / VEGA_LIMITS / KOMPLETE_LIMITS sets above, untouched.
+// ════════════════════════════════════════════════════════════════════════
+
+export interface SentryCapacity {
+  /** Facilities (estates) the organisation may stand up. null = unlimited. */
+  estates: number | null;
+  /** Active gatehouse stations — the gates/access points of the plan. */
+  gates: number | null;
+  /** Non-portal team accounts (admins, supervisors, CSO staff seats). */
+  staffAccounts: number | null;
+  /** Units under management across all facilities. */
+  units: number | null;
+}
+
+/** The one published Sentry figure: the ₦7,500 add-on's "up to 50 units". */
+export const SENTRY_ADDON_UNIT_CAP = 50;
+
+/** Unpublished enforcement defaults — see the publication rule above. */
+const SENTRY_DEFAULT_CAPACITY: SentryCapacity = {
+  estates: 3,
+  gates: 4,
+  staffAccounts: 10,
+  units: SENTRY_ADDON_UNIT_CAP,
+};
+
+/** Per-plan Sentry capacity. Phase 3 (S-ARCH-2) fills plan keys here. */
+export const SENTRY_LIMITS: Record<string, SentryCapacity> = {
+  default: SENTRY_DEFAULT_CAPACITY,
+};
+
+/**
+ * The Sentry capacity for a (trial-resolved) plan. Pass effectiveFirmPlan's
+ * result. Unknown / unlisted plans resolve to the default — never to
+ * "unlimited" (a missing key must not become a silent bypass).
+ */
+export function sentryCapacityForPlan(plan: string | null | undefined): SentryCapacity {
+  const key = (plan || "").trim();
+  return SENTRY_LIMITS[key] ?? SENTRY_LIMITS.default;
+}
+
 /**
  * Komplete (Unified) tier — single flat plan, all limits null (unlimited).
  */

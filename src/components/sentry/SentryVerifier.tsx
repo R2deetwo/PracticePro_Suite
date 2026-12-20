@@ -13,6 +13,10 @@
  *   • One-tap Admit (Check In) / Log Exit (Check Out) — timestamps persist
  *     to Convex and every log row is tagged with the active shift
  *     credential server-side (never client-supplied).
+ *   • Phase 2 (walk-in flow): an optional `prefillCode` from the portal hands
+ *     a freshly recorded walk-in code to this screen — it lands in the code
+ *     box and auto-verifies exactly like a typed one; the operator then
+ *     approves. No second verifier, no second code path.
  *
  * COMMERCIAL MODELS: verification is property-scoped server-side, so it
  * works identically whether the estate runs SentryPass estate-wide
@@ -62,7 +66,10 @@ const fmtClock = (ms?: number | null) =>
 export const SentryVerifier: React.FC<{
     portalToken: string;
     propertyId: string;
-}> = ({ portalToken, propertyId }) => {
+    /** A code handed over from elsewhere on the page (the walk-in recorder):
+     *  the moment it changes to 6 digits it fills the box and auto-verifies. */
+    prefillCode?: string | null;
+}> = ({ portalToken, propertyId, prefillCode }) => {
     const [code, setCode] = useState('');
     const [result, setResult] = useState<VerificationResult | null>(null);
     const [checking, setChecking] = useState(false);
@@ -100,6 +107,17 @@ export const SentryVerifier: React.FC<{
     useEffect(() => {
         if (code.length === 6) void runVerify(code);
     }, [code, runVerify]);
+
+    // Phase 2: a handed-over walk-in code (from SentryWalkInPanel) fills the
+    // box and takes the SAME auto-verify path as a typed code. The box keeps
+    // its value until the next prefill, so Admit carries the possession proof.
+    useEffect(() => {
+        if (prefillCode && /^\d{6}$/.test(prefillCode)) {
+            setResult(null);
+            setActionMsg(null);
+            setCode(prefillCode);
+        }
+    }, [prefillCode]);
 
     const press = (d: string) => {
         setResult(null);

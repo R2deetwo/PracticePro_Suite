@@ -182,7 +182,11 @@ describe('RecordSummaryPane — split compare contract', () => {
                 onSwap: () => undefined,
             })
         );
-        expect(html).toContain('Open a second record tab to compare it here');
+        // The empty state is actionable: three working pickers + the drag hint.
+        expect(html).toContain('Select from Open Tabs');
+        expect(html).toContain('Browse / Search Documents');
+        expect(html).toContain('Upload Comparison File');
+        expect(html).toContain('Drag a tab here or pick a document.');
         expect(html).not.toContain('Swap this record into the main view');
     });
 });

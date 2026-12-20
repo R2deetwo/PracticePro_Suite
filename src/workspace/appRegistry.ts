@@ -19,6 +19,7 @@ export type WorkspaceAppId =
   | 'dashboard'
   | 'matters'
   | 'documents'
+  | 'draftpro'
   | 'research'
   | 'indexer'
   | 'properties'
@@ -78,6 +79,19 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     group: 'main',
     product: 'legal',
     keywords: ['documents', 'files', 'drafts', 'uploads'],
+  },
+  {
+    // DRAFTPRO IN-TAB (2026-12): DraftPro is a first-class workspace app so
+    // it opens as a tab in the Modern tab strip instead of a browser window.
+    // The editor view is otherwise untouched — this is navigation metadata
+    // only (no second UI, no duplicated editor).
+    id: 'draftpro',
+    label: 'DraftPro',
+    description: 'Draft documents in the word processor',
+    view: 'editor',
+    group: 'main',
+    product: 'shared',
+    keywords: ['draftpro', 'draft', 'drafting', 'editor', 'word processor'],
   },
   {
     id: 'properties',
@@ -297,6 +311,7 @@ export function appForView(view: View): WorkspaceApp | undefined {
     matters: 'matters',
     matterDetail: 'matters',
     documents: 'documents',
+    editor: 'draftpro',
     documentDetail: 'documents',
     research: 'research',
     notes: 'research',

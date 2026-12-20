@@ -16,6 +16,16 @@
  *   gatehouse_sessions  — one row per tablet login: sha256 of a 256-bit
  *                         station token, 30-day expiry.
  *
+ * GATES AS OBJECTS (Sentry standalone productisation Phase 2, decision
+ * S-DEC-3 "station-count semantics"): a station IS the estate's gate /
+ * access point — "Main Gate", "Gate 1" — so the pricing language "gates /
+ * access points per plan" has a real, countable object with NO second
+ * access-point table. The organisation's gate capacity is an explicit,
+ * plan-resolved limit (tierLimits.SENTRY_LIMITS.gates) enforced at BOTH
+ * provisioning paths through capacity.assertCreationAllowed (code GATES):
+ * ACTIVE stations count, revoked stations free their slot, and existing
+ * stations are never touched by the gate.
+ *
  * THE LOCK FLIP (back-compat rule):
  *   Until a property has at least one ACTIVE station, its /gatehouse
  *   terminal keeps working in the legacy anonymous mode (firms that never
@@ -40,6 +50,8 @@ import { requireFirmUser } from "./authHelpers";
 import { checkRateLimit } from "./securityHelpers";
 import { randomHex, paddedDigitCode } from "./secureRandom";
 import { sha256Hex } from "./sha256";
+// Phase 2 (gates-as-objects): the gate-capacity choke point — code GATES.
+import { assertCreationAllowed } from "./capacity";
 
 // ─── Station session TTL: 30 days, fixed. Admin revocation is instant. ────
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -94,6 +106,15 @@ export const provisionGatehouseAccount = mutation({
     if (!validPin(pin)) {
       throw new Error("PIN must be 4-8 digits (digits only).");
     }
+
+    // GATES AS OBJECTS (Phase 2, S-DEC-3 station-count semantics): a station
+    // IS the estate's gate / access point — there is no second access-point
+    // table. The organisation's plan carries an explicit gate capacity, and
+    // this provisioning path runs through the ONE capacity choke point
+    // (code GATES). Only standalone Sentry organisations carry a cap today;
+    // every other firm resolves to "no cap" exactly as before. Checked
+    // AFTER the property binding so a cross-firm probe never even counts.
+    await assertCreationAllowed(ctx, args.firmId, "gatehouse_accounts", { propertyId: args.propertyId });
 
     const salt = randomHex(16);
     const now = Date.now();

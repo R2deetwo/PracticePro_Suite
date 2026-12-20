@@ -141,6 +141,7 @@ const LandingPage = lazyWithReload(() => import('./LandingPage').then(m => ({ de
 void import('./LandingPage');
 import CommandPalette from './CommandPalette';
 import ContextMenu from './ContextMenu';
+import { DraftProLaunchNotice } from './documents/DraftProLaunchNotice';
 import { SplitMasterDetail } from './layout/SplitMasterDetail';
 import ErrorBoundary from './ErrorBoundary';
 import { FeatureGuard } from './FeatureGuard';
@@ -454,6 +455,13 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                 return null;
         }
     }, [matterState.matters, matterState.contacts, coreState.properties, documentState.documents, financeState.invoices]);
+
+    // COMPARE PANE: matter titles for the Compare pane's same-matter
+    // prioritisation (existing subscriptions — no new query).
+    const matterTitleOf = React.useCallback((matterId: string): string | undefined => {
+        const matter = matterState.matters.find((m: any) => m.id === matterId || m._id === matterId);
+        return matter?.title;
+    }, [matterState.matters]);
 
     useBrainAutoIndex();
 
@@ -907,7 +915,11 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         }
     };
 
-    const isEditorMode = view === 'editor';
+    // DRAFTPRO IN-TAB: the editor is a first-class workspace app, so the
+    // Modern shell renders it INSIDE the tab strip. Classic keeps the
+    // dedicated full-screen editor (and its own launch notice).
+    const useModernShell = isModern && !!currentUser && !isPortalUser && !isQuickCapture;
+    const isEditorMode = view === 'editor' && !useModernShell;
 
     if (isEditorMode) {
         return (
@@ -1022,7 +1034,8 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     // md — so both chrome paths are correct on any viewport and the shared
     // content node's bottom-nav padding stays exact. Portal users and the
     // Vox capture shell keep their dedicated full-screen experiences.
-    const useModernShell = isModern && !!currentUser && !isPortalUser && !isQuickCapture;
+    // (useModernShell is declared before the editor-mode branch, because
+    // DraftPro now decides whether the editor renders as a workspace tab.)
 
     return (
         <div
@@ -1054,6 +1067,8 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     selectedId={selectedId}
                     resolveRecordTitle={resolveRecordTitle}
                     describeRecord={describeRecord}
+                    documents={documentState.documents}
+                    matterTitleOf={matterTitleOf}
                     navigateTo={navigateTo}
                     currentUser={currentUser}
                     contactsLabel={terminology.clients}
@@ -1082,6 +1097,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             {currentUser && flowState === 'app' && !isPortalUser && (
                 <>
                     <ContextMenu />
+                    <DraftProLaunchNotice />
                     <DockedModal />
                     {/* Quick Capture stays uncluttered: the ALOA floater is
                         hidden there (the ask bar already covers questions);

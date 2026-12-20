@@ -29,6 +29,10 @@ import { normaliseNgPhone } from "./ngPhone";
 // Sentry Access (2026-12-20): standalone estates are entitlement-gated the
 // same as every other Sentry surface.
 import { assertVmsEntitlement } from "./visitorManagement";
+// Sentry standalone productisation Phase 2 (S-ARCH-4): every creation path
+// the roster owns runs through the ONE capacity choke point — estates
+// (ESTATES) and units-under-management (UNITS), Sentry firms only.
+import { assertCreationAllowed } from "./capacity";
 
 // ─── Pure CSV parsing (unit-tested) ────────────────────────────────────────
 
@@ -140,6 +144,8 @@ export function rosterUnitKey(unit: string): string {
 }
 
 // ─── The shared import core ────────────────────────────────────────────────
+// Phase 2: exported so the standalone host directory (sentryDirectory.ts)
+// reuses the EXACT roster write path — never a second copy of the row shape.
 
 interface ImportCounts {
   rows: number;
@@ -150,7 +156,36 @@ interface ImportCounts {
   errors: { line: number; reason: string }[];
 }
 
-async function importRows(
+export type { ImportCounts };
+
+/** How many roster rows would be NEW units at this property — the capacity
+ *  gate counts creations, so a re-import of an existing roster (0 new) must
+ *  pass even when the organisation is at its cap. Pure over the rows. */
+export function countNewRosterUnits(existingUnitKeys: Set<string>, rows: RosterRow[]): number {
+  const seen = new Set<string>();
+  let fresh = 0;
+  for (const row of rows) {
+    const key = rosterUnitKey(row.unit);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!existingUnitKeys.has(key)) fresh++;
+  }
+  return fresh;
+}
+
+async function activeUnitKeysAtProperty(ctx: any, propertyId: string): Promise<Set<string>> {
+  const existing: any[] = await ctx.db
+    .query("tenancies")
+    .withIndex("by_property", (q: any) => q.eq("propertyId", propertyId))
+    .collect();
+  return new Set(
+    existing
+      .filter((t) => t.status === "active" && String(t.unitKey))
+      .map((t) => String(t.unitKey).toLowerCase()),
+  );
+}
+
+export async function importRows(
   ctx: any,
   firmId: string,
   propertyId: string,
@@ -285,6 +320,11 @@ export const importEstateRoster = mutation({
         errors: parsed.errors,
       };
     }
+    // Capacity (Phase 2): the import may create MANY units in one call — the
+    // gate receives the number of NEW units (re-imports of existing rows are
+    // not creations and never trip the cap).
+    const newUnits = countNewRosterUnits(await activeUnitKeysAtProperty(ctx, args.propertyId), parsed.rows);
+    await assertCreationAllowed(ctx, args.firmId, "tenancies", { propertyId: args.propertyId }, newUnits);
     const counts = await importRows(
       ctx,
       args.firmId,
@@ -338,6 +378,11 @@ export const quickAddResident = mutation({
     }
     if (!args.unit.trim() || !args.residentName.trim()) {
       throw new Error("Unit and resident name are required.");
+    }
+    // Capacity (Phase 2): one unit per call; an existing unit (dedupe) is not
+    // a creation, so the gate only runs when the unit label is fresh.
+    if (!(await activeUnitKeysAtProperty(ctx, args.propertyId)).has(rosterUnitKey(args.unit))) {
+      await assertCreationAllowed(ctx, args.firmId, "tenancies", { propertyId: args.propertyId });
     }
 
     const counts = await importRows(
@@ -423,6 +468,10 @@ export const createSentryEstate = mutation({
     if (duplicate) {
       return { propertyId: String(duplicate.propertyId), estateName };
     }
+
+    // Capacity (Phase 2, S-ARCH-4): the ESTATES code — a double-submit above
+    // never reaches here, so the gate counts genuine creations only.
+    await assertCreationAllowed(ctx, args.firmId, "properties", { category: "Estate" });
 
     const now = Date.now();
     const propertyId = await ctx.db.insert("properties", {

@@ -8,7 +8,7 @@ import {
   ContactsIcon, BillingIcon, ReportingIcon, MessagingIcon, CogIcon,
   ResearchIcon, OfficeBuildingIcon, ArchiveIcon, HelpIcon,
 } from '../constants';
-import { CalendarCheck, Sparkles, Users } from 'lucide-react';
+import { CalendarCheck, FileText, Sparkles, Users } from 'lucide-react';
 import type { WorkspaceAppId } from './appRegistry';
 
 /**
@@ -30,6 +30,9 @@ export const APP_ICONS: Record<WorkspaceAppId, React.ReactNode> = {
   dashboard: <WorkspaceHomeIcon />,
   matters: <MattersIcon />,
   documents: <DocumentsIcon />,
+  // DraftPro (in-tab app): a distinct pen-on-page glyph so the launcher
+  // never confuses it with the Documents library.
+  draftpro: <FileText className="w-5 h-5" />,
   research: <ResearchIcon />,
   indexer: <Sparkles className="w-5 h-5" />,
   properties: <OfficeBuildingIcon />,

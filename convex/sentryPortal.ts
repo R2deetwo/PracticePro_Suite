@@ -1539,6 +1539,69 @@ export const saveSentryEstateSettings = mutation({
   },
 });
 
+// ═══ SENTRY STANDALONE PRODUCTISATION PHASE 2 — WALK-IN GATE FLOW ═════════
+// brief §7C: a configured walk-in process. The CONFIGURATION is this
+// per-estate switch; the gate-side mutation is
+// visitorManagement.recordWalkInVisitor (same pass pipeline). Deliberately a
+// narrow mutation of its own — saveSentryEstateSettings is a full-form save
+// that CLEARS absent fields, so toggling walk-ins through it would wipe the
+// CSO/rotation/webhook settings. Admin-only (requireFirmUser), firm-bound,
+// entitlement-gated, audited; the gate itself can never flip it.
+export const setSentryWalkInPolicy = mutation({
+  args: {
+    firmId: v.string(),
+    propertyId: v.string(),
+    walkInPolicy: v.union(v.literal("disabled"), v.literal("allowed")),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (user.firmId && user.firmId !== args.firmId) {
+      throw new Error("Not authorized: firm mismatch.");
+    }
+    await assertVmsEntitlement(ctx, args.firmId);
+
+    const property: any = await ctx.db.get(args.propertyId as any).catch(() => null);
+    if (!property || String(property.firmId) !== String(args.firmId)) {
+      throw new Error("Estate not found in this firm — pick one of your estates.");
+    }
+
+    const now = Date.now();
+    const estateName = String(property.name || property.address || "estate");
+    const existing = await getSentryEstateSettingsRow(ctx, args.propertyId);
+    if (existing) {
+      await ctx.db.patch(existing._id, { walkInPolicy: args.walkInPolicy, updatedAt: now });
+    } else {
+      await ctx.db.insert("sentry_estate_settings", {
+        firmId: args.firmId,
+        propertyId: args.propertyId,
+        estateName,
+        estateSlug: estateName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "estate",
+        walkInPolicy: args.walkInPolicy,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    try {
+      await ctx.db.insert("audit_logs", {
+        firmId: args.firmId,
+        actorId: user._id,
+        actorName: user.name || user.email || "",
+        actorRole: user.role || "firm_user",
+        action: "update",
+        resource: "sentry_walk_in_policy",
+        resourceId: args.propertyId,
+        metadata: { walkInPolicy: args.walkInPolicy, propertyId: args.propertyId },
+        timestamp: now,
+      });
+    } catch { /* best-effort audit */ }
+
+    return { success: true, walkInPolicy: args.walkInPolicy };
+  },
+});
+
 // ═══ SENTRY ACCESS: PER-ESTATE INTEGRATION SECRETS (2026-12-20) ═════════
 // H-4 fix: ONE global env secret must not be the only boundary between
 // customers on /sentry/sync. Each estate carries its OWN 256-bit inbound

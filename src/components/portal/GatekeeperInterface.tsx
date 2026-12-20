@@ -32,6 +32,12 @@
  *   - STAFF BADGE. Admin-issued worker passes (passCategory 'staff')
  *     render a STAFF chip so guards know it's a worker movement, not a
  *     guest visit — arrival/departure logging is the attendance log.
+ *   - WALK-IN RECORDING (Sentry Phase 2, station sessions only): when the
+ *     estate admin has allowed walk-ins, a signed-in station records a
+ *     visitor who arrived without a pass (SentryWalkInPanel →
+ *     recordWalkInVisitor). The fresh code auto-fills this box and takes the
+ *     SAME verify → approve → check-in path; the legacy anonymous terminal
+ *     never mints (the panel mounts only with a station session).
  *
  * Accessible from the main app as a separate view, or from the
  * tenant portal via a "Gate Access" button.
@@ -43,6 +49,7 @@ import { api } from '../../../convex/_generated/api';
 import { Button, Input, Select, Textarea } from '../ui';
 import { GateIcon, CheckIcon, XCircleIcon, ClockIcon, UserIcon, MapPinIcon, SearchIcon, InfoIcon } from '../../constants';
 import { useGatehouseProperties } from '../../hooks/useGatehouseProperties';
+import { SentryWalkInPanel } from '../sentry/SentryWalkInPanel';
 
 interface VerificationResult {
     valid: boolean;
@@ -960,7 +967,10 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
                 </div>
 
                 {/* TASK 94: a guest with no pass is directed to their resident
-                    host — no request form at the gate for residents' visitors. */}
+                    host — no request form at the gate for residents' visitors.
+                    Phase 2: when THIS estate allows walk-ins and the terminal is
+                    a signed-in station, the recorder below mints one on the
+                    spot (recordWalkInVisitor) and hands the code to the box. */}
                 <div className="bg-sky-50 dark:bg-sky-900/20 rounded-2xl p-4 border border-sky-200 dark:border-sky-800">
                     <div className="flex items-start gap-2">
                         <InfoIcon className="w-4 h-4 text-sky-600 dark:text-sky-400 mt-0.5 flex-shrink-0" />
@@ -970,6 +980,17 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
                         </p>
                     </div>
                 </div>
+
+                {/* Phase 2: walk-in recording — station sessions only (never
+                    the legacy anonymous terminal). The fresh code lands in the
+                    box above and auto-verifies; the operator approves entry. */}
+                {station && (
+                    <SentryWalkInPanel
+                        propertyId={station.propertyId}
+                        stationToken={station.stationToken}
+                        onRecorded={onIdentifierChange}
+                    />
+                )}
 
                 {/* Today's logs */}
                 {logs && logs.length > 0 && (

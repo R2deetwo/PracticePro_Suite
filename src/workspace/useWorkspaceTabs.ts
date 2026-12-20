@@ -20,6 +20,7 @@
  */
 import React from 'react';
 import { ClosedTab, normalizeTabOrder, WorkspaceTab } from './tabMapping';
+import { clearWorkspaceTabDirty, isWorkspaceTabDirty } from './workspaceTabHost';
 
 const MAX_OPEN_TABS = 12;
 const MAX_CLOSED_TABS = 8;
@@ -85,6 +86,12 @@ export interface WorkspaceTabsOptions {
   currentTab: WorkspaceTab | null;
   /** Navigate to a tab (view + selectedId). The ONLY way a tab activates. */
   navigateToTab: (tab: WorkspaceTab) => void;
+  /**
+   * Confirm closing a tab that holds unsaved work (DraftPro publishes its
+   * dirty flag through the workspace tab host). Returning false aborts the
+   * close. Optional — without it, dirty tabs close without a prompt.
+   */
+  requestCloseConfirmation?: (tab: { key: string; title: string }) => Promise<boolean>;
 }
 
 export interface WorkspaceTabsResult {
@@ -99,7 +106,7 @@ export interface WorkspaceTabsResult {
   reopen: (index: number) => void;
 }
 
-export function useWorkspaceTabs({ userId, currentTab, navigateToTab }: WorkspaceTabsOptions): WorkspaceTabsResult {
+export function useWorkspaceTabs({ userId, currentTab, navigateToTab, requestCloseConfirmation }: WorkspaceTabsOptions): WorkspaceTabsResult {
   const [state, setState] = React.useState<PersistedTabState>(() => loadTabState(userId));
   const stateRef = React.useRef(state);
   stateRef.current = state;
@@ -160,7 +167,20 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab }: Workspac
     });
   }, [currentTab?.key, currentTab?.title]);
 
-  const closeTab = React.useCallback((key: string) => {
+  // ── Close guards ──────────────────────────────────────────────────────
+  // A tab that published a dirty flag (DraftPro: unsaved edits) must not be
+  // closed silently. The prompt runs through the shell's existing confirm
+  // dialog, so there is ONE unsaved-changes flow in the app.
+  const confirmDirtyClose = React.useCallback(async (tabsToClose: WorkspaceTab[]): Promise<boolean> => {
+    const dirty = tabsToClose.filter((t) => isWorkspaceTabDirty(t.key));
+    if (dirty.length === 0) return true;
+    if (!requestCloseConfirmation) return true;
+    const ok = await requestCloseConfirmation({ key: dirty[0].key, title: dirty[0].title });
+    if (ok) dirty.forEach((t) => clearWorkspaceTabDirty(t.key));
+    return ok;
+  }, [requestCloseConfirmation]);
+
+  const applyCloseTab = React.useCallback((key: string) => {
     const prev = stateRef.current;
     const idx = prev.tabs.findIndex((t) => t.key === key);
     if (idx === -1) return;
@@ -182,7 +202,20 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab }: Workspac
     setState({ ...prev, tabs, closed });
   }, [navigateToTab]);
 
-  const closeOthers = React.useCallback((key: string) => {
+  const closeTab = React.useCallback((key: string) => {
+    const target = stateRef.current.tabs.find((t) => t.key === key);
+    if (!target) return;
+    if (!isWorkspaceTabDirty(key)) {
+      applyCloseTab(key);
+      return;
+    }
+    void confirmDirtyClose([target]).then((ok) => {
+      if (!ok) return;
+      applyCloseTab(key);
+    });
+  }, [applyCloseTab, confirmDirtyClose]);
+
+  const applyCloseOthers = React.useCallback((key: string) => {
     const prev = stateRef.current;
     const target = prev.tabs.find((t) => t.key === key);
     if (!target) return;
@@ -194,7 +227,20 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab }: Workspac
     if (prev.activeKey !== key) navigateToTab(target);
   }, [navigateToTab]);
 
-  const closeToRight = React.useCallback((key: string) => {
+  const closeOthers = React.useCallback((key: string) => {
+    const doomed = stateRef.current.tabs.filter((t) => t.key !== key && !t.isPinned);
+    if (doomed.length === 0) return;
+    // Fast path: nothing is dirty, so apply synchronously (no confirm round-trip).
+    if (!doomed.some((t) => isWorkspaceTabDirty(t.key))) {
+      applyCloseOthers(key);
+      return;
+    }
+    void confirmDirtyClose(doomed).then((ok) => {
+      if (ok) applyCloseOthers(key);
+    });
+  }, [applyCloseOthers, confirmDirtyClose]);
+
+  const applyCloseToRight = React.useCallback((key: string) => {
     const prev = stateRef.current;
     const idx = prev.tabs.findIndex((t) => t.key === key);
     if (idx === -1) return;
@@ -208,6 +254,22 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab }: Workspac
     setState({ ...prev, tabs, activeKey: wasActive ? key : prev.activeKey, closed });
     if (wasActive) navigateToTab(prev.tabs[idx]);
   }, [navigateToTab]);
+
+  const closeToRight = React.useCallback((key: string) => {
+    const prev = stateRef.current;
+    const idx = prev.tabs.findIndex((t) => t.key === key);
+    if (idx === -1) return;
+    const doomed = prev.tabs.slice(idx + 1).filter((t) => !t.isPinned);
+    if (doomed.length === 0) return;
+    // Fast path: nothing is dirty, so apply synchronously (no confirm round-trip).
+    if (!doomed.some((t) => isWorkspaceTabDirty(t.key))) {
+      applyCloseToRight(key);
+      return;
+    }
+    void confirmDirtyClose(doomed).then((ok) => {
+      if (ok) applyCloseToRight(key);
+    });
+  }, [applyCloseToRight, confirmDirtyClose]);
 
   const togglePin = React.useCallback((key: string) => {
     setState((prev) => ({
