@@ -100,7 +100,37 @@ now pinned by tests.
 
 ## 5. Production promotion record
 
-_(filled by the delivery step — commit hashes, deploy trigger, live probes and the rollback path)_
+**Promoted commit:** `ed85e86b209d021e491d6a87c4c1ff0fb0fb5106` (`feat(sentry): Phase 4 commercial site + Phase 5
+readiness` + the design-token fix-up). Pushed to `main` after a rebase onto the moving head (the repo's version-bump
+bot commits continuously).
+
+| Target | Mechanism | Run | Result |
+|---|---|---|---|
+| Convex backend | `convex-production-deploy.yml` (workflow_dispatch, latest main) | 50575000151 | **success** — quality gate (Convex tsc, root tsc, identity audit, ui ratchet, unit suite) + deploy + live probe |
+| Web (Vercel) | `vercel-production-deploy.yml` (pinned full sha — a short sha fails at checkout, per the worklog operator note) | 50575693711 | **success** |
+
+### Live verification (2026-12-20, after the deploys)
+
+| Probe | Result |
+|---|---|
+| `https://practice-pro-vega.vercel.app/version.json` | **sha `ed85e86b`, healthy** |
+| `GET /visitormanagement` | **`<title>Sentry — Visitor Management & Access Control \| PracticePro</title>`** and the same `og:title` — the Sentry shell is now actually built and served |
+| `GET /visitormanagement.html` | **200** |
+| `POST /sentry/sync` (signed, no `X-Sentry-Estate`) | **400** — "Missing X-Sentry-Estate header — each estate authenticates with its own sync secret (the global-secret fallback is retired)" → the retired fallback is live (the pre-change code answered 503 here) |
+| `sentryPrivacy:exportSentrySubjectData` (empty args) | **200 / ArgumentValidationError: missing `contact`** → the Phase 5 privacy module is deployed and validating |
+| Playwright responsive acceptance **against production** (`scripts/sentry-phase5-responsive.mjs`) | **ALL VIEWPORTS PASS** — 0 px overflow at 390/768/1280, 4 pricing headings, "₦19,500 / month" painted, 9 comparison rows, no QR claim, no stale copy, 0 console/page errors, correct title/OG |
+| Live pricing/compare screenshots | `scripts/sentry-pricing-shot.mjs` — the catalogue table renders (₦19,500 / ₦39,500 / ₦79,500 per month, Enterprise "Custom quote", 9 dimension rows) |
+
+### Rollback path (kept, never exercised)
+
+- **Backend:** dispatch `convex-production-deploy.yml` with `sha` = an older main commit — the workflow refuses
+  anything not on main's history, so a rollback is always a known-good ancestor (`0ad93039` is the last commit
+  before this Sentry round).
+- **Frontend:** dispatch `vercel-production-deploy.yml` with the same pinned older sha (the same ancestry check).
+- **Data:** every change is additive (`sentry_erasure_requests`, optional `subjectErasedAt` on two existing tables).
+  No row was deleted or rewritten by the promotion; the retired webhook fallback only refuses traffic that was
+  already unauthenticated — any estate still on the legacy secret must provision its own secret from
+  Settings → Security & Access (the refusal message says so).
 
 ---
 

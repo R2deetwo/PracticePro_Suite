@@ -1113,3 +1113,10 @@ paths/tests/status). It grants no permissions and never bypasses gates.
   `npm run build` success. Evidence: `docs/audits/2026-12-20-sentry-phase4-5-evidence.md`.
 - **Not changed**: Atrium functionality (add-on economics preserved verbatim); no NDPA certification claim; no annual
   price; no new auth/billing stack; no QR pass; offline sync-back still unimplemented and unadvertised.
+- **Promoted to production**: commit `ed85e86b` — Convex deploy run 50575000151 **success**, Vercel production deploy run
+  50575693711 **success** (pinned full sha; the worklog operator note about short-sha dispatch is confirmed). Live:
+  `version.json` sha `ed85e86b` healthy; `/visitormanagement` now serves the Sentry `<title>`/`og:title`; `POST /sentry/sync`
+  with a signature but no estate header answers 400 "the global-secret fallback is retired" (the pre-change code answered
+  503); `sentryPrivacy:exportSentrySubjectData` is deployed and validating; Playwright responsive acceptance re-run
+  **against production** — ALL VIEWPORTS PASS. Rollback path: both deploy workflows accept an older main sha (always a
+  known-good ancestor); data changes are additive only.
