@@ -1391,3 +1391,35 @@ respective representative colors".
 - Local gates at commit time: `tsc --noEmit` clean; vitest suites touched by this round all green
   (calendar 47, ALOA core 122, Vox/Court 149→148+1 fixed, activity/handoff 17, court-intent 84).
 - Full gate run + production promote: recorded in the promote entry below (appended after deploy).
+
+## 2026-12-21 — DraftPro document-processor upgrade, round 1
+
+- **Pagination (the owner's screenshot)**: root cause traced — a continuous ProseMirror document
+  with margin-top jumps could only move WHOLE blocks, so a paragraph taller than the space left on its
+  page overflowed into the inter-page gutter and was cut; the page-number stamp (opaque white, z-30,
+  above the editor's z-20) painted over it. Fixed with a **line-level continuation** layer:
+  `pagination/continuation.ts` (pure) + spacer-widget decorations in `AutoPagination` — a block-level
+  inert spacer at the start of the first line that no longer fits, so the line continues at the next
+  page's content top. One document, one editor, no text node split, no page-break node inserted,
+  undo/copy-paste untouched. Measured per rendered line box, zoom derived from the box; iterative but
+  bounded (3 rounds); tables/images are never split.
+- **Page numbers are opt-in now** (`enabled: false`); the stamp lost its opaque background and moved to
+  a new named tier `Z_CLASS.pageStamp` (`z-15`, below the body) so it can never slice text.
+- **Ribbon**: the line-spacing buttons called `selectAll()` (reformatted the whole document) — replaced
+  with a selection-aware control showing the live value; **paragraph space before/after** added as real
+  document attributes (`extensions/ParagraphSpacing.ts`) with a reset; styles dropdown widened.
+- **Legal typography**: superscript/subscript were already real marks — added Word-convention shortcuts
+  (Ctrl/Cmd+Shift+= / Ctrl/Cmd+=) and fixed DOCX export to emit `<w:strike/>` (strikethrough was silently
+  dropped).
+- **Verification**: real `.docx` archives are now built, unzipped and asserted (`docxArtifact.test.ts`);
+  new `paginationContinuation` (6) + `paginationWiring` (6) + `legalTypography` (9).
+- **Also fixed**: `utils/attentionCentre.ts` was mentioning `nextAdjournedDate` without a register entry
+  — registered as a read; the sole-writer guard is green again.
+- **Gates**: tsc app+convex 0 · eslint 0 · ui-primitives ratchet held 2121/2121 · design tokens green ·
+  vitest **378 files / 7,225 passed** · build success.
+- **Deployed**: commit `aec7630`, production deploy pinned to `2b6941a`; live `version.json` sha
+  `2b6941a8` healthy; the deployed `WordProcessor-*.js` chunk verified to contain the new pagination +
+  spacing code. **Not** verified visually in the auth-gated editor — deferred with a plan.
+- **Deferred (documented)**: ruler, image NodeView (handles/rotation/containment), visual print/PDF
+  re-verification, table/numbering end-to-end re-verification.
+  Report: `docs/audits/2026-12-21-draftpro-upgrade-report.md`.
