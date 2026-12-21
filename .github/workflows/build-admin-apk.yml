@@ -125,7 +125,12 @@ jobs:
       - name: Build admin frontend
         run: npm run build:admin
         env:
-          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://gregarious-malamute-537.convex.cloud' }}
+          # OWNER-APPROVED CUTOVER (2026-12-22): fallback pins the LIVE
+          # continuation backend (grand-starfish-982) — the previous default
+          # gregarious-malamute-537 is free-plan-DISABLED ("off till 2027");
+          # an APK wired to it would boot into a dead app. See
+          # docs/ops/CONVEX_TEMPORARY_SWITCH.md §6.
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
 
       - name: Sync to Android
         run: node scripts/sync-admin-config.cjs

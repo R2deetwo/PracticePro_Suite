@@ -171,6 +171,19 @@ jobs:
       - name: Build and deploy frontend to Vercel (production)
         env:
           COMMIT_SHA: ${{ env.PROMOTED_SHA }}
+          # OWNER-APPROVED PRODUCTION CUTOVER (2026-12-22, owner directive:
+          # "push to production"). The Vercel project env VITE_CONVEX_URL
+          # still names happy-otter-123 — a deployment that DOES NOT EXIST
+          # (defect #1 in docs/ops/CONVEX_TEMPORARY_SWITCH.md §1), so the
+          # currently served production bundle cannot connect to ANY backend.
+          # The only live deployment is the continuation backend
+          # grand-starfish-982 (full convex/ tree + all 17 env vars migrated
+          # 2026-12-22; live myFunctions:ping → {"ok":true}).
+          # gregarious-malamute-537 is free-plan-DISABLED (owner label: "off
+          # till 2027"). Step-level env overrides the project env — the same
+          # proven mechanism staging-deploy.yml uses to pin its own backend
+          # (verified live at CLI 68, staging bundle check passes).
+          VITE_CONVEX_URL: https://grand-starfish-982.convex.cloud
         run: |
           # Same free-tier-cap tolerance as the promote: the 100/day
           # deployment cap is a documented non-blocker (self-resets ≤24h);
@@ -185,6 +198,15 @@ jobs:
             BUILD_EXIT=$?
           fi
           if [ "$PULL_EXIT" -eq 0 ] && [ "$BUILD_EXIT" -eq 0 ]; then
+            # Fail-closed wiring guard: refuse to ship a production frontend
+            # that cannot reach its backend (mirrors the staging workflow's
+            # bundle check). This is the check that would have caught the
+            # dead happy-otter-123 wiring before it ever served traffic.
+            if ! grep -rq "grand-starfish-982" dist/assets/ 2>/dev/null; then
+              echo "::error::The continuation-backend URL was NOT baked into the bundle — VITE_CONVEX_URL did not reach the build. Refusing to deploy a production frontend that cannot connect."
+              exit 1
+            fi
+            echo "✓ Bundle wired to the continuation backend (grand-starfish-982)"
             vercel deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN" >> /tmp/vercel-deploy.log 2>&1
             DEPLOY_EXIT=$?
           fi
@@ -211,9 +233,10 @@ jobs:
             RESPONSE=$(curl -s "$PRODUCTION_URL/version.json?_=$(date +%s)" 2>/dev/null || echo "{}")
             STATUS=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status','unknown'))" 2>/dev/null || echo "error")
             SHA=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('sha','unknown')[:8])" 2>/dev/null || echo "error")
-            echo "  [${WAITED}s] status=$STATUS sha=$SHA (expecting ${PROMOTED_SHA:0:8})"
-            if [ "$STATUS" = "healthy" ] && [ "$SHA" = "${PROMOTED_SHA:0:8}" ]; then
-              echo "✅ Vercel production is healthy and serving the deployed commit (${PROMOTED_SHA:0:8})"
+            BACKEND=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('backend','unknown'))" 2>/dev/null || echo "error")
+            echo "  [${WAITED}s] status=$STATUS sha=$SHA backend=$BACKEND (expecting ${PROMOTED_SHA:0:8} / grand-starfish-982)"
+            if [ "$STATUS" = "healthy" ] && [ "$SHA" = "${PROMOTED_SHA:0:8}" ] && [ "$BACKEND" = "grand-starfish-982" ]; then
+              echo "✅ Vercel production is healthy, serving the deployed commit (${PROMOTED_SHA:0:8}), wired to the continuation backend (grand-starfish-982)"
               exit 0
             fi
             sleep 10
@@ -229,7 +252,7 @@ jobs:
       - name: Smoke-probe the live landing AI
         run: |
           sleep 15
-          PROBE=$(curl -s --max-time 30 -X POST "https://gregarious-malamute-537.convex.site/ai/landing-chat" \
+          PROBE=$(curl -s --max-time 30 -X POST "https://grand-starfish-982.convex.site/ai/landing-chat" \
             -H "Content-Type: application/json" \
             -H "Origin: https://practice-pro-vega.vercel.app" \
             -d '{"question":"What is a notice to quit?","product":"vega"}')
@@ -249,6 +272,7 @@ jobs:
             echo ""
             echo "- Commit: \`${PROMOTED_SHA}\`"
             echo "- Frontend: https://practice-pro-vega.vercel.app (verified serving the deployed commit)"
+            echo "- Backend wiring: VITE_CONVEX_URL pinned to https://grand-starfish-982.convex.cloud at build time (owner-approved cutover 2026-12-22; the Vercel project env still names the nonexistent happy-otter-123 — dashboard cleanup remains an owner action, see docs/ops/CONVEX_TEMPORARY_SWITCH.md §6)."
             echo ""
             echo "The Convex backend and Cloudflare mirror are NOT touched by this"
             echo "workflow — backend: 'Deploy Convex production backend (targeted)';"

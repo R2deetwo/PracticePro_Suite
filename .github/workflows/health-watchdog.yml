@@ -5,7 +5,7 @@ name: Health Watchdog
 # WHAT: a zero-dependency uptime watchdog for the surfaces users actually
 # hit, running every 15 minutes on GitHub's scheduled runners:
 #   1. Production frontend  — https://practice-pro-vega.vercel.app (root + version.json healthy)
-#   2. Production backend   — Convex gregarious-malamute-537 (query round-trip)
+#   2. Production backend   — Convex grand-starfish-982 (query round-trip; owner-approved cutover 2026-12-22 — gregarious-malamute-537 is free-plan-DISABLED, see docs/ops/CONVEX_TEMPORARY_SWITCH.md)
 #   3. Cloudflare mirror    — checked but report-only (known frozen: expired token, see RUNBOOK)
 #
 # ALERTING: on any FAILURE the job fails (GitHub emails the repo owner
@@ -43,7 +43,12 @@ concurrency:
 
 env:
   PROD_URL: https://practice-pro-vega.vercel.app
-  CONVEX_URL: https://gregarious-malamute-537.convex.cloud
+  # OWNER-APPROVED CUTOVER (2026-12-22): the live production backend is the
+  # continuation deployment grand-starfish-982 (full convex/ tree + all 17
+  # env vars migrated; live myFunctions:ping → {"ok":true}). The previous
+  # production deployment gregarious-malamute-537 is free-plan-DISABLED
+  # (owner: "off till 2027") — probing it here would page on a corpse.
+  CONVEX_URL: https://grand-starfish-982.convex.cloud
   CF_MIRROR_URL: https://practice-pro-vega.prototypechigo.workers.dev
   WATCHDOG_LABEL: watchdog
 

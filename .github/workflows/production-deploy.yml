@@ -304,6 +304,14 @@ jobs:
       - name: Build and deploy frontend to Vercel (production)
         env:
           COMMIT_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
+          # OWNER-APPROVED CUTOVER (2026-12-22): same wiring fix as the
+          # targeted workflow — the Vercel project env still names the
+          # nonexistent happy-otter-123, and gregarious-malamute-537 is
+          # free-plan-DISABLED. The live backend is grand-starfish-982.
+          # (Note: this workflow's BACKEND job still targets the disabled
+          # gregarious-malamute-537 — reviving the full promote requires an
+          # owner decision on that target; see CONVEX_TEMPORARY_SWITCH.md §6.)
+          VITE_CONVEX_URL: https://grand-starfish-982.convex.cloud
         run: |
           # Round 16: the free-tier daily cap (api-deployments-free-per-day)
           # is a documented non-blocker — Git auto-deploy serves production
