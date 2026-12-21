@@ -1455,3 +1455,130 @@ respective representative colors".
 - Report: `docs/audits/2026-12-21-civil-procedure-foundation.md` (audit inventory,
   knowledge architecture, coverage matrix, roadmap, limitations — the VEGA brief's
   phase-0/1 deliverables; the wider lifecycle engine is roadmap, not claimed).
+
+---
+
+## Task 2026-12-21 — "Offline-First Transformation — durable foundation + PWA offline shell (owner brief Parts A–H, phases 0–2)"
+
+**Owner direction (shape):** "We are not starting from zero. We are upgrading
+an existing offline-capable application into a properly designed
+offline-first application." Build on `offlineBoot.ts`, `useOfflineQueue.ts`,
+`DataProvider.tsx`, `audioQueue.ts`, `CommandPalette.tsx`,
+`documentVersions.ts`, Capacitor — never rebuild what exists. Do not
+mistake cached data for offline functionality; do not compromise
+confidential records; deliver working improvements, not an audit.
+
+### PART 0 — verified baseline (what actually existed)
+
+- `offlineBoot.ts`: boot-grace (8s native / 14s web), cached-user record
+  (Admin/Founder demoted, `isOfflineCache` flag), appState snapshot in
+  **localStorage** — silent `QuotaExceededError` swallowed writes.
+- `useOfflineQueue.ts`: 13 registered mutations, single-flight replay lock,
+  merge-back, R16 fresh-bearer injection, trust idempotency keys — but
+  localStorage-only, two outcomes (replayed or silent), validation failures
+  DROPPED with a toast (the user's change ceased to exist).
+- `audioQueue.ts`: real IndexedDB (`practicepro_voice`) with backoff,
+  dead-letter per segment — the durability pattern to generalize.
+- CommandPalette: server search (`api.search.searchAll`) + local Fuse
+  fallback — the fallback IS the offline search path; nothing rebuilt.
+- `documentVersions.ts`: pure version-snapshot engine riding updateItem.
+- PWA: manifests + install prompt existed; **no service worker anywhere**
+  (the install copy even said "there is no service worker").
+- `scripts/offline_audit.py`: mutation coverage audit (kept authoritative).
+
+### PART 1 — durable local persistence (B2)
+
+New `src/services/offline/localDatabase.ts` — ONE database
+(`practicepro_local`, versioned via upgrade blocks, never recreate):
+`snapshots` / `queue` / `conflicts` / `documents` / `meta`, firm-scoped
+keys, transactional single-record writes (an interrupted write leaves the
+prior record intact), quota estimation, sign-out purge. Voice keeps its own
+specialized DB by documented decision (no competing general store).
+`offlineBoot.ts` gains `writeAppStateCacheDurable` /
+`readCachedAppStateDurable` (IDB authoritative, localStorage legacy mirror,
+**fresher-wins** at hydration); DataProvider now writes the durable snapshot
+**online too** — the first-ever offline experience works without a prior
+offline period.
+
+### PART 2 — the durable mutation queue (B4/B5)
+
+`useOfflineQueue.ts` upgraded, not replaced (registry, single-flight lock,
+merge-back, R16 bearer injection all preserved):
+
+- **Op states** (syncPolicy `QueueStatus`): pending → syncing → done, or
+  failed (backoff 30s→10m), failed+requiresAuth (expired session — parked,
+  resumed at next sign-in, never dead-lettered), dead (permanent rejection
+  OR 8 exhausted retries — parked for review, NEVER silently dropped), and
+  `done` purge hygiene. Legacy localStorage items are ADOPTED at hydrate.
+- **Backoff + cross-tab**: exponential schedule with a ceiling; Web Locks
+  cross-tab replay lock where available (the per-tab lock stays).
+- **Conflicts**: a queued `updateItem` replays only if the server row has
+  not been written since the edit (`isConcurrentServerWrite`; server
+  `updatedAt` is an ISO string — normalized; our own replays are recognized
+  via `ownReplayWindows` so editing one row twice offline never
+  self-conflicts). Conflict records preserve localBefore + localEdit +
+  serverAfter; the status popover offers Apply mine / Keep theirs. Known
+  limit documented: detection is client-side at replay time; server-side
+  conditional writes are out of scope (no DB architecture changes).
+- **Credential hygiene**: `sanitizeQueueArgs` at queue time strips
+  credential-shaped keys recursively; the legacy shape's sessionToken is
+  dropped on the floor. Replay injects the current bearer only.
+- **Status pill**: dead/conflict/requiresAuth now surface BEFORE
+  reconnecting ("Offline · 3 queued · 1 need attention") with the compact
+  review actions (ui/ primitives — ratchet held at 2121).
+
+### PART 3 — PWA offline application shell (B1)
+
+`public/sw.js` (hand-written, no new runtime deps): precaches the shell,
+parses index.html to precache the hashed bundles (first-load-gap fix —
+assets fetched before the worker activates are re-cached at install),
+cache-first for `/assets|icons|brand|fonts|vendor/`, network-first
+navigations with cached-shell fallback (4s race), `version.json`
+network-first. **Never intercepts cross-origin traffic** — Convex, payments
+and AI endpoints are never cached; verified: zero cross-origin entries.
+Updates wait (no skipWaiting, no forced reload) — pending work lives in
+IndexedDB and survives every cache change. Registration: prod/staging web
+only, skipped on native (the APK ships its shell), fire-and-forget.
+Android boot remote-deps audit: fonts self-hosted (@fontsource, pinned by
+existing tests), no boot-time CDN fetches.
+
+### PART 4 — security (B3)
+
+Sign-out now calls `purgeAllLocalData()` (all durable stores + legacy
+localStorage mirrors) — device handover never leaks a firm's records, queue
+or drafts. Voice pending recordings deliberately kept (never-lose
+guarantee, no firm records, upload-only under a valid session). Offline
+access staleness policy: snapshots older than 14 days are flagged
+(`isOfflineSnapshotStale`) — a notice, not a lockout. Cached-role demotion
+and bearer-free queue args documented in `docs/offline-architecture.md`.
+
+### PART 5 — tests + evidence (I)
+
+- New suites (105 tests): `offlineSyncPolicy` (decisions),
+  `localDatabase` (fake-indexeddb: isolation, purge, documents, conflicts),
+  `offlineQueueDurability` (never-silently-drop, requiresAuth parking,
+  conflict preservation, credential hygiene, purge wiring),
+  `offlineBootDurable` (durable snapshot, fresher-wins, staleness).
+- `scripts/offline_shell_probe.mjs` — REAL network-disconnection browser
+  test against the production build (Playwright): SW registers + activates,
+  shell caches (11 entries incl. hashed bundles), **cold offline reload
+  boots the app shell**, version.json survives offline, zero cross-origin
+  cache entries, stable across repeated offline reloads — 8/8 checks pass.
+- Two source pins updated to the new durable mechanisms with the SAME
+  invariants (merge-back mirror capture; last-synced stamp semantics) — no
+  assertion weakened.
+- Full gates: vitest 7,398 pass / 1 pre-existing skip · tsc 0 ·
+  agent-system check 76/76 · design-token gate green · ui-primitives
+  ratchet 2121 held · writer guards green · production build success.
+
+### PART 6 — what still requires connectivity (honest)
+
+Records never fetched before; all non-queued mutations (uploads, real-time
+messaging, portal replies); conflict/dead-letter/auth-blocked resolution;
+voice transcription. Authenticated end-to-end offline editing against a
+staging deployment (device-grade) remains unverified — unit + browser-shell
+evidence above; listed as the next round's first task.
+
+Docs: `docs/offline-architecture.md` (developer-facing, the boundaries and
+the security model). No new settings section; the user-facing surface is
+the existing status pill.

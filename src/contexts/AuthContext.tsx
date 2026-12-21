@@ -11,6 +11,7 @@ import { configureUsageTelemetry, clearUsageTelemetry } from '../utils/usageTele
 import { removeAllBeforeUnloadGuards } from '../utils/tabNavigation';
 import { setInMemoryApiKey } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
+import { purgeAllLocalData } from '../services/offline/localDatabase';
 import { getActiveAppProduct, productLandingPath } from '../utils/appProductSignal';
 import { isStandaloneDisplay } from '../utils/pwaInstall';
 // 2026-12-21 resource round: ONE Convex URL resolver — the session-revocation
@@ -1068,6 +1069,17 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             const courtKeys = Object.keys(sessionStorage).filter(k => k.startsWith('courtmode:v1:'));
             courtKeys.forEach(k => sessionStorage.removeItem(k));
         } catch { /* Non-critical */ }
+
+        // OFFLINE-FIRST SECURITY (device handover): purge ALL locally
+        // persisted application data — the durable IndexedDB stores
+        // (snapshots, mutation queue, conflicts, offline documents) AND the
+        // legacy localStorage mirrors. A shared-device user must never find
+        // another firm's records, queued changes or drafts after sign-out.
+        // Voice pending recordings are deliberately kept (never-lose-
+        // a-recording guarantee; they carry no firm records and only upload
+        // under the next valid session) — documented in
+        // docs/offline-architecture.md.
+        try { void purgeAllLocalData(); } catch { /* non-critical */ }
 
         // Clear the demo product flag so it doesn't persist into the next session
         sessionStorage.removeItem('practicepro_demo_product');

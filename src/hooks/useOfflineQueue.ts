@@ -1,9 +1,37 @@
 /**
- * useOfflineQueue — localStorage-based offline mutation queue.
+ * useOfflineQueue — the durable offline mutation queue.
  *
- * Supports any registered mutation via a mutation registry. When the device
- * is offline, mutations are queued in localStorage. When the connection
- * returns, the queue is replayed automatically.
+ * BUILT ON, NOT REPLACED: this is the same registry-driven queue the app has
+ * used since Task 62 (single-flight replay lock, merge-back, R16 fresh-bearer
+ * injection, trust-ledger idempotency keys). The Offline-First round upgraded
+ * its FOUNDATION and its FAILURE BEHAVIOUR:
+ *
+ *   1. DURABLE STORAGE — items persist to IndexedDB (`practicepro_local`,
+ *      localDatabase.ts) with a localStorage mirror. localStorage alone is a
+ *      ~5MB store that silently swallows writes when full; a queued trust
+ *      transaction must survive storage pressure and app restarts. If
+ *      IndexedDB is unavailable the localStorage path still works.
+ *   2. OPERATION STATES — saved locally → waiting → synchronizing →
+ *      synchronized / failed (retry scheduled) / failed (needs sign-in) /
+ *      dead-letter (needs attention) / conflict (needs review). Nothing is
+ *      ever silently dropped: the old "validation error → drop with toast"
+ *      path now parks the item in the dead-letter review instead.
+ *   3. BACKOFF — replay failures schedule exponential retries (30s → 10m
+ *      ceiling); 8 attempts dead-letter an item for explicit user action.
+ *   4. EXPIRED SESSIONS — an unauthenticated replay error parks the item
+ *      (requiresAuth) instead of burning attempts; signing in again resumes
+ *      the replay. It is never dropped and never dead-lettered for auth.
+ *   5. CONFLICTS — a queued updateItem replays only if the server row has
+ *      not been written since the local edit was made. A concurrent server
+ *      write parks BOTH versions (localBefore + localEdit + serverAfter) in
+ *      the conflict store for a human decision — a newer server record is
+ *      never silently overwritten by an older local copy.
+ *   6. CREDENTIAL HYGIENE — queue args pass through sanitizeQueueArgs at
+ *      QUEUE time; no bearer/session credential ever rests on disk. Replay
+ *      injects the CURRENT bearer at send time (R16, unchanged).
+ *   7. CROSS-TAB SAFETY — replay takes a Web Locks lock when available so
+ *      two tabs can never double-execute the same queue (the in-tab
+ *      single-flight lock is unchanged).
  *
  * Registered mutations (extend the registry below to add more):
  *   - createItem            (api.myFunctions.createItem)
@@ -13,10 +41,12 @@
  *   - markChargeAsPaid      (api.sentry.markChargeAsPaid)          — service charge mark-paid
  *   - recordTrustTransaction (api.trustAccount.recordTrustTransaction) — trust deposit/withdrawal
  *   - createTask            (api.myFunctions.createTask)           — task creation
- *   - updateTask            (api.myFunctions.updateTask)            — task edits
+ *   - updateTask            (api.myFunctions.updateTask)           — task edits
  *   - updateTaskStatus      (api.myFunctions.updateTaskStatus)     — task status changes
  *   - createMaintenanceTicket (api.portals.createMaintenanceTicket) — tenant maintenance ticket
  *   - cancelMaintenanceTicket (api.portals.cancelMaintenanceTicket) — tenant ticket cancellation
+ *   - collectRentPayment    (api.sentry.collectRentPayment)        — atomic rent collection
+ *   - settleUnitPeriods     (api.sentry.settleUnitPeriods)         — historical period settlement
  *
  * USAGE — new API (any registered mutation):
  *   const { queueMutation, isOnline } = useOfflineQueue();
@@ -42,10 +72,9 @@
  *     userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
  *   });
  *
- * Queue is checked every 30s when online and on the 'online' event with a
- * 2-second grace period for Convex to re-establish its WebSocket.
- * Network errors keep retrying; validation errors are dropped (will never
- * succeed) and surfaced to the user so they know their action was lost.
+ * Queue replay triggers: the 'online' event (2s grace for the Convex
+ * WebSocket), a 30-second tick, window re-visibility, sign-in recovery, and
+ * the status pill's "Sync now".
  */
 
 import { useEffect, useRef, useCallback } from 'react';
@@ -53,6 +82,29 @@ import { useMutation } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from "../contexts/AuthContext";
+import {
+    getAllQueueItems,
+    putQueueItem,
+    putQueueItems,
+    deleteQueueItem,
+    deleteQueueItems,
+    putConflict,
+    getAllConflicts,
+    deleteConflict,
+    localDatabaseBackend,
+    type QueueRecord,
+    type ConflictRecord,
+} from '../services/offline/localDatabase';
+import {
+    sanitizeQueueArgs,
+    classifyReplayError,
+    nextBackoffMs,
+    shouldDeadLetter,
+    isReplayableStatus,
+    isConcurrentServerWrite,
+    toEpochMs,
+    type QueueStatus,
+} from '../services/offline/syncPolicy';
 
 const QUEUE_KEY = 'practicepro_offline_queue';
 
@@ -84,10 +136,7 @@ export function markSyncedAt(now = Date.now()): void {
     }
 }
 
-/** Current number of locally-queued mutations (cheap localStorage read). */
-export function getOfflineQueueLength(): number {
-    return readQueue().length;
-}
+// ─── Queue storage: mirror + durable ───────────────────────────────────────
 
 // All mutations this hook knows how to replay.
 // Add new entries here when extending offline coverage to new flows.
@@ -102,7 +151,7 @@ const MUTATION_NAMES = [
     // history + rent/mgmt-fee ledger entries in ONE server transaction,
     // deduped by idempotencyKey (a reconnect replay can never double-book).
     'collectRentPayment',
-    // Tier-2 additions:
+    // Tier-2 mutations:
     'createTask',           // useTasks.ts — task creation in the field
     'updateTask',           // useTasks.ts — task edits
     'updateTaskStatus',     // useTasks.ts — status changes (mobile field use)
@@ -112,27 +161,37 @@ const MUTATION_NAMES = [
 ] as const;
 type MutationName = (typeof MUTATION_NAMES)[number];
 
-interface QueuedMutation {
-    id: string;
-    timestamp: number;
-    mutationName: MutationName;
-    args: Record<string, any>;
-    label: string;
-}
+/** The full queue row (durable superset of the legacy localStorage item). */
+export interface QueuedMutation extends QueueRecord {}
 
 // Polymorphic input — new shape OR legacy shape (auto-detected at queue time).
 type QueueInput =
-    | { mutationName: MutationName; args: Record<string, any>; label: string }
+    | {
+        mutationName: MutationName;
+        args: Record<string, any>;
+        label: string;
+        /** Conflict-detection metadata (queued updates of consequential rows). */
+        baseUpdatedAt?: number;
+        localBefore?: unknown;
+      }
     | { table: string; data: any; itemName: string; userEmail?: string; sessionToken?: string | null };
 
-function readQueue(): QueuedMutation[] {
+function makeId(): string {
+    return `offline_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// ─── Legacy localStorage queue (fallback + migration source) ───────────────
+
+function readLegacyQueue(): QueuedMutation[] {
     try {
         const stored = localStorage.getItem(QUEUE_KEY);
         if (!stored) return [];
         const parsed = JSON.parse(stored);
         if (!Array.isArray(parsed)) return [];
         // Migrate legacy entries (table/data/itemName shape) to the new shape
-        // so old queued items still replay after the upgrade.
+        // so old queued items still replay after the upgrade. The NEW
+        // op-state fields (status/attempts/requiresAuth/…) ride through
+        // untouched — the durable queue must never lose them in a mirror.
         return parsed.map((item: any): QueuedMutation => {
             if (item.mutationName) {
                 return {
@@ -141,6 +200,14 @@ function readQueue(): QueuedMutation[] {
                     mutationName: item.mutationName,
                     args: item.args ?? {},
                     label: item.label ?? item.mutationName,
+                    status: item.status ?? 'pending',
+                    attempts: item.attempts ?? 0,
+                    nextAttemptAt: item.nextAttemptAt,
+                    lastError: item.lastError,
+                    requiresAuth: item.requiresAuth === true ? true : undefined,
+                    baseUpdatedAt: item.baseUpdatedAt,
+                    localBefore: item.localBefore,
+                    doneAt: item.doneAt,
                 };
             }
             // Legacy shape: { table, data, itemName, userEmail }
@@ -154,6 +221,8 @@ function readQueue(): QueuedMutation[] {
                     userEmail: item.userEmail,
                 },
                 label: item.itemName || item.table || 'Item',
+                status: 'pending',
+                attempts: 0,
             };
         });
     } catch {
@@ -161,7 +230,7 @@ function readQueue(): QueuedMutation[] {
     }
 }
 
-function writeQueue(queue: QueuedMutation[]) {
+function writeLegacyQueue(queue: QueuedMutation[]) {
     try {
         if (queue.length === 0) {
             localStorage.removeItem(QUEUE_KEY);
@@ -169,34 +238,232 @@ function writeQueue(queue: QueuedMutation[]) {
             localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
         }
     } catch {
-        // localStorage might be full or unavailable — nothing we can do
+        // localStorage might be full or unavailable — the IDB copy above is
+        // the durable source; this mirror is best-effort.
+    }
+}
+
+// ─── Module-level queue state (shared by every hook instance) ──────────────
+
+/**
+ * In-memory mirror of the queue, shared module-wide. Loaded from IndexedDB
+ * (with legacy adoption) on first use; every read that must be synchronous
+ * (status pill polls) reads this. `null` = not yet hydrated.
+ */
+let queueMirror: QueuedMutation[] | null = null;
+let hydratePromise: Promise<void> | null = null;
+
+/**
+ * Conflict resolver — registered by DataProvider (always mounted) so the
+ * replay loop can read the CURRENT server-known row for conflict detection
+ * without importing the data layer (no circular dependency).
+ */
+type ConflictResolver = (table: string, id: string) => { updatedAt?: number; _updatedAt?: number } | null;
+let conflictResolver: ConflictResolver | null = null;
+export function registerConflictResolver(fn: ConflictResolver | null): void {
+    conflictResolver = fn;
+}
+
+/**
+ * Own-replay windows (conflict self-recognition): rows we successfully
+ * replayed in THIS session, so a second queued edit of the same row does not
+ * self-conflict against our own just-landed server write. Keyed
+ * `${table}:${id}` → most recent replay time. Capped to bound memory.
+ */
+const ownReplayWindows = new Map<string, number>();
+function noteOwnReplay(table: string, id: string): void {
+    if (ownReplayWindows.size > 200) {
+        // trim the oldest entries (insertion-ordered Map)
+        const excess = ownReplayWindows.size - 150;
+        let dropped = 0;
+        for (const key of ownReplayWindows.keys()) {
+            if (dropped++ >= excess) break;
+            ownReplayWindows.delete(key);
+        }
+    }
+    ownReplayWindows.set(`${table}:${id}`, Date.now());
+}
+
+function readQueue(): QueuedMutation[] {
+    // Synchronous view: the hydrated mirror, or the legacy store before
+    // hydration completes (first milliseconds after a cold boot).
+    if (queueMirror) return queueMirror;
+    return readLegacyQueue();
+}
+
+/**
+ * Hydrate the durable queue: IndexedDB is the master; legacy localStorage
+ * items not yet in IDB are adopted (they were queued before this upgrade or
+ * while IDB was unavailable). Runs once per session.
+ */
+async function hydrateQueue(): Promise<void> {
+    if (localDatabaseBackend() !== 'indexeddb') {
+        queueMirror = readLegacyQueue();
+        return;
+    }
+    let idbItems: QueuedMutation[] = [];
+    try {
+        idbItems = (await getAllQueueItems()) as QueuedMutation[];
+    } catch {
+        idbItems = [];
+    }
+    const legacy = readLegacyQueue();
+    const byId = new Map<string, QueuedMutation>();
+    for (const item of idbItems) byId.set(item.id, item);
+    for (const item of legacy) {
+        if (!byId.has(item.id)) byId.set(item.id, item); // adopt legacy-only items
+    }
+    // Purge long-done rows (synchronized items kept briefly for dedup).
+    const now = Date.now();
+    const merged = [...byId.values()].filter((i) => !(i.status === 'done' && i.doneAt && now - i.doneAt > 3600_000));
+    queueMirror = merged;
+    // Persist the merged view durably + refresh the legacy mirror.
+    try {
+        await putQueueItems(merged.filter((i) => i.status !== 'done'));
+        const idbIds = new Set(idbItems.map((i) => i.id));
+        const adopted = merged.filter((i) => !idbIds.has(i.id) && i.status !== 'done');
+        for (const item of adopted) await putQueueItem(item);
+    } catch { /* IDB write failed — mirror still serves this session */ }
+    writeLegacyQueue(merged.filter((i) => i.status !== 'done'));
+}
+
+function ensureQueueLoaded(): Promise<void> {
+    if (!hydratePromise) {
+        hydratePromise = hydrateQueue().catch(() => { /* mirror falls back to legacy */ });
+    }
+    return hydratePromise;
+}
+
+/**
+ * Persist a new queue view: in-memory mirror (sync readers) + IndexedDB
+ * (durable, upsert-only so a concurrent tab's rows are never resurrected or
+ * erased by this write) + legacy localStorage mirror.
+ */
+async function persistQueue(queue: QueuedMutation[]): Promise<void> {
+    queueMirror = queue;
+    if (localDatabaseBackend() === 'indexeddb') {
+        try {
+            await putQueueItems(queue.filter((i) => i.status !== 'done'));
+        } catch { /* legacy mirror below still holds this session's view */ }
+    }
+    writeLegacyQueue(queue.filter((i) => i.status !== 'done'));
+}
+
+/** Explicit single-item removal (delete in BOTH stores — no resurrection). */
+async function removeQueueItem(id: string): Promise<void> {
+    if (queueMirror) queueMirror = queueMirror.filter((i) => i.id !== id);
+    if (localDatabaseBackend() === 'indexeddb') {
+        try { await deleteQueueItem(id); } catch { /* best effort */ }
+    }
+    // Remove from the legacy mirror too (filter the stored array).
+    try {
+        const legacy = readLegacyQueue().filter((i) => i.id !== id);
+        writeLegacyQueue(legacy);
+    } catch { /* best effort */ }
+}
+
+/** Current number of locally-queued mutations (cheap synchronous read). */
+export function getOfflineQueueLength(): number {
+    return readQueue().filter((i) => i.status !== 'done').length;
+}
+
+export interface QueueStats {
+    /** saved locally / waiting / retrying — the normal pipeline. */
+    pending: number;
+    /** blocked on an expired session until the user signs in again. */
+    requiresAuth: number;
+    /** dead-letter review (permanent or exhausted retries). */
+    dead: number;
+    /** concurrent server writes awaiting a human decision. */
+    conflicts: number;
+}
+
+/** Aggregate op-state counts for the status pill (synchronous read). */
+export function getQueueStats(): QueueStats {
+    const items = readQueue().filter((i) => i.status !== 'done');
+    const stats: QueueStats = { pending: 0, requiresAuth: 0, dead: 0, conflicts: 0 };
+    for (const item of items) {
+        if (item.status === 'dead') stats.dead++;
+        else if (item.status === 'conflict') stats.conflicts++;
+        else if (item.requiresAuth) stats.requiresAuth++;
+        else stats.pending++;
+    }
+    return stats;
+}
+
+/** Dead-letter + conflict rows for review UIs (async — reads the mirror). */
+export async function getReviewItems(): Promise<{ dead: QueuedMutation[]; conflicts: ConflictRecord[] }> {
+    await ensureQueueLoaded();
+    const items = readQueue().filter((i) => i.status === 'dead');
+    let conflicts: ConflictRecord[] = [];
+    try {
+        conflicts = localDatabaseBackend() === 'indexeddb' ? await getAllConflicts() : [];
+    } catch { conflicts = []; }
+    return { dead: items, conflicts };
+}
+
+/** User decision on a dead-lettered item: retry it now. */
+export async function retryDeadItem(id: string): Promise<void> {
+    await ensureQueueLoaded();
+    const queue = readQueue();
+    const item = queue.find((i) => i.id === id && i.status === 'dead');
+    if (!item) return;
+    await persistQueue(queue.map((i) => (i.id === id
+        ? { ...i, status: 'pending' as QueueStatus, attempts: 0, nextAttemptAt: undefined, lastError: undefined, requiresAuth: false }
+        : i)));
+}
+
+/** User decision on a dead-lettered item: discard it (explicit, never silent). */
+export async function discardQueueItem(id: string): Promise<void> {
+    await ensureQueueLoaded();
+    const queue = readQueue();
+    if (queue.some((i) => i.id === id)) {
+        await persistQueue(queue.filter((i) => i.id !== id));
+    }
+    await removeQueueItem(id);
+}
+
+/** Conflict decision: apply MY version (replay the local edit on top). */
+export async function resolveConflictApplyMine(conflictId: string): Promise<void> {
+    await ensureQueueLoaded();
+    const conflicts = localDatabaseBackend() === 'indexeddb' ? await getAllConflicts().catch(() => []) : [];
+    const conflict = conflicts.find((c) => c.id === conflictId);
+    if (!conflict) return;
+    const queue = readQueue();
+    const item = queue.find((i) => i.id === conflict.queueItemId);
+    if (item) {
+        // Fresh edit time + the server row's updatedAt as the new conflict
+        // base: my edit now replays ON TOP of their version (which remains
+        // preserved inside the conflict record we are about to delete).
+        await persistQueue(queue.map((i) => (i.id === conflict.queueItemId
+            ? { ...i, status: 'pending' as QueueStatus, timestamp: Date.now(), baseUpdatedAt: toEpochMs((conflict.serverAfter as any)?.updatedAt), requiresAuth: false }
+            : i)));
+    }
+    if (localDatabaseBackend() === 'indexeddb') {
+        try { await deleteConflict(conflictId); } catch { /* best effort */ }
+    }
+}
+
+/** Conflict decision: keep THEIR version (discard my offline edit). */
+export async function resolveConflictKeepTheirs(conflictId: string): Promise<void> {
+    await ensureQueueLoaded();
+    const conflicts = localDatabaseBackend() === 'indexeddb' ? await getAllConflicts().catch(() => []) : [];
+    const conflict = conflicts.find((c) => c.id === conflictId);
+    if (conflict) {
+        const queue = readQueue();
+        if (queue.some((i) => i.id === conflict.queueItemId)) {
+            await persistQueue(queue.filter((i) => i.id !== conflict.queueItemId));
+        }
+        await removeQueueItem(conflict.queueItemId);
+        if (localDatabaseBackend() === 'indexeddb') {
+            try { await deleteConflict(conflictId); } catch { /* best effort */ }
+        }
     }
 }
 
 // Classify errors: network errors keep retrying; validation/logic errors
-// will never succeed so we drop them and surface to the user.
-function isNetworkError(e: any): boolean {
-    const msg = ((e?.message as string) || '').toLowerCase();
-    if (!msg) return true; // treat unknown errors as retryable — safer default
-    return (
-        msg.includes('network') ||
-        msg.includes('fetch') ||
-        msg.includes('websocket') ||
-        msg.includes('failed to fetch') ||
-        msg.includes('connection') ||
-        msg.includes('aborted') ||
-        msg.includes('timeout') ||
-        // Convex transient error indicators
-        msg.includes('auth token is expired') === false &&
-            (msg.includes('could not reach') || msg.includes('server'))
-    );
-    // Note: validation errors typically have messages like "Field X is required"
-    // or "Document not found" — those return false here and get dropped.
-}
-
-function makeId(): string {
-    return `offline_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-}
+// will never succeed so they dead-letter for review; auth errors park the
+// item until sign-in. (The classifier lives in syncPolicy — pure + tested.)
 
 // TASK 62: module-level single-flight lock. Multiple instances of this hook
 // are mounted at once (DataProvider is always mounted + screen-level
@@ -204,6 +471,18 @@ function makeId(): string {
 // replays read the same queue and DOUBLE-EXECUTED every queued mutation.
 // In a trust-accounting app that is a data-integrity bug, not a nuisance.
 let globalReplayLock = false;
+
+// Cross-tab lock (Web Locks API when available): two TABS replaying the
+// same durable queue would double-execute consequential mutations. The
+// lock is best-effort — browsers without navigator.locks fall back to the
+// per-tab single-flight lock only (same behaviour as before this round).
+async function runWithCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
+    const locks = (typeof navigator !== 'undefined' ? (navigator as any).locks : null) as LockManager | null;
+    if (locks?.request) {
+        return locks.request('practicepro_offline_queue_replay', fn);
+    }
+    return fn();
+}
 
 export function useOfflineQueue() {
     const { isOnline, addToast } = useUI();
@@ -268,6 +547,21 @@ export function useOfflineQueue() {
 
     const isReplaying = useRef(false);
 
+    // Ensure the durable queue is hydrated on first mount of any instance.
+    useEffect(() => { void ensureQueueLoaded(); }, []);
+
+    // Sign-in recovery: items parked with requiresAuth resume when a bearer
+    // appears (expired-session handling — the change is never dropped).
+    const prevBearerRef = useRef<string | null | undefined>(bearerToken);
+    useEffect(() => {
+        const hadNone = !prevBearerRef.current;
+        prevBearerRef.current = bearerToken;
+        if (hadNone && bearerToken && isOnline) {
+            const timer = setTimeout(() => void replayQueue(), 1500);
+            return () => clearTimeout(timer);
+        }
+    }, [bearerToken, isOnline]); // replayQueue identity is stable enough; the timer guards loops
+
     // Polymorphic queueMutation — accepts new shape OR legacy shape.
     const queueMutation = useCallback((mutation: QueueInput) => {
         const queue = readQueue();
@@ -277,8 +571,15 @@ export function useOfflineQueue() {
                 id: makeId(),
                 timestamp: Date.now(),
                 mutationName: mutation.mutationName,
-                args: mutation.args,
+                // SECURITY: sanitize at QUEUE time — no bearer/session
+                // credential is ever persisted with the item (replay injects
+                // the current bearer).
+                args: sanitizeQueueArgs(mutation.args) as Record<string, any>,
                 label: mutation.label,
+                status: 'pending',
+                attempts: 0,
+                baseUpdatedAt: mutation.baseUpdatedAt,
+                localBefore: mutation.localBefore,
             };
         } else {
             // Legacy shape — map to createItem. The sessionToken is NOT stored
@@ -288,109 +589,207 @@ export function useOfflineQueue() {
                 id: makeId(),
                 timestamp: Date.now(),
                 mutationName: 'createItem',
-                args: {
+                args: sanitizeQueueArgs({
                     table: mutation.table,
                     data: mutation.data,
                     userEmail: mutation.userEmail,
-                },
+                }) as Record<string, any>,
                 label: mutation.itemName,
+                status: 'pending',
+                attempts: 0,
             };
         }
         queue.push(item);
-        writeQueue(queue);
+        void persistQueue(queue);
     }, []);
 
-    const replayQueue = useCallback(async () => {
+    const replayQueue = useCallback(async (opts?: { force?: boolean }) => {
         if (isReplaying.current) return;
         if (globalReplayLock) return; // another instance is mid-replay
         if (typeof navigator === 'undefined' || !navigator.onLine) return;
 
-        const queue = readQueue();
-        if (queue.length === 0) return;
+        const force = opts?.force === true;
+        await ensureQueueLoaded();
 
-        isReplaying.current = true;
-        globalReplayLock = true;
-        let successCount = 0;
-        let droppedCount = 0;
-        const remaining: QueuedMutation[] = [];
-        try {
-        // (try/finally: an unexpected exception mid-replay must never wedge
-        // the global lock — that would silently stop all future syncs.)
+        const started = runWithCrossTabLock(async () => {
+            if (isReplaying.current) return;
+            if (globalReplayLock) return;
 
-        for (const item of queue) {
-            const mutationFn = mutationsRef.current[item.mutationName];
-            if (!mutationFn) {
-                // Unknown mutation name — drop silently (shouldn't happen)
-                droppedCount++;
-                continue;
-            }
+            const queue = readQueue();
+            const replayable = queue.filter((i) => isReplayableStatus(i.status) && !i.requiresAuth);
+            if (replayable.length === 0) return;
+
+            isReplaying.current = true;
+            globalReplayLock = true;
+            let successCount = 0;
+            let authBlockedCount = 0;
+            const remaining: QueuedMutation[] = [];
+            const attemptedIds = new Set<string>();
+            const patched = new Map<string, QueuedMutation>();
             try {
-                // R16: refresh the session token at replay time — the queued
-                // copy may be stale/expired (see useAuth note above).
-                //
-                // V2 (V-FIN-8/13): trust replays carry the queue item's stable
-                // id as the idempotencyKey (when the caller didn't already
-                // provide one). The server returns the ORIGINAL transaction
-                // for a repeated key, so an offline-queue replay — or a
-                // replay after a mid-replay reload — can never double-book
-                // the trust ledger.
-                const replayArgs: Record<string, any> = { ...item.args, sessionToken: bearerToken ?? undefined };
-                if (item.mutationName === 'recordTrustTransaction' && !replayArgs.idempotencyKey) {
-                    replayArgs.idempotencyKey = `offline:${item.id}`;
+            // (try/finally: an unexpected exception mid-replay must never wedge
+            // the global lock — that would silently stop all future syncs.)
+
+            for (const item of replayable) {
+                // Backoff gate: tick-triggered replays respect the retry
+                // schedule; the user's explicit "Sync now" (force) does not.
+                if (!force && item.nextAttemptAt && Date.now() < item.nextAttemptAt) continue;
+
+                const mutationFn = mutationsRef.current[item.mutationName as MutationName];
+                if (!mutationFn) {
+                    // Unknown mutation name — dead-letter for review instead
+                    // of vanishing (shouldn't happen; registry drift only).
+                    patched.set(item.id, { ...item, status: 'dead', lastError: `Unknown mutation "${item.mutationName}"` });
+                    attemptedIds.add(item.id);
+                    continue;
                 }
-                await mutationFn(replayArgs);
-                successCount++;
-            } catch (e: any) {
-                if (isNetworkError(e)) {
-                    // Transient — keep in queue for next retry
-                    remaining.push(item);
-                } else {
-                    // Validation/logic error — will never succeed, drop it
-                    // but surface to the user so they know their action was lost.
-                    console.error(
-                        `[OfflineQueue] Dropping failed mutation "${item.mutationName}" (${item.label}):`,
-                        e
-                    );
-                    addToast(
-                        `Could not sync "${item.label}" — ${(e?.message as string) || 'validation error'}. The change was not saved.`,
-                        { type: 'error', duration: 8000 }
-                    );
-                    droppedCount++;
+
+                // CONFLICT GATE (queued updateItem only): if the server-known
+                // row was written after our edit was made — and NOT by our own
+                // replay of the same row — replaying would silently overwrite
+                // a concurrent change. Park BOTH versions for a human
+                // decision instead.
+                if (item.mutationName === 'updateItem' && conflictResolver) {
+                    try {
+                        const table = (item.args as any)?.table;
+                        const recordId = (item.args as any)?.data?.id;
+                        const serverRow = table && recordId ? conflictResolver(table, recordId) : null;
+                        const serverUpdatedAtMs = toEpochMs(serverRow?.updatedAt ?? serverRow?._updatedAt);
+                        const ownReplayAt = ownReplayWindows.get(`${table}:${recordId}`) ?? null;
+                        if (isConcurrentServerWrite(serverUpdatedAtMs, item.timestamp, ownReplayAt)) {
+                            const conflict: ConflictRecord = {
+                                id: `conflict_${item.id}`,
+                                firmId: (item.args as any)?.firmId ?? null,
+                                table,
+                                recordId,
+                                label: item.label,
+                                localBefore: item.localBefore ?? null,
+                                localEdit: ((item.args as any)?.data ?? {}) as Record<string, unknown>,
+                                serverAfter: (serverRow ?? null) as Record<string, unknown> | null,
+                                detectedAt: Date.now(),
+                                queueItemId: item.id,
+                            };
+                            if (localDatabaseBackend() === 'indexeddb') {
+                                try { await putConflict(conflict); } catch { /* surfaced via queue state anyway */ }
+                            }
+                            patched.set(item.id, { ...item, status: 'conflict', lastError: 'Concurrent change on the server' });
+                            attemptedIds.add(item.id);
+                            continue;
+                        }
+                    } catch { /* resolver failure must never block replay */ }
+                }
+
+                attemptedIds.add(item.id);
+                patched.set(item.id, { ...item, status: 'syncing' });
+                try {
+                    // R16: refresh the session token at replay time — the queued
+                    // copy may be stale/expired (see useAuth note above).
+                    //
+                    // V2 (V-FIN-8/13): trust replays carry the queue item's stable
+                    // id as the idempotencyKey (when the caller didn't already
+                    // provide one). The server returns the ORIGINAL transaction
+                    // for a repeated key, so an offline-queue replay — or a
+                    // replay after a mid-replay reload — can never double-book
+                    // the trust ledger.
+                    const replayArgs: Record<string, any> = { ...item.args, sessionToken: bearerToken ?? undefined };
+                    if (item.mutationName === 'recordTrustTransaction' && !replayArgs.idempotencyKey) {
+                        replayArgs.idempotencyKey = `offline:${item.id}`;
+                    }
+                    await mutationFn(replayArgs);
+                    successCount++;
+                    if (item.mutationName === 'updateItem') {
+                        const t = (item.args as any)?.table;
+                        const rid = (item.args as any)?.data?.id;
+                        if (t && rid) noteOwnReplay(t, rid);
+                    }
+                    patched.set(item.id, { ...item, status: 'done', doneAt: Date.now(), lastError: undefined, requiresAuth: false });
+                } catch (e: any) {
+                    const klass = classifyReplayError(e);
+                    if (klass === 'network') {
+                        // Transient — schedule a backoff retry (or dead-letter
+                        // once retries are exhausted).
+                        const attempts = (item.attempts ?? 0) + 1;
+                        if (shouldDeadLetter(attempts)) {
+                            patched.set(item.id, { ...item, status: 'dead', attempts, lastError: String(e?.message || 'Network error'), nextAttemptAt: undefined });
+                        } else {
+                            patched.set(item.id, { ...item, status: 'failed', attempts, nextAttemptAt: Date.now() + nextBackoffMs(attempts), lastError: String(e?.message || 'Network error'), requiresAuth: false });
+                            remaining.push(patched.get(item.id) as QueuedMutation);
+                        }
+                    } else if (klass === 'unauthenticated') {
+                        // Expired session while offline: park the item until
+                        // the user signs in again. Never attempts-burned,
+                        // never dropped, never dead-lettered.
+                        authBlockedCount++;
+                        patched.set(item.id, { ...item, status: 'failed', requiresAuth: true, lastError: 'Sign in required' });
+                        remaining.push(patched.get(item.id) as QueuedMutation);
+                    } else if (klass === 'permanent') {
+                        // Permanent — it will NEVER succeed. The old code
+                        // dropped it here (the user's change silently
+                        // vanished). It now dead-letters for explicit review.
+                        patched.set(item.id, { ...item, status: 'dead', lastError: String(e?.message || 'rejected by the server'), nextAttemptAt: undefined });
+                    } else {
+                        // Unknown classification — treat as retryable (safer
+                        // default; the backoff schedule bounds the retries).
+                        const attempts = (item.attempts ?? 0) + 1;
+                        patched.set(item.id, { ...item, status: 'failed', attempts, nextAttemptAt: Date.now() + nextBackoffMs(attempts), lastError: String(e?.message || 'Unknown error'), requiresAuth: false });
+                        remaining.push(patched.get(item.id) as QueuedMutation);
+                    }
                 }
             }
-        }
 
-        // TASK 62: merge-back instead of blind overwrite. While this replay
-        // was running, the user may have queued NEW items (writeQueue appends
-        // to localStorage). Overwriting with `remaining` alone would silently
-        // delete those. Keep: (a) items we never attempted, (b) items we
-        // attempted but that failed with retryable network errors.
-        const stored = readQueue();
-        const attemptedIds = new Set(queue.map(q => q.id));
-        const remainingIds = new Set(remaining.map(r => r.id));
-        writeQueue(stored.filter(item => !attemptedIds.has(item.id) || remainingIds.has(item.id)));
+            // Merge-back (TASK 62, upgraded): the mirror may have gained NEW
+            // items while this replay ran (persistQueue appends). Rebuild the
+            // queue as: untouched items + patched replayed items + anything
+            // appended mid-replay. Nothing silently disappears.
+            const midReplayAppends = (queueMirror ?? []).filter((i) => !queue.some((q) => q.id === i.id));
+            const nextQueue = queue
+                .map((q) => patched.get(q.id) ?? q)
+                .concat(midReplayAppends);
+            await persistQueue(nextQueue);
 
-        // PASS 2 §5: a successful flush with nothing left retryable means
-        // the device is fully synced — stamp it for the top-bar pill.
-        if (successCount > 0 && readQueue().length === 0) {
-            markSyncedAt();
-        }
+            // Purge fully-synced rows from the durable + legacy stores after
+            // their brief dedup window (doneAt hygiene also runs at hydrate).
+            if (nextQueue.some((i) => i.status === 'done' && i.doneAt)) {
+                setTimeout(() => {
+                    const now = Date.now();
+                    const q = readQueue();
+                    void persistQueue(q.filter((i) => !(i.status === 'done' && i.doneAt && now - i.doneAt > 3000)));
+                    void deleteQueueItems(q.filter((i) => i.status === 'done' && i.doneAt && now - i.doneAt > 3000).map((i) => i.id));
+                }, 5000);
+            }
 
-        if (successCount > 0 && droppedCount === 0) {
-            addToast(
-                `Synced ${successCount} item${successCount > 1 ? 's' : ''} from offline queue.`,
-                { type: 'success', duration: 4000 }
-            );
-        } else if (successCount > 0 && droppedCount > 0) {
-            addToast(
-                `Synced ${successCount} item${successCount > 1 ? 's' : ''}; ${droppedCount} could not be saved and was dropped.`,
-                { type: 'warning', duration: 6000 }
-            );
-        }
+            // PASS 2 §5: a successful flush with nothing left retryable means
+            // the device is fully synced — stamp it for the top-bar pill.
+            if (successCount > 0 && getOfflineQueueLength() === 0) {
+                markSyncedAt();
+            }
 
-        } finally {
-            isReplaying.current = false;
-            globalReplayLock = false;
+            if (successCount > 0 && authBlockedCount === 0 && getQueueStats().dead === 0) {
+                addToast(
+                    `Synced ${successCount} item${successCount > 1 ? 's' : ''} from offline queue.`,
+                    { type: 'success', duration: 4000 }
+                );
+            } else if (successCount > 0 && (authBlockedCount > 0 || getQueueStats().dead > 0)) {
+                const deadNow = getQueueStats().dead;
+                const bits = [`Synced ${successCount} item${successCount > 1 ? 's' : ''}`];
+                if (authBlockedCount > 0) bits.push(`${authBlockedCount} waiting for sign-in`);
+                if (deadNow > 0) bits.push(`${deadNow} need attention`);
+                addToast(`${bits.join('; ')}.`, { type: 'warning', duration: 6000 });
+            } else if (authBlockedCount > 0) {
+                addToast(`${authBlockedCount} change${authBlockedCount > 1 ? 's' : ''} need${authBlockedCount === 1 ? 's' : ''} you to sign in before syncing.`, { type: 'warning', duration: 6000 });
+            }
+
+            } finally {
+                isReplaying.current = false;
+                globalReplayLock = false;
+            }
+        });
+
+        try {
+            await started;
+        } catch {
+            // Cross-tab lock failure or unexpected error — the finally block
+            // above already released the flags; the next tick retries.
         }
     }, [addToast, bearerToken]);
 
@@ -401,24 +800,35 @@ export function useOfflineQueue() {
             // change is already live — that IS a synced state. Stamp it so
             // the pill's "Last synced" is honest from the first connect.
             if (getOfflineQueueLength() === 0) markSyncedAt();
-            const timer = setTimeout(() => replayQueue(), 2000);
+            const timer = setTimeout(() => void replayQueue(), 2000);
             return () => clearTimeout(timer);
         }
+    }, [isOnline, replayQueue]);
+
+    // Foreground recovery (Part B4): returning to the app is a natural
+    // moment to attempt a flush — mobile users reopen the app in signal.
+    useEffect(() => {
+        const onVisible = () => {
+            if (document.visibilityState === 'visible' && isOnline) {
+                void replayQueue();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => document.removeEventListener('visibilitychange', onVisible);
     }, [isOnline, replayQueue]);
 
     // Periodic retry every 30 seconds when online
     useEffect(() => {
         if (!isOnline) return;
         const interval = setInterval(() => {
-            const queue = readQueue();
-            if (queue.length > 0) {
-                replayQueue();
+            if (getOfflineQueueLength() > 0) {
+                void replayQueue();
             }
         }, 30000);
         return () => clearInterval(interval);
     }, [isOnline, replayQueue]);
 
-    const getQueueLength = useCallback(() => readQueue().length, []);
+    const getQueueLength = useCallback(() => getOfflineQueueLength(), []);
 
     return {
         queueMutation,

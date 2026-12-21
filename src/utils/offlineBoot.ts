@@ -33,6 +33,9 @@
 
 import { isNativePlatform } from './capacitor';
 import { cachedUserStorageKey } from './authStorage';
+// Durable snapshot layer (IndexedDB) — see the DURABLE section below.
+import { putSnapshot, getSnapshot, localDatabaseBackend } from '../services/offline/localDatabase';
+import { OFFLINE_ACCESS_MAX_AGE_MS } from '../services/offline/syncPolicy';
 
 // ─── Boot grace ────────────────────────────────────────────────────────────
 // How long we hold the splash for the server before engaging the offline
@@ -138,4 +141,76 @@ export function writeAppStateCache(state: any, firmId: string | null | undefined
     } catch {
         // localStorage might be full or unavailable — non-critical.
     }
+}
+
+// ─── Durable appState snapshot (IndexedDB) ─────────────────────────────────
+// The localStorage snapshot above stays as the synchronous fallback, but it
+// is NOT the durable foundation: it is a ~5MB store that throws
+// QuotaExceededError on substantial firms and silently swallows the write.
+// The durable copy lives in `practicepro_local` (localDatabase.ts) — same
+// strip policy, real capacity, transactional writes. DataProvider writes
+// BOTH (IDB authoritative, localStorage legacy fallback + instant sync
+// reads); the offline hydration path prefers the FRESHER of the two.
+
+/** Same volatile-collection strip policy as the localStorage snapshot. */
+function stripVolatileCollections(state: any): any {
+    const toCache = { ...state };
+    delete (toCache as any).chatMessages;
+    delete (toCache as any).firmActivity;
+    return toCache;
+}
+
+/**
+ * Write the appState snapshot to IndexedDB (durable). Fire-and-forget safe:
+ * resolves on success, resolves (not rejects) on any failure — a failed
+ * cache write must never break the save flow; the localStorage mirror and
+ * the live Convex subscription are the sources of truth while online.
+ */
+export async function writeAppStateCacheDurable(state: any, firmId: string | null | undefined): Promise<void> {
+    if (localDatabaseBackend() !== 'indexeddb') return;
+    try {
+        await putSnapshot({
+            firmId: firmId ?? 'none',
+            state: stripVolatileCollections(state) as Record<string, unknown>,
+            cachedAt: Date.now(),
+        });
+    } catch {
+        // Quota / private mode / interrupted upgrade — localStorage mirror
+        // above remains; nothing here may throw into the caller.
+    }
+}
+
+/**
+ * Read the cached appState for a firm from the DURABLE store, falling back
+ * to the localStorage snapshot. When both exist, the FRESHER copy wins —
+ * localStorage can lag (quota failures) and IDB can lag (write in flight
+ * when the app was killed); freshness is the only honest tiebreaker.
+ * A snapshot belonging to a different firm is never served.
+ */
+export async function readCachedAppStateDurable(firmId: string | null | undefined): Promise<OfflineCachedAppState | null> {
+    const local = readCachedAppState(firmId);
+    try {
+        if (localDatabaseBackend() === 'indexeddb') {
+            const rec = await getSnapshot(firmId);
+            if (rec && rec.firmId === (firmId ?? 'none') && rec.state) {
+                const idbState: OfflineCachedAppState = { firmId: rec.firmId === 'none' ? null : rec.firmId, state: rec.state, cachedAt: rec.cachedAt };
+                if (!local) return idbState;
+                return (idbState.cachedAt >= local.cachedAt) ? idbState : local;
+            }
+        }
+    } catch {
+        // IDB read failed — the localStorage snapshot (if any) still serves.
+    }
+    return local;
+}
+
+/**
+ * Offline-access freshness policy: how stale a data snapshot may be while
+ * still being served on boot. The threshold lives in syncPolicy (14 days)
+ * and is enforced as a NOTICE — expired snapshots boot into a read-only
+ * "reconnect required" state rather than silently disappearing.
+ */
+export function isOfflineSnapshotStale(cachedAt: number | undefined | null, now: number = Date.now()): boolean {
+    if (!cachedAt || cachedAt <= 0) return true;
+    return now - cachedAt > OFFLINE_ACCESS_MAX_AGE_MS;
 }

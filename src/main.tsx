@@ -20,6 +20,10 @@ import { installAppHeightPublisher } from './utils/appHeight';
 // silent `|| 'https://<prod>.convex.cloud'` fallback sent dev servers,
 // previews and misconfigured builds to production. Never returns a default.
 import { convexUrlFromEnv } from './utils/convexEnv';
+// Offline application shell (Offline-First round, Part B1): PWA service
+// worker registration — production/staging WEB builds only; the Android APK
+// ships its shell packaged. Never blocks boot.
+import { registerServiceWorker } from './utils/serviceWorkerRegistration';
 
 // ─── Initialize crash reporting BEFORE anything else ────────────────────
 // OPS-12 + TRS-12 (2026-12-10 audit): analytics (PostHog) is NO LONGER
@@ -37,6 +41,14 @@ installNativeSafeAreaGuard();
 // Publishes visualViewport.height as --app-height for .h-app (keyboard-open
 // layouts + engines without dvh). No-op-safe.
 installAppHeightPublisher();
+
+// ─── Offline application shell (Offline-First round, Part B1) ────────────
+// Registers the PWA service worker on production/staging WEB builds only
+// (the Android APK ships its shell packaged; dev servers skip it). The
+// worker caches the static shell — never authenticated API traffic — and
+// IndexedDB offline work is untouched by updates. Fire-and-forget: a
+// failed registration never blocks boot.
+registerServiceWorker();
 
 // ─── Global unhandled promise rejection handler ─────────────────────────
 // Safari/iOS shows "Application Error" and resets the app when a promise

@@ -16,7 +16,7 @@ import { api } from "../../../convex/_generated/api";
 // desktop/web — the left-sidebar workspace dropdown under the firm name is
 // the single switcher surface (its diagnose call now carries the bearer
 // session, so it actually lists workspaces).
-import { useOfflineQueue, getOfflineQueueLength, getLastSyncedAt } from '../../hooks/useOfflineQueue';
+import { useOfflineQueue, getOfflineQueueLength, getLastSyncedAt, getQueueStats, getReviewItems, retryDeadItem, discardQueueItem, resolveConflictApplyMine, resolveConflictKeepTheirs, type QueueStats } from '../../hooks/useOfflineQueue';
 import { Button } from '../ui';
 
 import { Z_CLASS } from '../../overlays/constants';
@@ -54,9 +54,16 @@ const ConnectionStatus: React.FC = () => {
   // 'orphaned' = account has no firm
   const [status, setStatus] = useState<'connected' | 'network-offline' | 'offline' | 'orphaned'>('connected');
 
-  // ── Sync status (Pass 2 §5) ──
+  // ── Sync status (Pass 2 §5, upgraded by the Offline-First round) ──
+  // The pill now reports the DURABLE queue's operation states: pending,
+  // sign-in-blocked, dead-letter (needs attention) and conflicts (concurrent
+  // server writes preserved for review). getQueueStats is a cheap synchronous
+  // read of the in-memory mirror.
   const [pendingCount, setPendingCount] = useState(() =>
     typeof window === 'undefined' ? 0 : getOfflineQueueLength()
+  );
+  const [stats, setStats] = useState<QueueStats>(() =>
+    typeof window === 'undefined' ? { pending: 0, requiresAuth: 0, dead: 0, conflicts: 0 } : getQueueStats()
   );
   const [lastSynced, setLastSynced] = useState<number | null>(() =>
     typeof window === 'undefined' ? null : getLastSyncedAt()
@@ -65,11 +72,12 @@ const ConnectionStatus: React.FC = () => {
   const [showStatusPopover, setShowStatusPopover] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  // Poll the offline queue + last-synced stamp (cheap localStorage reads —
+  // Poll the offline queue + last-synced stamp (cheap mirror reads —
   // the pill needs to reflect queue activity from anywhere in the app).
   useEffect(() => {
     const refresh = () => {
       setPendingCount(getOfflineQueueLength());
+      setStats(getQueueStats());
       setLastSynced(getLastSyncedAt());
     };
     refresh();
@@ -232,6 +240,30 @@ const ConnectionStatus: React.FC = () => {
     });
   }, [scanResult]);
 
+  // ── Review items (dead-letter + conflicts) — loaded when the popover opens
+  const [reviewItems, setReviewItems] = useState<{ dead: any[]; conflicts: any[] }>({ dead: [], conflicts: [] });
+  useEffect(() => {
+    if (!showStatusPopover) return;
+    void getReviewItems().then(setReviewItems).catch(() => {});
+  }, [showStatusPopover, stats.dead, stats.conflicts]);
+
+  const handleRetryDead = async (id: string) => {
+    await retryDeadItem(id);
+    setReviewItems(await getReviewItems().catch(() => ({ dead: [], conflicts: [] })));
+  };
+  const handleDiscardDead = async (id: string) => {
+    await discardQueueItem(id);
+    setReviewItems(await getReviewItems().catch(() => ({ dead: [], conflicts: [] })));
+  };
+  const handleConflictMine = async (id: string) => {
+    await resolveConflictApplyMine(id);
+    setReviewItems(await getReviewItems().catch(() => ({ dead: [], conflicts: [] })));
+  };
+  const handleConflictTheirs = async (id: string) => {
+    await resolveConflictKeepTheirs(id);
+    setReviewItems(await getReviewItems().catch(() => ({ dead: [], conflicts: [] })));
+  };
+
   const handleSyncNow = async () => {
     setIsSyncing(true);
     try {
@@ -244,7 +276,8 @@ const ConnectionStatus: React.FC = () => {
   };
 
   // ── The connected / network-offline pill: real connection & sync state ──
-  const isSyncingState = status === 'connected' && pendingCount > 0;
+  const isSyncingState = status === 'connected' && pendingCount > 0 && stats.dead === 0 && stats.conflicts === 0;
+  const attentionCount = stats.dead + stats.conflicts;
 
   const renderSyncBadge = () => {
     if (isSyncingState) {
@@ -261,18 +294,30 @@ const ConnectionStatus: React.FC = () => {
     if (status === 'connected') {
       return (
         <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm hover:bg-slate-100 transition-colors dark:hover:bg-zinc-800/60">
-          <div className="w-2 h-2 bg-emerald-500 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
-          <span className="text-2xs font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest hidden sm:inline">Online</span>
+          {attentionCount > 0 || stats.requiresAuth > 0 ? (
+            <>
+              <div className="w-2 h-2 bg-amber-500 rounded-full shadow-[0_0_8px_rgba(245,158,11,0.5)]"></div>
+              <span className="text-2xs font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest hidden sm:inline">
+                {attentionCount > 0 ? `${attentionCount} need attention` : `${stats.requiresAuth} awaiting sign-in`}
+              </span>
+            </>
+          ) : (
+            <>
+              <div className="w-2 h-2 bg-emerald-500 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
+              <span className="text-2xs font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest hidden sm:inline">Online</span>
+            </>
+          )}
         </div>
       );
     }
     // network-offline — grey indicator; queued changes (if any) live in the
-    // popover ("queued locally").
+    // popover ("queued locally"). Attention counts surface too: the user
+    // should learn about failed/conflicted work BEFORE reconnecting.
     return (
       <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm bg-slate-100 border border-slate-200 hover:bg-slate-200 transition-colors dark:bg-zinc-800/60 dark:border-zinc-700 dark:hover:bg-zinc-800">
         <div className="w-2 h-2 bg-slate-400 rounded-full"></div>
         <span className="text-2xs font-black text-slate-500 dark:text-zinc-400 uppercase tracking-widest hidden sm:inline">
-          Offline{pendingCount > 0 ? ` · ${pendingCount} queued` : ''}
+          Offline{pendingCount > 0 ? ` · ${pendingCount} queued` : ''}{attentionCount > 0 ? ` · ${attentionCount} need attention` : ''}
         </span>
       </div>
     );
@@ -326,6 +371,58 @@ const ConnectionStatus: React.FC = () => {
             </span>
           )}
         </div>
+
+        {/* Needs sign-in — expired session parked items, never dropped */}
+        {stats.requiresAuth > 0 && (
+          <div className="rounded-md border border-slate-200 dark:border-zinc-700 p-2">
+            <p className="text-2xs font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400 mb-1">
+              {stats.requiresAuth} change{stats.requiresAuth > 1 ? 's' : ''} waiting for sign-in
+            </p>
+            <p className="text-2xs text-slate-400 dark:text-zinc-500">Your session expired while offline. Sign in again and these will sync automatically.</p>
+          </div>
+        )}
+
+        {/* Conflicts — concurrent server writes preserved for a human decision */}
+        {reviewItems.conflicts.length > 0 && (
+          <div className="rounded-md border border-amber-200 dark:border-amber-700/50 bg-amber-50/60 dark:bg-amber-900/20 p-2">
+            <p className="text-2xs font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 mb-1.5">
+              {reviewItems.conflicts.length} conflict{reviewItems.conflicts.length > 1 ? 's' : ''} need review
+            </p>
+            <div className="space-y-2">
+              {reviewItems.conflicts.slice(0, 5).map((c) => (
+                <div key={c.id} className="text-2xs">
+                  <p className="font-semibold text-slate-700 dark:text-zinc-200 truncate">{c.label || c.table}</p>
+                  <p className="text-slate-400 dark:text-zinc-500 mb-1">The server copy changed while you were offline. Both versions are preserved.</p>
+                  <div className="flex gap-1.5">
+                    <Button variant="primary" size="sm" onClick={() => void handleConflictMine(c.id)}>Apply mine</Button>
+                    <Button variant="secondary" size="sm" onClick={() => void handleConflictTheirs(c.id)}>Keep theirs</Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Dead-letter — failed changes parked for explicit review (never silently dropped) */}
+        {reviewItems.dead.length > 0 && (
+          <div className="rounded-md border border-red-200 dark:border-red-700/50 bg-red-50/60 dark:bg-red-900/20 p-2">
+            <p className="text-2xs font-bold uppercase tracking-wide text-red-700 dark:text-red-400 mb-1.5">
+              {reviewItems.dead.length} change{reviewItems.dead.length > 1 ? 's' : ''} could not be saved
+            </p>
+            <div className="space-y-2">
+              {reviewItems.dead.slice(0, 5).map((d) => (
+                <div key={d.id} className="text-2xs">
+                  <p className="font-semibold text-slate-700 dark:text-zinc-200 truncate">{d.label || d.mutationName}</p>
+                  <p className="text-slate-400 dark:text-zinc-500 mb-1 truncate" title={d.lastError}>{d.lastError || 'The server rejected this change.'}</p>
+                  <div className="flex gap-1.5">
+                    <Button variant="danger" size="sm" onClick={() => void handleRetryDead(d.id)}>Retry</Button>
+                    <Button variant="secondary" size="sm" onClick={() => void handleDiscardDead(d.id)}>Discard</Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {pendingCount > 0 && status === 'connected' && (
           <Button

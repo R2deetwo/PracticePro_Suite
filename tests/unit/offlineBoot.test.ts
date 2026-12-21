@@ -232,9 +232,18 @@ describe('useOfflineQueue — single-flight + merge-back (source pins)', () => {
     });
 
     it('items queued DURING a replay survive (merge-back, not overwrite)', () => {
+        // Offline-First round: the durable queue rebuilt merge-back on the
+        // in-memory mirror — items appended by persistQueue WHILE a replay
+        // runs are captured as midReplayAppends and re-merged into the next
+        // persisted view, so a concurrent queueMutation can never be
+        // overwritten by the replay's own outcome. The invariant is the
+        // same; the mechanism is the durable one.
         expect(src).toContain('attemptedIds');
-        expect(src).toContain('remainingIds');
-        expect(src).toMatch(/writeQueue\(stored\.filter\(/);
+        expect(src).toContain('midReplayAppends');
+        expect(src).toMatch(/midReplayAppends[\s\S]*?concat\(midReplayAppends\)/);
+        // The replayed view is persisted via the durable path (mirror + IDB),
+        // never a blind overwrite of the stored array.
+        expect(src).toMatch(/await persistQueue\(nextQueue\)/);
     });
 });
 

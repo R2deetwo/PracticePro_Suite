@@ -7,8 +7,9 @@ import { useUI } from './UIContext';
 import { AppState, EMPTY_APP_STATE } from '../types';
 import { ExtendedDataActions, DataActionsContext, DataStateContext } from './DataContext';
 import { v4 as uuidv4 } from 'uuid';
-import { readCachedAppState, writeAppStateCache } from '../utils/offlineBoot';
-import { useOfflineQueue } from '../hooks/useOfflineQueue';
+import { readCachedAppState, writeAppStateCache, writeAppStateCacheDurable, readCachedAppStateDurable } from '../utils/offlineBoot';
+import { useOfflineQueue, registerConflictResolver } from '../hooks/useOfflineQueue';
+import { toEpochMs } from '../services/offline/syncPolicy';
 import { uploadBlobToConvex, surfaceUploadError } from '../utils/convexUpload';
 import { downloadPortabilityZip, downloadEntityCsv, getPortabilityEntity } from '../utils/dataPortabilityExport';
 
@@ -36,6 +37,11 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     const appStateRef = React.useRef(appState);
     React.useEffect(() => { appStateRef.current = appState; }, [appState]);
     const [isDataLoaded, setIsDataLoaded] = React.useState(false);
+    // Ref mirror of isDataLoaded — the async durable-cache hydration callback
+    // needs to know whether the server loaded data while it was reading the
+    // cache (a state closure would be stale there).
+    const isDataLoadedRef = React.useRef(false);
+    React.useEffect(() => { isDataLoadedRef.current = isDataLoaded; }, [isDataLoaded]);
 
     // ─── V3 (V-MATTER-11): REAL FIRM ACTIVITY HISTORY ─────────────────────
     // getFirmData deliberately excludes firmActivity (phase-2 table), and
@@ -106,13 +112,35 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // persisted to the offline cache so a cold restart while still offline
     // shows the user's latest local edits. Debounced 300ms — offline edits
     // are human-speed, not machine-speed.
+    // Offline-First round: the durable copy now goes to IndexedDB
+    // (writeAppStateCacheDurable) alongside the localStorage mirror — a
+    // full quota or killed tab can no longer truncate the offline record.
     React.useEffect(() => {
         if (!effectivelyOfflineRef.current || !currentUser?.firmId) return;
         const t = setTimeout(() => {
             writeAppStateCache(appStateRef.current, currentUser.firmId);
+            void writeAppStateCacheDurable(appStateRef.current, currentUser.firmId);
         }, 300);
         return () => clearTimeout(t);
     }, [appState, currentUser?.firmId]);
+
+    // CONFLICT DETECTION REGISTRATION (Offline-First round): the durable
+    // queue's replay loop asks DataProvider for the CURRENT server-known row
+    // of a queued update before replaying it. If the row's server-owned
+    // updatedAt is newer than the queued edit's timestamp, the replay is
+    // parked as a conflict (both versions preserved) instead of silently
+    // overwriting a concurrent change. appStateRef always holds the latest
+    // server merge, so this resolver reads live truth without importing the
+    // data layer into the queue (no circular dependency).
+    React.useEffect(() => {
+        registerConflictResolver((table, id) => {
+            const rows = appStateRef.current[table as keyof AppState] as any[] | undefined;
+            if (!Array.isArray(rows)) return null;
+            const row = rows.find((r) => r && (r.id === id || r._id === id || String(r._id) === String(id)));
+            return row ?? null;
+        });
+        return () => registerConflictResolver(null);
+    }, []);
 
     // Convex Mutations
     const createItemMutation = useMutation(api.myFunctions.createItem);
@@ -259,11 +287,17 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             }));
 
             // TASK 62 — offline write path (see addItem note above).
+            // Offline-First round: queued updates carry the row's server
+            // updatedAt (baseUpdatedAt) + the pre-edit row (localBefore) so
+            // the replay can detect a concurrent server write and preserve
+            // BOTH versions instead of blindly overwriting the newer one.
             if (effectivelyOfflineRef.current) {
                 queueMutation({
                     mutationName: 'updateItem',
                     args: { table, id: mutationId, data: item, userEmail: currentUser?.email },
                     label: itemName || table,
+                    baseUpdatedAt: toEpochMs(previousItem?.updatedAt),
+                    localBefore: previousItem ?? null,
                 });
                 addToast(`Saved offline — ${itemName || 'item'} will sync when you reconnect.`, { type: 'info' });
                 return;
@@ -1067,7 +1101,34 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // offline cache (isOfflineCache) — the "connected but dead" network
         // case where navigator.onLine still reports true but no query will
         // ever land.
+        // Offline-First round: the DURABLE snapshot (IndexedDB) is consulted
+        // asynchronously — localStorage remains the synchronous fallback
+        // below (a full quota no longer silently truncates the offline
+        // record; the fresher of the two copies wins, see
+        // readCachedAppStateDurable).
         if (((typeof navigator !== 'undefined' && !navigator.onLine) || isServingOfflineCache) && !isDataLoaded && currentUser) {
+            const firmIdForCache = currentUser.firmId;
+            void readCachedAppStateDurable(firmIdForCache).then((cachedDurable) => {
+                // Only engage if nothing has loaded meanwhile (the server may
+                // have answered while we read the cache) and the durable copy
+                // is genuinely FRESHER than whatever already hydrated.
+                if (isDataLoadedRef.current) return;
+                const localCopy = readCachedAppState(firmIdForCache);
+                if (localCopy && cachedDurable && localCopy.cachedAt > cachedDurable.cachedAt) return;
+                const winner = cachedDurable ?? localCopy;
+                if (!winner) return;
+                // TASK 62: merge over EMPTY_APP_STATE — a partial cache (written
+                // mid-load, or from an older app version) must never leave
+                // collections as `undefined`; every AppState array falls back
+                // to the empty default so list rendering can't crash the
+                // shell offline. JSON round-trips never contain undefined
+                // values, so cached keys always win the spread.
+                setAppState({ ...EMPTY_APP_STATE, ...winner.state });
+                setIsDataLoaded(true);
+                setIsFullyLoaded(true);
+            });
+            // Synchronous localStorage path (unchanged) — instant hydration
+            // for the common case; covers IDB-unavailable browsers.
             const cachedAppState = readCachedAppState(currentUser.firmId);
             if (cachedAppState) {
                 // TASK 62: merge over EMPTY_APP_STATE — a partial cache (written
@@ -1208,6 +1269,10 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             // in localStorage. When the app loads offline, we'll use this
             // to show the user's data in read-only mode.
             // We only cache essential arrays (not chatMessages which can be huge).
+            // Offline-First round: the DURABLE copy now also goes to IndexedDB
+            // — this is what makes the FIRST offline experience work: a user
+            // who has never been offline still boots with their records when
+            // the network dies. localStorage remains as the legacy mirror.
             try {
                 const toCache = { ...appStateRef.current };
                 // Strip large/unnecessary fields to keep cache size manageable
@@ -1219,6 +1284,9 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                     cachedAt: Date.now(),
                 }));
             } catch {} // localStorage might be full — non-critical
+            if (currentUser?.firmId) {
+                void writeAppStateCacheDurable(appStateRef.current, currentUser.firmId);
+            }
         }
     }, [firmMetadata, firmData, currentUser, isDemo, isDataLoaded, isFullyLoaded]);
 

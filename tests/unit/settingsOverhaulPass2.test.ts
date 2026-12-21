@@ -219,7 +219,9 @@ describe('Pass 2 §5 — Workspace switcher & sync status', () => {
         const q = read('src/hooks/useOfflineQueue.ts');
         expect(q).toContain('export function getLastSyncedAt');
         expect(q).toContain('export function markSyncedAt');
-        expect(q).toMatch(/if \(successCount > 0 && readQueue\(\)\.length === 0\) \{\s*\n\s*markSyncedAt\(\);/);
+        // Offline-First round: the emptiness check reads the shared mirror
+        // via getOfflineQueueLength() (same semantic — a full flush stamps).
+        expect(q).toMatch(/if \(successCount > 0 && getOfflineQueueLength\(\) === 0\) \{\s*\n\s*markSyncedAt\(\);/);
     });
 
     it('Join Workspace modal rides the ui/Button primitives and keeps the privilege warning verbatim', () => {
