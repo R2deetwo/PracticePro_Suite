@@ -67,6 +67,7 @@ import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
 import { runCourtProcessPreflight } from '../../../legal/preflight';
 import { PAGE_CSS_PRINT, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
 import { AutoPagination } from '../draftpro/extensions/AutoPagination';
+import { PartyCaptionPanel } from '../draftpro/components/PartyCaptionPanel';
 import { FONTS, FONT_SIZES } from '../draftpro/constants';
 import { DraftProRibbon } from '../draftpro/components/DraftProRibbon';
 import { ToolbarGroup, ToolbarBtn } from '../draftpro/components/ToolbarPrimitives';
@@ -914,6 +915,10 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     // a re-render after citations are added.
     const [citationVersion, setCitationVersion] = useState(0);
     const [showCitationPanel, setShowCitationPanel] = useState(false);
+    // CAUTION PANEL: the procedural caption/party composition surface
+    // (legal/procedural/*) — cause titles, joinder motion captions, third-party
+    // notices, substitution and estate captions, with the event/transition engine.
+    const [showCaptionPanel, setShowCaptionPanel] = useState(false);
     // Prompt-First Research Pipeline: when the user clicks "Research" on a
     // citation, we generate a search query via AI and show a loading state
     // on the button. Once generated, we open Research in a new tab with the
@@ -3467,6 +3472,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
 
                     <ToolbarGroup label={isProperty ? 'Drafting' : 'Legal Tools'}>
                         <ToolbarBtn icon={DocumentHeaderIcon} label="Header" onClick={() => setIsHeaderDesignerOpen(true)} size="lg" />
+                        <ToolbarBtn icon={DocumentHeaderIcon} label="Caption & Parties" onClick={() => setShowCaptionPanel(true)} size="lg" />
                         <ToolbarBtn icon={Scissors} label={`Fill (${placeholderCount})`} onClick={() => setActiveModal('fill_placeholders')} size="lg" className="text-amber-600 dark:text-amber-400" />
                         <ToolbarBtn
                             icon={Plus}
@@ -3972,6 +3978,13 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             </div>
                         </div>
                     )}
+                </div>
+            )}
+
+            {/* ── Caption & parties panel (procedural composition) ── */}
+            {showCaptionPanel && (
+                <div className={`fixed top-0 right-0 h-full w-96 bg-white dark:bg-zinc-900 shadow-2xl ${Z_CLASS.panelDock} flex flex-col border-l border-slate-200 dark:border-zinc-800 no-print`}>
+                    <PartyCaptionPanel editor={editor} onClose={() => setShowCaptionPanel(false)} />
                 </div>
             )}
 
