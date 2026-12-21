@@ -1,0 +1,746 @@
+/**
+ * attentionCentre — THE one prioritised "what needs my attention" model
+ * (Intelligent Workspace round, 2026-12-21 — audit defects D2–D6).
+ *
+ * WHY THIS EXISTS: the dashboard answered the brief's first question with a
+ * one-item strip (DailyFocusView) that was gated behind an AI toggle although
+ * it contained no AI; the server's proactive insights never reached the
+ * dashboard at all; ARIA's estate attention model lived only inside the
+ * Operations command centre; and the assistant had no way to read any of it.
+ * Five capabilities, five silos, no shared answer.
+ *
+ * WHAT THIS IS: a pure, deterministic aggregation over records the application
+ * already holds. It creates NO new source of truth — every item is derived
+ * from a task, event, matter, invoice, service charge, estate bucket or
+ * proactive insight, and carries a reference back to that record.
+ *
+ * THE RULES (pinned by tests/unit/attentionCentre.test.ts):
+ *   1. Two sources, never blurred: `verified` (a workspace record) and
+ *      `insight` (a server-generated recommendation). A recommendation is
+ *      never rendered as though it were a record.
+ *   2. Priority is an ORDINAL score with a documented base per kind and
+ *      bounded modifiers. It orders a list; it is not a probability and must
+ *      never be shown to a user as one.
+ *   3. Every item carries `reasons` — the human explanation of why it ranks
+ *      where it does ("due 3 days ago", "hearing in 2 days", "assigned to you").
+ *   4. Visibility is applied inside the model, not by the caller: workload
+ *      records pass through workloadScope, money items require billing rights,
+ *      estate items require property features, and entity-bound insights are
+ *      hidden unless the entity itself is visible.
+ *   5. Nothing is invented. An absent due date, an unknown status or a record
+ *      without an id produces no item.
+ *
+ * Pure module: no React, no Convex, no clock side effects (the caller supplies
+ * `todayDayKey`, defaulting to the Lagos day).
+ */
+
+import type { View } from '../types';
+import { lagosDayKeyOf, lagosToday } from './lagosDate';
+import { HEARING_IMMINENT_DAYS, deriveReviewState } from '../legal/matterStatusEngine';
+import { taskDeadlineState, isTaskDone, describeDeadline, type DeadlineBearing } from './taskDeadline';
+import { canSeeAssignedRecord, isFirmWideRole } from './workloadScope';
+
+// ─── Public vocabulary ───────────────────────────────────────────────────────
+
+export type AttentionUrgency = 'critical' | 'warning' | 'notice' | 'info';
+
+export type AttentionKind =
+    | 'task_overdue'
+    | 'task_due'
+    | 'hearing_due'
+    | 'review_due'
+    | 'invoice_overdue'
+    | 'service_charge_overdue'
+    | 'estate_operations'
+    | 'insight';
+
+export type AttentionSource = 'verified' | 'insight';
+
+export interface AttentionRecordRef {
+    /** The workspace view the item routes to. */
+    view: View;
+    /** Record id where the destination accepts one. */
+    id?: string | null;
+    /** Extra navigation context (e.g. an open-task hint for the Tasks view). */
+    context?: any;
+}
+
+export interface AttentionItem {
+    /** Deterministic key — one item per underlying obligation. */
+    key: string;
+    kind: AttentionKind;
+    title: string;
+    /** Why it matters / the record context, in one line. */
+    detail: string;
+    urgency: AttentionUrgency;
+    /** Ordinal priority score. Ordering only — never display as a percentage. */
+    score: number;
+    /** The explainable factors behind the score. */
+    reasons: string[];
+    dueDayKey: string | null;
+    /** Positive = days until due, 0 = today, negative = days overdue, null = undated. */
+    daysUntil: number | null;
+    dueLabel: string;
+    record: AttentionRecordRef | null;
+    assigneeIds: string[];
+    source: AttentionSource;
+    /** The recommended next action, in plain language. */
+    recommendedAction: string;
+}
+
+export interface AttentionCounts {
+    critical: number;
+    warning: number;
+    notice: number;
+    info: number;
+}
+
+export interface AttentionFeed {
+    items: AttentionItem[];
+    counts: AttentionCounts;
+    byKind: Partial<Record<AttentionKind, number>>;
+    total: number;
+}
+
+// ─── Inputs (loose on purpose: the model reads records, it does not own them) ─
+
+export interface AttentionTask extends DeadlineBearing {
+    id?: string;
+    title?: string;
+    priority?: string | null;
+    assignedUsers?: string[] | null;
+    matterId?: string | null;
+}
+
+export interface AttentionEvent {
+    id?: string;
+    title?: string;
+    type?: string;
+    date?: string | number | null;
+    matterId?: string | null;
+    status?: string | null;
+    assignedUsers?: string[] | null;
+}
+
+export interface AttentionMatter {
+    id?: string;
+    title?: string;
+    status?: string | null;
+    assignedUsers?: string[] | null;
+    nextAdjournedDate?: string | null;
+    onAppeal?: boolean | null;
+    reviewReminder?: { remindAt: string; dismissed?: boolean; completedAt?: string } | null;
+    archivedAt?: string | null;
+}
+
+export interface AttentionInvoice {
+    id?: string;
+    invoiceNumber?: string;
+    status?: string | null;
+    dueDate?: string | number | null;
+    matter?: { id?: string; title?: string } | null;
+    recordStatus?: string | null;
+    total_amount?: number;
+    amountPaid?: number;
+}
+
+export interface AttentionServiceCharge {
+    _id?: string;
+    id?: string;
+    unitId?: string;
+    category?: string;
+    amount?: number;
+    nextDueDate?: number | string | null;
+    isDefaulter?: boolean;
+    daysOverdue?: number;
+    serviceChargeStatus?: 'PAID_FULLY' | 'PARTIALLY_PAID' | 'UNPAID' | string;
+    outstandingBalance?: number;
+}
+
+export interface AttentionInsight {
+    _id?: string;
+    category?: string;
+    severity?: string;
+    title?: string;
+    body?: string;
+    entityType?: string;
+    entityId?: string;
+}
+
+/** One row of the ATRIUM priority list produced by overviewModel.derivePriorityActions. */
+export interface AttentionEstateAction {
+    key: string;
+    label: string;
+    count: number;
+    target: string;
+    tone: 'danger' | 'warning' | 'info';
+}
+
+export interface AttentionInput {
+    todayDayKey?: string;
+    userId: string | null | undefined;
+    isFirmWide: boolean;
+    canViewBilling?: boolean;
+    hasPropertyFeatures?: boolean;
+    tasks?: AttentionTask[] | null;
+    matters?: AttentionMatter[] | null;
+    events?: AttentionEvent[] | null;
+    invoices?: AttentionInvoice[] | null;
+    serviceCharges?: AttentionServiceCharge[] | null;
+    insights?: AttentionInsight[] | null;
+    estateActions?: AttentionEstateAction[] | null;
+}
+
+export interface AttentionScope {
+    todayDayKey: string;
+    userId: string;
+    isFirmWide: boolean;
+    canViewBilling: boolean;
+    hasPropertyFeatures: boolean;
+    matterTitleById: Map<string, string>;
+    visibleMatterIds: Set<string>;
+}
+
+// ─── Priority: documented ordinal bases + bounded modifiers ───────────────────
+
+/** Base rank per kind. Higher = more urgent.
+ *
+ *  The hierarchy is a product decision, stated once: lapsed assigned work
+ *  first (a task is the unit of action and may itself carry a filing
+ *  deadline), then a court appearance, then money, then a review reminder,
+ *  then work that is merely approaching. Generated insights always rank below
+ *  a record — a recommendation never outranks the obligation it describes.
+ *
+ *  NOTE: court-order compliance deadlines are NOT in this table. The posture
+ *  engine can derive them, but court orders are not part of the dashboard's
+ *  client state (they live on the orders surfaces), so no collector can
+ *  honestly produce that item today. It is added when the firm-wide read
+ *  wires `activeOrderDeadlines` through — never before. */
+export const ATTENTION_BASE_SCORE: Record<AttentionKind, number> = {
+    task_overdue: 100,
+    hearing_due: 94,
+    service_charge_overdue: 88,
+    invoice_overdue: 82,
+    review_due: 76,
+    task_due: 66,
+    estate_operations: 58,
+    insight: 40,
+};
+
+/** Bounded modifiers — no single factor can reorder the list on its own. */
+const MOD_OVERDUE_PER_DAY = 2;
+const MOD_OVERDUE_MAX = 20;
+const MOD_DUE_TODAY = 12;
+const MOD_HIGH_PRIORITY = 10;
+const MOD_ASSIGNED_TO_ME = 6;
+const MOD_MONEY_AT_RISK = 8;
+
+/** How many days ahead a due task still counts as actionable rather than upcoming. */
+export const TASK_DUE_SOON_DAYS = 3;
+
+/** The event types the practice treats as a court appearance. */
+export const HEARING_EVENT_TYPES: readonly string[] = [
+    'Court Hearing',
+    'Mention',
+    'Trial',
+    'Judgement',
+    'Ruling',
+    'Motion',
+];
+
+const URGENCY_ORDER: Record<AttentionUrgency, number> = {
+    critical: 0,
+    warning: 1,
+    notice: 2,
+    info: 3,
+};
+
+function pushItem(items: AttentionItem[], item: AttentionItem): void {
+    if (!item.record) return;
+    items.push(item);
+}
+
+function dayKeyOfDate(value: string | number | Date | null | undefined): string {
+    if (value == null || value === '') return '';
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value)) return '';
+        const d = new Date(value);
+        return Number.isNaN(d.getTime()) ? '' : lagosDayKeyOf(d);
+    }
+    return lagosDayKeyOf(value);
+}
+
+function dayDiff(dayKey: string, todayDayKey: string): number | null {
+    if (!dayKey) return null;
+    const a = Date.parse(`${dayKey}T00:00:00Z`);
+    const b = Date.parse(`${todayDayKey}T00:00:00Z`);
+    if (Number.isNaN(a) || Number.isNaN(b)) return null;
+    return Math.round((a - b) / 86_400_000);
+}
+
+/** 'Due today', 'In 3 days', '2 days overdue' — from a signed day count. */
+export function describeDaysUntil(daysUntil: number | null): string {
+    if (daysUntil == null || !Number.isFinite(daysUntil)) return '';
+    if (daysUntil === 0) return 'Due today';
+    if (daysUntil === 1) return 'Due tomorrow';
+    if (daysUntil > 1) return `In ${daysUntil} days`;
+    const late = Math.abs(daysUntil);
+    return late === 1 ? '1 day overdue' : `${late} days overdue`;
+}
+
+// ─── Collectors ──────────────────────────────────────────────────────────────
+
+function collectTasks(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    const items: AttentionItem[] = [];
+    for (const task of input.tasks || []) {
+        if (!task || !task.id || !task.title) continue;
+        if (isTaskDone(task.status)) continue;
+        if (!canSeeAssignedRecord(task, scope.userId, scope.isFirmWide)) continue;
+
+        const state = taskDeadlineState(task, scope.todayDayKey);
+        if (state.state !== 'overdue' && state.state !== 'due_today' && state.state !== 'due_soon') continue;
+
+        const overdue = state.state === 'overdue';
+        const kind: AttentionKind = overdue ? 'task_overdue' : 'task_due';
+        const daysUntil = overdue ? -state.daysOverdue : state.state === 'due_today' ? 0 : state.daysUntil;
+        const matterTitle = task.matterId ? scope.matterTitleById.get(String(task.matterId)) : undefined;
+
+        const reasons: string[] = [];
+        let score = ATTENTION_BASE_SCORE[kind];
+        if (overdue) {
+            reasons.push(`${state.daysOverdue} day(s) overdue`);
+            score += Math.min(MOD_OVERDUE_MAX, state.daysOverdue * MOD_OVERDUE_PER_DAY);
+        } else if (daysUntil === 0) {
+            reasons.push('due today');
+            score += MOD_DUE_TODAY;
+        } else {
+            reasons.push(`due in ${daysUntil} day(s)`);
+        }
+        if ((task.priority || '').toLowerCase() === 'high') {
+            reasons.push('high priority');
+            score += MOD_HIGH_PRIORITY;
+        }
+        const assignees = Array.isArray(task.assignedUsers) ? task.assignedUsers : [];
+        if (scope.userId && assignees.includes(scope.userId)) {
+            reasons.push('assigned to you');
+            score += MOD_ASSIGNED_TO_ME;
+        }
+        if (matterTitle) reasons.push(`matter: ${matterTitle}`);
+
+        pushItem(items, {
+            key: `task:${task.id}`,
+            kind,
+            title: task.title,
+            detail: matterTitle ? `Task on ${matterTitle}` : 'Task',
+            urgency: overdue ? 'critical' : daysUntil === 0 ? 'warning' : 'notice',
+            score,
+            reasons,
+            dueDayKey: 'dayKey' in state ? state.dayKey : null,
+            daysUntil,
+            dueLabel: describeDeadline(state),
+            record: { view: 'tasks', id: task.id, context: { openTask: task.id, openedFrom: 'dashboard' } },
+            assigneeIds: assignees,
+            source: 'verified',
+            recommendedAction: overdue ? 'Review and complete or reassign' : 'Complete before the due date',
+        });
+    }
+    return items;
+}
+
+function collectHearings(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    const items: AttentionItem[] = [];
+    for (const event of input.events || []) {
+        if (!event || !event.id || !event.title) continue;
+        if ((event.status || '').toLowerCase() === 'cancelled') continue;
+        if (!HEARING_EVENT_TYPES.includes(event.type || '')) continue;
+        if (event.matterId && !scope.visibleMatterIds.has(String(event.matterId))) continue;
+        if (!event.matterId && !scope.isFirmWide) continue;
+
+        const dayKey = dayKeyOfDate(event.date);
+        const diff = dayDiff(dayKey, scope.todayDayKey);
+        if (diff == null || diff < 0 || diff > HEARING_IMMINENT_DAYS) continue;
+
+        const reasons: string[] = [];
+        let score = ATTENTION_BASE_SCORE.hearing_due;
+        if (diff === 0) {
+            reasons.push('hearing today');
+            score += MOD_DUE_TODAY;
+        } else {
+            reasons.push(`hearing in ${diff} day(s)`);
+        }
+        const matterTitle = event.matterId ? scope.matterTitleById.get(String(event.matterId)) : undefined;
+        if (matterTitle) reasons.push(`matter: ${matterTitle}`);
+
+        pushItem(items, {
+            key: `hearing:${event.id}`,
+            kind: 'hearing_due',
+            title: event.title,
+            detail: matterTitle ? `Court date on ${matterTitle}` : 'Court date',
+            urgency: diff === 0 ? 'critical' : 'warning',
+            score,
+            reasons,
+            dueDayKey: dayKey,
+            daysUntil: diff,
+            dueLabel: describeDaysUntil(diff),
+            record: {
+                view: event.matterId ? 'matterDetail' : 'calendar',
+                id: event.matterId ? String(event.matterId) : event.id,
+                context: event.matterId ? { openedFrom: 'dashboard' } : { date: dayKey },
+            },
+            assigneeIds: Array.isArray(event.assignedUsers) ? event.assignedUsers : [],
+            source: 'verified',
+            recommendedAction: 'Confirm appearance and case file',
+        });
+    }
+    return items;
+}
+
+/**
+ * Matter review reminders, derived with the posture engine's own review ladder.
+ *
+ * WHY deriveReviewState AND NOT deriveMatterPosture: the posture engine returns
+ * the SINGLE most severe leg per matter. A matter with a hearing tomorrow and a
+ * review overdue by a week would report only the hearing — the overdue review
+ * would vanish from the attention feed. The review ladder is its own exported
+ * pure helper, so the feed reports the review independently while the events
+ * collector owns the hearing. No second definition, no duplicated item.
+ *
+ * Court-order compliance legs are intentionally absent: court orders are not in
+ * client state, so no collector can ground that item today.
+ */
+function collectMatterPostures(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    const items: AttentionItem[] = [];
+    for (const matter of input.matters || []) {
+        if (!matter || !matter.id || !matter.title) continue;
+        if (matter.archivedAt) continue;
+        if (!canSeeAssignedRecord(matter, scope.userId, scope.isFirmWide)) continue;
+
+        const review = deriveReviewState(matter.reviewReminder, scope.todayDayKey);
+        if (review.state === 'none') continue;
+
+        const overdue = review.state === 'overdue';
+        const dayKey = matter.reviewReminder?.remindAt
+            ? dayKeyOfDate(matter.reviewReminder.remindAt)
+            : '';
+        const daysUntil = overdue ? -review.daysOverdue : review.state === 'due' ? 0 : review.daysUntil;
+
+        const reasons: string[] = [];
+        let score = ATTENTION_BASE_SCORE.review_due;
+        if (overdue) {
+            reasons.push(`review overdue by ${review.daysOverdue} day(s)`);
+            score += Math.min(MOD_OVERDUE_MAX, review.daysOverdue * MOD_OVERDUE_PER_DAY);
+        } else if (daysUntil === 0) {
+            reasons.push('review due today');
+            score += MOD_DUE_TODAY;
+        } else {
+            reasons.push(`review due in ${daysUntil} day(s)`);
+        }
+        reasons.push(`matter: ${matter.title}`);
+
+        pushItem(items, {
+            key: `posture:${matter.id}:review`,
+            kind: 'review_due',
+            title: matter.title,
+            detail: 'Matter review reminder',
+            urgency: overdue || daysUntil === 0 ? 'critical' : 'warning',
+            score,
+            reasons,
+            dueDayKey: dayKey || null,
+            daysUntil,
+            dueLabel: describeDaysUntil(daysUntil),
+            record: { view: 'matterDetail', id: String(matter.id), context: { openedFrom: 'dashboard' } },
+            assigneeIds: Array.isArray(matter.assignedUsers) ? matter.assignedUsers : [],
+            source: 'verified',
+            recommendedAction: 'Complete or reschedule the review',
+        });
+    }
+    return items;
+}
+
+function collectInvoices(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    if (!scope.canViewBilling) return [];
+    const items: AttentionItem[] = [];
+    for (const invoice of input.invoices || []) {
+        if (!invoice || !invoice.id) continue;
+        if (invoice.recordStatus === 'voided' || invoice.recordStatus === 'test') continue;
+        const status = (invoice.status || '').toLowerCase();
+        if (status !== 'unpaid' && status !== 'overdue' && status !== 'sent' && status !== 'partially paid') continue;
+
+        const dayKey = dayKeyOfDate(invoice.dueDate);
+        const diff = dayDiff(dayKey, scope.todayDayKey);
+        if (diff == null || diff >= 0) continue;
+
+        const total = Number(invoice.total_amount ?? 0);
+        const paid = Number(invoice.amountPaid ?? 0);
+        const outstanding = Math.max(0, total - paid);
+        const hasMoney = Number.isFinite(outstanding) && outstanding > 0;
+
+        const reasons: string[] = [`${Math.abs(diff)} day(s) past the due date`];
+        let score = ATTENTION_BASE_SCORE.invoice_overdue;
+        score += Math.min(MOD_OVERDUE_MAX, Math.abs(diff) * MOD_OVERDUE_PER_DAY);
+        if (hasMoney) {
+            reasons.push('payment outstanding');
+            score += MOD_MONEY_AT_RISK;
+        }
+
+        pushItem(items, {
+            key: `invoice:${invoice.id}`,
+            kind: 'invoice_overdue',
+            title: invoice.invoiceNumber ? `Invoice ${invoice.invoiceNumber}` : 'Overdue invoice',
+            detail: invoice.matter?.title ? `Billing on ${invoice.matter.title}` : 'Billing',
+            urgency: 'warning',
+            score,
+            reasons,
+            dueDayKey: dayKey,
+            daysUntil: diff,
+            dueLabel: describeDaysUntil(diff),
+            record: { view: 'invoiceDetail', id: invoice.id },
+            assigneeIds: [],
+            source: 'verified',
+            recommendedAction: 'Follow up on payment or record a payment',
+        });
+    }
+    return items;
+}
+
+function collectServiceCharges(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    if (!scope.hasPropertyFeatures) return [];
+    const items: AttentionItem[] = [];
+    for (const charge of input.serviceCharges || []) {
+        if (!charge) continue;
+        const id = String(charge._id ?? charge.id ?? '');
+        if (!id) continue;
+
+        const status = (charge.serviceChargeStatus || '').toUpperCase();
+        if (status === 'PAID_FULLY') continue;
+
+        const dayKey = dayKeyOfDate(charge.nextDueDate);
+        const diff = dayKey ? dayDiff(dayKey, scope.todayDayKey) : null;
+        const isDefaulter = charge.isDefaulter === true;
+        const storedOverdue = Number(charge.daysOverdue ?? 0) > 0;
+        // A charge with no usable date can still be a defaulter on record.
+        if (!(isDefaulter || storedOverdue || (diff != null && diff < 0))) continue;
+
+        const daysLate = diff != null && diff < 0 ? Math.abs(diff) : Math.max(1, Number(charge.daysOverdue ?? 0));
+        const balance = Number(charge.outstandingBalance ?? charge.amount ?? 0);
+        const hasMoney = Number.isFinite(balance) && balance > 0;
+
+        const reasons: string[] = [`${daysLate} day(s) overdue`];
+        let score = ATTENTION_BASE_SCORE.service_charge_overdue;
+        score += Math.min(MOD_OVERDUE_MAX, daysLate * MOD_OVERDUE_PER_DAY);
+        if (hasMoney) {
+            reasons.push('balance outstanding');
+            score += MOD_MONEY_AT_RISK;
+        }
+        if (isDefaulter) reasons.push('flagged as defaulter');
+
+        pushItem(items, {
+            key: `service_charge:${id}`,
+            kind: 'service_charge_overdue',
+            title: charge.category ? `Service charge — ${charge.category}` : 'Service charge',
+            detail: 'Estate service charge',
+            urgency: 'critical',
+            score,
+            reasons,
+            dueDayKey: dayKey || null,
+            daysUntil: diff != null ? diff : -daysLate,
+            dueLabel: describeDaysUntil(diff != null ? diff : -daysLate),
+            record: { view: 'billing' },
+            assigneeIds: [],
+            source: 'verified',
+            recommendedAction: 'Follow up with the resident or record a payment',
+        });
+    }
+    return items;
+}
+
+function collectEstateActions(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    if (!scope.hasPropertyFeatures) return [];
+    const items: AttentionItem[] = [];
+    for (const action of input.estateActions || []) {
+        if (!action || !action.key || !(action.count > 0)) continue;
+        const urgency: AttentionUrgency = action.tone === 'danger' ? 'critical' : action.tone === 'warning' ? 'warning' : 'notice';
+        const score = ATTENTION_BASE_SCORE.estate_operations + (action.tone === 'danger' ? MOD_HIGH_PRIORITY : 0);
+
+        pushItem(items, {
+            key: `estate:${action.key}`,
+            kind: 'estate_operations',
+            title: action.label,
+            detail: 'Estate operations',
+            urgency,
+            score,
+            reasons: [`${action.count} item(s) waiting`, `area: ${action.target}`],
+            dueDayKey: null,
+            daysUntil: null,
+            dueLabel: '',
+            record: { view: 'operations', context: { target: action.target } },
+            assigneeIds: [],
+            source: 'verified',
+            recommendedAction: 'Open Estate Operations to action it',
+        });
+    }
+    return items;
+}
+
+/**
+ * Server-generated insights. Entity-bound rows are shown only when the entity
+ * is visible to this user; firm-scoped rows are shown to firm-wide roles only.
+ * This is what stops a deadline insight about another lawyer's matter reaching
+ * a paralegal's dashboard.
+ */
+function collectInsights(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    const items: AttentionItem[] = [];
+    for (const insight of input.insights || []) {
+        if (!insight || !insight._id || !insight.title) continue;
+
+        const entityType = (insight.entityType || '').toLowerCase();
+        const entityId = insight.entityId ? String(insight.entityId) : '';
+        if (entityType) {
+            if (entityType === 'matter') {
+                if (!entityId || !scope.visibleMatterIds.has(entityId)) continue;
+            } else if (entityType === 'task') {
+                const task = (input.tasks || []).find((t) => String(t?.id ?? '') === entityId);
+                if (!task || !canSeeAssignedRecord(task, scope.userId, scope.isFirmWide)) continue;
+            } else if (entityType === 'event') {
+                const event = (input.events || []).find((e) => String(e?.id ?? '') === entityId);
+                if (!event) continue;
+                if (event.matterId && !scope.visibleMatterIds.has(String(event.matterId))) continue;
+                if (!event.matterId && !scope.isFirmWide) continue;
+            } else if (!scope.isFirmWide) {
+                // Unknown or firm-level entity type (e.g. 'service_charge', 'firm'):
+                // only firm-wide roles may read a firm-scoped finding.
+                continue;
+            }
+        } else if (!scope.isFirmWide) {
+            continue;
+        }
+
+        const severity = (insight.severity || 'info').toLowerCase();
+        const urgency: AttentionUrgency = severity === 'critical' ? 'critical' : severity === 'warning' ? 'warning' : 'notice';
+
+        pushItem(items, {
+            key: `insight:${insight._id}`,
+            kind: 'insight',
+            title: insight.title,
+            detail: insight.body || 'Generated by the practice intelligence engine',
+            urgency,
+            score: ATTENTION_BASE_SCORE.insight,
+            reasons: [`${insight.category || 'insight'} insight`, 'generated recommendation'],
+            dueDayKey: null,
+            daysUntil: null,
+            dueLabel: '',
+            record: insightRecordRef(insight, input, scope),
+            assigneeIds: [],
+            source: 'insight',
+            recommendedAction: 'Review the underlying record',
+        });
+    }
+    return items;
+}
+
+function insightRecordRef(
+    insight: AttentionInsight,
+    input: AttentionInput,
+    scope: AttentionScope,
+): AttentionRecordRef {
+    const entityType = (insight.entityType || '').toLowerCase();
+    const entityId = insight.entityId ? String(insight.entityId) : null;
+    if (entityType === 'task' && entityId) {
+        return { view: 'tasks', id: entityId, context: { openTask: entityId, openedFrom: 'dashboard' } };
+    }
+    if (entityType === 'matter' && entityId) {
+        return { view: 'matterDetail', id: entityId, context: { openedFrom: 'dashboard' } };
+    }
+    if (entityType === 'event' && entityId) {
+        const event = (input.events || []).find((e) => String(e?.id ?? '') === entityId);
+        return event?.matterId && scope.visibleMatterIds.has(String(event.matterId))
+            ? { view: 'matterDetail', id: String(event.matterId), context: { openedFrom: 'dashboard' } }
+            : { view: 'calendar', id: entityId };
+    }
+    return { view: 'dashboard' };
+}
+
+// ─── The feed ────────────────────────────────────────────────────────────────
+
+/** Build the scope the collectors share (one place where visibility is resolved). */
+export function buildAttentionScope(input: AttentionInput): AttentionScope {
+    const todayDayKey = input.todayDayKey || lagosToday();
+    const visibleMatterIds = new Set<string>();
+    const matterTitleById = new Map<string, string>();
+    for (const matter of input.matters || []) {
+        if (!matter || !matter.id) continue;
+        matterTitleById.set(String(matter.id), matter.title || '');
+        if (matter.archivedAt) continue;
+        if (canSeeAssignedRecord(matter, input.userId, input.isFirmWide)) {
+            visibleMatterIds.add(String(matter.id));
+        }
+    }
+    return {
+        todayDayKey,
+        userId: String(input.userId ?? ''),
+        isFirmWide: input.isFirmWide,
+        canViewBilling: input.canViewBilling === true,
+        hasPropertyFeatures: input.hasPropertyFeatures === true,
+        matterTitleById,
+        visibleMatterIds,
+    };
+}
+
+/**
+ * The one attention feed. Deterministic for a given input: same records, same
+ * order. Items are sorted by score, then by proximity of their date, then by
+ * title, so the list never shuffles between renders.
+ */
+export function buildAttentionFeed(input: AttentionInput): AttentionFeed {
+    const scope = buildAttentionScope(input);
+    const items: AttentionItem[] = [
+        ...collectTasks(input, scope),
+        ...collectHearings(input, scope),
+        ...collectMatterPostures(input, scope),
+        ...collectInvoices(input, scope),
+        ...collectServiceCharges(input, scope),
+        ...collectEstateActions(input, scope),
+        ...collectInsights(input, scope),
+    ];
+
+    // Deduplicate defensively (a malformed record could produce the same key).
+    const byKey = new Map<string, AttentionItem>();
+    for (const item of items) {
+        if (!byKey.has(item.key)) byKey.set(item.key, item);
+    }
+
+    const ordered = [...byKey.values()].sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        const ad = a.daysUntil == null ? Number.POSITIVE_INFINITY : Math.abs(a.daysUntil);
+        const bd = b.daysUntil == null ? Number.POSITIVE_INFINITY : Math.abs(b.daysUntil);
+        if (ad !== bd) return ad - bd;
+        return a.title.localeCompare(b.title);
+    });
+
+    const counts: AttentionCounts = { critical: 0, warning: 0, notice: 0, info: 0 };
+    const byKind: Partial<Record<AttentionKind, number>> = {};
+    for (const item of ordered) {
+        counts[item.urgency] = (counts[item.urgency] ?? 0) + 1;
+        byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
+    }
+
+    return { items: ordered, counts, byKind, total: ordered.length };
+}
+
+/** The subset worth showing by default: the most urgent items first. */
+export function topAttentionItems(feed: AttentionFeed, limit = 6): AttentionItem[] {
+    return feed.items.slice(0, Math.max(0, limit));
+}
+
+/** True when the feed has anything at or above warning urgency. */
+export function hasUrgentAttention(feed: AttentionFeed): boolean {
+    return feed.counts.critical > 0 || feed.counts.warning > 0;
+}
+
+/** Ordering helper for UI chips. */
+export function urgencyRank(urgency: AttentionUrgency): number {
+    return URGENCY_ORDER[urgency];
+}
+
+/** The role predicate the model expects, re-exported so call sites do not import two modules. */
+export { isFirmWideRole };
