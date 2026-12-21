@@ -76,7 +76,10 @@ interface OutcomeComposerProps {
   onNextDateFocused: (dayKey: string) => void;
   /** ROUND 49 (owner spec, image_cddce7): "Open in Vox with Context" — hand
    *  the draft text + active matter to the Vox tab without re-recording. */
-  onOpenInVox: (seedText: string) => void;
+  onOpenInVox: (seedText: string, matterId: string, matterTitle: string) => void;
+  /** ALOA OVERHAUL: Court → Ask — ask ALOA about this matter/hearing with the
+   *  matter context carried in the typed handoff. */
+  onAskAloa?: (seedText: string, matterId: string, matterTitle: string) => void;
   onSaved: () => void;
   headingRef: React.RefObject<HTMLHeadingElement>;
 }
@@ -86,7 +89,7 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
   draft, nextHearingDayLabel, onTextChange, onNextDateChange, onSittingDateChange,
   dictation, canUseVox, captureError,
   onStartDictation, onStopDictation, onDiscardAndLeave, onUnlockVox,
-  cleanupPhase, onRunCleanup, onNextDateFocused, onOpenInVox, onSaved, headingRef,
+  cleanupPhase, onRunCleanup, onNextDateFocused, onOpenInVox, onAskAloa, onSaved, headingRef,
 }) => {
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
   const [addToDiary, setAddToDiary] = useState(true);
@@ -276,11 +279,27 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
               variant="ghost"
               size="sm"
               disabled={!canUseVox || !text.trim()}
-              onClick={() => onOpenInVox(text)}
+              onClick={() => onOpenInVox(text, matter.id, matter.title)}
               title="Continue in Vox with this text and the active matter — no re-recording"
             >
               Open in Vox →
             </Button>
+            {onAskAloa ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  onAskAloa(
+                    `Help me prepare for the next hearing in ${matter.title}. Explain the matter and what needs attention.`,
+                    matter.id,
+                    matter.title,
+                  )
+                }
+                title="Ask ALOA about this matter and hearing"
+              >
+                Ask ALOA →
+              </Button>
+            ) : null}
           </div>
           <Button
             variant="primary"

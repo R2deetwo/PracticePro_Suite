@@ -15,6 +15,7 @@ import { useHapticFeedback } from '../../hooks/useHapticFeedback';
 import { QuickCaptureView } from '../quickcapture/QuickCaptureView';
 import { AloaCourtMode } from './AloaCourtMode';
 import { SegmentedToggle } from './court/SegmentedToggle';
+import { AloaHandoff, buildAloaHandoff } from './handoff';
 // 7-day Vox-card rule (owner brief 2026-11-24): entering capture mode =
 // "launched Aloa Vox" — stamp the usage timestamp.
 import { stampVoxUsedAt } from '../../utils/voxUsageTracking';
@@ -72,10 +73,14 @@ const AloaPanel: React.FC = () => {
     // bookmarked URL caller from a legal session) is intercepted here
     // and lands on the ARIA chat pane instead. Vega/Komplete are unchanged.
     const [mode, setMode] = React.useState<'chat' | 'capture' | 'court'>('chat');
-    // ROUND 49 (owner spec, image_cddce7): the Court → Vox handoff text — set
-    // by Court Mode's "Open in Vox with Context", rendered as a handoff card
-    // by the Vox pane, cleared on dismiss/panel close.
-    const [courtHandoff, setCourtHandoff] = React.useState<string | null>(null);
+    // ROUND 49 (owner spec, image_cddce7): the Court → Vox handoff — set by
+    // Court Mode's "Open in Vox with Context", rendered as a handoff card by
+    // the Vox pane, cleared on dismiss/panel close.
+    // ALOA OVERHAUL (2026-12-21): the untyped `string` is replaced by the
+    // typed AloaHandoff contract (src/components/aloa/handoff.ts) — it
+    // carries the matter id, the bounded text and the return mode, and the
+    // same contract drives Vox → Ask and Court → Ask.
+    const [handoff, setHandoff] = React.useState<AloaHandoff | null>(null);
     // Each Vox pane reports whether a take is live so the switcher and the
     // close path never silently drop one (mirrors Court Mode's own leave
     // guard).
@@ -92,18 +97,27 @@ const AloaPanel: React.FC = () => {
             setMode('chat');
             setCaptureBusy(false);
             setCourtBusy(false);
-            setCourtHandoff(null);
+            setHandoff(null);
         }
         wasOpenRef.current = isPanelOpen;
     }, [isPanelOpen, panelInitialMode]);
 
-    const openCaptureMode = React.useCallback(() => {
+    const openCaptureMode = React.useCallback((next?: AloaHandoff) => {
         stampVoxUsedAt();
+        if (next) setHandoff(next);
         setMode('capture');
     }, []);
 
-    const openCourtMode = React.useCallback(() => {
+    const openCourtMode = React.useCallback((next?: AloaHandoff) => {
+        if (next) setHandoff(next);
         setMode('court');
+    }, []);
+
+    /** ALOA OVERHAUL: the typed Ask handoff — Vox/Court → Ask pre-loads the
+     *  composer with the bounded context and the matter entity (if any). */
+    const openAskMode = React.useCallback((next?: AloaHandoff) => {
+        if (next) setHandoff(next);
+        setMode('chat');
     }, []);
 
     const isShifted = isPanelOpen && dockedModalType && window.innerWidth >= 1280;
@@ -466,13 +480,18 @@ const AloaPanel: React.FC = () => {
                                 initialMatterId={panelInitialMatterId ?? undefined}
                                 onCaptureBusyChange={setCourtBusy}
                                 registerStopAndKeep={registerStopAndKeep}
-                                onOpenInVox={(seedText) => {
+                                onOpenInVox={(seedText, matterId, matterTitle) => {
                                     // ROUND 49 (owner spec, image_cddce7): the
                                     // Court → Vox bridge — switch to the Vox
                                     // tab carrying the composer's text; the
                                     // Court draft itself persists, so nothing
                                     // is lost either way.
-                                    const activeMatterId = panelInitialMatterId;
+                                    // ALOA OVERHAUL: the handoff is the typed
+                                    // contract and is bound to the matter
+                                    // actually open in the composer (was
+                                    // panelInitialMatterId — wrong when the
+                                    // lawyer had switched matters).
+                                    const activeMatterId = matterId || panelInitialMatterId;
                                     const processContext = (documentState.documents || [])
                                         .filter(document =>
                                             (document.matterId === activeMatterId || document.matter?.id === activeMatterId) &&
@@ -485,9 +504,30 @@ const AloaPanel: React.FC = () => {
                                             return `Originating process: ${document.title}\nPreliminary ALDIA summary: ${report.summary}${process ? `\nExtracted details: ${JSON.stringify(process)}` : ''}\nVerify against the original filing; not a legal conclusion or confirmed deadline.`;
                                         })
                                         .join('\n\n');
-                                    setCourtHandoff(seedText);
-                                    setCourtHandoff(processContext ? `${seedText}\n\n${processContext}` : seedText);
+                                    setHandoff(buildAloaHandoff({
+                                        sourceMode: 'court',
+                                        destinationMode: 'vox',
+                                        matterId: activeMatterId || undefined,
+                                        matterTitle,
+                                        text: processContext ? `${seedText}\n\n${processContext}` : seedText,
+                                        requiresConfirmation: true,
+                                        returnTo: 'court',
+                                    }));
                                     setMode('capture');
+                                }}
+                                onAskAloa={(seedText, matterId, matterTitle) => {
+                                    // ALOA OVERHAUL: Court → Ask with the typed
+                                    // handoff (matter + hearing question).
+                                    setHandoff(buildAloaHandoff({
+                                        sourceMode: 'court',
+                                        destinationMode: 'ask',
+                                        matterId,
+                                        matterTitle,
+                                        text: seedText,
+                                        requiresConfirmation: false,
+                                        returnTo: 'court',
+                                    }));
+                                    setMode('chat');
                                 }}
                             />
                         </ErrorBoundary>
@@ -505,8 +545,9 @@ const AloaPanel: React.FC = () => {
                                 registerStopAndKeep={registerStopAndKeep}
                                 whisperModeOverride={whisperMode}
                                 registerOpenTips={registerOpenTips}
-                                courtHandoff={courtHandoff}
-                                onDismissCourtHandoff={() => setCourtHandoff(null)}
+                                handoff={handoff}
+                                onDismissHandoff={() => setHandoff(null)}
+                                onAskAloa={(next) => openAskMode(next)}
                             />
                         </ErrorBoundary>
                     ) : (
@@ -515,6 +556,8 @@ const AloaPanel: React.FC = () => {
                             onOpenCapture={legalPanesAllowed ? openCaptureMode : undefined}
                             onOpenCourt={legalPanesAllowed ? openCourtMode : undefined}
                             onClosePanel={() => handleClose()}
+                            handoff={handoff && handoff.destinationMode === 'ask' ? handoff : null}
+                            onHandoffConsumed={() => setHandoff(null)}
                         />
                     )}
                 </div>

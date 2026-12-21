@@ -62,6 +62,8 @@ import {
     startActivity,
 } from '../../assistant/core/activity';
 import { buildAloaSuggestions, aloaEmptyStateNotice } from './askSuggestions';
+import type { AloaHandoff } from './handoff';
+import { MAX_HANDOFF_TEXT_CHARS } from './handoff';
 // PHASE C (ALOA audit §6/§174): the five Blueprint engines — dead code at
 // audit time, now the executors behind the engines-as-tools declarations
 // (gated by ASSISTANT_ENGINE_ACCESS in geminiService; ARIA never receives
@@ -209,7 +211,18 @@ const ModelMenu: React.FC<{
     );
 };
 
-export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMobile?: boolean; onOpenCapture?: () => void; onOpenCourt?: () => void; onClosePanel?: () => void }> = ({ onDraftStream, isMobile, onOpenCapture, onOpenCourt, onClosePanel }) => {
+export const AloaChat: React.FC<{
+    onDraftStream?: (chunk: string) => void;
+    isMobile?: boolean;
+    onOpenCapture?: () => void;
+    onOpenCourt?: () => void;
+    onClosePanel?: () => void;
+    /** ALOA OVERHAUL: the typed cross-mode handoff (Vox → Ask, Court → Ask).
+     *  Consumed once on change: pre-fills the composer with the bounded text
+     *  and, when a matter rides along, scopes the chat to that entity. */
+    handoff?: AloaHandoff | null;
+    onHandoffConsumed?: () => void;
+}> = ({ onDraftStream, isMobile, onOpenCapture, onOpenCourt, onClosePanel, handoff, onHandoffConsumed }) => {
     // ROUND 24 (§1.1/§1.4): the panel's top row owns Close — the old
     // "bulletproof" onPointerDown close handler is gone with the button (a
     // touch that started on it closed the panel even when the user was
@@ -438,6 +451,30 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
     }), [isAtrium, matterState?.matters, executionState?.events, executionState?.tasks, injectedContext, isDataLoaded]);
     const askSuggestions = useMemo(() => buildAloaSuggestions(askSuggestionInput), [askSuggestionInput]);
     const askNotice = useMemo(() => aloaEmptyStateNotice(askSuggestionInput), [askSuggestionInput]);
+
+    // ─── CROSS-MODE HANDOFF CONSUMPTION (ALOA OVERHAUL) ─────────────────
+    // Vox → Ask / Court → Ask: the typed handoff pre-loads the composer with
+    // its bounded text and, when the matter rides along, injects the matter
+    // entity so the answer is grounded in THIS matter's records. Consumed
+    // exactly once (the panel clears it) — never re-fired on rerender.
+    useEffect(() => {
+        if (!handoff || handoff.destinationMode !== 'ask') return;
+        const text = (handoff.text || '').trim();
+        if (text) {
+            setTextInput(text.slice(0, MAX_HANDOFF_TEXT_CHARS));
+        }
+        if (handoff.matterId) {
+            const matter = matterState.matters.find(m => m.id === handoff.matterId);
+            setInjectedContext({
+                entityType: 'matter',
+                entityId: handoff.matterId,
+                entityName: handoff.matterTitle || matter?.title || handoff.matterId,
+                payload: {},
+            });
+        }
+        onHandoffConsumed?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [handoff?.id]);
 
     // ─── ALOA ACTIVITY STATUS (shared typed contract) ───────────────────
     // The old component-local `aloaStatus` string vanished on remount (panel

@@ -190,15 +190,43 @@ describe('ROUND 49 — Court Mode composer + Vox bridge (source contracts)', () 
   });
 
   it('"Open in Vox with Context" bridges Court Mode → Vox with the draft text', () => {
+    // ALOA OVERHAUL (2026-12-21): the untyped handoff string is now the typed
+    // AloaHandoff contract — same bridge, but the matter actually open in the
+    // composer travels with it (not the stale panelInitialMatterId), the text
+    // is bounded, and the Vox pane knows where to return.
     expect(composer).toContain('onOpenInVox');
     expect(composer).toContain('Open in Vox →');
-    expect(aloaCourtMode).toContain('onOpenInVox={onOpenInVox ?? (() => {})}');
-    // The panel switches tabs carrying the text and renders a handoff card.
-    expect(aloaPanel).toContain('setCourtHandoff(seedText)');
+    expect(composer).toContain('onOpenInVox(text, matter.id, matter.title)');
+    expect(aloaCourtMode).toContain('onOpenInVox={onOpenInVox ?? ((seedText: string, matterId: string, matterTitle: string) => {})}');
+    // The panel switches tabs carrying the TYPED handoff and renders the card.
+    expect(aloaPanel).toContain("sourceMode: 'court'");
+    expect(aloaPanel).toContain("destinationMode: 'vox'");
+    expect(aloaPanel).toContain('returnTo: \'court\',');
     expect(aloaPanel).toContain("setMode('capture')");
-    expect(quickCapture).toContain('courtHandoff');
-    expect(quickCapture).toContain('From Court Mode');
+    expect(quickCapture).toContain('handoff?: AloaHandoff | null');
+    expect(quickCapture).toContain('describeHandoff(handoff)');
     expect(quickCapture).toContain('Copy');
+  });
+
+  it('"Ask ALOA →" hands the open matter to the Ask pane through the typed contract', () => {
+    expect(composer).toContain('onAskAloa(');
+    expect(composer).toContain('Ask ALOA →');
+    expect(aloaPanel).toContain("destinationMode: 'ask'");
+    expect(aloaPanel).toContain("setMode('chat')");
+    // Ask consumes it: pre-fills the composer + injects the matter entity.
+    const aloaChat = read('src/components/aloa/AloaChat.tsx');
+    expect(aloaChat).toContain("handoff.destinationMode !== 'ask'");
+    expect(aloaChat).toContain("entityType: 'matter'");
+    expect(aloaChat).toContain('onHandoffConsumed?.()');
+  });
+
+  it('Vox → Ask rides the same contract from the triage card', () => {
+    const triage = read('src/components/quickcapture/TriageCard.tsx');
+    expect(triage).toContain('onAskAloa?: (text: string) => void');
+    expect(triage).toContain('Ask ALOA');
+    expect(quickCapture).toContain("sourceMode: 'vox'");
+    expect(quickCapture).toContain("destinationMode: 'ask'");
+    expect(quickCapture).toContain('captureId: qc.capture?.clientLocalId');
   });
 
   it('the Endorsements tab exposes one-click "Convert to Case Note"', () => {

@@ -93,6 +93,7 @@ import {
   setStartupViewPreference,
 } from "../../utils/startupViewPreference";
 import { extractNewClipText, joinDraftText, composeSpeakerDraft, defaultSpeakerLabels, isMultiSpeakerSet } from "../../services/voice/draftUtils";
+import { AloaHandoff, buildAloaHandoff, describeHandoff } from "../aloa/handoff";
 import { VoiceTipsPanel } from "./VoiceTipsPanel";
 import { TriageCard } from "./TriageCard";
 import { QuickAskActions } from "./QuickAskActions";
@@ -228,13 +229,16 @@ export interface QuickCaptureViewProps {
    *  in-pane tips guide (pane-local state, exposed imperatively — the same
    *  pattern as registerStopAndKeep). */
   registerOpenTips?: (fn: (() => void) | null) => void;
-  /** ROUND 49 (owner spec, image_cddce7): text handed from Court Mode's
-   *  "Open in Vox with Context" — rendered as a handoff card above the
-   *  stage so the transcript travels with the lawyer (copy into the triage
-   *  note editor or any surface) instead of being re-recorded. */
-  courtHandoff?: string | null;
-  /** ROUND 49: clear the handoff card. */
-  onDismissCourtHandoff?: () => void;
+  /** ROUND 49 + ALOA OVERHAUL: the typed cross-mode handoff (Court → Vox,
+   *  and via onAskAloa: Vox → Ask). Rendered as a copy/dismiss card above
+   *  the stage; the Court draft itself persists, so dismissing never loses
+   *  a word. */
+  handoff?: AloaHandoff | null;
+  /** Clear the handoff card. */
+  onDismissHandoff?: () => void;
+  /** ALOA OVERHAUL: Vox → Ask — hand a recording's text to the Ask pane
+   *  through the typed contract (no copy-paste of transcripts). */
+  onAskAloa?: (handoff: AloaHandoff) => void;
 }
 
 export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
@@ -245,8 +249,9 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
   registerStopAndKeep,
   whisperModeOverride,
   registerOpenTips,
-  courtHandoff,
-  onDismissCourtHandoff,
+  handoff,
+  onDismissHandoff,
+  onAskAloa,
 }) => {
   const { navigateTo, addToast, setMobileSearchOpen, currentHistoryEntry } = useUI();
   const { currentUser } = useAuth();
@@ -1281,20 +1286,21 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
           Context"). One card above the stage: copy the transcript into the
           triage note editor (or anywhere), or dismiss. The Court draft
           itself persists, so going back never loses a word. */}
-      {embedded && courtHandoff && courtHandoff.trim() ? (
+      {embedded && handoff && handoff.text && handoff.text.trim() ? (
         <div className="mx-4 mt-3 rounded-lg border border-primary-200 dark:border-primary-800/60 bg-primary-50/70 dark:bg-primary-900/20 px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-2xs font-black uppercase tracking-widest text-primary-700 dark:text-primary-300">
-              From Court Mode · {courtHandoff.trim().split(/\s+/).length} words
+              {describeHandoff(handoff)} · {handoff.text.trim().split(/\s+/).length} words
+              {handoff.requiresConfirmation ? " · review before saving" : ""}
             </p>
             <div className="flex items-center gap-1">
               <Button
                 variant="secondary"
                 size="sm"
-                aria-label="Copy the Court Mode text"
+                aria-label="Copy the handoff text"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(courtHandoff).then(() => {
-                    addToast("Court Mode text copied — paste it into the note editor after your take.", { type: "success", duration: 5000 });
+                  void navigator.clipboard?.writeText(handoff.text || "").then(() => {
+                    addToast("Handoff text copied — paste it into the note editor after your take.", { type: "success", duration: 5000 });
                   });
                 }}
               >
@@ -1303,15 +1309,15 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label="Dismiss the Court Mode handoff"
-                onClick={() => onDismissCourtHandoff?.()}
+                aria-label="Dismiss the handoff"
+                onClick={() => onDismissHandoff?.()}
               >
                 Dismiss
               </Button>
             </div>
           </div>
           <p className="mt-1 line-clamp-3 text-xs text-slate-600 dark:text-zinc-300 whitespace-pre-wrap">
-            {courtHandoff.trim()}
+            {handoff.text.trim()}
           </p>
         </div>
       ) : null}
@@ -1478,6 +1484,22 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                   onToggleSource={handleToggleSource}
                   onEditSelection={handleEditSelection}
                   addMoreDisabled={selectionEditBusy}
+                  onAskAloa={
+                    onAskAloa
+                      ? (text) =>
+                          onAskAloa(
+                            buildAloaHandoff({
+                              sourceMode: 'vox',
+                              destinationMode: 'ask',
+                              captureId: qc.capture?.clientLocalId || qc.clientLocalId || undefined,
+                              matterId: qc.capture?.matterId || undefined,
+                              text: `About this recording — help me with it:\n\n${text}`,
+                              requiresConfirmation: false,
+                              returnTo: 'vox',
+                            })
+                          )
+                      : undefined
+                  }
                 />
               </div>
             ) : qc.phase === "recording" ? (

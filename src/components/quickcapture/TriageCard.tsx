@@ -157,6 +157,9 @@ interface TriageCardProps {
   onToggleSource: () => void;
   /** Disable Add More while the parent is mid-append (guard). */
   addMoreDisabled?: boolean;
+  /** ALOA OVERHAUL: Vox → Ask — hand this recording's text to the Ask pane
+   *  through the typed AloaHandoff contract. */
+  onAskAloa?: (text: string) => void;
   /** EDIT SELECTION BY VOICE (owner spec 2026-11-19 §6): the user
    *  highlighted a passage in the draft box and wants to rewrite it by
    *  speaking. The parent records the instruction clip and splices the
@@ -240,6 +243,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
   addMoreDisabled,
   onEditSelection,
   dateDots,
+  onAskAloa,
 }) => {
   const { addToast, navigateTo } = useUI();
   const actions = useDataActions();
@@ -2178,6 +2182,18 @@ export const TriageCard: React.FC<TriageCardProps> = ({
         >
           Quick Ask
         </Button>
+        {onAskAloa ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            minTouchTarget
+            icon={SparklesIcon}
+            onClick={() => onAskAloa(displayText)}
+            aria-label="Ask ALOA about this recording"
+          >
+            Ask ALOA
+          </Button>
+        ) : null}
         <Button variant="ghost" size="sm" minTouchTarget icon={ClipboardIcon} onClick={() => void handleCopy()}>
           Copy
         </Button>
