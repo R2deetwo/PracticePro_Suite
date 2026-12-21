@@ -135,10 +135,15 @@ describe("D2: the surfaces", () => {
     expect(save).toContain("useRecordApplication");
     expect(save).toContain("SittingApplicationCapture");
     expect(save).toContain("proceedingId: String(result.proceedingId)");
-    expect(save).toContain("filedOn: lagosToday()");
+    // ALOA OVERHAUL (2026-12-21): a backdated sitting's application was
+    // filed/moved on THAT date — lagosToday() is only the same-day default.
+    expect(save).toContain("filedOn: args.sittingDateISO || lagosToday()");
     expect(save).toContain("the application did not");
     expect(save).toContain("· application recorded");
     expect(save).toContain("onApplicationCleared");
+    // The sitting IS saved even when the linked record fails — the draft
+    // clears (no duplicate sitting), the capture stays for a card retry.
+    expect(save).toContain("if (applicationRecorded) args.onApplicationCleared?.();");
   });
 
   it("the composer's capture block is the opt-in toggle + verbatim text + the court's own return date", () => {
