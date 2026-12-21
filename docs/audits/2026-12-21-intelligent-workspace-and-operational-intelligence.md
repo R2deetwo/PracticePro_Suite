@@ -298,6 +298,32 @@ on; after this refinement landed on `main`, the promote workflow was
 dispatched so the owner's next load shows the refresh toast and the collapsed
 section.
 
+**Promote outcome (run 50718630824, completed success ~03:14 UTC):** quality
+gate green on `55b0f876` (Convex + app typecheck, identity audit, UI-primitives
+ratchet, full unit suite); Convex prod deployed; Vercel prod deployed and
+verified — `[0s] status=healthy sha=55b0f876 (expecting 55b0f876)`; direct
+Convex probe green. Independent re-probe of
+`https://practice-pro-vega.vercel.app/version.json` returns
+`sha 55b0f876, builtAt 2026-12-21T03:10:09Z, status healthy` — production
+serves the closed-on-startup accordion, so the owner's next load raises the
+refresh toast and, after refresh, renders the collapsed section.
+
+**Cloudflare mirror — skipped, root-caused (owner action required):** the
+mirror job is best-effort by design (Round 20: a broken mirror must not red-X
+a promote whose primary is verified). Its token check ran both probes and
+both failed — `user/tokens/verify → {"code":1000,"message":"Invalid API
+Token"}` and account probe → `{"code":9109,"message":"Invalid access
+token"}` — so the deploy steps were skipped with the restore steps written to
+the run summary, and the job stayed green. The secret was last updated
+2026-09-12 and the mirror's last successful deploy is 2026-09-18
+(`04d798b3`); the token has since expired. Only the owner can fix this
+(no credential exists in any environment this repo's automation can reach):
+rotate `CLOUDFLARE_API_TOKEN` (dash.cloudflare.com → My Profile → API Tokens
+→ template "Edit Cloudflare Workers", scoped to `CLOUDFLARE_ACCOUNT_ID`),
+update the GitHub secret, re-run the promote — the verify step then enforces
+the sha match. Until then the primary (Vercel) is the only live production
+surface, which the run summary records.
+
 Evidence: `npx vitest run` — 385 files / 7,298 tests (1 skipped by design),
 0 failures (incl. the 3 new render tests and the 8 assistant-tool tests);
 `npx tsc --noEmit` 0 errors; eslint clean on changed files; UI-primitives
