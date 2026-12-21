@@ -32,6 +32,10 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { internal } from "./_generated/api";
 import { randomHex } from "./secureRandom";
 import { sha256Hex } from "./sha256";
+// Product-surface resolver (2026-12-22): the canonical product aliases live
+// in the entitlement mirror. tierLimits imports ONLY the dependency-free
+// sentryTiers catalogue — no import cycle with this module.
+import { normalizeServerProduct } from "./tierLimits";
 
 /** 30-day session lifetime — matches the "remember me" UX expectations. */
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -285,5 +289,137 @@ export const cleanupExpiredSessions = internalMutation({
       await ctx.db.delete(s._id);
     }
     return { deleted: stale.length };
+  },
+});
+
+// ════════════════════════════════════════════════════════════════════════
+// PRODUCT-SURFACE ACCESS RESOLVER (product-scoped PWA round, 2026-12-22)
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * THE AUTHORITATIVE PRODUCT-ACCESS VERDICT (Phase 5 of the product-scoped
+ * PWA architecture).
+ *
+ * "Which products may THIS session open?" resolved entirely server-side
+ * from trusted anchors — the bearer session (SHA-256-verified) and the
+ * firm/user rows it resolves to. No client-supplied firm id, product
+ * string or plan name is ever accepted: the caller identity IS the bearer;
+ * the firm IS the user's firm; the product IS the firm record's product.
+ *
+ * Consumers:
+ *   - the workspace-shell gate (ProductSurfaceGate) verifies the verdict
+ *     BEFORE mounting any product workspace (after login, on session
+ *     restore, after a firm switch — the query is reactive, so a firm or
+ *     entitlement change re-runs it automatically);
+ *   - the Sentry admin surface uses `sentry` for the standalone-org /
+ *     vms-add-on admission check.
+ *
+ * It is a RESOLUTION, not an enforcement replacement: protected queries
+ * and mutations keep their requireStaffCaller/assertSameFirm/tierLimits
+ * gates. This function never grants anything — it tells the client what
+ * the server already believes, so the client can refuse to mount a
+ * workspace the session does not belong to.
+ *
+ * Return contract:
+ *   null                              — invalid/expired/revoked session.
+ *   { authenticated: false, reason }  — verified login row but no usable
+ *                                       workspace identity (pending users,
+ *                                       unverified accounts).
+ *   { authenticated: true, ... }      — full verdict (see ProductSurfaceAccess).
+ */
+/**
+ * The verdict shape (explicit — annotating the handler's return breaks the
+ * type-inference cycle that would otherwise run sessions → the generated
+ * api → visitorManagement → callerAuth → back into this module's own
+ * in-flight const).
+ */
+export interface ProductSurfaceAccessVerdict {
+  authenticated: true;
+  userId: string;
+  role: string;
+  email: string | null;
+  firmId: string | null;
+  firmName: string | null;
+  product: string | null;
+  productNormalized: 'vega' | 'atrium' | 'unified' | 'sentry' | null;
+  billingPlan: string;
+  plan: string;
+  isOnTrial: boolean;
+  trialPlan: string | null;
+  trialEndsAt: number | null;
+  sentry: {
+    entitled: boolean;
+    reason: string;
+    capability: boolean;
+    planActive: boolean;
+    addonStatus: string;
+  } | null;
+  resolvedAt: number;
+}
+
+export const resolveProductSurfaceAccess = query({
+  args: { token: v.string() },
+  handler: async (ctx, args): Promise<ProductSurfaceAccessVerdict | { authenticated: false; reason: string } | null> => {
+    const user: any = await resolveUserBySessionToken(ctx, args.token);
+    if (!user) return null;
+
+    // ── Identity sanity (mirrors AuthContext's own rejection rules) ──
+    const role = String(user.role || '');
+    if (!user.isVerified) {
+      return { authenticated: false as const, reason: 'unverified' };
+    }
+    if (role === 'Pending') {
+      return { authenticated: false as const, reason: 'pending' };
+    }
+    if (!role) {
+      return { authenticated: false as const, reason: 'no_role' };
+    }
+
+    // ── Firm + product (trusted anchors ONLY — nothing caller-supplied) ──
+    // (users.firmId is stored as a plain nullable string in the schema, so
+    // the lookup casts to the branded id type like the rest of the codebase.)
+    const firmId: string | null = user.firmId || null;
+    const firm: any = firmId ? await ctx.db.get(firmId as any) : null;
+    const rawProduct: string | null = (firm?.product ?? user.product ?? null) || null;
+    // Historical semantics (entitlements.normalizeProduct / ProductContext):
+    // an empty product behaves as unified. The default is applied
+    // EXPLICITLY here — the resolver never returns "unknown" for a firm
+    // row that exists; a MISSING firm row stays null (unresolved).
+    const productNormalized =
+      normalizeServerProduct(rawProduct) ?? (firm ? 'unified' : null);
+
+    // ── Trial-aware plan state (the same resolution tierLimits applies) ──
+    const billingPlan = String(firm?.subscriptionPlan || 'Core');
+    const trialEndsAt = firm?.trialEndsAt ?? null;
+    const trialPlan = firm?.trialPlan ?? null;
+    const isOnTrial = !!(trialEndsAt && trialPlan && trialEndsAt > Date.now());
+    const plan = isOnTrial ? String(trialPlan) : billingPlan;
+
+    // ── Sentry entitlement (read-only snapshot — the real VMS gate still
+    //    enforces on every Sentry/visitor call; this only drives whether
+    //    the Sentry surfaces may present themselves to this firm) ──
+    const sentry: ProductSurfaceAccessVerdict['sentry'] = firmId
+      ? await ctx.runQuery(internal.visitorManagement.resolveVmsEntitlementSnapshot, {
+          firmId,
+        })
+      : null;
+
+    return {
+      authenticated: true as const,
+      userId: user._id,
+      role,
+      email: user.email || null,
+      firmId,
+      firmName: firm?.name || null,
+      product: rawProduct,
+      productNormalized,
+      billingPlan,
+      plan,
+      isOnTrial,
+      trialPlan: isOnTrial ? trialPlan : null,
+      trialEndsAt: isOnTrial ? trialEndsAt : null,
+      sentry,
+      resolvedAt: Date.now(),
+    };
   },
 });

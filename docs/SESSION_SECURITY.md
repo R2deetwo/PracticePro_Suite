@@ -132,3 +132,16 @@ keys — the surfaces never share a credential jar.
 | Second tab joins an active session without a fresh prompt | requiring re-login per tab breaks the normal "open matter in new tab" legal-research workflow; the boundary that matters is idle + verification, not tab count | cross-tab idle lock covers every tab; lock propagates; unlock re-verifies |
 | 15-minute idle window | shorter windows (2–5 min) are banking-grade and measurably harm lawyers' drafting flow | OWASP's 10–15 min recommendation for confidential business apps; password-verified unlock |
 | 25-session concurrency cap | founder tests on many devices; a lower cap silently logged out active devices | newest-kept pruning, not hard denial |
+
+## 8. Product-surface admission (2026-12-22)
+
+Workspace shells mount only behind a server-verified product-access verdict:
+`convex/sessions.ts → resolveProductSurfaceAccess` (bearer-only argument
+contract; session → user → firm → canonical product → trial-aware plan →
+Sentry entitlement snapshot). The client gate (`ProductSurfaceGate`) renders
+the verdict and never mounts an unauthorised workspace; storage is
+surface-scoped (`practicepro_user_session:pwa:vega` …) so two installed
+products never share a session, and logout clears exactly the active
+namespace. Full architecture: `docs/pwa/product-surface-architecture.md`.
+The existing bearer-session rules (revocation, caps, idle lock) are
+unchanged and apply to every surface equally.

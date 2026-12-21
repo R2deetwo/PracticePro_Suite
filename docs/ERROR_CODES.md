@@ -77,3 +77,21 @@ single registry of the codes it emits.
 or a probe can tell WHICH Convex deployment a given build talks to. See
 `scripts/generate-version-manifest.cjs` and
 `docs/ops/CONVEX_TEMPORARY_SWITCH.md`.
+
+## PWA surface codes (product-scoped PWA round, 2026-12-22)
+
+Surface-admission codes — which installed application may open which
+workspace. Copy lives in `src/utils/productSurfaceErrors.ts`; the screens
+rendering them are `ProductSurfaceGate` / `SentryAdminGate`
+(`src/components/ProductSurfaceGate.tsx`). Architecture:
+`docs/pwa/product-surface-architecture.md`. These codes complement the
+`ERR-*` transport/auth registry above — they never carry raw backend text.
+
+| Code | What it means | User-facing copy | Rendered by |
+| --- | --- | --- | --- |
+| `PWA_PRODUCT_MISMATCH` | The account's server-verified firm product does not admit the attempted installation (e.g. an Atrium-only firm opening the Vega PWA). | *"Your account belongs to a different PracticePro workspace. Open the correct workspace or switch accounts."* | `ProductMismatchScreen` |
+| `PWA_PRODUCT_UNRESOLVED` | A verified session with no resolvable workspace identity (no firm row). | *"We couldn't confirm which workspace this account belongs to. Sign in again to continue."* | `ProductSurfaceGate` |
+| `PWA_ENTITLEMENT_UNAVAILABLE` | The access verdict could not be fetched while online (service unreachable past the grace window). Never a silent grant. | *"We couldn't verify access to this workspace. Please reconnect and try again."* | `ProductSurfaceGate` / `SentryAdminGate` |
+| `PWA_SESSION_INVALID` | The presented session is invalid, expired or revoked. | *"Your session has expired. Please sign in again."* | `ProductSurfaceGate` / `SentryAdminGate` |
+| `PWA_ROLE_NOT_ALLOWED` | The account type cannot enter any workspace surface (pending/unverified reaching the gate). | *"This application is not available for your account type. Please use your own workspace."* | `ProductSurfaceGate` / `SentryAdminGate` |
+| `PWA_SENTRY_ACCESS_REQUIRED` | The organisation does not hold Sentry (neither a standalone organisation nor the vms add-on). | *"This organisation does not currently have Sentry access enabled. Contact your organisation administrator."* | `SentryAdminGate` / `ProductSurfaceGate` (sentry surface) |

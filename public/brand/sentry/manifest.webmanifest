@@ -1,0 +1,37 @@
+{
+  "id": "/sentry-app",
+  "name": "PracticePro Sentry",
+  "short_name": "Sentry",
+  "description": "Secure visitor verification and gatehouse operations for Nigerian estates and organisations — access codes, gate logs and the CSO console.",
+  "start_url": "/sentry?app=sentry",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B1220",
+  "icons": [
+    {
+      "src": "/brand/sentry/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/sentry/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/sentry/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/brand/sentry/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

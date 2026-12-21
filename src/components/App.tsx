@@ -28,7 +28,7 @@ import { useAccentTheme } from '../contexts/AccentThemeContext';
 
 import Sidebar from './Sidebar';
 import Header from './Header';
-import { portalTypeStorageKey, sessionLockStorageKey } from '../utils/authStorage';
+import { portalTypeStorageKey, sessionLockStorageKey, cachedUserStorageKey } from '../utils/authStorage';
 // Lazy-loaded top-level views to keep the initial bundle small.
 // Each of these is a full screen (ReportingView, ResearchView, AloaXView,
 // TimelineView) or a heavy editor (WordProcessor pulls in TipTap + ProseMirror).
@@ -187,6 +187,12 @@ import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
 import InstallPromptCard from './InstallPromptCard';
+// PRODUCT-SCOPED PWA ROUND (2026-12-22, Phases 5-6): the server-verified
+// product-surface gate for the staff workspace shell + the canonical
+// surface registry + route classifier + the live surface resolver.
+import ProductSurfaceGate, { SentryAdminGate } from './ProductSurfaceGate';
+import { classifyRoute, routeClassBehindWorkspaceGate, type SurfaceId } from '../config/productSurfaces';
+import { resolvePwaSurfaceLive } from '../utils/pwaInstall';
 // Standalone plan Phase 2: the product-mode flag (default OFF — Atrium
 // deployments see nothing change; ON = the default route is /sentry).
 import { standaloneDefaultRoute } from '../utils/sentryStandalone';
@@ -2231,8 +2237,12 @@ export const App: React.FC = () => {
             return null;
           }
           // Portal users keep their own boundary (the guard above already
-          // redirected them); everyone else gets the standalone admin.
-          return <React.Suspense fallback={<GenericSkeleton />}><SentryAdminSurface /></React.Suspense>;
+          // redirected them); everyone else gets the standalone admin —
+          // BEHIND THE SENTRY ENTITLEMENT GATE (product-scoped PWA round,
+          // Phase 5): the server verdict must say the organisation holds
+          // Sentry (standalone org or vms add-on) before the admin surface
+          // mounts. Atrium membership alone is never access.
+          return <React.Suspense fallback={<GenericSkeleton />}><SentryAdminGate><SentryAdminSurface /></SentryAdminGate></React.Suspense>;
         }
 
         if (!currentUser && !isLoadingSession) {
@@ -2601,17 +2611,56 @@ export const App: React.FC = () => {
             return <React.Suspense fallback={<GenericSkeleton />}>{resourcesProduct === 'atrium' ? <AtriumResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} /> : <LegalResourcesPage onBack={goBack} onPrivacyClick={() => navigateTo('privacyPolicy')} onTermsClick={() => navigateTo('termsOfService')} onCookieClick={() => navigateTo('cookiePolicy')} onDPAClick={() => navigateTo('dataProcessingAgreement')} onUsageClick={() => navigateTo('usagePolicy')} onPortalTermsClick={() => navigateTo('portalTermsOfUse')} onStartTrial={() => openModal('upgradePlan')} onContactSales={() => setResourcesSalesDrawerOpen(true)} />}</React.Suspense>;
         }
 
+        // PRODUCT-SURFACE GATE (product-scoped PWA round, Phases 5+6): the
+        // staff workspace mounts ONLY behind the server-verified verdict.
+        // The attempted surface is the installation identity (start-URL
+        // marker → persisted marker → route → cached product → neutral);
+        // workspace-class routes are gated, every other route class (the
+        // portals, /sentry, /gatehouse, recovery, public surfaces) is
+        // EXEMPT — it never reaches this return.
+        // PHASE 6 exemption audit: this final return IS the workspace-class
+        // render path — every earlier return in renderAppContent (portal
+        // logins, portal dashboards, Sentry portal/admin, gatehouse,
+        // recovery, public application, marketing, onboarding, pending
+        // approval) keeps its own authentication context ungated.
+        const attemptedSurface: SurfaceId | 'practicepro' = (() => {
+            try {
+                const cachedRaw = localStorage.getItem(cachedUserStorageKey());
+                const cached = cachedRaw ? JSON.parse(cachedRaw) : null;
+                return resolvePwaSurfaceLive(
+                    location.pathname,
+                    location.search,
+                    cached?.user?.product ?? cached?.product ?? null,
+                ) as SurfaceId | 'practicepro';
+            } catch {
+                return 'practicepro';
+            }
+        })();
+        const routeBehindGate = routeClassBehindWorkspaceGate(classifyRoute(location.pathname));
+        const gatedWorkspace = (
+            <ProductSurfaceGate surface={attemptedSurface}>
+                <MainContent
+                    onToggleToolkit={() => setIsToolkitOpen(prev => !prev)}
+                    isToolkitOpen={isToolkitOpen}
+                    onCloseToolkit={() => setIsToolkitOpen(false)}
+                    onEnableDevMode={() => setIsToolkitOpen(true)}
+                    flowState={flowState}
+                />
+            </ProductSurfaceGate>
+        );
         return (
             <>
                 {(flowState === 'app' || flowState === 'splash') && (
                     <>
-                        <MainContent
-                            onToggleToolkit={() => setIsToolkitOpen(prev => !prev)}
-                            isToolkitOpen={isToolkitOpen}
-                            onCloseToolkit={() => setIsToolkitOpen(false)}
-                            onEnableDevMode={() => setIsToolkitOpen(true)}
-                            flowState={flowState}
-                        />
+                        {routeBehindGate ? gatedWorkspace : (
+                            <MainContent
+                                onToggleToolkit={() => setIsToolkitOpen(prev => !prev)}
+                                isToolkitOpen={isToolkitOpen}
+                                onCloseToolkit={() => setIsToolkitOpen(false)}
+                                onEnableDevMode={() => setIsToolkitOpen(true)}
+                                flowState={flowState}
+                            />
+                        )}
                         {/* Hidden layout diagnostics (?layoutdebug=1 or 5 taps
                             on the changelog version, founder only). Renders
                             nothing unless activated. */}

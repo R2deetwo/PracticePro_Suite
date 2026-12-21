@@ -75,3 +75,24 @@ of defect: the company treated as an alias of one of its products.
 | W3 | Fabricated testimonials → verifiable capability section ("Built for Nigerian practice") | `src/components/LandingPage.tsx` |
 | W4 | Organization + per-product schema; aggregateRating removed; OG/title aligned | `index.html` |
 | W5 | Regression pins + gates + ship | `tests/unit/websiteRepositioning.test.ts` |
+
+## PWA installation identities (product-scoped PWA round, 2026-12-22)
+
+Each installable application carries its own manifest identity, name, mark,
+theme colour and auth landing — rendered from ONE typed registry
+(`src/config/productSurfaces.ts`; enforced by `tests/unit/productSurfaces.test.ts`):
+
+| Installation | Manifest id | Name | Theme |
+|---|---|---|---|
+| Vega PWA | `/vega` | PracticePro Vega | `#1E3A8A` |
+| Atrium PWA | `/atrium` | PracticePro Atrium | `#059669` |
+| Komplete PWA | `/komplete` | PracticePro Komplete | `#0B1220` |
+| Sentry PWA | `/sentry-app` | PracticePro Sentry | `#0B1220` (gatehouse dark) |
+
+Product naming follows the standard (PracticePro Vega / Atrium / Komplete /
+Sentry); the browser title, the installed app name, the login screen and the
+install prompt must agree with the manifest (Phase 8 of the round — the
+title sync lives in `PwaAuthLanding` and the Sentry portal's PWA context).
+The Residents'/Clients' Portal manifests keep their own installation
+identities and are never collapsed into the staff PWAs. Full architecture:
+`docs/pwa/product-surface-architecture.md`.

@@ -76,6 +76,7 @@ export type InstallVariant =
   | 'atrium'
   | 'vega'
   | 'komplete'
+  | 'sentry'
   | 'resident-portal'
   | 'client-portal';
 
@@ -118,6 +119,14 @@ export const INSTALL_COPY: Record<InstallVariant, InstallCopy> = {
     manifestUrl: '/brand/komplete/manifest.webmanifest',
     markUrl: '/brand/komplete/apple-touch-icon.png',
     markAlt: 'Komplete mark',
+    installLabel: 'Install',
+  },
+  sentry: {
+    title: 'Add PracticePro Sentry to Home Screen',
+    subtitle: SUBTITLE,
+    manifestUrl: '/brand/sentry/manifest.webmanifest',
+    markUrl: '/brand/sentry/apple-touch-icon.png',
+    markAlt: 'Sentry mark',
     installLabel: 'Install',
   },
   'resident-portal': {
@@ -167,6 +176,17 @@ export function resolveInstallVariant(
   if (p === 'atrium' || p === 'property') return 'atrium';
   if (p === 'vega' || p === 'legal') return 'vega';
   if (p === 'unified' || p === 'komplete') return 'komplete';
+  // SENTRY PWA (product-scoped PWA round, 2026-12-22): a STANDALONE Sentry
+  // organisation (firm product 'sentry') gets the dedicated Sentry
+  // installation card — their workspace IS the Sentry operations surface
+  // (the standalone journey routes them to /sentry/admin). An Atrium firm
+  // with the vms ADD-ON keeps product 'atrium' and resolves the Atrium
+  // card — their Sentry usage lives inside the Atrium workspace, and the
+  // add-on is never implied to be a separate installation (a Komplete
+  // subscription is likewise never proof of Sentry). The card carries the
+  // Sentry manifest (id /sentry-app), never a generic or wrong-product
+  // install.
+  if (p === 'sentry') return 'sentry';
   return null;
 }
 
@@ -310,7 +330,9 @@ export function isWebsiteEscapeRequest(search: string): boolean {
 }
 
 /** The marketing page a workspace surface's "Open website" should show —
- *  its OWN product page (a Vega shell shows the Vega site, not Atrium's). */
+ *  its OWN product page (a Vega shell shows the Vega site, not Atrium's).
+ *  The Sentry surface's hand-off goes to the company hub (Sentry has no
+ *  separate marketing site — /sentry is the operations portal itself). */
 export function surfaceWebsitePath(surface: PwaSurface): '/vega' | '/atrium' | '/' {
   if (surface === 'vega') return '/vega';
   if (surface === 'atrium') return '/atrium';
@@ -324,7 +346,7 @@ export function surfaceWebsitePath(surface: PwaSurface): '/vega' | '/atrium' | '
  *  suite brand instead. Explicit signals (?shell=komplete, a cached unified
  *  user) still resolve to `komplete` — in-app Komplete identity is
  *  unchanged for existing unified tenants (D3). */
-export type PwaSurface = 'atrium' | 'vega' | 'komplete' | 'practicepro';
+export type PwaSurface = 'atrium' | 'vega' | 'komplete' | 'sentry' | 'practicepro';
 
 /**
  * Resolve which workspace surface the standalone shell should authenticate
@@ -341,12 +363,27 @@ export function resolvePwaSurface(
   pathname: string,
   search: string,
   cachedProduct?: string | null,
+  persistedSurface?: PwaSurface | null,
 ): PwaSurface {
   try {
     const shell = new URLSearchParams(search).get('shell');
     if (shell === 'atrium' || shell === 'vega' || shell === 'komplete') return shell;
   } catch {
     /* unparseable search — fall through */
+  }
+  // PRODUCT-SCOPED PWA ROUND (2026-12-22, Phase 3): the surface marker
+  // resolved at START time is persisted per window (sessionStorage) so it
+  // survives ordinary client-side navigation — Komplete's start_url is
+  // `/?shell=komplete`, and the marker leaves the URL on the first in-app
+  // navigation. A persisted marker is written ONLY from the start-URL
+  // marker (the manifest's own identity signal), so it outranks the route:
+  // an in-shell navigation to /atrium inside an installed Vega PWA must
+  // not rebrand the shell.
+  if (
+    persistedSurface === 'atrium' || persistedSurface === 'vega' ||
+    persistedSurface === 'komplete' || persistedSurface === 'sentry'
+  ) {
+    return persistedSurface;
   }
   if (pathname === '/atrium' || pathname.startsWith('/atrium/')) return 'atrium';
   if (pathname === '/vega' || pathname.startsWith('/vega/')) return 'vega';
@@ -358,6 +395,95 @@ export function resolvePwaSurface(
   // branding is unchanged for existing unified tenants.
   if (p === 'unified' || p === 'komplete') return 'komplete';
   return 'practicepro';
+}
+
+// ─── Surface persistence (Phase 3: identity survives navigation) ────────
+
+/**
+ * sessionStorage key carrying THIS WINDOW's resolved PWA surface. Per-window
+ * by design (sessionStorage): the identity is the browsing context the
+ * installed shell launched with — a browser tab sharing the origin keeps
+ * its own (absent) marker, and closing the shell forgets it.
+ */
+export const PWA_SURFACE_SESSION_KEY = 'practicepro_pwa_surface';
+
+/**
+ * The strong surface signals carried by manifest start URLs:
+ *   ?shell=vega | ?shell=atrium | ?shell=komplete | ?app=sentry
+ * (the Sentry PWA's marker lives on the dedicated /sentry workflow routes).
+ * NOTE the narrower return type than PwaSurface: a marker is always a
+ * CONCRETE product surface — the neutral 'practicepro' surface is the
+ * absence of a marker, never a marker itself.
+ */
+export type SurfaceMarker = 'vega' | 'atrium' | 'komplete' | 'sentry';
+
+export function surfaceMarkerFromSearch(search: string): SurfaceMarker | null {
+  try {
+    const params = new URLSearchParams(search);
+    const shell = params.get('shell');
+    if (shell === 'atrium' || shell === 'vega' || shell === 'komplete') return shell;
+    const app = params.get('app');
+    if (app === 'sentry') return 'sentry';
+  } catch {
+    /* unparseable search */
+  }
+  return null;
+}
+
+/** True when the CURRENT navigation carries the Sentry PWA marker. */
+export function isSentrySurfaceContext(search: string): boolean {
+  return surfaceMarkerFromSearch(search) === 'sentry';
+}
+
+/** Read this window's persisted surface (sessionStorage; never throws). */
+export function readPersistedSurface(): SurfaceMarker | null {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null;
+    const raw = window.sessionStorage.getItem(PWA_SURFACE_SESSION_KEY);
+    if (raw === 'atrium' || raw === 'vega' || raw === 'komplete' || raw === 'sentry') return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist a surface marker for this window. ONLY the strong start-URL
+ * marker may write it (callers pass source === 'marker'); the cached-user
+ * fallback and the route fallback are heuristics and must never overwrite
+ * the manifest-derived identity.
+ */
+export function persistSurfaceMarker(surface: SurfaceMarker, source: 'marker' | 'route'): void {
+  if (source !== 'marker') return;
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    window.sessionStorage.setItem(PWA_SURFACE_SESSION_KEY, surface);
+  } catch {
+    /* private mode — the marker is best-effort */
+  }
+}
+
+/**
+ * LIVE surface resolution for the running shell: the pure resolver plus
+ * this window's persisted marker, with the marker write-back. Order:
+ *   1. the start-URL marker (?shell= / ?app=sentry) — also persisted;
+ *   2. the persisted marker (survives navigation; Komplete loses its
+ *      ?shell=komplete query on the first in-app navigation);
+ *   3. the route itself (pre-install links);
+ *   4. the last signed-in user's cached product;
+ *   5. the neutral PracticePro surface.
+ */
+export function resolvePwaSurfaceLive(
+  pathname: string,
+  search: string,
+  cachedProduct?: string | null,
+): PwaSurface {
+  const marker = surfaceMarkerFromSearch(search);
+  if (marker) {
+    persistSurfaceMarker(marker, 'marker');
+    return marker;
+  }
+  return resolvePwaSurface(pathname, search, cachedProduct, readPersistedSurface());
 }
 
 /**
@@ -456,6 +582,7 @@ export function appleTitleFor(variant: InstallVariant): string {
     case 'atrium': return 'Atrium';
     case 'vega': return 'Vega';
     case 'komplete': return 'Komplete';
+    case 'sentry': return 'Sentry';
   }
 }
 

@@ -51,7 +51,15 @@ import { scopedAuthKey } from '../../utils/authStorage';
 // the Sentry/Gatehouse auth screen opens the marketing site in the
 // EXTERNAL browser when running inside an installed PWA or the APK — the
 // shell itself never navigates to a landing page.
-import { isAppShell, openMainSiteExternal, websiteUrlForShell } from '../../utils/pwaInstall';
+// PRODUCT-SCOPED PWA ROUND (Phase 8, 2026-12-22): when the current
+// navigation carries the SENTRY PWA marker (?app=sentry — the dedicated
+// installation's start_url), the sign-in screen presents the product
+// identity "PracticePro Sentry" (title + subtitle from the canonical
+// registry) so the browser title, installed app name and login screen
+// agree. The plain /sentry link (from the Atrium site) keeps the
+// SentryPass branding — two surfaces, one authentication architecture.
+import { isAppShell, isSentrySurfaceContext, openMainSiteExternal, websiteUrlForShell } from '../../utils/pwaInstall';
+import { PRODUCT_SURFACES } from '../../config/productSurfaces';
 import { SentryVerifier } from './SentryVerifier';
 import { SentryGateLog } from './SentryGateLog';
 import { SentryCsoConsole } from './SentryCsoConsole';
@@ -103,6 +111,22 @@ const fmtDT = (ms?: number | null) =>
 export const SentryPortal: React.FC = () => {
     const [session, setSession] = useState<SentryPortalSession | null>(() => loadStoredSession());
     const [tab, setTab] = useState<SignInTab>('gatehouse');
+    // PHASE 8 (brand consistency): inside the SENTRY PWA (start marker
+    // ?app=sentry) the whole portal presents the product identity — wordmark,
+    // sign-in title/subtitle and browser title come from the canonical
+    // registry, so the manifest, the installed app name, the title bar and
+    // the login screen agree. The plain /sentry link (from the Atrium site)
+    // keeps the SentryPass branding — two surfaces, one authentication
+    // architecture, one set of doors.
+    // NOTE: this hook runs BEFORE the authenticated early return below —
+    // unconditional, per the rules of hooks.
+    const sentryPwaContext = isSentrySurfaceContext(window.location.search);
+    React.useEffect(() => {
+        if (!sentryPwaContext) return;
+        const previous = document.title;
+        document.title = PRODUCT_SURFACES.sentry.displayName;
+        return () => { document.title = previous; };
+    }, [sentryPwaContext]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
@@ -284,19 +308,25 @@ export const SentryPortal: React.FC = () => {
     }
 
     // ── Sign-in screen ───────────────────────────────────────────────────
+    // (sentryPwaContext + the title effect are declared at the TOP of the
+    // component — before the authenticated early return — per the rules of
+    // hooks.)
+    const signInTitle = sentryPwaContext ? PRODUCT_SURFACES.sentry.authLanding.title : 'SentryPass Portal';
+    const signInSubtitle = sentryPwaContext
+        ? PRODUCT_SURFACES.sentry.authLanding.subtitle
+        : 'Gatehouse verification and estate security — sign in with the current shift credentials.';
     return (
         <div className="min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-slate-100 flex flex-col">
             <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] sm:w-[800px] h-[400px] rounded-full blur-[120px] bg-amber-500/10 pointer-events-none" />
 
-            <SentryPortalHeader session={null} onSignOut={null} />
+            <SentryPortalHeader session={null} onSignOut={null} sentryPwaContext={sentryPwaContext} />
 
             <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
                 <div className="relative z-10 w-full max-w-md">
                     <div className="text-center mb-6">
-                        <h1 className="text-xl sm:text-2xl font-bold text-white mb-2">SentryPass Portal</h1>
+                        <h1 className="text-xl sm:text-2xl font-bold text-white mb-2">{signInTitle}</h1>
                         <p className="text-sm text-slate-400 leading-relaxed">
-                            Gatehouse verification and estate security — sign in with the current shift
-                            credentials.
+                            {signInSubtitle}
                         </p>
                     </div>
 
@@ -471,13 +501,16 @@ export const SentryPortal: React.FC = () => {
 const SentryPortalHeader: React.FC<{
     session: SentryPortalSession | null;
     onSignOut: (() => void) | null;
-}> = ({ session, onSignOut }) => (
+    /** True inside the SENTRY PWA surface — the wordmark reads the product
+     *  name (PracticePro Sentry); the plain /sentry link keeps SentryPass. */
+    sentryPwaContext?: boolean;
+}> = ({ session, onSignOut, sentryPwaContext = false }) => (
     <div className="relative z-10 flex-shrink-0 border-b border-slate-800/60">
         <div className="container mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
                 <AtriumMark className="h-7 w-7" title="Atrium" />
                 <span className="text-lg font-bold tracking-tight text-white">
-                    SentryPass
+                    {sentryPwaContext ? 'PracticePro Sentry' : 'SentryPass'}
                 </span>
                 <span className="font-mono text-2xs tracking-[0.18em] text-slate-500 mt-1 hidden sm:inline">
                     GATEHOUSE SECURITY

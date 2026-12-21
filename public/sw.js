@@ -120,11 +120,17 @@ async function precacheShellAssetsFromIndex() {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Delete caches this version no longer owns (old shell versions).
+      // Delete obsolete caches OWNED BY THIS WORKER only (old shell
+      // versions — every PracticePro cache name carries the
+      // `practicepro-` prefix). Product-scoped PWA round (2026-12-22,
+      // Phase 7): the old filter deleted ANY same-origin cache it did not
+      // recognise; caches are origin-shared storage, so unrelated caches
+      // that happen to live on this origin (a future independent worker,
+      // a debugging tool) must never be destroyed by this activate.
       const names = await caches.keys();
       await Promise.all(
         names
-          .filter((n) => n !== SHELL_CACHE && n !== RUNTIME_CACHE)
+          .filter((n) => n.startsWith('practicepro-') && n !== SHELL_CACHE && n !== RUNTIME_CACHE)
           .map((n) => caches.delete(n))
       );
       // Trim the runtime cache so hashed-asset churn cannot grow forever.

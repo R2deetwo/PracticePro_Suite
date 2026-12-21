@@ -2,13 +2,23 @@
 """
 generate-sentry-brand-assets.py — Sentry brand record assets (Phase 1).
 
-Generates the four brand assets the Sentry brand record carries, from ONE
+Generates the brand assets the Sentry brand record carries, from ONE
 geometry (the 48-unit Gatehouse construction):
 
   public/brand/sentry/favicon.svg         48-unit SVG, full-bleed tile
   public/brand/sentry/favicon-48.png      48x48
   public/brand/sentry/apple-touch-icon.png 180x180 (3.75x scale)
   public/assets/landing/og-sentry.png     2400x1260 (2x of the 1200x630 card)
+
+PWA ROUND (2026-12-22, product-scoped PWA manifests) — the dedicated
+Sentry installation also needs its manifest icons, rendered from the SAME
+Gatehouse construction (never the generic PracticePro logo):
+
+  public/brand/sentry/icon-192.png            192x192, full-bleed tile
+  public/brand/sentry/icon-512.png            512x512, full-bleed tile
+  public/brand/sentry/icon-maskable-192.png   192x192, mark inside the
+                                              ~80% safe zone
+  public/brand/sentry/icon-maskable-512.png   512x512, same safe zone
 
 THE GATEHOUSE — lintel, two pillars, and the visitor between them. Flat
 construction, no gradients: the tile is the gatehouse dark (#0B1220 — the
@@ -174,6 +184,22 @@ def make_og(path):
     im.save(path)
 
 
+def make_maskable_tile_png(size: int) -> Image.Image:
+    """Full-bleed tile with the construction scaled INTO the maskable safe
+    zone (~80%): Android masks circle/squircle the outer ~10% on each
+    edge, so the mark itself must live inside the inner 80%. Same pattern
+    the Komplete maskable icons use (scripts/render-komplete-assets.py)."""
+    im = Image.new('RGB', (size, size), TILE)
+    draw = ImageDraw.Draw(im)
+    # Centre an 80%-scaled construction: the mark is drawn on a 48-unit
+    # grid, so the inner scale is 0.8 × the outer scale and the origin
+    # shifts in by 10% of the tile on both axes.
+    inner_s = (size / 48.0) * 0.8
+    off = size * 0.1
+    draw_mark(draw, inner_s, tile_xy=(off, off))
+    return im
+
+
 def main():
     brand_dir = os.path.join(REPO, 'public', 'brand', 'sentry')
     os.makedirs(brand_dir, exist_ok=True)
@@ -181,12 +207,20 @@ def main():
     write_favicon_svg(os.path.join(brand_dir, 'favicon.svg'))
     make_tile_png(48).save(os.path.join(brand_dir, 'favicon-48.png'))
     make_tile_png(180).save(os.path.join(brand_dir, 'apple-touch-icon.png'))
+    make_tile_png(192).save(os.path.join(brand_dir, 'icon-192.png'))
+    make_tile_png(512).save(os.path.join(brand_dir, 'icon-512.png'))
+    make_maskable_tile_png(192).save(os.path.join(brand_dir, 'icon-maskable-192.png'))
+    make_maskable_tile_png(512).save(os.path.join(brand_dir, 'icon-maskable-512.png'))
     make_og(os.path.join(REPO, 'public', 'assets', 'landing', 'og-sentry.png'))
 
     for p in [
         os.path.join(brand_dir, 'favicon.svg'),
         os.path.join(brand_dir, 'favicon-48.png'),
         os.path.join(brand_dir, 'apple-touch-icon.png'),
+        os.path.join(brand_dir, 'icon-192.png'),
+        os.path.join(brand_dir, 'icon-512.png'),
+        os.path.join(brand_dir, 'icon-maskable-192.png'),
+        os.path.join(brand_dir, 'icon-maskable-512.png'),
         os.path.join(REPO, 'public', 'assets', 'landing', 'og-sentry.png'),
     ]:
         print('wrote', os.path.relpath(p, REPO), os.path.getsize(p), 'bytes')

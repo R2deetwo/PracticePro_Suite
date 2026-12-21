@@ -33,7 +33,7 @@
  *   table and verify through ONE state machine below.
  */
 
-import { mutation, query, internalMutation, internalAction } from "./_generated/server";
+import { mutation, query, internalMutation, internalQuery, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { resolveCaller } from "./callerAuth";
 import { api, internal } from "./_generated/api";
@@ -312,6 +312,84 @@ async function assertVmsEntitlementCore(
 
 /** Grace window before a lapsed self-serve VMS period auto-expires. */
 export const VMS_PERIOD_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * READ-ONLY entitlement snapshot (product-scoped PWA round, 2026-12-22).
+ *
+ * A NON-THROWING mirror of assertVmsEntitlementCore's arms, for surfaces
+ * that must ASK "does this firm hold Sentry access?" without running the
+ * gate (the product-surface access resolver in sessions.ts — the Sentry
+ * PWA admission check). The HARD enforcement stays in assertVmsEntitlement:
+ * every VMS query/mutation still runs the real gate, so this snapshot can
+ * never grant anything by itself — a divergence in the conservative
+ * direction only costs a mismatch screen, never access.
+ *
+ * Mirrors the arm order exactly (keep in sync): product scope → capability
+ * (vmsEnabled / founder) → PLAN arm (standalone plan outranks everything
+ * below; lapsed = not entitled) → add-on arm (trial / paid period with the
+ * same 7-day grace, read-only: no lazy expiry flip here, a lapsed blob
+ * simply reads not-entitled).
+ */
+export function vmsEntitlementSnapshotOf(
+  firm: any,
+  now: number = Date.now(),
+): { entitled: boolean; reason: string; capability: boolean; planActive: boolean; addonStatus: string } {
+  const addonStatus = String(firm?.subscriptionAddons?.vms?.status ?? 'none');
+
+  // 1. PRODUCT SCOPE — Vega never holds VMS.
+  if (isLegalOnlyProduct(firm)) {
+    return { entitled: false, reason: 'product_scope', capability: false, planActive: false, addonStatus };
+  }
+
+  // 2. CAPABILITY GATE — founder approval flag on the workspace record.
+  const capability = firm?.vmsEnabled === true || isFounderFirm(firm);
+  if (!capability) {
+    return { entitled: false, reason: 'not_enabled', capability: false, planActive: false, addonStatus };
+  }
+
+  // 3. PLAN ARM — an ACTIVE standalone plan entitles on its own.
+  const planState = sentryPlanStateOf(firm, now);
+  if (planState.activePlan && planState.status !== 'expired' && planState.status !== 'superseded') {
+    if (planState.permanent) {
+      return { entitled: true, reason: 'plan_permanent', capability: true, planActive: true, addonStatus };
+    }
+    if (planState.lapsed) {
+      return { entitled: false, reason: 'plan_expired', capability: true, planActive: true, addonStatus };
+    }
+    return { entitled: true, reason: 'plan', capability: true, planActive: true, addonStatus };
+  }
+
+  // 4. ADD-ON ARM (owner rule 2026-11-22 — never bundled into any plan).
+  const vmsAddon = firm?.subscriptionAddons?.vms;
+  if (
+    !vmsAddon
+    || vmsAddon.status === 'none'
+    || vmsAddon.status === 'expired'
+    || vmsAddon.status === 'suspended'
+    || vmsAddon.status === 'superseded'
+    || vmsAddon.status === 'cancelled'
+  ) {
+    // Founder firms ride the same bypass the assert grants them.
+    return {
+      entitled: isFounderFirm(firm),
+      reason: isFounderFirm(firm) ? 'founder' : 'addon_required',
+      capability: true,
+      planActive: false,
+      addonStatus,
+    };
+  }
+  if (vmsAddon.status === 'trial' && typeof vmsAddon.trialEndsAt === 'number' && vmsAddon.trialEndsAt < now) {
+    return { entitled: false, reason: 'trial_expired', capability: true, planActive: false, addonStatus };
+  }
+  if (
+    vmsAddon.status === 'active'
+    && typeof vmsAddon.periodEndsAt === 'number'
+    && vmsAddon.periodEndsAt < now - VMS_PERIOD_GRACE_MS
+  ) {
+    return { entitled: false, reason: 'subscription_expired', capability: true, planActive: false, addonStatus };
+  }
+  return { entitled: true, reason: 'addon', capability: true, planActive: false, addonStatus };
+}
 
 /** Mutation-safe entitlement gate (performs the trial-expiry transition). */
 export async function assertVmsEntitlement(ctx: any, firmId: string): Promise<void> {
@@ -2962,5 +3040,24 @@ export const getStaffAttendance = mutation({
         (a, b) => (a.visitDate || "").localeCompare(b.visitDate || "") || a.staffName.localeCompare(b.staffName),
       ),
     };
+  },
+});
+
+/**
+ * Internal snapshot read for the product-surface access resolver
+ * (sessions.resolveProductSurfaceAccess). Returns the firm's read-only
+ * Sentry entitlement state (vmsEntitlementSnapshotOf) — never a grant by
+ * itself; the real assertVmsEntitlement gate still runs on every VMS call.
+ * v.string() rather than v.id("firms"): the users table stores firmId as a
+ * plain nullable string, so the resolver's value is not the branded Id
+ * type; the only caller passes a firmId it read from a users row, and
+ * db.get on a malformed id resolves null.
+ */
+export const resolveVmsEntitlementSnapshot = internalQuery({
+  args: { firmId: v.string() },
+  handler: async (ctx, args) => {
+    const firm: any = await ctx.db.get(args.firmId as any);
+    if (!firm) return null;
+    return vmsEntitlementSnapshotOf(firm);
   },
 });

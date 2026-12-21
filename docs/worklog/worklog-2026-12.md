@@ -1582,3 +1582,100 @@ evidence above; listed as the next round's first task.
 Docs: `docs/offline-architecture.md` (developer-facing, the boundaries and
 the security model). No new settings section; the user-facing surface is
 the existing status pill.
+
+## 2026-12-22 — Product-Scoped PWA Architecture (installation identity, auth isolation, entitlement enforcement)
+
+Owner brief: four installable products (Vega / Atrium / Komplete / Sentry)
+from one codebase — each with its own installation identity, its own
+product-specific auth landing, hard server-side product/entitlement gates,
+and per-product storage isolation. Architectural correction + completion,
+not a rewrite; no new auth system, database, domain or deployment.
+
+### Phase 0 discovery (verified against source, not docs)
+
+- `resolvePwaSurface` (?shell= marker → route → cached product → neutral)
+  existed with NO persistence — Komplete's `/?shell=komplete` lost its
+  marker on first navigation, and after logout the neutral brand showed.
+- `authStorage.ts` scoped by display mode only (`:pwa`/`:web`) — two
+  installed products shared one session namespace.
+- `PwaAuthLanding` rendered the full portal strip (Residents' + Clients' +
+  Gatehouse) on EVERY surface.
+- No Sentry manifest, no Sentry install variant, no server-side
+  product-access resolver; `/sentry/admin` rendered for ANY signed-in user.
+
+### Implemented
+
+- **Phase 1** `src/config/productSurfaces.ts` — the canonical typed
+  registry (ids, manifests, start URLs, markers, theme colours, landing
+  copy, per-surface auth entries, admission matrix, route classifier).
+  Legacy aliases (`legal`/`property`/`unified`/`komplete`/`sentry`) keep
+  resolving; product identity ≠ plan ≠ entitlement ≠ role ≠ portal identity
+  — explicitly separate vocabularies.
+- **Phase 2** Sentry manifest (`/sentry-app`, start `/sentry?app=sentry`) +
+  192/512/maskable icons generated from the Gatehouse construction
+  (`scripts/generate-sentry-brand-assets.py` extended); Sentry install
+  variant in the ONE prompt machinery; workspace scopes stay `/` (root-level
+  routes); portal manifests untouched.
+- **Phase 3** `authStorage.ts` surface-scoped namespaces
+  (`:pwa:vega|atrium|komplete|sentry`; web shared; portal PWAs stay
+  surfaceless). Surface resolved at module load BEFORE auth restore.
+  Migration: legacy `:pwa` keys adopted ONLY when the payload's product is
+  consistent with the surface; adoption MOVES (no token duplication);
+  ambiguous sessions go through server validation. Logout clears only the
+  active namespace.
+- **Phase 4** `PwaAuthLanding` renders from the registry: Vega = login/
+  signup only; Atrium adds the Residents' Portal; Komplete = login/signup
+  only; Sentry fallback = its two doors; no Clients'/Gatehouse buttons on
+  workspace launchers; per-surface browser titles (Phase 8).
+- **Phase 5** THE SERVER RESOLVER `convex/sessions.ts →
+  resolveProductSurfaceAccess` (bearer-only args; session → user → firm →
+  canonical product via `normalizeServerProduct` in tierLimits →
+  trial-aware plan → `vmsEntitlementSnapshotOf` read-only Sentry snapshot
+  in visitorManagement). Client: `useProductSurfaceAccess` (reactive — firm
+  switches revalidate; offline continuity cache bound to bearer+surface,
+  ignored online) + `ProductSurfaceGate` wrapping the workspace shell +
+  `SentryAdminGate` on `/sentry/admin` + mismatch screen (never mounts the
+  workspace; Open correct workspace / Sign out; honest upgrade link) +
+  `PWA_*` error-code registry (docs/ERROR_CODES.md). A Komplete SUBSCRIPTION
+  is never proof of Sentry.
+- **Phase 6** `classifyRoute`/`routeClassBehindWorkspaceGate` — portal
+  logins, `/sentry`, `/gatehouse`, `/reset-password`, `/setup-password`,
+  `/apply/*`, marketing and legal docs EXEMPT; only workspace-class staff
+  paths gated. Deep links/recovery flows untouched.
+- **Phase 7** `public/sw.js` verified (static shell only, network-first
+  navigations, no authenticated caching, no skipWaiting) + hardened:
+  activate now deletes only obsolete `practicepro-*` caches (it previously
+  deleted ANY unrecognised same-origin cache). Per-product worker scopes
+  documented as not achievable without a domain change — manifest identity +
+  storage isolation are the enforcement layers.
+- **Phase 8** title/manifest/name consistency (landing + Sentry portal PWA
+  context brand swap, data-driven from the registry).
+- **Phase 9** client-portal embedding boundary recorded as a design note
+  (docs/pwa/product-surface-architecture.md §9) — no embed framework built.
+- **Phase 10** new suites: `productSurfaces.test.ts` (87) +
+  `authStorageSurface.test.ts` (19) — manifest identities on disk, launcher
+  matrices, the full Phase-10 admission matrix, route exemptions, alias
+  parity across the three vocabularies, migration consistency decisions,
+  resolver/gate source pins, error-code hygiene. NO existing test weakened.
+
+### Gates (actual results)
+
+- vitest: 7,560 pass (7,454 prior + 106 new) / 1 pre-existing skip.
+- `npx tsc --noEmit`: 0 errors (the resolver's handler return is explicitly
+  annotated to break the api typeof cycle).
+- lint + all writer guards green; ui-primitives ratchet IMPROVED
+  2121 → 2118 (baseline tightened and committed).
+- Production build: success (dist healthy, sha-stamped version.json).
+
+### Honest limitations
+
+- One service worker per origin — per-product offline shell isolation needs
+  a domain change (documented, deferred per the round's own scope rule).
+- Gatehouse/CSO station sessions re-auth once after this deploy (their key
+  is deliberately NOT in the migration list — adopting a product-less
+  payload into whichever shell opens first would leak it across surfaces).
+- Offline surface admission rides the LAST server verdict (bound to the
+  bearer+surface) or, for legacy sessions with no verdict, the offline
+  cached user's product — degraded-mode semantics re-asserted on reconnect.
+- Device-grade validation of the mismatch screens on real installed PWAs
+  (Vega + Atrium + Sentry side by side) remains a manual checklist.

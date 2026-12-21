@@ -442,3 +442,35 @@ export function resolveTierLimitsForFirm(firm: {
 }) {
   return getTierLimitsForFirm(effectiveFirmPlan(firm), firm.product);
 }
+
+// ════════════════════════════════════════════════════════════════════════
+// PRODUCT-SURFACE ACCESS (product-scoped PWA round, 2026-12-22)
+// ════════════════════════════════════════════════════════════════════════
+
+/**
+ * Server-side canonical firm product — the SAME vocabulary and aliases the
+ * client mirror uses (src/config/productSurfaces.ts normalizeFirmProduct;
+ * src/utils/entitlements.ts PRODUCT_ALIASES). All three must agree; the
+ * mapping is pinned by tests on both sides.
+ *   'vega' | 'atrium' | 'unified' (= Komplete) | 'sentry'
+ * Unknown/absent resolves to null — the CALLER owns the historical
+ * hydration default (the app treats an empty product as unified; see
+ * resolveProductSurfaceAccess in sessions.ts, which applies that default
+ * explicitly rather than silently).
+ */
+export type ServerNormalizedProduct = 'vega' | 'atrium' | 'unified' | 'sentry';
+
+const SERVER_PRODUCT_ALIASES: Record<string, ServerNormalizedProduct> = {
+  vega: 'vega',
+  legal: 'vega',
+  atrium: 'atrium',
+  property: 'atrium',
+  unified: 'unified',
+  komplete: 'unified',
+  sentry: 'sentry',
+};
+
+export function normalizeServerProduct(raw?: string | null): ServerNormalizedProduct | null {
+  if (!raw) return null;
+  return SERVER_PRODUCT_ALIASES[String(raw).toLowerCase().trim()] ?? null;
+}
