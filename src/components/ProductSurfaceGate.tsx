@@ -265,11 +265,11 @@ const ProductMismatchScreen: React.FC<{
                 {/* Attempted vs authorised — honest, specific, no internal
                     identifiers (display names only). */}
                 <div className="grid grid-cols-2 gap-3 mb-5 text-left">
-                    <div className="rounded-xl bg-slate-800/60 border border-slate-700/60 px-3 py-2.5">
+                    <div className="rounded-2xl bg-slate-800/60 border border-slate-700/60 px-3 py-2.5">
                         <p className="text-2xs uppercase tracking-wider text-slate-500 mb-1">You opened</p>
                         <p className="text-sm font-bold text-white">{attemptedConfig.displayName}</p>
                     </div>
-                    <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2.5">
+                    <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2.5">
                         <p className="text-2xs uppercase tracking-wider text-emerald-600/80 mb-1">Your workspace</p>
                         <p className="text-sm font-bold text-emerald-400">{productDisplayName(firmProduct)}</p>
                     </div>
