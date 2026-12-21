@@ -185,8 +185,10 @@ account's deployments. What was executed, in order:
 4. **Smoke-tested.** A live function call on the new deployment executed
    end-to-end (validator → auth middleware rejection with the expected
    "verified session required" on the empty DB) — the backend is serving
-   correctly, unlike the disabled deployment, which fails data queries at
-   the plan gate.
+   correctly. Ground truth re-probe: `myFunctions:ping` on
+   `grand-starfish-982` → `{"ok": true}`; on `gregarious-malamute-537` →
+   the free-plan disablement error (data plane dead; management ops still
+   work, which is what made the env export possible).
 5. **Docs updated.** `RUNBOOK.md` §1 map, `docs/ops/ENVIRONMENTS.md` map —
    continuation backend added, disabled deployments marked.
 

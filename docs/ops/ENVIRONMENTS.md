@@ -17,14 +17,20 @@
 |---|---|---|---|---|
 | **Continuation / testing** | `grand-starfish-982` (project `convex-pink-jacket-30ba5`) | https://grand-starfish-982.convex.cloud | build-agent custody store `/home/z/my-project/config/convex-deploy-keys.env` (owner-provided 2026-12-22, outside repo) | `npx convex dev --once` with the custody key; local `.env.local` points here |
 | **Production** (⚠ DISABLED) | `gregarious-malamute-537` | https://gregarious-malamute-537.convex.cloud | GitHub secret `CONVEX_DEPLOY_KEY` | `production-deploy.yml` / `convex-production-deploy.yml` (manual promote only) — **disabled for free-plan limits; owner: off till 2027; see `CONVEX_TEMPORARY_SWITCH.md`** |
-| **Staging** (⚠ DISABLED) | `shiny-echidna-432` | https://shiny-echidna-432.convex.cloud | GitHub secret `CONVEX_STAGING_DEPLOY_KEY` (+ `CONVEX_STAGING_URL`) | `staging-deploy.yml` — every push to `main`, auto (fails while the account disablement stands) |
+| **Staging** (⚠ DATA-PLANE DISABLED) | `shiny-echidna-432` | https://shiny-echidna-432.convex.cloud | GitHub secret `CONVEX_STAGING_DEPLOY_KEY` (+ `CONVEX_STAGING_URL`) | `staging-deploy.yml` — every push to `main`, auto (deploy completes — management op — but the deployment cannot serve data while the plan disablement stands) |
 | **Aloa X** (reserved) | `groovy-mandrill-732` | https://groovy-mandrill-732.convex.cloud | GitHub secret `CONVEX_ALOAX_DEPLOY_KEY` (+ `CONVEX_ALOAX_URL`) | Nothing yet — reserved for the Aloa X supervisor backend (below) |
 | **Dev** (local) | `keen-jaguar-204` | https://keen-jaguar-204.convex.cloud | local `.env.local` only (not in CI) | `npx convex dev` from a developer machine |
 
-All four are in the same Convex account. The three CI-visible keys are
+All five are in the same Convex account. The three CI-visible keys are
 "dev"-prefixed deploy keys (`dev:<deployment>|<token>`): each can push
 functions and set env vars on its own deployment, and nothing else —
 they cannot delete deployments or touch each other.
+
+> **Ground truth re-probed 2026-12-22:** `myFunctions:ping` on
+> `gregarious-malamute-537` → free-plan disablement error (data plane dead;
+> management ops like env list/set and function push still work via deploy
+> key — this is how the env vars were exported); on `grand-starfish-982` →
+> `{"ok": true}`. The continuation deployment serves normally.
 
 ## Aloa X — what the reserved deployment is for
 
