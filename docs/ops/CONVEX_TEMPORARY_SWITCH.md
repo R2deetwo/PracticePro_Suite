@@ -5,8 +5,11 @@ against the OLD Convex project (`practicepro-s-projects`) while the current
 deployment is disabled; preserve the disabled deployment (`gregarious-malamute-537`)
 as the return destination; design the return path NOW, not at the end of the month.
 
-Status: **PREPARED — blocked on one credential.** Nothing in this document has
-been guessed: every claim carries the evidence that produced it.
+Status: **✅ EXECUTED 2026-12-22 — continuation backend is `grand-starfish-982`**
+(owner-provided credential + owner label "newdb4continuedtesting"). The
+owner also supplied the old deployment's dev deploy key with the label
+"current but off till 2027". Execution record in §6. The return path (§4)
+and the production boundary (§3) remain in force.
 
 ---
 
@@ -151,3 +154,55 @@ When `gregarious-malamute-537` is re-enabled (or a replacement approved):
   is a pure, unit-tested helper (`shouldShowConnectivityBanners`).
 - `version.json` carries `backend` — the active deployment name, so any
   surface's wiring is diagnosable from its own `/version.json`.
+
+## 6. Execution record (2026-12-22)
+
+The owner unblocked the switch by supplying deploy keys directly (custody:
+build-agent store outside the repo, per `ENVIRONMENTS.md` custody rules).
+The owner designated the **fresh** deployment `grand-starfish-982`
+(project `convex-pink-jacket-30ba5`, team `practicepro-s-projects`) as the
+continuation database — a clean quota instead of reviving the disabled
+account's deployments. What was executed, in order:
+
+1. **Backend deployed.** Full `convex/` tree (schema, all functions, crons)
+   pushed to `grand-starfish-982` via `npx convex dev --once` with the
+   owner-provided dev deploy key. Push succeeded in ~1 min; the generated
+   `convex/_generated/` files were restored to the committed versions
+   (CLI 1.52 regen noise not committed).
+2. **Env vars migrated.** All 17 environment variables from the disabled
+   production deployment (`gregarious-malamute-537`) copied verbatim to
+   `grand-starfish-982` (Firebase service account, Meta/Chakra WhatsApp,
+   Brevo, Gemini, backup custody, legal ingest, mailer, SITE_URL).
+   Multi-line values parsed and round-tripped byte-for-byte; verified by
+   re-listing the new deployment (17/17 present).
+3. **Local dev repointed.** `.env.local` now pins
+   `CONVEX_DEPLOYMENT=dev:grand-starfish-982`,
+   `VITE_CONVEX_URL=https://grand-starfish-982.convex.cloud`,
+   `VITE_CONVEX_SITE_URL=https://grand-starfish-982.convex.site` — the one
+   resolver (`src/utils/convexEnv.ts`) requires the env var, so every local
+   dev server now lands on the continuation backend. `convex.json` project
+   updated to `convex-pink-jacket-30ba5`.
+4. **Smoke-tested.** A live function call on the new deployment executed
+   end-to-end (validator → auth middleware rejection with the expected
+   "verified session required" on the empty DB) — the backend is serving
+   correctly, unlike the disabled deployment, which fails data queries at
+   the plan gate.
+5. **Docs updated.** `RUNBOOK.md` §1 map, `docs/ops/ENVIRONMENTS.md` map —
+   continuation backend added, disabled deployments marked.
+
+**Deliberately NOT done (owner gates, unchanged):**
+
+- Production cutover — the production Vercel env `VITE_CONVEX_URL` still
+  points at the nonexistent `happy-otter-123` (defect #1 in §1). Fixing it
+  requires Vercel access and an owner decision: point production at
+  `grand-starfish-982` now, or at `gregarious-malamute-537` after
+  re-enablement.
+- CI secrets — `CONVEX_STAGING_DEPLOY_KEY`/`CONVEX_STAGING_URL` still name
+  the disabled `shiny-echidna-432`; pushes to `main` will fail the staging
+  Convex step until the owner swaps those secrets (new staging deploy keys
+  are owner-minted — the continuation key is a dev key held in the custody
+  store, not a CI secret).
+- The old deployment's dev deploy key is retained in custody (never delete
+  keys) for the §4 return path; it also still permits management operations
+  (`env list/set`, function push) on the disabled deployment, which is how
+  the env vars were exported.

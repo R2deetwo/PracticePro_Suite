@@ -16,8 +16,9 @@ decisions + evidence).
 | Thing | Where |
 |---|---|
 | Production frontend | https://practice-pro-vega.vercel.app |
-| Production backend | Convex `gregarious-malamute-537` (https://gregarious-malamute-537.convex.cloud) |
-| Staging | https://staging-practice-pro-vega.vercel.app → Convex `shiny-echidna-432` (auto-deploys on push to main; see §8) |
+| Production backend | Convex `gregarious-malamute-537` — **DISABLED** (free-plan limits; owner: off till 2027). See `docs/ops/CONVEX_TEMPORARY_SWITCH.md` |
+| **Continuation backend (active)** | Convex `grand-starfish-982` (https://grand-starfish-982.convex.cloud) — owner-designated "new db for continued testing", deployed 2026-12-22 |
+| Staging | https://staging-practice-pro-vega.vercel.app → Convex `shiny-echidna-432` — **DISABLED** (same account); auto-deploys on push to main will fail until re-enabled (see §8) |
 | Cloudflare mirror | https://practice-pro-vega.prototypechigo.workers.dev — **frozen** (see §9) |
 | Android APK | GitHub Releases (`build-apk.yml` workflow) |
 | Health check | `version.json` on any frontend target (sha + status) |

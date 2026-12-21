@@ -4,11 +4,20 @@
 > lives, and what is allowed to touch it. Established 2026-11-20 when the
 > owner assigned the staging and Aloa X roles
 > (**owner instruction: NEVER DELETE THE DEPLOY KEYS**).
+>
+> **2026-12-22 update:** the old account's deployments (`gregarious-malamute-537`,
+> `shiny-echidna-432`) are DISABLED for free-plan limits (owner: "off till 2027").
+> Continued development and testing run against `grand-starfish-982`
+> (owner-designated "new db for continued testing") — full backend deployed
+> there 2026-12-22, env vars migrated, local `.env.local` repointed. See
+> `docs/ops/CONVEX_TEMPORARY_SWITCH.md` for the switch record and the
+> return path.
 
 | Role | Deployment | URL | Deploy key lives in | Who deploys |
 |---|---|---|---|---|
-| **Production** | `gregarious-malamute-537` | https://gregarious-malamute-537.convex.cloud | GitHub secret `CONVEX_DEPLOY_KEY` | `production-deploy.yml` / `convex-production-deploy.yml` (manual promote only) |
-| **Staging** | `shiny-echidna-432` | https://shiny-echidna-432.convex.cloud | GitHub secret `CONVEX_STAGING_DEPLOY_KEY` (+ `CONVEX_STAGING_URL`) | `staging-deploy.yml` — every push to `main`, auto |
+| **Continuation / testing** | `grand-starfish-982` (project `convex-pink-jacket-30ba5`) | https://grand-starfish-982.convex.cloud | build-agent custody store `/home/z/my-project/config/convex-deploy-keys.env` (owner-provided 2026-12-22, outside repo) | `npx convex dev --once` with the custody key; local `.env.local` points here |
+| **Production** (⚠ DISABLED) | `gregarious-malamute-537` | https://gregarious-malamute-537.convex.cloud | GitHub secret `CONVEX_DEPLOY_KEY` | `production-deploy.yml` / `convex-production-deploy.yml` (manual promote only) — **disabled for free-plan limits; owner: off till 2027; see `CONVEX_TEMPORARY_SWITCH.md`** |
+| **Staging** (⚠ DISABLED) | `shiny-echidna-432` | https://shiny-echidna-432.convex.cloud | GitHub secret `CONVEX_STAGING_DEPLOY_KEY` (+ `CONVEX_STAGING_URL`) | `staging-deploy.yml` — every push to `main`, auto (fails while the account disablement stands) |
 | **Aloa X** (reserved) | `groovy-mandrill-732` | https://groovy-mandrill-732.convex.cloud | GitHub secret `CONVEX_ALOAX_DEPLOY_KEY` (+ `CONVEX_ALOAX_URL`) | Nothing yet — reserved for the Aloa X supervisor backend (below) |
 | **Dev** (local) | `keen-jaguar-204` | https://keen-jaguar-204.convex.cloud | local `.env.local` only (not in CI) | `npx convex dev` from a developer machine |
 
