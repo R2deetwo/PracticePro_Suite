@@ -1,22 +1,34 @@
 /**
  * draftpro/extensions/AutoPagination.ts — the DraftPro in-canvas pagination
- * engine, extracted from DraftProEditor.tsx (rebuild Phase 1) with the rules
- * moved into the pure, testable pagination/flow.ts module (Phase 3).
+ * engine (rebuild Phase 1; line-level continuation added by the DraftPro
+ * document-processor upgrade, 2026-12-21).
  *
- * What it does on every document change (and on forced passes for zoom,
- * webfont-load and window-resize, driven by the component):
- *   1. recover each top-level node's NATURAL position by subtracting the
- *      margin-top jump its current decoration carries;
- *   2. measure the real layout boxes (offsetTop/offsetHeight — margins and
- *      margin collapse are already baked in by the browser);
- *   3. run the pure page-assignment engine (pagination/flow.ts):
- *        ordinary flow · oversized blocks flow naturally · keep-with-next
- *        for headings · keep-together for the affidavit jurat · explicit
- *        page breaks jump the following content;
- *   4. apply the resulting jumps as margin-top node decorations — dispatching
- *      only when something actually changed.
+ * ONE document, ONE editor instance — the content model is never mutated to
+ * make pages look right. Two decoration layers do the work:
  *
- * All page dimensions come from utils/pageFormat.ts (single layout contract).
+ *   1. FLOW (pagination/flow.ts — pure): whole-block page assignment. A block
+ *      that does not fit the remaining space on its page is pushed to the next
+ *      page's content top with a margin-top jump; headings keep with the next
+ *      block; the affidavit jurat moves as one unit; explicit page breaks force
+ *      the following content onto the next page.
+ *
+ *   2. CONTINUATION (pagination/continuation.ts — pure): a block that is
+ *      TALLER than the space left on its page (a long paragraph starting near
+ *      the bottom, or a paragraph taller than a whole page) cannot be pushed
+ *      whole — the old engine let it flow and its text was sliced into the
+ *      inter-page gutter (the defect in the owner's screenshot). A BLOCK-LEVEL
+ *      SPACER WIDGET is inserted at the start of the first line that no longer
+ *      fits: that line and everything after it continue at the NEXT page's
+ *      content top. The paragraph stays a single text block — no text node is
+ *      split, no page-break node is inserted, copy/paste and undo/redo are
+ *      untouched, and nothing is clipped.
+ *
+ * Passes run inside one animation frame: flow jumps dispatch first, then the
+ * continuation layer measures the now-real layout and inserts spacers
+ * (repeating up to three times so a paragraph spanning several pages produces
+ * one spacer per boundary). A pass dispatches only when something changed.
+ *
+ * All page dimensions come from utils/pageFormat.ts (the single contract).
  */
 
 import { Extension } from '@tiptap/core';
@@ -31,6 +43,7 @@ import {
     PAGE_SHEET_GAP_PX,
 } from '../../../../utils/pageFormat';
 import { assignPages, type FlowNode } from '../pagination/flow';
+import { computeContinuations, type LineBox } from '../pagination/continuation';
 
 // ─── Layout numbers — derived from the shared contract, never local. ────────
 const PAGE_HEIGHT_PX = A4_SHEET_PX.height; // 1123
@@ -47,28 +60,110 @@ const USABLE_CONTENT_HEIGHT =
 const KEEP_TOGETHER_START = /^sworn to/i;
 const KEEP_TOGETHER_END = /commissioner for oaths/i;
 
+/** Node types whose content may continue line-by-line across a page. */
+const CONTINUABLE = new Set([
+    'paragraph',
+    'heading',
+    'blockquote',
+    'bulletList',
+    'orderedList',
+    'listItem',
+]);
+
+/** A continuation spacer — block level so it forces the remainder onto a new
+ *  line, zero width so alignment is unaffected, inert so it never appears in
+ *  the document model, in copy/paste or in exports. */
+function spacerDom(push: number): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'dp-page-continuation';
+    el.setAttribute('contenteditable', 'false');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = `display:block;width:0;height:${Math.round(push)}px;pointer-events:none;user-select:none;`;
+    return el;
+}
+
 export const AutoPagination = Extension.create({
     name: 'autoPagination',
 
     addProseMirrorPlugins() {
         const pluginKey = new PluginKey('autoPagination');
 
-        const runPass = (view: any) => {
-            // 1. Current jump decorations → pos → applied margin, so each
-            //    node's NATURAL (un-jumped) position can be recovered.
-            const currentSet = pluginKey.getState(view.state) as DecorationSet;
-            const appliedJump = new Map<number, number>();
-            for (const d of currentSet.find()) {
-                const style = (d as any).type?.attrs?.style || '';
-                const m = /margin-top:\s*([\d.]+)px/.exec(style);
-                if (m) appliedJump.set(d.from, parseFloat(m[1]));
-            }
+        const pageContentTop = (page: number) => page * PAGE_STRIDE + FIRST_CONTENT_TOP;
+        const pageUsableBottom = (page: number) =>
+            page * PAGE_STRIDE + FIRST_CONTENT_TOP + USABLE_CONTENT_HEIGHT;
 
-            // 2. Measure the real boxes of all top-level blocks and flag the
-            //    nodes the flow engine treats specially.
+        /** Current margin jumps + continuation widgets keyed by position. */
+        const readState = (state: any) => {
+            const set = pluginKey.getState(state) as DecorationSet;
+            const jumps = new Map<number, number>();
+            const widgets = new Map<number, number>();
+            for (const d of set.find() as any[]) {
+                const style = d.type?.attrs?.style || '';
+                const m = /margin-top:\s*([\d.]+)px/.exec(style);
+                if (m) jumps.set(d.from, parseFloat(m[1]));
+                const w = d.type?.attrs?.['data-dp-continuation'];
+                if (typeof w === 'number') widgets.set(d.from, w);
+            }
+            return { set, jumps, widgets };
+        };
+
+        /** Measure line boxes of one block → LineBox[] (document coords). */
+        const measureLines = (view: any, dom: HTMLElement, naturalTop: number): LineBox[] => {
+            const domRect = dom.getBoundingClientRect();
+            // The effective scale (canvas zoom) — derived from the box itself so
+            // the engine never needs the zoom value passed in.
+            const scale = dom.offsetWidth > 0 ? domRect.width / dom.offsetWidth : 1;
+            const lines: LineBox[] = [];
+            const walker = document.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
+            let seenTop: number | null = null;
+            let textNode: Text | null = null;
+            while ((textNode = walker.nextNode() as Text | null)) {
+                if (!textNode.nodeValue) continue;
+                const range = document.createRange();
+                range.selectNodeContents(textNode);
+                const rects = Array.from(range.getClientRects());
+                for (const rect of rects) {
+                    if (rect.height <= 0 || rect.width <= 0) continue;
+                    const lineTop = naturalTop + (rect.top - domRect.top) / (scale || 1);
+                    // One entry per rendered line: consecutive fragments on the
+                    // same baseline belong to the same line box.
+                    if (seenTop !== null && Math.abs(lineTop - seenTop) < 2) continue;
+                    seenTop = lineTop;
+                    const pos = positionAtPoint(view, rect);
+                    if (pos === null) continue;
+                    lines.push({ pos, top: lineTop, height: rect.height / (scale || 1) });
+                }
+            }
+            return lines;
+        };
+
+        /** The ProseMirror position at the start of a rendered line. */
+        const positionAtPoint = (view: any, rect: DOMRect): number | null => {
+            try {
+                const doc = document as any;
+                let node: Node | null = null;
+                let offset = 0;
+                if (typeof doc.caretRangeFromPoint === 'function') {
+                    const r = doc.caretRangeFromPoint(rect.left + 1, rect.top + rect.height / 2);
+                    if (r) { node = r.startContainer; offset = r.startOffset; }
+                } else if (typeof doc.caretPositionFromPoint === 'function') {
+                    const p = doc.caretPositionFromPoint(rect.left + 1, rect.top + rect.height / 2);
+                    if (p) { node = p.offsetNode; offset = p.offset; }
+                }
+                if (!node) return null;
+                const pos = view.posAtDOM(node, offset);
+                return Number.isFinite(pos) ? pos : null;
+            } catch {
+                return null;
+            }
+        };
+
+        const runPass = (view: any) => {
+            // ── 1. FLOW (whole blocks) ────────────────────────────────────
+            const { set: currentSet, jumps: appliedJump } = readState(view.state);
+
             const nodes: FlowNode[] = [];
             view.state.doc.forEach((node: any, offset: number) => {
-                // The hidden comments store is review furniture, not a page block.
                 if (node.type.name === 'commentsStore') return;
                 const dom = view.nodeDOM(offset) as HTMLElement | null;
                 if (!dom) return;
@@ -86,14 +181,12 @@ export const AutoPagination = Extension.create({
                 });
             });
 
-            // 3. The pure rules.
             const assignments = assignPages(nodes, {
                 pageStride: PAGE_STRIDE,
                 firstContentTop: FIRST_CONTENT_TOP,
                 usableHeight: USABLE_CONTENT_HEIGHT,
             });
 
-            // 4. Jumps → decorations.
             const decos: Decoration[] = [];
             for (const a of assignments) {
                 if (a.jump > 0) {
@@ -106,9 +199,54 @@ export const AutoPagination = Extension.create({
                 }
             }
 
-            // Only dispatch when something actually changed — otherwise this
-            // pass (fired on every doc update) would loop.
-            const currentArray = currentSet.find();
+            // ── 2. CONTINUATION (lines) ──────────────────────────────────
+            // Measured against the REAL layout the flow jumps produce. Spacer
+            // widgets join the same decoration set, and the pass repeats (up to
+            // three rounds) so a paragraph spanning several pages gains one
+            // spacer per page boundary.
+            const pageByPos = new Map<number, number>();
+            for (const a of assignments) pageByPos.set(a.pos, a.page);
+
+            for (let round = 0; round < 3; round++) {
+                const { widgets } = readState(view.state);
+                let added = false;
+                for (const node of nodes) {
+                    if (node.isPageBreak) continue;
+                    const docNode = (view.state.doc as any).nodeAt(node.pos);
+                    if (!docNode || !CONTINUABLE.has(docNode.type.name)) continue;
+                    const dom = view.nodeDOM(node.pos) as HTMLElement | null;
+                    if (!dom) continue;
+                    const jump = appliedJump.get(node.pos) || 0;
+                    const naturalTop = dom.offsetTop - jump;
+                    const effectiveTop = jump > 0 ? pageContentTop(pageByPos.get(node.pos) ?? 0) : naturalTop;
+                    const lines = measureLines(view, dom, naturalTop);
+                    if (lines.length === 0) continue;
+                    const shift = effectiveTop - naturalTop;
+                    const insertions = computeContinuations(
+                        lines.map((l) => ({ ...l, top: l.top + shift })),
+                        { pageStride: PAGE_STRIDE, firstContentTop: FIRST_CONTENT_TOP, usableHeight: USABLE_CONTENT_HEIGHT },
+                    );
+                    for (const ins of insertions) {
+                        if (widgets.has(ins.pos)) continue;
+                        decos.push(
+                            Decoration.widget(ins.pos, spacerDom(ins.push), {
+                                side: -1,
+                                key: `cont-${ins.pos}`,
+                                'data-dp-continuation': ins.push,
+                            } as any),
+                        );
+                        added = true;
+                    }
+                }
+                if (!added) break;
+                dispatchSet(view, readState(view.state).set, decos);
+            }
+
+            dispatchSet(view, currentSet, decos);
+        };
+
+        const dispatchSet = (view: any, currentSet: DecorationSet, decos: Decoration[]) => {
+            const currentArray = currentSet.find() as any[];
             let isDifferent = decos.length !== currentArray.length;
             if (!isDifferent) {
                 for (let i = 0; i < decos.length; i++) {
@@ -153,8 +291,8 @@ export const AutoPagination = Extension.create({
                     return {
                         update(view: any, prevState: any) {
                             if (prevState.doc.eq(view.state.doc) && !view.state.tr.getMeta('forcePagination')) return;
-                            // rAF: measure after the DOM has actually laid
-                            // the new content out.
+                            // rAF: measure after the DOM has actually laid the
+                            // new content out.
                             requestAnimationFrame(() => {
                                 if ((view as any).isDestroyed) return;
                                 try {

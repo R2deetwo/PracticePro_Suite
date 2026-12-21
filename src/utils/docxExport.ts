@@ -77,6 +77,7 @@ interface RunFlags {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   superscript?: boolean;
   subscript?: boolean;
 }
@@ -86,6 +87,9 @@ function runXml(text: string, flags: RunFlags): string {
   if (flags.bold) props.push('<w:b/>');
   if (flags.italic) props.push('<w:i/>');
   if (flags.underline) props.push('<w:u w:val="single"/>');
+  // Strikethrough is a real run property in Word — never a smaller font or a
+  // text substitution (DraftPro document-processor upgrade, 2026-12-21).
+  if (flags.strike) props.push('<w:strike/>');
   if (flags.superscript) props.push('<w:vertAlign w:val="superscript"/>');
   if (flags.subscript) props.push('<w:vertAlign w:val="subscript"/>');
   const rPr = props.length > 0 ? `<w:rPr>${props.join('')}</w:rPr>` : '';
@@ -351,6 +355,7 @@ function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): str
       case 'b': case 'strong': next.bold = true; break;
       case 'i': case 'em': next.italic = true; break;
       case 'u': next.underline = true; break;
+      case 's': case 'strike': next.strike = true; break;   // <del> belongs to the tracked-changes pipeline
       case 'sup':
         if (el.getAttribute('data-type') === 'footnote' && state) {
           // Rebuild Phase 5: real Word footnote (footnotes.xml + reference).

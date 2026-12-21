@@ -62,6 +62,7 @@ import Citation from './extensions/Citation';
 import { CitationRegistry } from '../../../utils/citationRegistry';
 import { FontSize } from './extensions/FontSize';
 import { LineHeight } from './extensions/LineHeight';
+import { ParagraphSpacing } from './extensions/ParagraphSpacing';
 import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
 import { runCourtProcessPreflight } from '../../../legal/preflight';
 import { PAGE_CSS_PRINT, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
@@ -132,6 +133,18 @@ const Type: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://
 const Scissors: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path strokeLinecap="round" strokeLinejoin="round" d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12" /></svg>;
 const Eraser: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>;
 const Minus: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 12h-15" /></svg>;
+const LineSpacingIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M6 4.5v15M6 19.5l-2.25-2.25M6 19.5l2.25-2.25M10.5 6h9M10.5 10.5h9M10.5 15h9M10.5 19.5h9" /></svg>;
+const ArrowUpIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 19.5V5.25m0 0L6.75 10.5M12 5.25l5.25 5.25" /></svg>;
+const ArrowDownIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v14.25m0 0l-5.25-5.25m5.25 5.25l5.25-5.25" /></svg>;
+const ResetIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>;
+
+/** Line-spacing presets applied to the CURRENT selection (never selectAll). */
+const LINE_SPACING_PRESETS: Array<{ value: string; label: string }> = [
+    { value: '1.0', label: 'Single' },
+    { value: '1.15', label: '1.15' },
+    { value: '1.5', label: '1.5' },
+    { value: '2.0', label: 'Double' },
+];
 const Settings: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>;
 const Maximize2: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" /></svg>;
 const Minimize2: React.FC<{className?:string}> = ({className}) => <svg xmlns="http://www.w3.org/2000/svg" className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}><path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" /></svg>;
@@ -849,7 +862,12 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
         format: 'page-of' | 'page-only' | 'dash' | 'number-only';
         startFrom: number;
     }>({
-        enabled: true,
+        // DEFAULT OFF (DraftPro document-processor upgrade, 2026-12-21): a
+        // printed page-number stamp is DOCUMENT CONTENT and must be opt-in.
+        // Documents without page-number metadata must never acquire page
+        // numbers merely by being opened — the status bar still shows the
+        // editor's own page position (that is UI state, not content).
+        enabled: false,
         position: 'bottom-center',
         format: 'page-of',
         startFrom: 1,
@@ -1167,6 +1185,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             TextStyle,
             FontSize,
             LineHeight,
+            ParagraphSpacing,
             FontFamily.configure({ types: ['textStyle'] }),
             Color,
             Highlight.configure({ multicolor: true }),
@@ -1229,6 +1248,21 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
                 if (mod && !event.altKey && event.key.toLowerCase() === 'f') {
                     event.preventDefault();
                     setReviewView('find');
+                    return true;
+                }
+                // DraftPro upgrade — legal typography shortcuts (Word's own):
+                //   Ctrl/Cmd + Shift + =  → superscript
+                //   Ctrl/Cmd + =          → subscript
+                // They toggle the REAL marks (document-model attributes), so the
+                // formatting persists, exports and undoes like any other mark.
+                if (mod && event.shiftKey && (event.key === '=' || event.key === '+')) {
+                    event.preventDefault();
+                    editor?.chain().focus().toggleSuperscript().run();
+                    return true;
+                }
+                if (mod && !event.shiftKey && event.key === '=') {
+                    event.preventDefault();
+                    editor?.chain().focus().toggleSubscript().run();
                     return true;
                 }
                 return false;
@@ -2787,6 +2821,25 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         })();
     };
 
+    // ─── Paragraph spacing / line spacing state (DraftPro upgrade) ────────
+    // Read from the block the selection sits in, so the ribbon shows the real
+    // document state (never a stale default) and applies changes to that block
+    // only — the old buttons called selectAll() and reformatted everything.
+    const activeBlockType = editor?.isActive('heading') ? 'heading' : 'paragraph';
+    const activeBlockAttrs: any = editor?.getAttributes(activeBlockType) || {};
+    const currentLineHeight: string = String(activeBlockAttrs.lineHeight || '1.0');
+    const spacingPreset = LINE_SPACING_PRESETS.find((p) => p.value === currentLineHeight);
+    const lineSpacingLabel = spacingPreset ? spacingPreset.label : currentLineHeight;
+    const spaceBeforeLabel = String(activeBlockAttrs.spaceBefore || '0');
+    const spaceAfterLabel = String(activeBlockAttrs.spaceAfter || '0');
+    const adjustParagraphSpace = (side: 'before' | 'after') => {
+        const current = parseInt(String(side === 'before' ? activeBlockAttrs.spaceBefore : activeBlockAttrs.spaceAfter || '0'), 10) || 0;
+        const next = current >= 24 ? 0 : current + 6;   // 0 → 6 → 12 → 18 → 24 → 0 pt
+        const value = next === 0 ? null : `${next}pt`;
+        if (side === 'before') (editor?.chain().focus() as any).setSpaceBefore(value).run();
+        else (editor?.chain().focus() as any).setSpaceAfter(value).run();
+    };
+
     // if (!editor) return null; // Removed to prevent "black screen" during init
 
     return (
@@ -3336,32 +3389,54 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         </div>
 
                         <div className="flex flex-col gap-1 ml-1 h-full">
-                            <div className="flex gap-1">
+                            {/* ── Line spacing (selection-aware) ──────────────────
+                                DraftPro upgrade: the old three buttons called
+                                selectAll(), so they reformatted the WHOLE document
+                                whatever the selection. These apply to the current
+                                selection's blocks only (no selection = the caret's
+                                paragraph), the current value is shown on the button,
+                                and paragraph space before/after are real document
+                                attributes (extensions/ParagraphSpacing) so they
+                                persist, paginate, export and undo. */}
+                            <div className="flex gap-0.5 items-center">
                                 <ToolbarBtn
-                                    icon={Minus}
-                                    onClick={() => (editor?.chain().focus() as any).selectAll().setLineHeight('1.0').run()}
+                                    icon={LineSpacingIcon}
+                                    label={`Line spacing: ${lineSpacingLabel} (click to change)`}
+                                    onClick={() => {
+                                        const next = LINE_SPACING_PRESETS[(LINE_SPACING_PRESETS.findIndex((p) => p.value === currentLineHeight) + 1) % LINE_SPACING_PRESETS.length];
+                                        (editor?.chain().focus() as any).setLineHeight(next.value).run();
+                                    }}
                                     size="sm"
-                                    label="Single Space"
+                                    disabled={!editor}
+                                    className="!w-auto !px-1"
+                                >
+                                    <span className="ml-0.5 text-2xs font-semibold whitespace-nowrap">{lineSpacingLabel}</span>
+                                </ToolbarBtn>
+                                <ToolbarBtn
+                                    icon={ArrowUpIcon}
+                                    label={`Paragraph space before: ${spaceBeforeLabel} (click to increase)`}
+                                    onClick={() => adjustParagraphSpace('before')}
+                                    size="sm"
                                     disabled={!editor}
                                 />
                                 <ToolbarBtn
-                                    icon={Plus}
-                                    onClick={() => (editor?.chain().focus() as any).selectAll().setLineHeight('1.5').run()}
+                                    icon={ArrowDownIcon}
+                                    label={`Paragraph space after: ${spaceAfterLabel} (click to increase)`}
+                                    onClick={() => adjustParagraphSpace('after')}
                                     size="sm"
-                                    label="1.5 Space"
                                     disabled={!editor}
                                 />
                                 <ToolbarBtn
-                                    icon={Plus}
-                                    onClick={() => (editor?.chain().focus() as any).selectAll().setLineHeight('2.0').run()}
+                                    icon={ResetIcon}
+                                    label="Reset paragraph spacing and line spacing"
+                                    onClick={() => (editor?.chain().focus() as any).unsetParagraphSpacing().unsetLineHeight().run()}
                                     size="sm"
-                                    label="Double Space"
                                     disabled={!editor}
                                 />
                             </div>
                             <div className="relative group mt-auto">
                                 <select
-                                    className="w-24 text-2xs h-6 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1 outline-none"
+                                    className="w-28 text-2xs h-6 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1 outline-none"
                                     onChange={(e) => {
                                         const level = parseInt(e.target.value);
                                         if (level === 0) editor?.chain().focus().setParagraph().run();
@@ -3374,7 +3449,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                     }
                                     disabled={!editor}
                                 >
-                                    <option value="0">Normal Text</option>
+                                    <option value="0">Normal</option>
                                     <option value="1">Heading 1</option>
                                     <option value="2">Heading 2</option>
                                     <option value="3">Heading 3</option>
@@ -3597,28 +3672,31 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                     )}
 
                                     {/* ── Page Number Footer ──
-                                        Configurable via the Page Number dropdown
-                                        in the File toolbar group. Can be toggled
-                                        off, repositioned, reformatted, or set to
-                                        start from a custom number. */}
+                                        Opt-in only (DraftPro upgrade): the stamp
+                                        is document content and must never be
+                                        injected into a document that did not ask
+                                        for it. It renders BELOW the body layer
+                                        (z-15 < the editor's z-20) and with NO
+                                        opaque background, so it can never paint
+                                        over body text and “slice” a line. */}
                                     {pageNumberConfig.enabled && pageNumberConfig.position !== 'none' && (
                                         <div
-                                            className={`absolute z-30 print:hidden ${
+                                            className={`absolute ${Z_CLASS.pageStamp} pointer-events-none print:hidden ${
                                                 pageNumberConfig.position === 'bottom-center' ? 'left-0 right-0 text-center' :
                                                 pageNumberConfig.position === 'bottom-right' ? 'right-0 text-right pr-8' :
                                                 pageNumberConfig.position === 'bottom-left' ? 'left-0 text-left pl-8' : ''
                                             }`}
                                             style={{
-                                                bottom: `${PAGE_MARGIN_PX / 3}px`,
+                                                // Inside the bottom margin reserve, never over the printable body.
+                                                bottom: `${Math.max(4, PAGE_MARGIN_PX / 3)}px`,
                                                 fontSize: '10px',
                                                 color: '#94a3b8',
                                                 fontWeight: '700',
                                                 letterSpacing: '0.15em',
                                                 textTransform: 'uppercase',
-                                                // Solid background to prevent text bleed-through
-                                                backgroundColor: '#ffffff',
-                                                padding: '2px 8px',
-                                                borderRadius: '3px',
+                                                // No background: text must never be covered by a stamp.
+                                                backgroundColor: 'transparent',
+                                                padding: '0 8px',
                                             }}
                                         >
                                             {(() => {

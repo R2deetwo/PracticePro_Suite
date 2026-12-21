@@ -31,6 +31,10 @@ const LOCAL = {
   /** R80: the interactive preview's dim veil (gray-out-the-rest) —
    * above the capture pixels, below every zone/hint/menu layer. */
   captureDim: 5,
+  /** DraftPro page-number stamp (opt-in printed page chrome): above the
+   * page-sheet decoration layers, BELOW the editor body (z-20) so a stamp
+   * can never paint over body text and “slice” a line. */
+  pageStamp: 15,
   /** In-capture hint zones (VegaAppShot/DashboardHotspots) — above the
    *  capture's expand hit-area, below the three menu hotspots (z-20). */
   captureHint: 15,
@@ -245,6 +249,7 @@ export type ZTier = keyof typeof Z_TIERS;
 export const Z_CLASS = {
   // LOCAL
   captureDim: 'z-[5]',
+  pageStamp: 'z-[15]',
   captureHint: 'z-[15]',
   captureDate: 'z-[16]',
   captureFlip: 'z-[17]',

@@ -64,7 +64,9 @@ export const ToolbarBtn: React.FC<{
     disabled?: boolean;
     size?: 'sm' | 'md' | 'lg';
     className?: string;
-}> = ({ icon: Icon, label, onClick, active, disabled, size = 'md', className = '' }) => {
+    /** Optional inline label (e.g. a live spacing value) rendered after the icon. */
+    children?: React.ReactNode;
+}> = ({ icon: Icon, label, onClick, active, disabled, size = 'md', className = '', children }) => {
     const lg = size === 'lg';
     return (
         <Button
@@ -85,6 +87,7 @@ export const ToolbarBtn: React.FC<{
       `}
         >
             <Icon className={lg ? 'w-[18px] h-[18px]' : 'w-4 h-4'} />
+            {children}
             {lg && label && <span className="text-2xs font-medium leading-none whitespace-nowrap">{label}</span>}
         </Button>
     );
