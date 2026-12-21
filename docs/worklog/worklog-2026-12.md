@@ -1310,3 +1310,84 @@ tiles + More menu, Page Break once, no Page Setup text group), banner removal + 
   `assets/WordProcessor-Dxu31FyH.js` carries ALL round fingerprints — `More styles` (×1), banner string ABSENT,
   `minHeight:61` present / `minHeight:96` ABSENT, passive:false wheel handler present, `slice(0,5)` style split
   present, "Print Preview" drawer wired from the action bar. Cloudflare mirror unchanged-stale (report-only, above).
+
+## 2026-12-21 — ALOA Experience Overhaul (Ask · Vox · Court) + Dashboard calendar colour fix
+
+**Owner brief**: "ALOA Experience Overhaul — Ask · Vox · Court Mode — Interface, Intelligence, Workflow
+Integration and Production Delivery" (implementation assignment, one continuous pass), plus the separate
+report: "You have not brought back the color coding of the events on the calendar… for some reason they are
+all grey now" + "when there is more than one event on a particular day… overlapping dots with their
+respective representative colors".
+
+### Dashboard calendar — colour coding restored (owner report)
+
+- **Root cause**: the firm's seeded event types store HEX colours
+  (`#ef4444/#f59e0b/#3b82f6/#f97316/#10b981` — `convex/myFunctions.ts defaultEventTypes`) while
+  `getEventTypeColorClass` recognised only the eight palette NAMES. Every real event fell through to the
+  grey `bg-dim-500` default → every dot grey. (The 2026-12-18 fix made dots *visible* for unmatched types —
+  but in grey.)
+- **Fix**: `colorUtils.normalizeEventColor` (hex/colour-word → palette via nearest-RGB), `resolveEventColor`
+  (exact → normalised → fuzzy alias 'Hearing'↔'Court Hearing' → stable FNV-1a palette colour) — an unmatched
+  or legacy type NEVER renders grey. `MiniCalendar` shows **one overlapping dot PER EVENT** (up to 4, each
+  with its event's own colour) instead of one per distinct colour; day view + full `CalendarView` + Court
+  Mode mini-calendar share the resolver.
+- **Tests**: `tests/unit/eventColorResolution.test.ts` (seeded hex, aliases, legacy purposes, stability);
+  `atriumBriefPartA` pin updated to the new per-event dot contract. Commit `22240701`.
+
+### Ask (AloaChat)
+
+- **Context-aware empty state**: `askSuggestions.ts` builds up to four suggestions from the ACTUAL workspace
+  (injected entity → upcoming hearings 14d → open matters → tasks due 7d, drafting always present), with an
+  honest loading/empty notice. Static per-product chip grid removed; never fabricated stats.
+- **Shared activity status**: `src/assistant/core/activity.ts` (typed `AloaActivity` + label classifier +
+  COMPLETE tool map — the 12 legal-engine tools no longer render as raw snake_case). State lives in
+  `AloaProvider` (`activity`/`recentActivity`) so closing/reopening the panel mid-generation keeps the
+  truthful label instead of a bare cursor. Timer starts at EXECUTION, not send (queue wait shows
+  "Waiting for earlier requests…"); the canned 5-second research phrase cycle is deleted; the status bar is
+  a polite live region with a small completed-stages trail and reduced-motion-safe dots.
+- **Stop ≠ timeout**: `aiRequestQueue.cancelAll()` marks the abort; the queue reports
+  "Request cancelled by the user." and the chat settles into an honest "Request Stopped" card instead of the
+  false "Request Timed Out" failure.
+- **No cross-conversation leak**: tool/progress feedback bubbles now carry `__convId` (the merge previously
+  showed them under every conversation until reload).
+- Tests: `aloaActivityStatus.test.ts`, `aloaHandoffAndSuggestions.test.ts`; all existing ALOA suites
+  (top-row standard, FAB frame, send integrity, Phase R, Atrium isolation, single surface, court entry)
+  pass unchanged.
+
+### Vox (Quick Capture)
+
+- **Honest states**: new `requesting` phase (mic permission), `queuedReason` ("offline" vs "pending" —
+  reopening an online still-transcribing capture no longer claims "You're offline"), server-side `failed`
+  captures surface as errors instead of forever-processing, the ready-poll caps its misses, always clears on
+  finalize-error (interval leak fixed; the error copy actually renders now), and unmounting mid-take
+  stops+flushes+CLOSes the capture so a live recording is never silently discarded by a mode switch.
+- **Confirm destructive actions**: discarding a live take asks for confirmation (was a one-tap purge next to
+  Stop); busy flag includes `requesting`.
+- Court dictation rides the same hook — `DictationBar` gained the requesting state; saving a sitting resets
+  dictation so the composer never reopens with a stale "Transcript ready to review" banner
+  (`useCourtDictation` line-cap raised to 270, documented in the ratchet test).
+
+### Court Mode
+
+- **Backdated sittings recorded AS that date**: `useOutcomeSave` now passes `sittingDate` to
+  `recordProceeding`; the sitting's order `madeOn` / application `filedOn` use the sitting date too.
+- **No duplicate sitting after a partial failure**: when the linked order/application record fails, the
+  sitting STILL clears text/next-date and fires `onSaved` (the failed capture stays for a card retry). The
+  old early `return` kept the whole draft, so a second Save duplicated the note/proceeding.
+
+### Cross-mode (the one typed contract)
+
+- `src/components/aloa/handoff.ts` — `AloaHandoff` (source/destination modes, matter/document/capture/session
+  ids, bounded text ≤2000 chars, `requiresConfirmation`, `returnTo`). Only validated identifiers travel;
+  firm access stays server-side; no source record is duplicated.
+- Court → Vox: "Open in Vox with Context" builds the typed handoff bound to the matter ACTUALLY open in the
+  composer (was the stale `panelInitialMatterId`) — the redundant double `setCourtHandoff` is gone.
+- Court → Ask (new): "Ask ALOA →" in the composer; Ask pre-fills the composer and injects the matter entity.
+- Vox → Ask (new): TriageCard "Ask ALOA" hands recording text + captureId to Ask (no transcript copy-paste).
+- `courtModeIntent` pins updated to the typed contract (same coverage, stricter assertions).
+
+### Verification
+
+- Local gates at commit time: `tsc --noEmit` clean; vitest suites touched by this round all green
+  (calendar 47, ALOA core 122, Vox/Court 149→148+1 fixed, activity/handoff 17, court-intent 84).
+- Full gate run + production promote: recorded in the promote entry below (appended after deploy).
