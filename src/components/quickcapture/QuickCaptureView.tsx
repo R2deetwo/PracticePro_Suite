@@ -42,6 +42,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Menu, MenuItem, MenuSeparator } from "../ui";
+import { useConfirm } from "../ui/ConfirmDialog";
 import {
   CalendarIcon,
   CheckIcon,
@@ -254,6 +255,9 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
   const { hasPropertyFeatures } = useProduct();
   const { matterState } = useMatterState();
   const { light, medium } = useHapticFeedback();
+  // Destructive capture actions (Cancel a live take) ask for confirmation —
+  // the trash-adjacent Cancel used to purge audio with no second look.
+  const { confirm, ConfirmDialog } = useConfirm();
 
   const [mode, setMode] = useState<CaptureMode>("speak");
   const [askText, setAskText] = useState("");
@@ -447,7 +451,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
   // Court Mode segment until it is finished (no unmount mid-recording).
   useEffect(() => {
     onCaptureBusyChange?.(
-      qc.phase === "recording" || qc.phase === "processing" || qc.phase === "queued"
+      qc.phase === "requesting" || qc.phase === "recording" || qc.phase === "processing" || qc.phase === "queued"
     );
   }, [qc.phase, onCaptureBusyChange]);
 
@@ -1503,7 +1507,24 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                       : "Audio saves to this device first, then uploads"}
                 </p>
                 <div className="flex gap-3 w-full max-w-xs">
-                  <Button variant="outline" size="lg" minTouchTarget fullWidth onClick={() => void qc.cancelRecording()}>
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    minTouchTarget
+                    fullWidth
+                    onClick={() => {
+                      void confirm({
+                        title: qc.appending ? "Discard this addition?" : "Discard this recording?",
+                        message: qc.appending
+                          ? "The new clip will be deleted. Your existing note stays exactly as it was."
+                          : "This recording has not been transcribed yet. Discarding deletes the audio on this device.",
+                        confirmLabel: qc.appending ? "Discard addition" : "Discard recording",
+                        danger: true,
+                      }).then((ok) => {
+                        if (ok) void qc.cancelRecording();
+                      });
+                    }}
+                  >
                     {qc.appending ? "Discard addition" : "Cancel"}
                   </Button>
                   <Button
@@ -1534,12 +1555,31 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                 </p>
               </div>
             ) : qc.phase === "queued" ? (
+              qc.queuedReason === "pending" ? (
+                <div className="w-full max-w-md rounded-2xl border border-primary-200 bg-primary-50 p-4 text-center">
+                  <p className="font-semibold text-primary-900 dark:text-primary-100">Still transcribing</p>
+                  <p className="text-sm text-primary-800 dark:text-primary-200 mt-1">
+                    Your recording is saved and the transcription is still running on the server.
+                    It will appear in Recent voice notes when it is ready — you can keep working.
+                  </p>
+                </div>
+              ) : (
               <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
                 <p className="font-semibold text-amber-900">Saved on this device</p>
                 <p className="text-sm text-amber-800 mt-1">
                   You're offline. Your recording is safe and will be transcribed automatically the
                   moment you're back on a connection.
                   {pendingSegments > 0 ? ` (${pendingSegments} segment${pendingSegments > 1 ? "s" : ""} waiting.)` : ""}
+                </p>
+              </div>
+              )
+            ) : qc.phase === "requesting" ? (
+              <div className="flex flex-col items-center gap-3 py-10 text-center">
+                <span className="inline-block w-8 h-8 rounded-full border-[3px] border-slate-200 dark:border-zinc-800 border-t-primary-600 animate-spin" />
+                <p className="font-semibold text-slate-900 dark:text-zinc-100">Waiting for microphone permission…</p>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-xs">
+                  Allow microphone access in your browser prompt. If nothing appears, check the
+                  address-bar permission setting and tap the record button again.
                 </p>
               </div>
             ) : qc.phase === "error" ? (
@@ -1784,6 +1824,7 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
           </Button>
         </nav>
       ) : null}
+      {ConfirmDialog}
     </div>
   );
 };

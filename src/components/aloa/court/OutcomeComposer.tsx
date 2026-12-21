@@ -38,7 +38,7 @@ import { SittingOrderCapture, SittingApplicationCapture } from "./useOutcomeSave
 import type { EndorsementCleanupPhase } from "./useCourtDictation";
 
 export interface DictationBarState {
-  phase: "idle" | "recording" | "processing" | "queued" | "triage" | "error";
+  phase: "idle" | "requesting" | "recording" | "processing" | "queued" | "triage" | "error";
   elapsedMs: number;
   transcriptSoFar: string;
   error: string | null;

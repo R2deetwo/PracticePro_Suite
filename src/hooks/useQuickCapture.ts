@@ -41,6 +41,7 @@ import {
 
 export type QuickCapturePhase =
   | "idle" // nothing happening; big record button
+  | "requesting" // mic permission prompt / capture being prepared
   | "recording" // mic live
   | "processing" // uploading + transcribing + polishing + triaging
   | "queued" // stopped offline — saved on device, will process on reconnect
@@ -62,6 +63,11 @@ export interface QuickCaptureState {
   segmentCount: number;
   /** True while this recording is an "Add More" round on an existing capture. */
   appending: boolean;
+  /** Why the surface is in `queued`: offline capture, or an online capture
+   *  whose transcription is still running (recent list reopen / poll misses).
+   *  Drives honest copy — the old single "You're offline" card was wrong for
+   *  an online transcribing capture. */
+  queuedReason?: "offline" | "pending" | null;
 }
 
 export interface UseQuickCaptureOptions {
@@ -202,11 +208,30 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
           }));
           return;
         }
-        setState((s) =>
-          s.phase === "processing" || s.phase === "queued"
-            ? { ...s, error: e.error || "Processing failed — will retry automatically." }
-            : s
-        );
+        // A non-no-speech finalize failure is a REAL failure — the old code
+        // only wrote `error` while leaving the phase at processing/queued, so
+        // the message was never rendered and the capture looked stuck. It
+        // now settles into the error phase (or restores the original note
+        // when an Add-More round failed) and the poll is always cleared.
+        if (pollRef.current) {
+          window.clearInterval(pollRef.current);
+          pollRef.current = null;
+        }
+        activeIdRef.current = null;
+        appendOffsetRef.current = 0;
+        appendBaseDurationMsRef.current = 0;
+        const restore = preAppendCaptureRef.current;
+        preAppendCaptureRef.current = null;
+        setState((s) => ({
+          ...s,
+          phase: restore ? "triage" : "error",
+          capture: restore ?? s.capture,
+          transcriptSoFar: restore?.verbatimText || s.transcriptSoFar,
+          appending: false,
+          queuedReason: null,
+          error: restore ? null : (e.error || "Processing failed — please try recording again."),
+          clientLocalId: restore ? s.clientLocalId : null,
+        }));
       }
     });
     refreshStats();
@@ -323,13 +348,16 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
     });
     // Offline? The queue holds everything; the card appears on reconnect.
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setState((s) => ({ ...s, phase: "queued", energy: 0 }));
+      setState((s) => ({ ...s, phase: "queued", queuedReason: "offline", energy: 0 }));
     } else {
       // Online: the drain loop will emit 'ready' (typically 3–15s).
       // A poll backs up the event in case it fired during teardown races.
       // MISSES: when the server deletes the capture (the no-speech guard)
       // or it is otherwise gone, the poll sees errors/nulls — after 3
-      // consecutive misses it stops instead of ticking forever.
+      // consecutive misses it stops instead of ticking forever, and lands
+      // in an honest "still processing" queued state (never the old
+      // "You're offline" copy while online). A server-side `failed` capture
+      // surfaces as an error instead of forever-processing.
       let pollMisses = 0;
       pollRef.current = window.setInterval(() => {
         const cid = activeIdRef.current;
@@ -337,6 +365,22 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
         getCaptureByLocalId(cid)
           .then((capture) => {
             pollMisses = 0;
+            if (capture?.status === "failed") {
+              if (pollRef.current) window.clearInterval(pollRef.current);
+              pollRef.current = null;
+              activeIdRef.current = null;
+              appendOffsetRef.current = 0;
+              appendBaseDurationMsRef.current = 0;
+              preAppendCaptureRef.current = null;
+              setState((s) => ({
+                ...s,
+                phase: "error",
+                error: capture.error || "Transcription failed — please try recording again.",
+                appending: false,
+                clientLocalId: null,
+              }));
+              return;
+            }
             if (capture?.status === "ready") {
               if (pollRef.current) window.clearInterval(pollRef.current);
               pollRef.current = null;
@@ -348,6 +392,7 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
               setState((s) => ({
                 ...s,
                 phase: "triage",
+                queuedReason: null,
                 capture,
                 transcriptSoFar: capture.verbatimText || s.transcriptSoFar,
                 appending: false,
@@ -360,6 +405,12 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
             if (pollMisses >= 3 && pollRef.current) {
               window.clearInterval(pollRef.current);
               pollRef.current = null;
+              setState((s) => ({
+                ...s,
+                phase: "queued",
+                queuedReason: "pending",
+                error: null,
+              }));
             }
           });
       }, 3000);
@@ -373,8 +424,36 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
 
   useEffect(() => {
     return () => {
+      const id = activeIdRef.current;
+      const rec = recorderRef.current;
       if (pollRef.current) window.clearInterval(pollRef.current);
-      recorderRef.current?.destroy();
+      // NEVER SILENTLY DISCARD A LIVE RECORDING: unmounting mid-take (panel
+      // close, Ask↔Vox switch, Court "Open in Vox") used to call destroy()
+      // → cancel() → purgeCapture, and the orphan sweep skips captures created
+      // this app session — the audio simply vanished until the next launch.
+      // We now stop the recorder, flush every pending segment enqueue and
+      // CLOSE the capture so the normal finalize path transcribes it. The
+      // old destroy() still runs when nothing was live.
+      if (id && rec?.isActive()) {
+        void (async () => {
+          try {
+            await rec.stop();
+            await Promise.all(Array.from(pendingEnqueues.current));
+            await voiceSync.closeCapture({
+              clientLocalId: id,
+              segmentCount: Math.max(rec.getSegmentCount(), 1),
+              totalDurationMs: Math.max(rec.getRecordedMs(), 500),
+            });
+          } catch {
+            /* best effort — the queue still holds the segments */
+          } finally {
+            rec.destroy();
+          }
+        })();
+      } else {
+        rec?.destroy();
+      }
+      activeIdRef.current = null;
     };
   }, []);
 
@@ -410,6 +489,10 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
     const rec = makeRecorder();
     recorderRef.current = rec;
     try {
+      // HONEST MIC STATE: the permission prompt can sit on screen for a
+      // while — the surface now shows "Waiting for microphone permission…"
+      // instead of an idle-looking record button.
+      setState((s) => ({ ...s, phase: "requesting", error: null }));
       await rec.start();
       setState({
         phase: "recording",
@@ -422,6 +505,7 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
         clientLocalId,
         segmentCount: 0,
         appending: false,
+        queuedReason: null,
       });
     } catch (err: any) {
       recorderRef.current = null;
@@ -490,6 +574,7 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
         const rec = makeRecorder();
         recorderRef.current = rec;
         try {
+          setState((s) => ({ ...s, phase: "requesting", error: null }));
           await rec.start();
           setState((s) => ({
             ...s,
@@ -576,26 +661,48 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
 
   /** Re-open the triage card for a capture in the recent list. */
   const openCapture = useCallback(async (clientLocalId: string) => {
+    if (pollRef.current) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
     appendOffsetRef.current = 0;
     appendBaseDurationMsRef.current = 0;
     preAppendCaptureRef.current = null;
-    setState((s) => ({ ...s, phase: "processing", transcriptSoFar: "", capture: null, clientLocalId, appending: false }));
+    setState((s) => ({ ...s, phase: "processing", queuedReason: null, transcriptSoFar: "", capture: null, clientLocalId, appending: false }));
     activeIdRef.current = clientLocalId;
     try {
       const capture = await getCaptureByLocalId(clientLocalId);
       if (capture?.status === "ready") {
         activeIdRef.current = null;
-        setState((s) => ({ ...s, phase: "triage", capture, transcriptSoFar: capture.verbatimText || "" }));
-      } else {
+        setState((s) => ({ ...s, phase: "triage", capture, queuedReason: null, transcriptSoFar: capture.verbatimText || "", error: null }));
+      } else if (capture?.status === "failed") {
+        activeIdRef.current = null;
         setState((s) => ({
           ...s,
-          phase: capture ? "queued" : "idle",
+          phase: "error",
           capture: null,
-          error: capture ? null : "That capture is no longer on the server.",
+          queuedReason: null,
+          error: capture.error || "This transcription failed. Please record it again.",
+          clientLocalId: null,
         }));
+      } else if (!capture) {
+        activeIdRef.current = null;
+        setState((s) => ({
+          ...s,
+          phase: "error",
+          capture: null,
+          queuedReason: null,
+          error: "That recording is no longer available on the server.",
+          clientLocalId: null,
+        }));
+      } else {
+        // Still transcribing on the server — honest "pending", not "offline".
+        activeIdRef.current = null;
+        setState((s) => ({ ...s, phase: "queued", queuedReason: "pending", capture: null, error: null }));
       }
     } catch (err: any) {
-      setState((s) => ({ ...s, phase: "error", error: String(err?.message || err) }));
+      activeIdRef.current = null;
+      setState((s) => ({ ...s, phase: "error", queuedReason: null, error: String(err?.message || err) }));
     }
   }, []);
 

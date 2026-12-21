@@ -58,6 +58,10 @@ export const DictationBar: React.FC<DictationBarProps> = ({
             Stop
           </Button>
         </div>
+      ) : phase === "requesting" ? (
+        <p className="flex min-h-11 items-center gap-2 rounded-sm bg-surface-2 px-3 text-sm font-medium text-body dark:bg-zinc-900 dark:text-zinc-300">
+          Waiting for microphone permission…
+        </p>
       ) : phase === "processing" ? (
         <p className="flex min-h-11 items-center gap-2 rounded-sm bg-surface-2 px-3 text-sm font-medium text-body dark:bg-zinc-900 dark:text-zinc-300">
           Transcribing audio…

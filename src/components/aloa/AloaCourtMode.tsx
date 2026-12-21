@@ -480,6 +480,9 @@ export const AloaCourtMode: React.FC<AloaCourtModeProps> = ({ onClose, initialMa
               // ROUND 25 (FEATURE 6): link the dictated capture to the matter
               // so it appears in Vox → Recent voice notes, tagged.
               linkCaptureToMatter(selectedMatter.id);
+              // ALOA OVERHAUL: reset the dictation state so the composer does
+              // not reopen with a stale "Transcript ready to review" banner.
+              dictation.resetDictation();
               setView("matter");
             }}
             headingRef={headingRef}

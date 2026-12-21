@@ -225,6 +225,15 @@ export function useCourtDictation({ matter, drafts, setDraft }: UseCourtDictatio
     }
   };
 
+  /** ALOA OVERHAUL (2026-12-21): reset after save — the composer must not
+   *  reopen with a stale "Transcript ready to review" banner. */
+  const resetDictation = () => {
+    capture.reset();
+    recordingMatterIdRef.current = ""; baseDraftRef.current = ""; previousTranscriptRef.current = "";
+    manualEditsRef.current = false; autoCleanedForRef.current = null; setCleanupPhase("idle");
+    setDictatedMatterId(null); setCaptureError(null);
+  };
+
   return {
     capture,
     captureError,
@@ -239,6 +248,7 @@ export function useCourtDictation({ matter, drafts, setDraft }: UseCourtDictatio
     stopDictation,
     leaveGuard,
     discardDictation,
+    resetDictation,
     // ROUND 25: the LLM cleanup pass — auto-runs when a transcript lands,
     // re-runnable on demand ("Clean up with AI") — and the matter the current
     // capture was dictated on (guards the save-time Court ↔ Vox link).

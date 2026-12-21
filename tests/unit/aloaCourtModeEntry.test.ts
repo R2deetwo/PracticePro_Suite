@@ -210,7 +210,10 @@ describe('ALOA Court Mode — guards, privacy and hygiene', () => {
       // computeServiceDeadlines engine the document view uses); OutcomeComposer
       // rises to 580 — the sitting-date field (backdating the jacket's Date
       // line) rides the save beside the order/application captures.
-      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 500 : rel.includes('/OutcomeComposer.tsx') ? 580 : rel.includes('/DiaryView.tsx') ? 320 : 250;
+      // ALOA OVERHAUL (2026-12-21): useCourtDictation rises to 270 — the
+      // save-time resetDictation (no stale "Transcript ready" banner after
+      // the sitting saved) lands beside the pinned merge/leave-guard rules.
+      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 500 : rel.includes('/OutcomeComposer.tsx') ? 580 : rel.includes('/DiaryView.tsx') ? 320 : rel.includes('/useCourtDictation.ts') ? 270 : 250;
       expect(lines, `${rel} has ${lines} lines`).toBeLessThan(cap);
     }
   });
