@@ -114,6 +114,10 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
       const result = await recordProceeding({
         matterId: matter.id,
         kind: "sitting",
+        // PHASE C: a backdated sitting must be recorded AS that date — the
+        // proceeding row and its audit trail used to say "today" while the
+        // jacket was backdated.
+        sittingDate: args.sittingDateISO || undefined,
         endorsementText: plan.note.content,
         noteType: plan.note.type,
         nextAdjournedDate: nextDate?.dateISO || "",
@@ -145,6 +149,10 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
       // the recompute-verify caught, say), the SITTING stands and the order
       // is honestly reported as not recorded — recoverable from the
       // matter's Court Orders card (the proceedingId linkage is optional).
+      // The sitting's text/next-date still clear below (the sitting IS
+      // saved) so a second Save cannot duplicate the note/proceeding —
+      // the old early `return` kept the whole draft and invited one.
+      let orderRecorded = false;
       if (args.order && result?.proceedingId) {
         try {
           await recordCourtOrder({
@@ -152,15 +160,15 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
             proceedingId: String(result.proceedingId),
             orderType: args.order.orderType,
             description: args.order.description,
-            // The composer records TODAY's sitting — the same today the
-            // proceeding's sittingDate defaulted to server-side.
-            madeOn: lagosToday(),
+            // A backdated sitting's order is made on that sitting's date.
+            madeOn: args.sittingDateISO || lagosToday(),
             windowDays: args.order.windowDays ?? null,
             counting: args.order.counting ?? null,
             manualDeadline: args.order.manualDeadline,
             source: "court_mode",
             note: "Order made at the sitting",
           });
+          orderRecorded = true;
         } catch (orderError) {
           addToast(
             `The sitting recorded, but the order did not — ${
@@ -169,7 +177,6 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
             { type: "error" }
           );
           // The sitting stands; the order capture stays for a retry from the card.
-          return;
         }
       }
 
@@ -179,7 +186,8 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
       // is refused (a bad return date, say), the SITTING stands and the
       // application is honestly reported as not recorded — recoverable from
       // the matter's Applications card (the proceedingId linkage is
-      // optional).
+      // optional). The text still clears — the sitting is saved.
+      let applicationRecorded = false;
       if (args.application && result?.proceedingId) {
         try {
           await recordApplication({
@@ -187,13 +195,13 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
             proceedingId: String(result.proceedingId),
             applicationType: args.application.applicationType,
             description: args.application.description,
-            // The composer records TODAY's sitting — the application was
-            // filed (or moved) today.
-            filedOn: lagosToday(),
+            // A backdated sitting's application was filed/moved on that date.
+            filedOn: args.sittingDateISO || lagosToday(),
             returnDate: args.application.returnDate || "",
             source: "court_mode",
             note: "Application recorded at the sitting",
           });
+          applicationRecorded = true;
         } catch (applicationError) {
           addToast(
             `The sitting recorded, but the application did not — ${
@@ -202,7 +210,6 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
             { type: "error" }
           );
           // The sitting stands; the application capture stays for a retry.
-          return;
         }
       }
 
@@ -214,14 +221,17 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
             : "";
       addToast(
         `${noteType === "endorsement" ? "Endorsement" : "Case notes"} saved${
-          args.order ? " · order recorded" : ""
-        }${args.application ? " · application recorded" : ""}${diarySuffix}`,
+          orderRecorded ? " · order recorded" : ""
+        }${applicationRecorded ? " · application recorded" : ""}${diarySuffix}`,
         { type: "success" },
       );
+      // The sitting is saved — clear the text and next date ALWAYS (a failed
+      // order/application keeps its own capture for a card retry, never a
+      // duplicate sitting).
       args.onTextCleared();
       args.onNextDateCleared();
-      args.onOrderCleared?.();
-      args.onApplicationCleared?.();
+      if (orderRecorded) args.onOrderCleared?.();
+      if (applicationRecorded) args.onApplicationCleared?.();
       args.onSaved();
     } catch (error) {
       // The server's verbatim rejection — nothing landed (atomic rollback);
