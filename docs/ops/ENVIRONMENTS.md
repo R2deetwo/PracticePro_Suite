@@ -9,14 +9,18 @@
 > `shiny-echidna-432`) are DISABLED for free-plan limits (owner: "off till 2027").
 > Continued development and testing run against `grand-starfish-982`
 > (owner-designated "new db for continued testing") — full backend deployed
-> there 2026-12-22, env vars migrated, local `.env.local` repointed. See
-> `docs/ops/CONVEX_TEMPORARY_SWITCH.md` for the switch record and the
-> return path.
+> there 2026-12-22, env vars migrated, local `.env.local` repointed. On the
+> owner's explicit directive ("push to production"), the PRODUCTION FRONTEND
+> was cut over to `grand-starfish-982` the same day (build-level
+> `VITE_CONVEX_URL` override + fail-closed guard in `vercel-production-deploy.yml`;
+> production verified serving `e34395b8` with `backend: grand-starfish-982`).
+> See `docs/ops/CONVEX_TEMPORARY_SWITCH.md` for the switch record, the cutover
+> record and the return path.
 
 | Role | Deployment | URL | Deploy key lives in | Who deploys |
 |---|---|---|---|---|
-| **Continuation / testing** | `grand-starfish-982` (project `convex-pink-jacket-30ba5`) | https://grand-starfish-982.convex.cloud | build-agent custody store `/home/z/my-project/config/convex-deploy-keys.env` (owner-provided 2026-12-22, outside repo) | `npx convex dev --once` with the custody key; local `.env.local` points here |
-| **Production** (⚠ DISABLED) | `gregarious-malamute-537` | https://gregarious-malamute-537.convex.cloud | GitHub secret `CONVEX_DEPLOY_KEY` | `production-deploy.yml` / `convex-production-deploy.yml` (manual promote only) — **disabled for free-plan limits; owner: off till 2027; see `CONVEX_TEMPORARY_SWITCH.md`** |
+| **Continuation / testing — also serves the production frontend** (cutover 2026-12-22) | `grand-starfish-982` (project `convex-pink-jacket-30ba5`) | https://grand-starfish-982.convex.cloud | build-agent custody store `/home/z/my-project/config/convex-deploy-keys.env` (owner-provided 2026-12-22, outside repo) | `npx convex dev --once` with the custody key; local `.env.local` points here |
+| **Production** (⚠ DISABLED — original production DB; the frontend no longer points here) | `gregarious-malamute-537` | https://gregarious-malamute-537.convex.cloud | GitHub secret `CONVEX_DEPLOY_KEY` | `production-deploy.yml` / `convex-production-deploy.yml` (manual promote only) — **disabled for free-plan limits; owner: off till 2027; see `CONVEX_TEMPORARY_SWITCH.md`** |
 | **Staging** (⚠ DATA-PLANE DISABLED) | `shiny-echidna-432` | https://shiny-echidna-432.convex.cloud | GitHub secret `CONVEX_STAGING_DEPLOY_KEY` (+ `CONVEX_STAGING_URL`) | `staging-deploy.yml` — every push to `main`, auto (deploy completes — management op — but the deployment cannot serve data while the plan disablement stands) |
 | **Aloa X** (reserved) | `groovy-mandrill-732` | https://groovy-mandrill-732.convex.cloud | GitHub secret `CONVEX_ALOAX_DEPLOY_KEY` (+ `CONVEX_ALOAX_URL`) | Nothing yet — reserved for the Aloa X supervisor backend (below) |
 | **Dev** (local) | `keen-jaguar-204` | https://keen-jaguar-204.convex.cloud | local `.env.local` only (not in CI) | `npx convex dev` from a developer machine |

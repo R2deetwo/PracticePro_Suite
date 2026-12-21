@@ -9,7 +9,9 @@ Status: **✅ EXECUTED 2026-12-22 — continuation backend is `grand-starfish-98
 (owner-provided credential + owner label "newdb4continuedtesting"). The
 owner also supplied the old deployment's dev deploy key with the label
 "current but off till 2027". Execution record in §6. The return path (§4)
-and the production boundary (§3) remain in force.
+remains in force; the production boundary (§3) was superseded the same day
+by an explicit owner directive ("push to production") — the PRODUCTION
+CUTOVER is executed and verified, see §6.
 
 ---
 
@@ -194,11 +196,30 @@ account's deployments. What was executed, in order:
 
 **Deliberately NOT done (owner gates, unchanged):**
 
-- Production cutover — the production Vercel env `VITE_CONVEX_URL` still
-  points at the nonexistent `happy-otter-123` (defect #1 in §1). Fixing it
-  requires Vercel access and an owner decision: point production at
-  `grand-starfish-982` now, or at `gregarious-malamute-537` after
-  re-enablement.
+- ~~Production cutover~~ → **EXECUTED 2026-12-22 (same day) on the owner's
+  explicit directive** ("push to production please"). Of the three candidate
+  wirings, only one was viable: `grand-starfish-982` (live, full tree
+  deployed, ping `{"ok":true}`); `gregarious-malamute-537` is disabled till
+  2027 by the owner's own label and `happy-otter-123` does not exist.
+  Executed at the BUILD level in `vercel-production-deploy.yml`: step-level
+  `VITE_CONVEX_URL` override (the same mechanism `staging-deploy.yml` proves
+  at CLI 68), a fail-closed pre-deploy bundle guard (refuses to ship a
+  production frontend whose `dist/assets` lacks the continuation URL — the
+  check that would have caught the dead `happy-otter-123` wiring), and a
+  `version.json` `backend` assertion in the verify step. The same override
+  was added to `production-deploy.yml` (future revival),
+  `health-watchdog.yml` (now probes the live backend) and
+  `build-admin-apk.yml` (APK fallback). DEPLOYED AND VERIFIED: workflow
+  sha `e34395b8` (the staging-verified commit — product-scoped PWA
+  architecture + design-token ratchet, offline-first foundation, Phase-5
+  error sanitisation) → run 50877813403 SUCCESS; production `version.json`
+  reports `sha e34395b8 / backend grand-starfish-982 / healthy`; all four
+  product manifests + PWA start-URL fingerprints confirmed in the served
+  bundle; landing AI answered live through the continuation backend.
+  REMAINING (owner, optional): the Vercel project env `VITE_CONVEX_URL`
+  still names `happy-otter-123` — harmless while every production build
+  pins the override, but correct the dashboard value (1 minute) so Git
+  auto-deploys, if ever enabled, cannot resurrect the dead wiring.
 - CI secrets — `CONVEX_STAGING_DEPLOY_KEY`/`CONVEX_STAGING_URL` still name
   the disabled `shiny-echidna-432`; pushes to `main` will fail the staging
   Convex step until the owner swaps those secrets (new staging deploy keys

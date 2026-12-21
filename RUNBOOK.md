@@ -15,9 +15,9 @@ decisions + evidence).
 
 | Thing | Where |
 |---|---|
-| Production frontend | https://practice-pro-vega.vercel.app |
+| Production frontend | https://practice-pro-vega.vercel.app — serves `e34395b8` (product-scoped PWA architecture), **wired to the continuation backend** (owner-approved cutover 2026-12-22; see `docs/ops/CONVEX_TEMPORARY_SWITCH.md` §6) |
 | Production backend | Convex `gregarious-malamute-537` — **DISABLED** (free-plan limits; owner: off till 2027). See `docs/ops/CONVEX_TEMPORARY_SWITCH.md` |
-| **Continuation backend (active)** | Convex `grand-starfish-982` (https://grand-starfish-982.convex.cloud) — owner-designated "new db for continued testing", deployed 2026-12-22 |
+| **Continuation backend (active — also serves production traffic)** | Convex `grand-starfish-982` (https://grand-starfish-982.convex.cloud) — owner-designated "new db for continued testing", deployed 2026-12-22; production frontend cutover executed 2026-12-22 on the owner's directive |
 | Staging | https://staging-practice-pro-vega.vercel.app → Convex `shiny-echidna-432` — **DATA-PLANE DISABLED** (free-plan limits, same account): deploys to it still complete (management ops) but the backend cannot serve any query (see §8) |
 | Cloudflare mirror | https://practice-pro-vega.prototypechigo.workers.dev — **frozen** (see §9) |
 | Android APK | GitHub Releases (`build-apk.yml` workflow) |
