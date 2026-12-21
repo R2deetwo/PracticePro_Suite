@@ -201,3 +201,52 @@ left untouched per the brief's "do not optimise theory".
 - NOT run: live backend verification — impossible while the deployment is disabled.
   The Convex function changes are merged but UNDEPLOYED by necessity; they ship on the
   first `convex-production-deploy.yml` run after re-enablement.
+
+---
+
+## ADDENDUM (2026-12-21, later round) — fresh probes, banner gating, Phase-5 codes
+
+**Live probes re-run this round (UTC):**
+
+- `gregarious-malamute-537` → still the free-plan disablement message.
+- `shiny-echidna-432` (staging) → the SAME disablement message: the limit is
+  ACCOUNT-WIDE, not per-deployment. The 14:49 staging deploy that succeeded
+  did so minutes before the disablement landed.
+- `happy-otter-123` → HTTP 404 (deployment does not exist). The SERVED
+  production AND staging bundles bake `happy-otter-123` as `VITE_CONVEX_URL`
+  — both frontends are wired to a nonexistent deployment. This is the config
+  defect behind the outage banner on every surface; it needs owner action on
+  the Vercel/secret env (see `docs/ops/CONVEX_TEMPORARY_SWITCH.md` §1).
+- The old-project switch remains BLOCKED on the credential: no Convex token
+  for `practicepro-s-projects` exists in the sandbox, repo secrets or
+  environment secrets. The exact unblock action (two GitHub secrets) and the
+  full switch + return-path runbook are in
+  `docs/ops/CONVEX_TEMPORARY_SWITCH.md` — the switch itself was NOT executed,
+  per the execution rules on genuine access blockers.
+
+**Owner brief executed this round (Phase 5 + banner trust fix):**
+
+- `src/utils/backendErrors.ts` — centralised sanitisation with diagnostic
+  codes `ERR-AUTH-401` / `ERR-NET-001` / `ERR-SVC-503` / `ERR-SYS-500`
+  (registry: `docs/ERROR_CODES.md`). 16 unit tests pin classification, the
+  no-leak contract (the Convex free-plan text can never reach a user string)
+  and enumeration-safe auth copy.
+- The sign-in catch previously returned `Login error: <raw Convex message>` —
+  while the deployment was disabled that put the billing/plan text on the
+  login form. Now sanitised: safe copy + code; raw detail console-only. The
+  signup catch's `msg = e.message` fall-through (same leak) closed the same
+  way.
+- **Connectivity banners are AUTHENTICATED-ONLY** (owner brief: "people who
+  just enter the site should not see this"): the offline and
+  backend-unreachable banners render via `shouldShowConnectivityBanners` —
+  anonymous visitors on the marketing/landing surfaces see NOTHING; signed-in
+  users keep the honest banners, now carrying `ERR-NET-001`/`ERR-SVC-503`.
+- `version.json` gains `backend` (the deployment name baked at build time) —
+  the active backend is identifiable from `/version.json` alone.
+- `GlobalErrorBoundary` shows `ERR-SYS-500`.
+
+**Deploy note:** the frontend fixes are merged on main; shipping them to the
+public surface requires a promote whose Convex deploy step will fail while the
+account is disabled — the fixes go live on the first promote after
+re-enablement (or after the owner-approved temporary switch), together with
+the undeployed function changes above.

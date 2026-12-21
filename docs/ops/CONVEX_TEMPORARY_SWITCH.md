@@ -1,0 +1,147 @@
+# CONVEX TEMPORARY SWITCH — development continuity & controlled return
+
+**Owner brief, 2026-12-21.** Temporary backend transition: continue development
+against the OLD Convex project (`practicepro-s-projects`) while the current
+deployment is disabled; preserve the disabled deployment (`gregarious-malamute-537`)
+as the return destination; design the return path NOW, not at the end of the month.
+
+Status: **PREPARED — blocked on one credential.** Nothing in this document has
+been guessed: every claim carries the evidence that produced it.
+
+---
+
+## 1. Ground truth (probed 2026-12-21, UTC)
+
+| Surface | URL | Live probe result | Verdict |
+| --- | --- | --- | --- |
+| Production deployment | `https://gregarious-malamute-537.convex.cloud` | `POST /api/query` → *"You have exceeded the free plan limits, so your deployments have been disabled. Please upgrade to a Pro plan…"* | **DISABLED** (free-plan limit, account-wide) |
+| Staging deployment | `https://shiny-echidna-432.convex.cloud` | Same free-plan disablement message | **DISABLED** (same account) |
+| Baked frontend URL | `https://happy-otter-123.convex.cloud` | `POST /api/query` → **HTTP 404** | **NONEXISTENT** |
+| Production frontend | `https://practice-pro-vega.vercel.app` | healthy; serves bundle; `version.json` shows the served sha | up; its backend is down |
+
+Deployment map (who points where — verified from the SERVED bundles, not
+assumed from source):
+
+- **Production bundle** bakes `happy-otter-123` (the `VITE_CONVEX_URL` env on
+  the Vercel project) + carries `gregarious-malamute-537` as retired source
+  literals. `happy-otter-123` does not exist (404) — production's main client
+  cannot connect at all.
+- **Staging bundle** bakes `happy-otter-123` too (GitHub secret
+  `CONVEX_STAGING_URL`) while its deploy key targets `shiny-echidna-432`
+  (functions deployed successfully at 14:49, minutes before the account-wide
+  disablement). Staging's frontend is therefore wired to a nonexistent
+  deployment while its functions live on the (now disabled) staging one.
+
+**Config defects this round surfaced (owner decisions required):**
+
+1. Prod + staging `VITE_CONVEX_URL` point at a nonexistent deployment
+   (`happy-otter-123`). Even after the account is re-enabled, BOTH frontends
+   stay broken until these are corrected — prod should be
+   `gregarious-malamute-537`, staging `shiny-echidna-432` (or, once the
+   temporary switch is executed, the temporary deployment).
+2. The whole account (both deployments) was disabled for free-plan limits.
+   Re-enabling `gregarious-malamute-537` requires the owner to upgrade that
+   team or resolve the support ticket — see
+   `docs/audits/2026-12-21-convex-recovery-and-stabilisation.md` §Phase 1
+   checkpoint. The resource stabilisation shipped in that round (heartbeat
+   20→60 s, health poll 15→60 s visible-only, N+1 peers removed, cron
+   idle-cost cuts, PBKDF2 dedup) is merged and deploys with the first Convex
+   deploy after re-enablement; it directly lowers the recurring consumption
+   that caused the disablement.
+
+## 2. The blocker (exact, per the execution rules)
+
+The switch cannot be executed from any environment this repo's automation can
+reach, because **no credential for `practicepro-s-projects` is reachable**:
+
+- The build sandbox has no Convex CLI credentials (no `~/.convex`, no env
+  files — verified again this round; the only local env file holds an
+  unrelated `DATABASE_URL` key).
+- GitHub repo secrets hold deploy keys ONLY for the current account's
+  deployments (`CONVEX_DEPLOY_KEY`, `CONVEX_STAGING_DEPLOY_KEY`,
+  `CONVEX_ALOAX_DEPLOY_KEY`); no secret names the old project, and no
+  environment-scoped secrets exist.
+- The worklog redacts the staging deploy key deliberately
+  ("custody store outside the repo only") — the old project's token lives in
+  the same custody store, which this automation cannot open.
+
+**Precise unblock action (owner, ~2 minutes):** add TWO GitHub secrets —
+`CONVEX_OLD_DEPLOY_KEY` (the old project's deploy key — Convex dashboard →
+old project → Settings → Deploy key) and `CONVEX_OLD_URL`
+(`https://<old-deployment>.convex.cloud`). Do NOT paste it in chat, commits,
+issues or logs. Once present, the switch below executes without any further
+owner input.
+
+> Do not confuse the Vercel org slug (`practicepro-s-projects`, visible in
+> Vercel deploy logs as `practicepros-projects/practice-pro-vega`) with the
+> Convex project — the Convex deployment URL is discoverable from the deploy
+> key itself (`CONVEX_OLD_URL`), which is why both secrets are required.
+
+## 3. The switch runbook (executes the moment the secrets exist)
+
+All backend changes from the recovery round are merged on main and ship with
+any deploy. The switch is three steps, all reversible:
+
+1. **Compatibility sweep (automated).** The old project must be able to serve
+   the current `convex/` functions. `npx convex deploy` with
+   `CONVEX_DEPLOY_KEY=$CONVEX_OLD_DEPLOY_KEY` performs a dry validation
+   (schema + indexes) BEFORE writing; a failed validation is a report, not a
+   corruption. Existing records in the old project are preserved — deploy
+   only pushes code, it does not touch data.
+2. **Repoint dev/preview (one command).** Local `.env.local` and the staging
+   workflow env swap `VITE_CONVEX_URL`/`CONVEX_STAGING_URL` to
+   `$CONVEX_OLD_URL`, then re-run `staging-deploy.yml`. The
+   `checkConvexFallbacks` gate (eighth lint gate) guarantees no hardcoded URL
+   undermines the env — there is exactly one resolver (`src/utils/convexEnv.ts`).
+3. **Verify the marker.** `/version.json` on the staging surface reports
+   `backend: <old-deployment-name>` (added this round) — the active backend is
+   identifiable from diagnostics alone, no repo knowledge required.
+
+**Production boundary (unchanged, per the brief):** public production traffic
+is NOT redirected as part of this switch. Production stays where its owner
+decides to point it (upgrade-and-re-enable `gregarious-malamute-537`, or an
+explicitly approved cutover later). Any production cutover is a separate,
+owner-approved action.
+
+## 4. The return path (designed now, per Phase 4)
+
+When `gregarious-malamute-537` is re-enabled (or a replacement approved):
+
+1. **Health check** the original deployment (`myFunctions:ping` — the same
+   public liveness probe the CI verify steps use). Do not assume; probe.
+2. **Diff schema + functions** between the temporary project and the original
+   (`npx convex env`/dashboard schema view + the git history of `convex/`
+   between the switch commit and the return commit — the interim commits are
+   exactly the ones that touched `convex/` on main).
+3. **Back up BOTH databases** (dashboard export or `npx convex export`) before
+   any data movement. No destructive step runs without a fresh backup.
+4. **Identify interim data**: records created in the temporary project during
+   the switch window. Candidate tables: any the interim team wrote to —
+   the worklog + the switch commit range name them; when in doubt, diff
+   document counts per table between the backups.
+5. **Reconcile carefully** — dedupe by existing IDs, preserve relationships
+   and ownership; tenant isolation boundaries (firmId) are never rewritten.
+6. **Dry-run the import and report expected effects** — counts in/out per
+   table, conflicts detected, records skipped.
+7. **Owner approval gate** — no import, overwrite or deletion without it.
+8. **Deploy the compatible backend code** to the original project (same
+   `convex/` tree, `CONVEX_DEPLOY_KEY`), then repoint config (step 2 in
+   reverse), then verify authentication, core workflows, scheduled jobs
+   (`convex/crons.ts` — 13 jobs), storage and billing rules on the live
+   surface.
+9. **Retire the temporary project only after** the return migration is
+   verified AND the owner approves retirement. Until then the temporary
+   database stays intact as the rollback target.
+
+## 5. What this round already shipped (backend-independent)
+
+- `docs/ERROR_CODES.md` + `src/utils/backendErrors.ts` — the Phase-5
+  sanitisation registry (ERR-AUTH-401 / ERR-NET-001 / ERR-SVC-503 /
+  ERR-SYS-500), wired into the sign-in and sign-up catches (the raw
+  free-plan message no longer reaches the login form) and the connectivity
+  banners.
+- Connectivity banners are AUTHENTICATED-ONLY (owner brief: anonymous
+  visitors on the marketing pages must never see an outage banner) — gating
+  is a pure, unit-tested helper (`shouldShowConnectivityBanners`).
+- `version.json` carries `backend` — the active deployment name, so any
+  surface's wiring is diagnosable from its own `/version.json`.

@@ -145,9 +145,22 @@ if (apkVersion == null) {
   apkVersionCode = existingApkVersionCode;
 }
 
+// BACKEND IDENTITY (2026-12-21 temporary-switch round): version.json now
+// records WHICH Convex deployment the build is wired to (host of
+// VITE_CONVEX_URL). The owner brief requires the active backend to be
+// identifiable in development diagnostics — /version.json is the surface
+// every verify step and probe already reads, so the deployment name rides
+// there. Never contains credentials, just the public deployment host.
+const convexBackend = (() => {
+  const url = process.env.VITE_CONVEX_URL || '';
+  const match = url.match(/^https:\/\/([a-z0-9][a-z0-9-]*)\.convex\.cloud/i);
+  return match ? match[1] : 'unconfigured';
+})();
+
 const manifest = {
   sha,
   branch,
+  backend: convexBackend,   // Convex deployment name this build talks to ('unconfigured' if env missing)
   builtAt: timestamp,
   buildTimestamp: Date.now(), // Unix ms — BULLETPROOF version identifier, always available
   commitTime: isoTimestamp,
@@ -167,4 +180,4 @@ const manifest = {
 };
 
 fs.writeFileSync(OUT, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-console.log(`[version] wrote public/version.json  sha=${sha.slice(0, 8)}  branch=${branch}  status=${manifest.status}`);
+console.log(`[version] wrote public/version.json  sha=${sha.slice(0, 8)}  branch=${branch}  backend=${convexBackend}  status=${manifest.status}`);

@@ -92,6 +92,7 @@ class GlobalErrorBoundary extends Component<Props, State> {
               <p className="text-sm leading-relaxed mb-8" style={{ color: '#94a3b8' }}>
                 Your data is safe. This is a temporary issue — try reloading the app.
                 If the problem persists, your work is backed up locally.
+                <span className="block mt-2 text-xs opacity-70">Diagnostic code: ERR-SYS-500 (see docs/ERROR_CODES.md)</span>
               </p>
 
               {/* Actions */}

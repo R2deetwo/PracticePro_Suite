@@ -16,6 +16,12 @@ import { isStandaloneDisplay } from '../utils/pwaInstall';
 // 2026-12-21 resource round: ONE Convex URL resolver — the session-revocation
 // beacon must never fall back to a hardcoded production deployment.
 import { convexUrlFromEnv } from '../utils/convexEnv';
+// 2026-12-21 owner brief (Phase 5): sign-in/sign-up failures are SANITISED —
+// raw backend text (e.g. Convex's free-plan/billing message while the
+// deployment is disabled) never reaches the login form. Users get safe copy
+// plus a stable diagnostic code; the raw detail stays in console.error.
+// Registry: docs/ERROR_CODES.md.
+import { sanitiseBackendError } from '../utils/backendErrors';
 // UNIFIED PASS (2026-12-15): scope-aware auth storage keys — an installed
 // PWA window gets ':pwa'-suffixed keys, browser tabs ':web', so signing out
 // in one never wipes the other's session. Importing the module also runs
@@ -854,11 +860,18 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             return { success: true, ...(portalRedirect ? { portalRedirect } : {}) };
 
         } catch (error: any) {
-            // Login verification failed
-            const errorMsg = error?.message || String(error);
-
-            // Return standard error without giving admin bypass
-            return { success: false, message: `Login error: ${errorMsg}. Server may be unavailable.` };
+            // Login verification failed — TRANSPORT/BACKEND failure (the
+            // auth verdict itself arrives as verifyResult.soft-failures
+            // above, with its own intentional copy). SANITISED per the
+            // owner's Phase-5 brief: the raw Convex message (e.g. the
+            // free-plan/billing text while the deployment is disabled) used
+            // to reach the sign-in form verbatim — trust poison on the one
+            // surface every visitor sees. Users now get safe copy + a
+            // diagnostic code; the raw detail stays in the console for
+            // support. (docs/ERROR_CODES.md)
+            const sanitised = sanitiseBackendError(error, { context: 'sign-in' });
+            console.error(`[Auth] login failed ${sanitised.code}:`, sanitised.diagnosticHint, error);
+            return { success: false, message: sanitised.userMessage, errorCode: sanitised.code };
         }
     };
 
@@ -910,17 +923,21 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
             return { success: true, requiresConfirmation: true, debugCode: result?.debugCode };
         } catch (e: any) {
+            // SANITISED (Phase 5, 2026-12-21): the fall-through `msg =
+            // e.message` leaked raw backend text (Convex's free-plan/billing
+            // message while the deployment is disabled) onto the signup
+            // form. Known-safe specific mappings are kept; everything else
+            // goes through the central sanitiser — safe copy + code, raw
+            // detail console-only. (docs/ERROR_CODES.md)
             console.error("Signup error:", e);
-            let msg = "Could not start signup. Please try again.";
+            const sanitised = sanitiseBackendError(e, { context: 'sign-up' });
+            let msg = sanitised.userMessage;
             if (typeof e?.message === 'string') {
-                if (e.message.includes("timed out")) msg = "Server connection timed out. Please check your internet and try again.";
-                else if (e.message.includes("Network")) msg = "Network error. Check your connection.";
-                else if (e.message.includes("circular") || e.message.includes("JSON")) msg = "A technical error occurred. Please refresh the page and try again.";
+                if (e.message.includes("circular") || e.message.includes("JSON")) msg = "A technical error occurred. Please refresh the page and try again.";
                 else if (e.message.includes("Unrecognized") || e.message.includes("Invalid argument")) msg = "Invalid signup data. Please check your inputs.";
-                else msg = e.message;
             }
 
-            return { success: false, message: msg };
+            return { success: false, message: msg, errorCode: sanitised.code };
         }
     };
 

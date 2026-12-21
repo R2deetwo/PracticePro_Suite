@@ -22,6 +22,14 @@ import { sessionLockStorageKey } from '../utils/authStorage';
 // has ONE resolver — silent hardcoded fallbacks are retired repo-wide.
 import { startPresenceHeartbeat } from '../utils/presenceHeartbeat';
 import { convexUrlFromEnv } from '../utils/convexEnv';
+// 2026-12-21 owner brief: connectivity banners are AUTHENTICATED-ONLY (never
+// on the marketing/landing surfaces) and carry diagnostic codes — see
+// utils/backendErrors.ts + docs/ERROR_CODES.md.
+import {
+    shouldShowConnectivityBanners,
+    withErrorCode,
+    BACKEND_ERROR_CODES,
+} from '../utils/backendErrors';
 
 export interface UIContextType {
     theme: Theme;
@@ -380,32 +388,48 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
     }, []);
 
     // ── TASK 62: global offline banner ─────────────────────────────────
-    // Surfaces the offline state on every surface via the unified banner
-    // system. Two triggers: (a) the device reports no network (classic
-    // offline), or (b) the auth layer is serving the offline cache — the
-    // "connected but dead" network case (see utils/offlineBoot.ts). The
-    // banner auto-dismisses when connectivity (and real data) returns. If
-    // the user dismisses it manually, it stays dismissed until the state
-    // cycles — the ref tracks lifecycle, not the banner's presence.
+    // Surfaces the offline state via the unified banner system. Two triggers:
+    // (a) the device reports no network (classic offline), or (b) the auth
+    // layer is serving the offline cache — the "connected but dead" network
+    // case (see utils/offlineBoot.ts). The banner auto-dismisses when
+    // connectivity (and real data) returns. If the user dismisses it
+    // manually, it stays dismissed until the state cycles — the ref tracks
+    // lifecycle, not the banner's presence.
+    //
+    // OWNER BRIEF (2026-12-21): AUTHENTICATED SURFACES ONLY. An anonymous
+    // visitor on the marketing/landing pages must never read an outage
+    // banner — it connotes a product that is broken. The gating decision
+    // lives in utils/backendErrors.ts (pure, unit-tested); signed-out users
+    // see nothing, signed-in users see it exactly as before, and it
+    // disappears the moment the session ends.
     const offlineBannerShownRef = React.useRef(false);
     React.useEffect(() => {
         const servingOfflineCache = (currentUser as any)?.isOfflineCache === true;
-        const shouldShow = !isOnline || servingOfflineCache;
+        const { offline } = shouldShowConnectivityBanners({
+            authenticated: !!currentUser,
+            deviceOnline: isOnline,
+            backendUnreachable,
+            servingOfflineCache,
+        });
+        const shouldShow = offline;
         if (shouldShow && !offlineBannerShownRef.current) {
             offlineBannerShownRef.current = true;
             setBanners(prev => prev.some(b => b.type === 'offline') ? prev : [...prev, {
                 type: 'offline',
                 id: `banner_offline_${Date.now()}`,
-                message: servingOfflineCache
-                    ? "You're offline — showing saved data. New changes are kept on this device and will sync when you reconnect."
-                    : "You're offline. Changes you make now will sync when you reconnect.",
+                message: withErrorCode(
+                    servingOfflineCache
+                        ? "You're offline — showing saved data. New changes are kept on this device and will sync when you reconnect."
+                        : "You're offline. Changes you make now will sync when you reconnect.",
+                    BACKEND_ERROR_CODES.NETWORK,
+                ),
                 dismissible: true,
             } as Banner]);
         } else if (!shouldShow && offlineBannerShownRef.current) {
             offlineBannerShownRef.current = false;
             setBanners(prev => prev.filter(b => b.type !== 'offline'));
         }
-    }, [isOnline, currentUser]);
+    }, [isOnline, currentUser, backendUnreachable]);
 
     // ── 2026-12-21: backend-unreachable banner ─────────────────────────
     // A disabled Convex deployment or a backend outage used to masquerade as
@@ -414,22 +438,37 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
     // three consecutive heartbeat failures) while the device still reports
     // connectivity. It never logs the user out and auto-dismisses when the
     // backend answers again.
+    //
+    // OWNER BRIEF (2026-12-21): AUTHENTICATED SURFACES ONLY — same gating as
+    // the offline banner above; the marketing/landing pages stay clean no
+    // matter how loud the backend outage is. Message carries ERR-SVC-503 so
+    // a signed-in user can quote the code to support (docs/ERROR_CODES.md).
     const backendBannerShownRef = React.useRef(false);
     React.useEffect(() => {
-        const shouldShow = backendUnreachable && isOnline;
+        const servingOfflineCache = (currentUser as any)?.isOfflineCache === true;
+        const { backend } = shouldShowConnectivityBanners({
+            authenticated: !!currentUser,
+            deviceOnline: isOnline,
+            backendUnreachable,
+            servingOfflineCache,
+        });
+        const shouldShow = backend;
         if (shouldShow && !backendBannerShownRef.current) {
             backendBannerShownRef.current = true;
             setBanners(prev => prev.some(b => b.type === 'backend-unreachable') ? prev : [...prev, {
                 type: 'backend-unreachable',
                 id: `banner_backend_${Date.now()}`,
-                message: "PracticePro can't reach its backend service (your internet connection looks fine). This is usually a temporary service outage — changes can't be saved right now, and you'll be reconnected automatically.",
+                message: withErrorCode(
+                    "PracticePro can't reach its backend service (your internet connection looks fine). This is usually a temporary service outage — changes can't be saved right now, and you'll be reconnected automatically.",
+                    BACKEND_ERROR_CODES.SERVICE,
+                ),
                 dismissible: true,
             } as Banner]);
         } else if (!shouldShow && backendBannerShownRef.current) {
             backendBannerShownRef.current = false;
             setBanners(prev => prev.filter(b => b.type !== 'backend-unreachable'));
         }
-    }, [backendUnreachable, isOnline]);
+    }, [backendUnreachable, isOnline, currentUser]);
 
     // ── User switch guard: reset history when user changes ───────────────
     const prevUserIdRef = React.useRef<string | null | undefined>(currentUser?.id);
