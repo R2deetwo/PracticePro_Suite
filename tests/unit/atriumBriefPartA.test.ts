@@ -69,17 +69,19 @@ describe('Brief §3 — the Calendar uses the dashboard card convention', () => 
         expect(mini).toContain('border-b border-slate-100 dark:border-zinc-700/50');
     });
 
-    it('event dots derive from EVENTS with the CalendarView gray-fallback — never gated on a matched eventTypes row', () => {
-        // DASHBOARD CAL FIX (2026-12-18): the dot layer previously required
-        // event.type to EXACTLY match a firm eventTypes row, so an empty
-        // list, a renamed type, or a legacy raw purpose ('Hearing' vs the
-        // seeded 'Court Hearing') silently stripped every dot while the day
-        // view still opened fine on click. The mini calendar now uses the
-        // SAME derivation as the full CalendarView day cell
-        // (getEventTypeColorClass(et?.color || 'gray')) — one dot vocabulary
-        // on both surfaces, dots visible whenever events exist.
-        expect(mini).toContain("getEventTypeColorClass(matchedType?.color || 'gray')");
-        expect(mini).toContain("?.colors || []");
+    it('event dots derive from EVENTS with a resolved representative colour — never grey for a real event', () => {
+        // CALENDAR COLOUR FIX (2026-12-21): the dot layer derives each event's
+        // colour through resolveEventColorClass(event.type, eventTypes) —
+        // exact type match, normalised/fuzzy alias match, then a stable
+        // palette colour. Seeded firm types store HEX colours (#ef4444 …) and
+        // legacy Vox/AI writes carry raw purposes ('Hearing' vs 'Court
+        // Hearing'), which the old getEventTypeColorClass(et?.color || 'gray')
+        // lookup collapsed to the grey dim-500 token: every dot was grey.
+        // One dot PER EVENT (overlapping) so a multi-event day shows each
+        // event's own colour.
+        expect(mini).toContain('resolveEventColorClass(event.type, eventTypes)');
+        expect(mini).toContain('?.dots || []');
+        expect(mini).toContain('dayDots.slice(0, 4)');
         expect(mini).not.toContain('dayEventTypes');
         // the old gate pushed into `types` ONLY on a match — the absence of a
         // types-shaped map is the fix's contract

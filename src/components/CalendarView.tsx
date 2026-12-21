@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CalendarEvent, CustomEventType, ModalType, Task, Matter, User, Contact, AppMode } from '../types';
-import { getEventTypeBadgeClass, getEventTypeColorClass, getInitials, getUserColor } from '../utils/colorUtils';
+import { getEventTypeBadgeClass, getEventTypeColorClass, getInitials, getUserColor, resolveEventColorClass } from '../utils/colorUtils';
 import { GridIcon, ListIcon, PlusIcon, CalendarIcon, GavelIconLarge, ContactsIcon, ChevronRightIcon, ClockIcon, LockClosedIcon } from '../constants';
 import Tooltip from './Tooltip';
 import { parseDateString, expandRecurringEvents, computeAtriumVirtualEvents } from '../utils/calendarUtils';
@@ -108,8 +108,7 @@ const MonthDayCell: React.FC<{
 
     const uniqueColors = Array.from(
         new Map(events.map(e => {
-            const et = eventTypes.find(t => t.name === e.type);
-            return [et?.color || 'gray', getEventTypeColorClass(et?.color || 'gray')];
+            return [e.type, resolveEventColorClass(e.type, eventTypes)];
         })).values()
     );
 
@@ -149,8 +148,7 @@ const MonthDayCell: React.FC<{
             {/* Event pills — sleek, rounded, colored */}
             <div className="flex-1 space-y-0.5 min-w-0">
                 {visibleEvents.map(event => {
-                    const et = eventTypes.find(t => t.name === event.type);
-                    const colorClass = getEventTypeColorClass(et?.color || 'gray');
+                    const colorClass = resolveEventColorClass(event.type, eventTypes);
                     const isHighlighted = highlightedEventId === event.id;
                     return (
                         <div

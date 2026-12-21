@@ -13,7 +13,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge, Button } from "../../ui";
-import { getEventTypeColorClass } from "../../../utils/colorUtils";
+import { getEventTypeColorClass, resolveEventColorClass } from "../../../utils/colorUtils";
 import { calendarEntryBelongsToViewer } from "../courtModeUtils";
 import { dayKeyOf, formatDayKeyLong, localDayKeyOfDate, timeLabelOf } from "./format";
 import { SegmentedToggle } from "./SegmentedToggle";
@@ -141,7 +141,7 @@ export const MiniCalendar: React.FC<MiniCalendarProps> = ({
     }
     return Array.from(seen.entries()).slice(0, 4).map(([purpose, color]) => ({
       key: purpose,
-      className: color ? getEventTypeColorClass(color) : "bg-zinc-400 dark:bg-zinc-500",
+      className: color ? getEventTypeColorClass(color) : resolveEventColorClass(purpose),
     }));
   };
 

@@ -1,11 +1,10 @@
 
 import React, { useMemo, useState } from 'react';
-import { CalendarEvent, CustomEventType, Task } from '../types';
+import { CalendarEvent, CustomEventType } from '../types';
 import { expandRecurringEvents, parseDateString } from '../utils/calendarUtils';
 // ROUND 54 (unified dates): dot day-keys anchor to the LAGOS day.
 import { lagosDayKeyOf } from '../utils/lagosDate';
-import { getEventTypeBadgeClass, getEventTypeColorClass, timeAgo } from '../utils/colorUtils';
-import { getIconForEventType } from '../constants';
+import { resolveEventColorClass } from '../utils/colorUtils';
 import { ChevronRightIcon, CalendarIcon, ClockIcon } from '../constants';
 
 interface MiniCalendarProps {
@@ -32,7 +31,7 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
         gridEndDate.setDate(gridEndDate.getDate() + 41);
 
         const expanded = expandRecurringEvents(events, gridStartDate, gridEndDate);
-        const map = new Map<string, { events: CalendarEvent[], colors: string[] }>();
+        const map = new Map<string, { events: CalendarEvent[], dots: Array<{ key: string; colorClass: string }> }>();
 
         expanded.forEach(event => {
             // ROUND 54 (unified dates): the event dots key to the LAGOS day of
@@ -40,26 +39,23 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
             // diaries show it on, on every device.
             const dateKey = lagosDayKeyOf(event.date);
             if (!map.has(dateKey)) {
-                map.set(dateKey, { events: [], colors: [] });
+                map.set(dateKey, { events: [], dots: [] });
             }
             const dayData = map.get(dateKey)!;
             dayData.events.push(event);
-            // DASHBOARD CAL FIX (2026-12-18): the dots now derive from the
-            // EVENTS with the same gray-fallback convention the full
-            // CalendarView day cell uses (getEventTypeColorClass(et?.color
-            // || 'gray')) — previously the dot layer only counted events
-            // whose `type` string exactly matched a row in the firm's
-            // eventTypes list, so an empty list, a renamed type, or a
-            // legacy writer's raw purpose ('Hearing' vs the seeded 'Court
-            // Hearing') silently stripped EVERY dot from days whose events
-            // still opened fine on click. Unmatched and seeded-hex colors
-            // resolve to the visible dim-500 token, identical to the main
-            // calendar — one dot vocabulary on both surfaces.
-            const matchedType = eventTypes.find(et => et.name === event.type);
-            const colorClass = getEventTypeColorClass(matchedType?.color || 'gray');
-            if (!dayData.colors.includes(colorClass)) {
-                dayData.colors.push(colorClass);
-            }
+            // CALENDAR COLOUR FIX (2026-12-21): the dots are derived from the
+            // EVENTS with the resolver the full CalendarView day cell uses —
+            // exact event-type match, then normalised/fuzzy alias match, then
+            // a stable palette colour for the type name. Seeded firm types
+            // store HEX colours (#ef4444 …) and legacy Vox/AI writes carry
+            // raw purposes ('Hearing' vs the seeded 'Court Hearing'), which
+            // the old getEventTypeColorClass(type.color || 'gray') lookup
+            // collapsed to the grey dim-500 token — every dot on the calendar
+            // rendered grey. Every event keeps its representative colour, and
+            // days with several events show one overlapping dot per event
+            // (not one per distinct colour), so the day reads at a glance.
+            const colorClass = resolveEventColorClass(event.type, eventTypes);
+            dayData.dots.push({ key: event.id, colorClass });
         });
 
         // Sort events within each day
@@ -118,23 +114,26 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
 
                     const isCurrentMonth = date.getMonth() === currentDate.getMonth();
                     const isToday = date.toDateString() === today.toDateString();
-                    const dayColors = eventsByDay.get(dateKey)?.colors || [];
+                    const dayDots = eventsByDay.get(dateKey)?.dots || [];
 
                     return (
                         <div key={dateKey} className="py-0.5 flex justify-center items-center h-full">
                             <button
                                 onClick={() => handleDateClick(date)}
+                                aria-label={dayDots.length > 0
+                                    ? `${date.getDate()} ${date.toLocaleString('default', { month: 'long' })} — ${dayDots.length} event${dayDots.length === 1 ? '' : 's'}`
+                                    : `${date.getDate()} ${date.toLocaleString('default', { month: 'long' })}`}
                                 className={`w-8 h-8 flex flex-col items-center justify-center rounded-full text-xs transition-colors relative
                                 ${isCurrentMonth ? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-zinc-700' : 'text-slate-300 dark:text-zinc-600'} 
                                 ${isToday ? 'bg-primary-600 text-white font-bold hover:bg-primary-700' : ''}`}
                             >
                                 <span>{date.getDate()}</span>
-                                {isCurrentMonth && dayColors.length > 0 && (
-                                    <div className="flex -space-x-1 absolute bottom-1">
-                                        {dayColors.slice(0, 4).map((colorClass, i) => (
+                                {isCurrentMonth && dayDots.length > 0 && (
+                                    <div className="flex -space-x-1.5 absolute bottom-0.5" aria-hidden="true">
+                                        {dayDots.slice(0, 4).map((dot, i) => (
                                             <div
-                                                key={`${dateKey}-${colorClass}-${i}`}
-                                                className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-white dark:border-zinc-800 shadow-sm ${colorClass}`}
+                                                key={dot.key}
+                                                className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-white dark:border-zinc-800 shadow-sm ${dot.colorClass}`}
                                                 style={{ zIndex: 4 - i }}
                                             ></div>
                                         ))}
@@ -217,9 +216,7 @@ const MiniCalendar: React.FC<MiniCalendarProps> = ({ events, eventTypes, onEvent
                 style={{ overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}
             >
                 {activeDayEvents.length > 0 ? activeDayEvents.map(event => {
-                    const eventType = eventTypes.find(et => et.name === event.type);
-                    const color = eventType?.color || 'gray';
-                    const colorClass = getEventTypeColorClass(color);
+                    const colorClass = resolveEventColorClass(event.type, eventTypes);
                     
                     return (
                         <div 

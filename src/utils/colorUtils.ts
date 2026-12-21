@@ -1,8 +1,135 @@
 
 import { Task, TaskStatus } from '../types';
 
+/** The eight palette colours the EventTypeForm offers (constants.PALETTE_COLORS)
+ *  with the RGB values of their Tailwind 500 shade. Seeded firm event types
+ *  store hex colours (e.g. Court Hearing #ef4444, Mention #f59e0b), and older
+ *  rows may carry any hex — normalising them here means every surface that
+ *  asks for an event-type colour gets the SAME representative colour instead
+ *  of collapsing to the grey fallback. */
+const EVENT_PALETTE: ReadonlyArray<{ name: string; rgb: readonly [number, number, number] }> = [
+    { name: 'red', rgb: [239, 68, 68] },     // #ef4444
+    { name: 'orange', rgb: [249, 115, 22] },  // #f97316
+    { name: 'yellow', rgb: [234, 179, 8] },   // #eab308
+    { name: 'green', rgb: [16, 185, 129] },   // #10b981
+    { name: 'blue', rgb: [59, 130, 246] },    // #3b82f6
+    { name: 'purple', rgb: [139, 92, 246] },  // #8b5cf6
+    { name: 'pink', rgb: [236, 72, 153] },    // #ec4899
+    { name: 'indigo', rgb: [99, 102, 241] },   // #6366f1
+];
+
+/** Common Tailwind/CSS colour words that are not in the palette — mapped to
+ *  their nearest palette sibling so a stored 'amber' or 'emerald' still
+ *  resolves to a visible dot colour. */
+const COLOUR_ALIASES: Record<string, string> = {
+    amber: 'yellow',
+    lime: 'green',
+    emerald: 'green',
+    teal: 'green',
+    cyan: 'blue',
+    sky: 'blue',
+    violet: 'purple',
+    fuchsia: 'pink',
+    rose: 'pink',
+    crimson: 'red',
+    tomato: 'red',
+    fire: 'orange',
+};
+
+const hexToRgb = (hex: string): [number, number, number] | null => {
+    const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex);
+    if (!match) return null;
+    const raw = match[1];
+    const full = raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw;
+    return [
+        parseInt(full.slice(0, 2), 16),
+        parseInt(full.slice(2, 4), 16),
+        parseInt(full.slice(4, 6), 16),
+    ];
+};
+
+/** Normalise any stored colour value (palette name, hex, common colour word)
+ *  to one of the eight palette names. Returns undefined when the value is
+ *  empty or unrecognised — callers decide the fallback. */
+export const normalizeEventColor = (color?: string | null): string | undefined => {
+    if (!color) return undefined;
+    const trimmed = color.trim().toLowerCase();
+    if (!trimmed) return undefined;
+    if (EVENT_PALETTE.some(p => p.name === trimmed)) return trimmed;
+    if (COLOUR_ALIASES[trimmed]) return COLOUR_ALIASES[trimmed];
+    const rgb = hexToRgb(trimmed);
+    if (!rgb) return undefined;
+    let nearest = EVENT_PALETTE[0];
+    let best = Infinity;
+    for (const entry of EVENT_PALETTE) {
+        const [r, g, b] = entry.rgb;
+        const dist = (rgb[0] - r) ** 2 + (rgb[1] - g) ** 2 + (rgb[2] - b) ** 2;
+        if (dist < best) {
+            best = dist;
+            nearest = entry;
+        }
+    }
+    return nearest.name;
+};
+
+/** Stable FNV-1a hash of the lowercased type name, folded onto the palette —
+ *  an event type the firm never defined still keeps ONE representative colour
+ *  across every render (never grey, never random per render). */
+const paletteColorForType = (typeName: string): string => {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < typeName.length; i++) {
+        hash ^= typeName.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return EVENT_PALETTE[hash % EVENT_PALETTE.length].name;
+};
+
+const normalizeTypeName = (value: string): string =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Resolve the representative colour for an event TYPE string against the
+ *  firm's eventTypes list. Order: exact name → normalised name → the firm
+ *  type contains the event type or vice versa ('Hearing' ↔ 'Court Hearing',
+ *  legacy Vox/AI aliases) → stable hash colour. Never returns grey for a
+ *  real event. */
+export const resolveEventColor = (
+    eventType: string,
+    eventTypes?: ReadonlyArray<{ name?: string | null; color?: string | null }> | null,
+): string => {
+    const type = (eventType || '').trim();
+    if (!type) return 'blue';
+    const list = eventTypes || [];
+    const exact = list.find(et => et?.name === type);
+    const exactColor = normalizeEventColor(exact?.color);
+    if (exactColor) return exactColor;
+
+    const needle = normalizeTypeName(type);
+    if (needle) {
+        for (const et of list) {
+            if (normalizeTypeName(et?.name || '') === needle) {
+                const color = normalizeEventColor(et?.color);
+                if (color) return color;
+            }
+        }
+        for (const et of list) {
+            const hay = normalizeTypeName(et?.name || '');
+            if (hay && (hay.includes(needle) || needle.includes(hay))) {
+                const color = normalizeEventColor(et?.color);
+                if (color) return color;
+            }
+        }
+    }
+    return paletteColorForType(needle || type.toLowerCase());
+};
+
+export const resolveEventColorClass = (
+    eventType: string,
+    eventTypes?: ReadonlyArray<{ name?: string | null; color?: string | null }> | null,
+): string => getEventTypeColorClass(resolveEventColor(eventType, eventTypes));
+
 export const getEventTypeColorClass = (color: string) => {
-    switch (color) {
+    const normalized = normalizeEventColor(color) || 'dim';
+    switch (normalized) {
         case 'red': return 'bg-red-500';
         case 'orange': return 'bg-orange-500';
         case 'yellow': return 'bg-yellow-500';
