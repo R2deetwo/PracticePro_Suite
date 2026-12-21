@@ -4,6 +4,8 @@ User-facing notes on what shipped. One line per thing that matters to people usi
 
 ## Unreleased (on main, next APK build)
 
+- **The dashboard now tells you what needs your attention** — instead of a wall of statistics, Vega/Atrium/Komplete opens on an ordered "Needs attention" list built from your own records: overdue tasks, hearings in the next 7 days, matter review reminders, overdue invoices and service charges, pending estate-operations items, and the practice-intelligence findings that used to live only inside ALOA. Each row says why it ranks where it does and what to do next, generated insights are clearly marked (and dismissible), and every figure respects your role — a paralegal sees their own work, an owner sees the firm's. Ask ALOA/ARIA "what needs my attention?" and the assistant reads the very same list.
+
 - **DraftPro grew a real review layer** — lawyers can now track changes, leave margin comments, redline-compare two drafts, run find-and-replace that respects the text, add footnotes, and walk a pre-finalisation checklist before signing out a document. DOCX imports keep their images and tracked edits intact, the page preview mirrors the real print layout (measured, not guessed), and a stale editor session no longer risks overwriting a document that changed on another device.
 
 - **Workflow Intelligence & Orchestration** — the automation engine now runs on a workflow event backbone: matters fire events as they change stage, blueprint tasks are orchestrated with state-aware templates, leads convert atomically, and 16 new rule triggers are available. ALOA/ARIA can propose workflow actions in chat — but a human always approves before anything state-changing executes (the AI approval boundary).

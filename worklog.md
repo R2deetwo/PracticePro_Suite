@@ -1,4 +1,68 @@
 ---
+Task ID: intelligent-workspace-operational-intelligence (audit -> 3-phase implementation)
+Agent: Super Z (main)
+Date: 2026-12-21
+
+Task: "Intelligent Workspace & Operational Intelligence (ALOA/ARIA)" — audit
+the existing foundations, connect the proactive engine, the dashboard and the
+assistants into one attention loop, and close Workspace -> Intelligence ->
+Assistant. Owner directive: no parallel intelligence system; improve what
+exists; commit and push per phase without pauses.
+
+Work Log:
+- AUDIT: 4 deep passes over the live tree (dashboard/workspace, assistant +
+  agent system, data layer, tests/gates). Defect register D1-D7 recorded in
+  docs/audits/2026-12-21-intelligent-workspace-and-operational-intelligence.md:
+  three incompatible overdue definitions; proactive insights invisible on the
+  dashboard; DailyFocusView one item AND gated behind the AI toggle; workload
+  visibility re-derived in four places; ATRIUM attention trapped in the
+  Operations centre; no assistant tool reads the attention model; chat-action
+  execution is client-gated with no ledger.
+- ARCHITECTURE DECISIONS: one pure layer (src/utils/attentionCentre.ts) between
+  client state and BOTH consumers (dashboard + assistant tool); Lagos-anchored
+  day math via lagosDayKeyOf + postureDayDiff (the existing anchor); review
+  legs from deriveReviewState NOT deriveMatterPosture (the posture engine
+  returns only the most severe leg, which would drop a review whenever a
+  hearing exists); NO order_deadline kind because court orders are not in
+  client state — never fabricate an item the model cannot ground; insights are
+  source-labelled 'insight' and never outrank a record.
+- PHASE 0 (520988d5): taskDeadline + workloadScope + attentionCentre, 42 tests.
+- PHASE 1 (3480be79): AttentionCentre above StatsWidget; DailyFocusView retired
+  from the dashboard (kept for TasksView); dead aiEnabled removed; KPI inputs
+  role-scoped so card, widget and feed agree; proactive.getInsights (gated on
+  showAiSuggestions) + estateOperations.getEstateOpsOverview (property firms
+  only) wired through the existing derivePriorityActions model; insight
+  dismiss rides the existing proactive.dismissInsight mutation.
+- PHASE 2 (e7d783a6): get_attention_items declared ONCE in the shared tools
+  roster (first attempt landed in legalEngineToolDeclarations and was caught
+  by the new pin test before it could ship dead); AloaChat executor builds the
+  feed from the same inputs as the dashboard; ARIA's estate actions ride
+  getEstateOpsOverview -> derivePriorityActions; payload capped at 12 compact
+  projections; failure reported honestly.
+- SANDBOX ROLLBACK RECOVERY: the working tree was reset to its pre-session
+  snapshot between turns (clone state e9dde4be, filemode config reset). No
+  work was lost that had been pushed; the un-pushed audit doc and Phase 2
+  edits were rebuilt from the recorded plan, and the remaining phases were
+  committed AND pushed per stage so nothing is only local.
+- CONCURRENT MAIN TRAFFIC: three DraftPro rounds + CI version bumps landed
+  while this round ran; every push rebased cleanly (520988d5, 3480be79,
+  e7d783a6 are on origin/main).
+- PRE-EXISTING (recorded, not caused): tests/preview/estateOperationsRender
+  .test.tsx is time-of-run sensitive (failed once at 00:48 UTC on a clean
+  tree, passed on the identical tree at 01:14 and inside the final full run).
+
+Verification: app + convex tsc 0; vitest 374 files / 7,201 passed / 1 skipped
+(42 new pins); eslint clean on all touched files; ui-primitives ratchet held
+2121/2121; design-token gate green (gray=0); sole-writer guard green
+(attentionCentre registered as a reader); test:agent-system 153/153;
+check:agent-system 76/76. No schema change, no dependency change, no prompt
+rewrite, no existing test weakened. Full evidence table in the audit doc §8.
+
+Result: the dashboard answers "what needs my attention?" from records, the
+assistant answers it from the same records, and generated recommendations are
+kept visibly apart from verified state.
+
+---
 Task ID: workflow-intelligence-deploy (production promotion of Workflow Intelligence & Orchestration)
 Agent: Super Z (main)
 Date: 2026-12-17

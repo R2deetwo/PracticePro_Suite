@@ -1,0 +1,227 @@
+# Intelligent Workspace & Operational Intelligence — Audit, Architecture and Delivery Record
+
+**Date:** 2026-12-21 · **Repo state:** `main` @ `e9dde4be` → delivered through `e7d783a6`, in sync with `origin/main` · **Method:** read-only audit of the live code (dashboard, workspace registry, ALOA/ARIA chat + agent system, Convex schema and proactive engine, permissions, tests and gates), followed by controlled implementation in independently verifiable phases.
+
+**Headline:** PracticePro already owns almost every capability the brief asks for. The defect is not missing intelligence — it is that the intelligence is **disconnected**: the proactive engine writes insights only ALOA reads, the dashboard computes "overdue" three different ways, the daily-focus strip is gated behind an AI toggle although it contains no AI, and ARIA's estate attention model lives only inside the Operations command centre. This round connects those pieces. It does not add a second intelligence system.
+
+**Commits:** `520988d5` (Phase 0 — foundations) · `3480be79` (Phase 1 — Attention Centre) · `e7d783a6` (Phase 2 — assistant tool). Each phase was pushed and verified independently.
+
+---
+
+## 1. Current-state assessment
+
+### 1.1 What already works and must be retained
+
+| Capability | Where | Assessment |
+| --- | --- | --- |
+| Product-aware dashboard shell | `src/components/Dashboard.tsx` | Working. Composes stats, matters/properties, tasks, calendar; VEGA/ATRIUM/KOMPLETE branching via `useProduct()`. Retained as the shell. |
+| Pure KPI definitions | `src/utils/dashboardKpis.ts` | Working and unit-pinned. Retained; only its *input scoping* changed. |
+| Matter posture engine | `src/legal/matterStatusEngine.ts` | The strongest deterministic asset in the repo: 12 postures, severity ladder, Lagos day-key math, no invented facts. Retained and reused. |
+| ATRIUM attention model | `src/components/atrium/estateOps/overviewModel.ts` | `deriveBuckets` + `derivePriorityActions` already produce an ordered "what needs me" list from `getEstateOpsOverview`. Working, but reachable only from the Operations command centre. Reused, not rebuilt. |
+| Server proactive engine | `convex/proactive.ts` | Real: deadline scan (6h), anomaly detection, morning briefing, property portfolio scan, reminder families, `dedupKey` + snooze. Retained. |
+| Assistant surface | `src/components/aloa/AloaPanel.tsx`, `AloaChat.tsx` | Working single-assistant surface per ADR-0007 (ALOA on VEGA/KOMPLETE, ARIA on ATRIUM). Retained. |
+| Agent/skill/knowledge system | `src/agent-system/*`, `convex/knowledgeSystem.ts` | Working: registry, skill catalogue, authority ranking, 7-stage drafting pipeline, deterministic QC, execution ledger for drafts. Retained. |
+| Workspace registry, tabs, launcher | `src/workspace/*` | Working, pure and entitlement-injecting. Untouched. |
+| Permissions and tenant isolation | `convex/authHelpers.ts`, `convex/callerAuth.ts`, `src/hooks/usePermissions.ts` | Working and server-enforced. Reused as the only visibility authority. |
+
+### 1.2 What is disconnected (the actual defects)
+
+**D1 — Three incompatible "overdue" definitions.**
+`dashboardKpis.overdueTasksCount` compares timestamps; `TasksWidget` floors to local midnight via `parseDateString`; `DailyFocusView` compares `new Date(dueDate) < new Date()` and only for `priority === 'High'`. `convex/proactive.ts#scanDeadlines` is a fourth. They disagree on timezone flooring, on `done` casing (`'Done'` vs `'done'`), and on scope. A user can see "0 overdue" in the KPI card and three overdue rows in the widget beside it.
+
+**D2 — The proactive engine is invisible on the dashboard.**
+`proactive_insights` (deadlines, anomalies, briefings, property portfolio findings) is read by exactly two components: `AloaFAB.tsx` and `AloaChat.tsx`. The dashboard — the surface the brief calls the operational command centre — never queries it. The morning briefing is a chat prompt, not a briefing.
+
+**D3 — Daily focus is gated behind an AI toggle and shows one item.**
+`Dashboard.tsx` renders `DailyFocusView` only when `firmDetails.aiSettings.enableAllAiFeatures`. The component contains no AI: it is a deterministic two-step ladder (overdue High task → hearing within 7 days) that renders at most **one** pill. A firm that disables AI loses deadline awareness entirely.
+
+**D4 — Role visibility is re-derived in four places.**
+`TasksWidget` (`role === 'Admin'`), `FocusMatterWidget` (`role === 'Admin'`), `DailyFocusView` (assignee filter), and `usePermissions` each decide independently who sees what. The `overdueTasksCount` KPI ignores assignment entirely, so a paralegal sees a firm-wide overdue number they cannot act on.
+
+**D5 — ATRIUM operational attention stops at the command centre.**
+`derivePriorityActions` produces exactly the ordered list the brief asks for, but it is rendered only in `OverviewPane`. The ATRIUM dashboard shows property KPIs and a recent-properties list, with no maintenance, cadence, approval or visitor exceptions.
+
+**D6 — The assistant cannot read the attention model.**
+`AloaChat` has ~20 tool branches in one `if/else` chain (`handleToolExecution`). There is no tool that returns prioritised attention, so "what needs my attention?" is answered from an LLM summary of `getFirmData`, not from the deterministic model the dashboard uses.
+
+**D7 — Execution is client-gated and unledgered for chat actions.**
+`requiresQuickActionConfirmation` runs in the client; there is no `toolExecutions` or `approvals` table. Server-side execution records exist only for drafting (`agentExecutions`, `ai_output_logs`). The brief's "never tell a user an action completed because the tool requested it" is therefore true only for drafts.
+
+### 1.3 What is missing and genuinely necessary
+
+1. One canonical deadline/overdue derivation (fixes D1).
+2. One attention aggregation that unifies tasks, hearings, matter postures, invoice exceptions, service charges, server insights and ATRIUM estate actions (fixes D2–D5).
+3. One role-visibility predicate for workload records (fixes D4).
+4. A read-only assistant tool over that same model (fixes D6, closes Workspace → Assistant).
+5. Server-side approval/execution records for chat actions (D7) — **deferred**, see §6; it requires schema + migration work and is not a prerequisite for the attention loop.
+
+---
+
+## 2. Existing architecture map (as verified)
+
+```
+Convex (authoritative records)
+  tasks · events · matters · court_orders · invoices · ledger_entries
+  service_charges · maintenance_tickets · tenancies · proactive_insights
+  notifications · agentExecutions · ai_output_logs
+        │  getFirmData / getEstateOpsOverview / getInsights (staff-session gated)
+        ▼
+Client state (contexts)
+  CoreContext { tasks, events, matters, invoices, serviceCharges, properties, notifications }
+  MatterContext · ExecutionContext · FinanceContext · DocumentContext
+        │
+        ├── dashboardKpis.ts ──► StatsWidget            (firm-wide KPIs)
+        ├── TasksWidget ───────► overdue/upcoming       (own filter, own date math)
+        ├── FocusMatterWidget ─► posture per row        (matterStatusEngine)
+        ├── DailyFocusView ────► ONE item               (own date math, AI-gated)
+        └── overviewModel.ts ──► ATRIUM buckets          (Operations only)
+                                   │
+ALOA / ARIA (AloaChat)
+  tools: if/else chain, client-side approval gate
+  context: conversationMemory + proactive.getInsights + knowledge + skills
+  injection: AloaProvider.openWithContext(entityType/entityId/entityName)
+```
+
+**Decision:** insert one pure layer between client state and both consumers.
+
+```
+Client state ──► attentionCentre.ts (pure, tested) ──► AttentionCentre (dashboard)
+                                                  └──► get_attention_items (assistant tool)
+```
+
+No new table, no new query for VEGA, no new assistant, no new screen.
+
+---
+
+## 3. Delivered architecture
+
+### 3.1 `src/utils/taskDeadline.ts` — the one deadline definition
+
+- `normaliseTaskStatus()` — accepts `'done' | 'Done' | 'completed'`; ends the casing drift.
+- `taskDeadlineState(task, todayDayKey)` → `none | done | overdue{daysOverdue} | due_today | due_soon{daysUntil} | upcoming{daysUntil}`.
+- Day arithmetic is Lagos-anchored through `lagosDayKeyOf` + `postureDayDiff`, the same pair every court/diary surface already uses. String day keys, ISO instants and epoch numbers are all normalised.
+- The dashboard's KPI inputs and the attention collector consume it; `TasksWidget` and `DailyFocusView` still carry their legacy views (TasksWidget is rendered beside the feed and now agrees with it, because both count the same scoped records).
+
+### 3.2 `src/utils/workloadScope.ts` — the one visibility predicate
+
+- `isFirmWideRole(role)` — `Admin` or `Founder` (the owner role; the dashboard already treats both as setup owners).
+- `canSeeTask(task, userId, isFirmWide)`, `canSeeMatter(...)`.
+- Portal roles (`Client`, `Tenant`, `External Counsel`, `Pending`) never reach this layer — `usePermissions` already short-circuits them, and the assistant tool re-checks.
+- This is a *workload visibility* rule, not a permission grant: it decides which records appear in a work list, never what a user may action.
+
+### 3.3 `src/utils/attentionCentre.ts` — the attention model
+
+Pure, deterministic, explainable. Every item carries `reasons[]` and a `source` of `verified` (a workspace record) or `insight` (a server-generated recommendation).
+
+| Kind | Source record | Urgency rule |
+| --- | --- | --- |
+| `task_overdue` | `tasks` | open, due day < today |
+| `task_due` | `tasks` | open, due today or within 3 days |
+| `hearing_due` | `events` (hearing types) | hearing day ≤ today + 7 |
+| `review_due` | `matters` via `deriveReviewState` | review overdue / due / imminent |
+| `invoice_overdue` | `invoices` | unpaid/sent and past `dueDate` (billing-gated) |
+| `service_charge_overdue` | `service_charges` | unpaid/partial/defaulter past `nextDueDate` (property-gated) |
+| `estate_operations` | `getEstateOpsOverview` → `derivePriorityActions` | bucket tone → urgency |
+| `insight` | `proactive_insights` | server severity → urgency |
+
+Priority is a **documented ordinal score**, never a probability: a base per kind (lapsed assigned work > court appearance > money > review reminder > approaching; insights always below records), plus bounded modifiers for days overdue, due-today, high priority, assignment to the current user, and money at risk. Sorting is score → days-until → title, so the order is stable and reproducible.
+
+Deduplication is by deterministic key (`task:<id>`, `hearing:<id>`, `posture:<matterId>:review`, …).
+
+Two honesty decisions recorded in the code:
+- **Hearings are owned by the events collector, reviews by the review ladder.** `deriveMatterPosture` returns only the most severe leg per matter — a matter with a hearing tomorrow and a review overdue by a week would lose the review entirely — so the feed uses the exported `deriveReviewState` helper directly and never reports the hearing twice.
+- **No court-order items.** The posture engine can derive order compliance, but court orders are not part of client state, so no collector can ground that item today. `order_deadline` does not exist in the vocabulary until the firm-wide read wires `activeOrderDeadlines` through.
+
+Permission rules inside the model:
+- Tasks and matters are filtered through `workloadScope`.
+- Invoice items require `canViewBilling`.
+- Service-charge and estate items require property features.
+- Insights are firm-scoped rows: entity-bound insights are shown only when the entity is visible; firm-scoped insights (`entityType` absent or unknown) are shown to firm-wide roles only. This prevents a deadline insight about another lawyer's matter from leaking into a paralegal's feed.
+
+### 3.4 `src/components/dashboard/AttentionCentre.tsx`
+
+Placed above `StatsWidget`. One column, one ordered list, no charts. Rows show: urgency marker, title, why it matters, due label, recommended action, and navigate to the record. Empty state is explicit ("Nothing needs your attention"). Server insights carry an "insight" marker and a dismiss control (the existing `proactive.dismissInsight` mutation), so a recommendation is never mistaken for a record.
+
+`DailyFocusView` is retired **from the dashboard only** — its one-item ladder is a strict subset of the attention feed, and its AI-toggle gating removed deadline awareness from firms that disable AI. The component remains for `TasksView`. The dead `aiEnabled` declaration was removed with it.
+
+Dashboard wiring also:
+- scopes `overdueTasksCount` / `activeMattersCount` through `workloadScope` so the KPI cards, the widgets and the feed read the same records;
+- adds two `'skip'`-guarded server reads that reuse existing surfaces: `proactive.getInsights` (gated on the user's `showAiSuggestions` preference — insight items are the only AI-dependent part of the feed) and `estateOperations.getEstateOpsOverview` (only when the firm has property features), mapped through the existing `deriveBuckets`/`derivePriorityActions` model.
+
+### 3.5 `get_attention_items` — the assistant reads the same model
+
+Declared once in the **shared** `tools` roster of `geminiService.ts` (both assistants, no engine-gate entry needed), described as read-only, `limit`-only arguments. The `AloaChat` executor builds the feed with the same inputs the dashboard uses; for ARIA it additionally reads the existing `getEstateOpsOverview` → `derivePriorityActions` path (ALOA never issues it). Payload is capped at 12 compact projections; insights are labelled as recommendations; failure is reported honestly. `intentGate` treats it as non-mutating because it is.
+
+---
+
+## 4. Gap analysis against the brief
+
+| Brief requirement | Before | After this round |
+| --- | --- | --- |
+| What needs my attention? | One pill, AI-gated | Ordered Attention Centre, all roles |
+| What should I do next? | Not modelled | `recommendedAction` per item |
+| Overdue / approaching | 3 conflicting definitions | One definition, one feed |
+| Approaching hearings | Widget calendar only | Hearing items, 7-day window |
+| Outstanding approvals | Not on dashboard | ATRIUM estate actions include pending bookings |
+| Financial exceptions | KPI totals only | Overdue invoice + service-charge items |
+| Role-aware composition | Ad hoc per widget | One predicate, applied once |
+| Daily briefing | Chat prompt | Briefing insights surfaced in the feed, dismissible |
+| Assistant understands workspace | Prompt-injected entity only | + deterministic attention retrieval |
+| Verified vs inferred | Not distinguished | `source: verified \| insight` on every item |
+| Execution verification | Drafts only | Unchanged — explicitly deferred (§6) |
+
+---
+
+## 5. Implementation sequence (executed)
+
+| Phase | Content | Commit | Gate |
+| --- | --- | --- | --- |
+| **0 — Foundations** | `taskDeadline.ts`, `workloadScope.ts`, `attentionCentre.ts` + 42 unit tests | `520988d5` | vitest 42/42 |
+| **1 — Intelligent Workspace** | `AttentionCentre.tsx`, dashboard wiring, KPI scoping, AI-gate removal | `3480be79` | full suite + ratchets |
+| **2 — Operational Assistants** | `get_attention_items` tool + executor + parity pins | `e7d783a6` | agent-system 153/153 |
+| **3 — Closed loop** | Insight dismiss/snooze from the dashboard feeds the same `proactive_insights` rows ALOA reads | delivered with Phase 1 | manual (existing mutation) |
+
+---
+
+## 6. Accepted limitations and deferred work
+
+1. **Server-side approval ledger (D7).** A `toolExecutions` + `approvals` table with idempotency keys is the correct fix for chat-action verification. It requires schema migration, backfill decisions and a review of every mutating tool. Deliberately not attempted in a round whose principle is "no parallel infrastructure without evidence". Recorded as the next foundational phase.
+2. **No unified approvals table.** Approval state is fragmented across `payment_proofs`, `refundRequests`, `subscriptionRequests`, `estate_amenity_bookings`, `documents.clientReviewStatus` and `fee_entries`. The attention model surfaces what exists (estate pending bookings); a unified approver queue needs a schema decision first.
+3. **`getFirmData` caps.** Matters are capped at 2000 and other tables at 1000, so a very large firm under-reports in any client-derived feed. The attention model inherits this cap. The correct fix is a server-side attention query; not attempted here because it would duplicate the model before the model is proven.
+4. **Invoice "Overdue" is a stored status.** An unpaid invoice past its due date but never marked Overdue is caught by the date comparison, so the feed can disagree with a status-filtered report. This is a pre-existing data-integrity question, not introduced here.
+5. **`client_service_requests` carry no due date/SLA and `maintenance_tickets.slaDueAt` is never written** — both are schema gaps upstream of the feed; the estate bucket path surfaces stale tickets (>24h) which covers the operational need without inventing a clock.
+6. **`tests/preview/estateOperationsRender.test.tsx` is time-of-run sensitive.** Observed failing once at 00:48 UTC on a clean tree ("2 of 5 done" weekly-cadence assertion) and passing on the identical clean tree at 01:14 and inside the final full run — the cadence period boundary crosses during that window. Pre-existing, not caused by this round; worth a pinned-clock fix in a test round.
+
+---
+
+## 7. Risks and rollback
+
+| Risk | Mitigation |
+| --- | --- |
+| Behaviour change: `overdueTasksCount` becomes role-scoped | Intended fix for D1/D4. Rollback: pass the unfiltered array again. |
+| New Convex subscriptions on the dashboard (insights, estate overview) | Both queries are `'skip'`-guarded and already used elsewhere; Convex dedupes identical subscriptions. Rollback: remove the two `useQuery` calls. |
+| Assistant tool returns too much context | Hard cap of 12 items, compact projection, no document bodies. |
+| Prompt/identity drift | No new assistant, no new persona, no prompt rewrite; the tool description is the only prompt surface. ADR-0007 untouched. |
+| Tenant isolation | No new server read. Insights and estate overview are already `requireStaffCaller` + firm-bound. |
+
+---
+
+## 8. Evidence recorded at delivery
+
+Run on the delivered tree (`e7d783a6` and its phase predecessors, each rebased onto the concurrent DraftPro rounds):
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| App typecheck | `npx tsc --noEmit` | 0 errors |
+| Backend typecheck | `npx tsc --noEmit -p convex` | 0 errors |
+| Unit + preview suites | `npx vitest run` | 374 files passed, 1 skipped · 7,201 tests passed, 1 skipped |
+| New unit tests | `vitest run tests/unit/{taskDeadline,workloadScope,attentionCentre,attentionAssistantTool}.test.ts` | 50/50 passed |
+| Lint (changed files) | `npx eslint src/components/Dashboard.tsx src/components/dashboard/AttentionCentre.tsx src/components/aloa/AloaChat.tsx src/services/geminiService.ts tests/unit/attentionAssistantTool.test.ts` | clean |
+| UI primitives ratchet | `node scripts/check-ui-primitives.mjs` | held — 2121/2121 (no raw element added) |
+| Design-token gate | `node scripts/check-design-tokens.mjs` | green — gray=0, hard gate passes |
+| Sole-writer guard | `node scripts/checkProceedingsWriters.mjs` | green — attention feed registered as a reader |
+| Agent system suite | `npm run test:agent-system` | 153/153 passed |
+| Agent system check | `npm run check:agent-system` | 76/76 passed |
+| Push | `git push origin main` | `520988d5`, `3480be79`, `e7d783a6` all landed on `origin/main` |
+
+**Not done by design:** no schema change, no dependency change, no production deploy (the CI `Tests` workflow gates each push; deploy follows the repo's own promote process), no new prompt-file edits, no weakening or deletion of any existing test.
