@@ -19,7 +19,9 @@ import {
     topAttentionItems,
     hasUrgentAttention,
     describeDaysUntil,
+    groupAttentionItems,
     ATTENTION_BASE_SCORE,
+    ATTENTION_GROUP_LABELS,
     type AttentionInput,
 } from '../../src/utils/attentionCentre';
 
@@ -286,5 +288,87 @@ describe('attentionCentre — helpers', () => {
         }));
         expect([...scope.visibleMatterIds]).toEqual(['m1']);
         expect(scope.matterTitleById.get('m1')).toBe('Mine');
+    });
+});
+
+describe('attentionCentre — the accordion model (owner brief: the flat feed is unwieldy)', () => {
+    it('groups are non-empty, ladder-ordered, and labelled with the documented vocabulary', () => {
+        const feed = buildAttentionFeed(baseInput({
+            userId: 'u1',
+            isFirmWide: true,
+            canViewBilling: true,
+            tasks: [{ id: 't1', title: 'File defence', status: 'todo', dueDate: '2026-12-18', assignedUsers: ['u1'] }],
+            matters: [{ id: 'm1', title: 'Chinedu & Sons', status: 'Active', assignedUsers: ['u1'] }],
+            events: [{ id: 'e1', title: 'Hearing', type: 'Court Hearing', date: '2026-12-21', matterId: 'm1' }],
+            insights: [{ _id: 'i1', title: 'Briefing ready', severity: 'info', category: 'briefing' }],
+        }));
+        const groups = groupAttentionItems(feed.items);
+        // Ladder order: overdue task → hearing → insight.
+        expect(groups.map((g) => g.key)).toEqual(['task_overdue', 'hearing_due', 'insight']);
+        expect(groups.map((g) => g.label))
+            .toEqual(groups.map((g) => ATTENTION_GROUP_LABELS[g.key]));
+        expect(groups.every((g) => g.items.length > 0)).toBe(true);
+        expect(groups[0].urgency).toBe('critical');
+        // The most urgent group leads, generated advice trails.
+        expect(groups[groups.length - 1].key).toBe('insight');
+    });
+
+    it('a group carries its WORST urgency, not its first item\'s', () => {
+        const feed = buildAttentionFeed(baseInput({
+            isFirmWide: true,
+            tasks: [
+                { id: 't1', title: 'Due soon', status: 'todo', dueDate: '2026-12-22', assignedUsers: ['u1'] },
+                { id: 't2', title: 'Lapsed', status: 'todo', dueDate: '2026-12-18', assignedUsers: ['u1'] },
+            ],
+        }));
+        // task_overdue and task_due are different kinds → different groups.
+        const groups = groupAttentionItems(feed.items);
+        expect(groups.map((g) => g.key)).toEqual(['task_overdue', 'task_due']);
+        expect(groups[0].urgency).toBe('critical');
+        expect(groups[1].urgency).toBe('notice'); // due soon, not today
+    });
+
+    it('an empty feed produces no groups (the calm empty state)', () => {
+        expect(groupAttentionItems([])).toEqual([]);
+    });
+
+    it('THREE identical insight headlines collapse to ONE — the screenshot failure', () => {
+        const feed = buildAttentionFeed(baseInput({
+            isFirmWide: true,
+            insights: [1, 2, 3].map((n) => ({
+                _id: `i${n}`,
+                title: 'Past Event: Appeal — Chinedu & Sons — Hearing',
+                body: 'Verify the outcome was recorded.',
+                severity: 'warning',
+                category: 'anomaly',
+            })),
+        }));
+        expect(feed.byKind.insight).toBe(1);
+        expect(feed.items).toHaveLength(1);
+        // The FIRST row wins — getInsights returns newest first, so the
+        // freshest advice survives and the stale repeats disappear.
+        expect(feed.items[0].key).toBe('insight:i1');
+    });
+
+    it('headlines differing only in whitespace or case still collapse', () => {
+        const feed = buildAttentionFeed(baseInput({
+            isFirmWide: true,
+            insights: [
+                { _id: 'i1', title: 'Past Event: Appeal — Hearing', severity: 'warning' },
+                { _id: 'i2', title: 'past event:   appeal — hearing', severity: 'warning' },
+            ],
+        }));
+        expect(feed.byKind.insight).toBe(1);
+    });
+
+    it('distinct insight headlines never collapse into each other', () => {
+        const feed = buildAttentionFeed(baseInput({
+            isFirmWide: true,
+            insights: [
+                { _id: 'i1', title: 'Past Event: Appeal — Hearing', severity: 'warning' },
+                { _id: 'i2', title: 'Lease expiry escalation — Unit B2', severity: 'warning' },
+            ],
+        }));
+        expect(feed.byKind.insight).toBe(2);
     });
 });

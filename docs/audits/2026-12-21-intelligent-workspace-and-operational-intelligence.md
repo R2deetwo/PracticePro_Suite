@@ -225,3 +225,33 @@ Run on the delivered tree (`e7d783a6` and its phase predecessors, each rebased o
 | Push | `git push origin main` | `520988d5`, `3480be79`, `e7d783a6` all landed on `origin/main` |
 
 **Not done by design:** no schema change, no dependency change, no production deploy (the CI `Tests` workflow gates each push; deploy follows the repo's own promote process), no new prompt-file edits, no weakening or deletion of any existing test.
+
+---
+
+## 9. Addendum — the accordion (owner brief, same day: "the needs attention section should be a accordion otherwise it becomes a little too unwieldy")
+
+The flat feed failed exactly as the owner predicted: a firm working several
+lanes scrolls past every row. The section is now an ACCORDION:
+
+- `groupAttentionItems` (pure, in the same model) groups the feed one group
+  per kind, in the documented ladder order; each group carries its WORST
+  urgency for the header dot and count badge;
+- the component renders `ui/CollapsibleAccordion` (type="multiple", the most
+  urgent group open by default, every other group one click away);
+- each group shows its first 8 rows plus an honest "…and N more" line — no
+  fake pagination, no silent truncation;
+- the row design (urgency bar, dot, title + due label, detail,
+  recommendedAction, sibling Dismiss for insights) is unchanged, and the
+  props contract with the dashboard is unchanged;
+- **duplicate insight headlines now collapse at the model level** (case and
+  whitespace folded, newest wins): the owner's screenshot showed the same
+  "Past Event: Appeal — Chinedu & Sons — Hearing" advice three times because
+  later scans regenerate rows with new ids; three identical headlines are one
+  obligation wearing three ids.
+
+Evidence: `npx vitest run` — 384 files / 7,296 tests (1 skipped by design),
+0 failures; `npx tsc --noEmit` 0 errors; eslint clean on changed files;
+UI-primitives ratchet held at 2121; design-token gate green (this change also
+repairs the one `rounded-xl` the concurrent DraftPro caption panel had added
+on main — the ratchet only ever moves down); proceedings sole-writer guard
+green (unchanged — the accordion touches no guarded field).

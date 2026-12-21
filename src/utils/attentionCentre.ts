@@ -704,9 +704,23 @@ export function buildAttentionFeed(input: AttentionInput): AttentionFeed {
     ];
 
     // Deduplicate defensively (a malformed record could produce the same key).
+    // Insight rows ALSO collapse on headline (case/whitespace folded): the
+    // server regenerates the same advisory row on later scans (the owner's
+    // 2026-12-21 screenshot shows the same "Past Event" advice three times),
+    // and three identical headlines are one obligation wearing three ids. The
+    // FIRST occurrence wins — getInsights returns newest first, so the
+    // freshest advice survives, the stale repeats disappear.
     const byKey = new Map<string, AttentionItem>();
+    const seenInsightTitles = new Set<string>();
     for (const item of items) {
-        if (!byKey.has(item.key)) byKey.set(item.key, item);
+        if (item.kind === 'insight') {
+            const titleKey = item.title.trim().toLowerCase().replace(/\s+/g, ' ');
+            if (seenInsightTitles.has(titleKey)) continue;
+            seenInsightTitles.add(titleKey);
+            byKey.set(item.key, item);
+        } else if (!byKey.has(item.key)) {
+            byKey.set(item.key, item);
+        }
     }
 
     const ordered = [...byKey.values()].sort((a, b) => {
@@ -730,6 +744,60 @@ export function buildAttentionFeed(input: AttentionInput): AttentionFeed {
 /** The subset worth showing by default: the most urgent items first. */
 export function topAttentionItems(feed: AttentionFeed, limit = 6): AttentionItem[] {
     return feed.items.slice(0, Math.max(0, limit));
+}
+
+// ─── Accordion grouping (the NEEDS ATTENTION section's model layer) ─────
+
+/** Accordion group labels — one group per kind, in the documented ladder
+ *  order (the same hierarchy as ATTENTION_BASE_SCORE, most urgent kind
+ *  first, generated advice last). The UI renders these strings verbatim so
+ *  the section reads the same on every surface. */
+export const ATTENTION_GROUP_LABELS: Record<AttentionKind, string> = {
+    task_overdue: 'Overdue tasks',
+    hearing_due: 'Hearings & court dates',
+    service_charge_overdue: 'Service charge arrears',
+    invoice_overdue: 'Overdue invoices',
+    review_due: 'File reviews',
+    task_due: 'Due & upcoming tasks',
+    estate_operations: 'Estate operations',
+    insight: 'AI insights',
+};
+
+export interface AttentionGroup {
+    key: AttentionKind;
+    label: string;
+    /** The WORST urgency in the group — drives the header dot and badge. */
+    urgency: AttentionUrgency;
+    items: AttentionItem[];
+}
+
+/** Group the feed for the accordion: non-empty groups only, ladder order
+ *  (base score descending), each group keeping the feed's deterministic
+ *  item order (score, then date proximity, then title). Pure — the
+ *  component renders this; nothing re-groups or re-sorts on its own. */
+export function groupAttentionItems(items: AttentionItem[]): AttentionGroup[] {
+    const byKind = new Map<AttentionKind, AttentionItem[]>();
+    for (const item of items || []) {
+        const list = byKind.get(item.kind);
+        if (list) list.push(item);
+        else byKind.set(item.kind, [item]);
+    }
+    const kinds = [...byKind.keys()].sort(
+        (a, b) => ATTENTION_BASE_SCORE[b] - ATTENTION_BASE_SCORE[a]
+    );
+    return kinds.map((kind) => {
+        const groupItems = byKind.get(kind)!;
+        let worst: AttentionUrgency = 'info';
+        for (const item of groupItems) {
+            if (URGENCY_ORDER[item.urgency] < URGENCY_ORDER[worst]) worst = item.urgency;
+        }
+        return {
+            key: kind,
+            label: ATTENTION_GROUP_LABELS[kind],
+            urgency: worst,
+            items: groupItems,
+        };
+    });
 }
 
 /** True when the feed has anything at or above warning urgency. */
