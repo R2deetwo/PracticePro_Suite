@@ -19,26 +19,32 @@ been guessed: every claim carries the evidence that produced it.
 | Baked frontend URL | `https://happy-otter-123.convex.cloud` | `POST /api/query` → **HTTP 404** | **NONEXISTENT** |
 | Production frontend | `https://practice-pro-vega.vercel.app` | healthy; serves bundle; `version.json` shows the served sha | up; its backend is down |
 
-Deployment map (who points where — verified from the SERVED bundles, not
-assumed from source):
+Deployment map (who points where — verified from the SERVED bundles and
+`/version.json`, not assumed from source; staging half updated after the
+16:38 UTC staging deploy):
 
 - **Production bundle** bakes `happy-otter-123` (the `VITE_CONVEX_URL` env on
   the Vercel project) + carries `gregarious-malamute-537` as retired source
   literals. `happy-otter-123` does not exist (404) — production's main client
-  cannot connect at all.
-- **Staging bundle** bakes `happy-otter-123` too (GitHub secret
-  `CONVEX_STAGING_URL`) while its deploy key targets `shiny-echidna-432`
-  (functions deployed successfully at 14:49, minutes before the account-wide
-  disablement). Staging's frontend is therefore wired to a nonexistent
-  deployment while its functions live on the (now disabled) staging one.
+  cannot connect at all. Confirmed again at 16:40 UTC: production serves
+  `ac299827` whose `version.json` predates the `backend` marker; the dead
+  URL is baked in the served bundle.
+- **Staging bundle** (fixed by the concurrent session, verified 16:38 UTC):
+  `version.json` on `staging-practice-pro-vega.vercel.app` reports
+  `backend: shiny-echidna-432` — staging now self-identifies and points at
+  its own deployment (`shiny-echidna-432`, disabled with the account but
+  correctly wired). The earlier mismatch (baking nonexistent
+  `happy-otter-123` while deploying functions to `shiny-echidna-432`) is
+  resolved on staging; production still carries it.
 
 **Config defects this round surfaced (owner decisions required):**
 
-1. Prod + staging `VITE_CONVEX_URL` point at a nonexistent deployment
-   (`happy-otter-123`). Even after the account is re-enabled, BOTH frontends
-   stay broken until these are corrected — prod should be
-   `gregarious-malamute-537`, staging `shiny-echidna-432` (or, once the
-   temporary switch is executed, the temporary deployment).
+1. PRODUCTION's Vercel env `VITE_CONVEX_URL` still points at the nonexistent
+   deployment (`happy-otter-123`). Even after the account is re-enabled,
+   production stays broken until it is corrected to the deployment the owner
+   decides on (`gregarious-malamute-537` after re-enablement, or the
+   temporary deployment after an approved cutover). Staging's URL was
+   already corrected (see the map above).
 2. The whole account (both deployments) was disabled for free-plan limits.
    Re-enabling `gregarious-malamute-537` requires the owner to upgrade that
    team or resolve the support ticket — see
