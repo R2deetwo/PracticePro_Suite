@@ -29,7 +29,7 @@ import { processAttachments } from '../utils/attachmentProcessor';
 import { buildJurisdictionContextBlock, buildJurisdictionalReasoning } from '../utils/jurisdictionConfig';
 import { bearerStorageKey } from '../utils/authStorage';
 
-const CONVEX_URL = (import.meta.env.VITE_CONVEX_URL as string) || "https://gregarious-malamute-537.convex.cloud";
+const CONVEX_URL = convexUrlFromEnv();
 const convex = new ConvexHttpClient(CONVEX_URL);
 
 /**
@@ -599,6 +599,7 @@ export function buildToolDeclarations(assistantKey: 'aloa' | 'aria'): FunctionDe
 // dead in production finally have a production consumer, and the map can
 // never silently drift from the payload again (pinned by tests).
 import { ASSISTANT_ENGINE_ACCESS } from '../constants/loadPrompts';
+import { convexUrlFromEnv } from '../utils/convexEnv';
 
 // getSystemInstruction is now imported from AgencyHub;
 

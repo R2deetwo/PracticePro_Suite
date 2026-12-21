@@ -44,10 +44,9 @@ import { bundleToHtml } from "../legal/drafting/astToHtml";
 import type { AuthorityEntry } from "../legal/drafting/authorityLibrary";
 import { fillProseSlots } from "./geminiService";
 import { bearerStorageKey } from '../utils/authStorage';
+import { convexUrlFromEnv } from '../utils/convexEnv';
 
-const CONVEX_URL =
-  (import.meta.env.VITE_CONVEX_URL as string) ||
-  "https://gregarious-malamute-537.convex.cloud";
+const CONVEX_URL = convexUrlFromEnv();
 
 const convex = new ConvexHttpClient(CONVEX_URL);
 

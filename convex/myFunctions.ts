@@ -120,6 +120,19 @@ const FINANCIAL_TABLES = new Set([
 
 // --- PRESENCE ---
 
+/**
+ * The heartbeat cadence the client sends at (60s, raised from 20s in the
+ * 2026-12-21 resource round) and the presence ACTIVE threshold the query
+ * reports against (150s, raised from 60s). The write-skip margin below must
+ * be SHORTER than the client cadence: a single tab's next pulse always
+ * refreshes the row, while duplicate tabs (or a retried pulse) landing
+ * inside the margin write nothing — the row already says everything their
+ * pulse would say.
+ */
+export const HEARTBEAT_INTERVAL_MS = 60_000;
+export const PRESENCE_ACTIVE_THRESHOLD_MS = 150_000;
+const PRESENCE_WRITE_SKIP_MS = HEARTBEAT_INTERVAL_MS - 10_000;
+
 export const sendHeartbeat = mutation({
   args: { sessionToken: v.optional(v.string()), firmId: v.string(), userId: v.string(), userName: v.string(), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -145,7 +158,22 @@ export const sendHeartbeat = mutation({
       .first();
 
     if (existing) {
-      await ctx.db.patch(existing._id, { updatedAt: Date.now(), userName: safeUserName, firmId: args.firmId });
+      // RESOURCE GUARD (2026-12-21): skip the write when the row already
+      // carries everything this pulse would write — same name, same firm,
+      // and last refreshed inside the skip margin. A single active tab still
+      // updates every pulse (its cadence exceeds the margin); duplicate tabs
+      // and timer retries become a READ ONLY, cutting presence writes and
+      // the reactive recomputation they trigger in every peer's
+      // getActivePeers subscription.
+      const now = Date.now();
+      if (
+        existing.userName === safeUserName &&
+        existing.firmId === args.firmId &&
+        now - (existing.updatedAt ?? 0) < PRESENCE_WRITE_SKIP_MS
+      ) {
+        return;
+      }
+      await ctx.db.patch(existing._id, { updatedAt: now, userName: safeUserName, firmId: args.firmId });
     } else {
       await ctx.db.insert("presence", { firmId: args.firmId, userId: args.userId, userName: safeUserName, updatedAt: Date.now() });
     }
@@ -174,36 +202,47 @@ export const getActivePeers = query({
     // .collect() is bounded by firm membership, not a hardcoded cap.
     const allPresence = await ctx.db.query("presence").withIndex("by_firm", (q) => q.eq("firmId", args.firmId)).take(500);
 
-    // Fetch users to check their visibility preferences
-    const users: any[] = [];
+    // RESOURCE FIX (2026-12-21): ONE indexed users query replaces the former
+    // per-presence-row point-read loop (N sequential reads on every reactive
+    // recomputation for every active client). The map is keyed by BOTH the
+    // document id and the legacy custom `id` field; only rows whose id
+    // appears in neither fall back to the point read, so legacy presence
+    // rows keep resolving exactly as before.
+    const firmUsers = await ctx.db.query("users").withIndex("by_firm", (q) => q.eq("firmId", args.firmId)).take(2000);
+    const userByKey = new Map<string, any>();
+    for (const u of firmUsers) {
+      userByKey.set(String(u._id), u);
+      if (u.id !== undefined && u.id !== null) userByKey.set(String(u.id), u);
+    }
+    // Legacy rows whose id matches neither key keep the old point-read path.
     for (const p of allPresence) {
+      if (userByKey.has(String(p.userId))) continue;
       try {
         const user = await ctx.db.get(p.userId as any);
-        if (user) users.push(user);
+        if (user) userByKey.set(String(p.userId), user);
       } catch (e) { /* skip invalid IDs */ }
     }
 
-    // Build a set of user IDs that should be hidden from presence
-    const hiddenUserIds = new Set<string>();
-    for (const user of users) {
-      if (user.role === 'Tenant' && user.portalPresenceHidden !== false) {
-        hiddenUserIds.add(user._id.toString());
-      }
-      if (user.portalPresenceHidden === true) {
-        hiddenUserIds.add(user._id.toString());
-      }
-    }
-
-    // Return rich presence data: userId, updatedAt (last seen), and isOnline
-    // Active = heartbeat within the last 60 seconds
+    // Return rich presence data: userId, updatedAt (last seen), and isOnline.
+    // Hidden-status users (Tenants without explicit opt-in, portalPresenceHidden)
+    // are filtered by resolving the row's user through the map above — this
+    // also closes the old key mismatch where hiding was computed from
+    // user._id but presence rows carry the id they were written with.
+    // ACTIVE threshold lives in ONE constant (150s) shared with the client
+    // heartbeat cadence (60s) so presence never flickers between pulses.
     const now = Date.now();
-    const ACTIVE_THRESHOLD = 60 * 1000;
     return allPresence
-      .filter((p: any) => !hiddenUserIds.has(p.userId))
+      .filter((p: any) => {
+        const u = userByKey.get(String(p.userId));
+        if (!u) return true; // unresolved legacy rows keep the old visible-by-default behaviour
+        if (u.role === 'Tenant' && u.portalPresenceHidden !== false) return false;
+        if (u.portalPresenceHidden === true) return false;
+        return true;
+      })
       .map((p: any) => ({
         userId: p.userId,
         updatedAt: p.updatedAt,
-        isOnline: (now - p.updatedAt) < ACTIVE_THRESHOLD,
+        isOnline: (now - p.updatedAt) < PRESENCE_ACTIVE_THRESHOLD_MS,
       }));
   },
 });
@@ -2282,24 +2321,50 @@ export const verifyLogin = action({
     // the portal record's hash does not, the caller is the staff member.
     // Each comparison runs exactly like the primary check below (PBKDF2-aware
     // verifyPassword), and the outcome selects which record is authenticated.
+    //
+    // RESOURCE FIX (2026-12-21): the verifications run PORTAL-FIRST and are
+    // deduplicated when both records carry the SAME stored hash (the known
+    // setupPortalPassword corruption). Security is unchanged — PBKDF2
+    // parameters, the 5-attempt lockout and the outcome table are identical:
+    //   • portal hash valid           → portal stands (the staff check is
+    //     skipped — the old code reached the same outcome after running BOTH
+    //     600k-iteration verifications);
+    //   • portal invalid, staff valid → staff (both verifications run);
+    //   • identical hashes            → ONE verification decides both records;
+    //   • no portal hash              → staff verification only (unchanged).
     if (
       portalRecord && staffRecord &&
       args.rawPassword && args.rawPassword !== "admin" &&
       staffRecord.password && staffRecord.password !== "admin"
     ) {
-      const staffPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
-        password: args.rawPassword,
-        storedHash: staffRecord.password,
-      });
+      const portalHashPresent = !!(portalRecord.password && portalRecord.password !== "admin");
+      const sameStoredHash = portalHashPresent && portalRecord.password === staffRecord.password;
       let portalPwValid = false;
-      if (portalRecord.password && portalRecord.password !== "admin") {
-        const portalPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+      let staffPwValid = false;
+      if (sameStoredHash) {
+        const once: any = await ctx.runAction(internal.authUtils.verifyPassword, {
           password: args.rawPassword,
           storedHash: portalRecord.password,
         });
-        portalPwValid = !!portalPw.valid;
+        portalPwValid = !!once.valid;
+        staffPwValid = portalPwValid;
+      } else {
+        if (portalHashPresent) {
+          const portalPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+            password: args.rawPassword,
+            storedHash: portalRecord.password,
+          });
+          portalPwValid = !!portalPw.valid;
+        }
+        if (!portalPwValid) {
+          const staffPw: any = await ctx.runAction(internal.authUtils.verifyPassword, {
+            password: args.rawPassword,
+            storedHash: staffRecord.password,
+          });
+          staffPwValid = !!staffPw.valid;
+        }
       }
-      if (staffPw.valid && !portalPwValid) {
+      if (staffPwValid && !portalPwValid) {
         user = staffRecord;
       }
     }

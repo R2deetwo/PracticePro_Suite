@@ -13,6 +13,9 @@ import { setInMemoryApiKey } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
 import { getActiveAppProduct, productLandingPath } from '../utils/appProductSignal';
 import { isStandaloneDisplay } from '../utils/pwaInstall';
+// 2026-12-21 resource round: ONE Convex URL resolver — the session-revocation
+// beacon must never fall back to a hardcoded production deployment.
+import { convexUrlFromEnv } from '../utils/convexEnv';
 // UNIFIED PASS (2026-12-15): scope-aware auth storage keys — an installed
 // PWA window gets ':pwa'-suffixed keys, browser tabs ':web', so signing out
 // in one never wipes the other's session. Importing the module also runs
@@ -998,8 +1001,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             } catch { /* mutation not ready — beacon below still fires */ }
             try {
                 const convexUrl =
-                    (import.meta as any).env?.VITE_CONVEX_URL ||
-                    'https://gregarious-malamute-537.convex.cloud';
+                    convexUrlFromEnv();
                 const payload = JSON.stringify({ path: 'sessions:revokeSession', args: { token: bearerToRevoke } });
                 if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
                     navigator.sendBeacon(

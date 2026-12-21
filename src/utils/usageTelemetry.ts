@@ -24,8 +24,10 @@
  * real "Evidence" counts the next proposal round will cite.
  */
 
+import { convexUrlFromEnv } from './convexEnv';
+
 const CONVEX_URL: string =
-    (import.meta as any).env?.VITE_CONVEX_URL || 'https://gregarious-malamute-537.convex.cloud';
+    convexUrlFromEnv();
 
 /** Emit only in production builds — dev/test sessions must never pollute
  *  the firm analytics ledger (same posture as utils/analytics.ts). */

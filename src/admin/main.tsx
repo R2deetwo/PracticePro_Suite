@@ -17,8 +17,11 @@ import { AdminApp } from './AdminApp';
 import '../index.css';
 // P0 contrast fix — MUST come after index.css (see src/main.tsx).
 import '../styles/foreground-overrides.css';
+// 2026-12-21 resource round: ONE Convex URL resolver app-wide — the founder
+// console must never silently connect to a hardcoded production deployment.
+import { convexUrlFromEnv } from '../utils/convexEnv';
 
-const CONVEX_URL = import.meta.env.VITE_CONVEX_URL || "https://gregarious-malamute-537.convex.cloud";
+const CONVEX_URL = convexUrlFromEnv();
 // unsavedChangesWarning: false — Task-74 sign-out "Leave site?" fix (2026-11-22) (see
 // src/main.tsx for the full rationale): the default Convex beforeunload
 // listener turns any hard navigation with a mutation in flight into the

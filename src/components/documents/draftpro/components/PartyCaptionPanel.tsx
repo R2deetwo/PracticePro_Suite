@@ -196,6 +196,7 @@ export const PartyCaptionPanel: React.FC<{ editor: Editor | null; onClose: () =>
     const court = COURT_PROFILES[courtId];
     const basis: Record<string, ReturnType<typeof proceduralBasis>> = {
         joinder: proceduralBasis(courtId, 'joinder'),
+        'addition-or-striking-out': proceduralBasis(courtId, 'addition-or-striking-out'),
         substitution: proceduralBasis(courtId, 'substitution'),
         thirdParty: proceduralBasis(courtId, 'third-party'),
         continuation: proceduralBasis(courtId, 'continuation-after-death'),
@@ -290,12 +291,40 @@ export const PartyCaptionPanel: React.FC<{ editor: Editor | null; onClose: () =>
                     {context === 'estate' && (
                         <Input label="Estate line(s), one per line" value={estateLines} onChange={(e: any) => setEstateLines(e.target.value)} placeholder="IN THE ESTATE OF THE LATE …" />
                     )}
-                    {/* The procedural basis is shown with its verification state —
-                        never a confident order number the repo cannot substantiate. */}
+                    {/* The procedural bases are shown with their verification state and
+                        provenance — never a confident order number the repo cannot substantiate.
+                        Round 2: instrument-identified citations are shown WITH their source. */}
                     <div className="rounded-lg bg-slate-50 dark:bg-zinc-800/60 p-2.5 text-2xs text-slate-600 dark:text-zinc-300 leading-relaxed">
                         <p className="font-semibold text-slate-700 dark:text-zinc-200">{court?.court}</p>
                         <p>Instrument: {court?.civilProcedureInstrument}</p>
-                        <p className="mt-1">{basis.joinder.counselNote}</p>
+                        <div className="mt-1.5 space-y-1.5">
+                            {Object.values(basis).map((b) => (
+                                <div key={b.procedure}>
+                                    <p>
+                                        <span
+                                            className={
+                                                b.verified === 'verified'
+                                                    ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                                    : b.verified === 'instrument-identified'
+                                                        ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                                                        : 'text-slate-500 dark:text-zinc-400 font-semibold'
+                                            }
+                                        >
+                                            {b.verified === 'verified' ? 'VERIFIED' : b.verified === 'instrument-identified' ? 'IDENTIFIED' : 'UNVERIFIED'}
+                                        </span>
+                                        {' · '}
+                                        {b.procedure}
+                                        {b.provision ? ` — ${b.provision}` : ' — no provision verified'}
+                                    </p>
+                                    <p className="text-slate-500 dark:text-zinc-400">{b.counselNote}</p>
+                                    {b.source && (
+                                        <p className="text-slate-400 dark:text-zinc-500">
+                                            Source: {b.source.name} (consulted {b.source.consultedOn})
+                                        </p>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
                     </div>
                 </div>
 

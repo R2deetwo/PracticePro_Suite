@@ -1,6 +1,7 @@
 import { AppState, User, HistoryEntry } from '../types';
 import { ALOA_PRECISION_PROTOCOL } from '../constants/aloaPrompts';
 import { directGemini, directGeminiKeyProbe } from '../services/aiTransport';
+import { convexUrlFromEnv } from './convexEnv';
 
 
 /**
@@ -586,7 +587,7 @@ const generateEmbeddingViaServer = async (text: string): Promise<number[]> => {
     const { ConvexHttpClient } = await import('convex/browser');
     const { api } = await import('../../convex/_generated/api');
     const { readSessionBearer } = await import('../services/aiTransport');
-    const CONVEX_URL = (import.meta.env.VITE_CONVEX_URL as string) || 'https://gregarious-malamute-537.convex.cloud';
+    const CONVEX_URL = convexUrlFromEnv();
     const client = new ConvexHttpClient(CONVEX_URL);
     const result: any = await client.action(api.ai.embedContent, {
         text,

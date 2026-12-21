@@ -462,12 +462,13 @@ describe('jurisdiction — the engine never cites an unverified provision', () =
         expect(basis.counselNote).toContain('No court profile is configured');
     });
 
-    it('the one VERIFIED provision in the repository is carried with its source', () => {
-        expect(VERIFIED_PROVISIONS).toHaveLength(1);
+    it('the VERIFIED provisions in the repository are carried with their sources (round 2: SC + FHC O.3)', () => {
+        expect(VERIFIED_PROVISIONS.length).toBeGreaterThanOrEqual(4);
         expect(VERIFIED_PROVISIONS[0]).toMatchObject({
             court: 'Supreme Court of Nigeria',
             provision: 'Order 4 Rule 15',
         });
+        expect(VERIFIED_PROVISIONS.some((p) => p.provision === 'Order 3 Rule 15' && p.court.includes('Federal High Court'))).toBe(true);
         expect(COURT_PROFILES['supreme-court'].verifiedProvisions.length).toBeGreaterThan(0);
     });
 });

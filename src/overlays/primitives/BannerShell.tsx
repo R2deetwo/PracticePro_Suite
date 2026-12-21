@@ -16,6 +16,7 @@ export type BannerType =
   | 'terms-acceptance'
   | 'trial-ending'
   | 'offline'
+  | 'backend-unreachable'
   | 'announcement';
 
 interface BannerAction {
@@ -61,6 +62,11 @@ const BANNER_CONFIG: Record<BannerType, { icon: string; bg: string; text: string
   offline: {
     icon: '⊘',
     bg: 'bg-rose-600',
+    text: 'text-white',
+  },
+  'backend-unreachable': {
+    icon: '⊘',
+    bg: 'bg-amber-600',
     text: 'text-white',
   },
   announcement: {

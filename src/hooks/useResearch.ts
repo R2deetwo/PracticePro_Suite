@@ -16,8 +16,9 @@ import { getIdentityGuardrail } from '../constants/identityGuardrails';
 // use inside the research call (the function is already async). `Type`
 // was imported but never referenced — dropped.
 import { processAttachments } from '../utils/attachmentProcessor';
+import { convexUrlFromEnv } from '../utils/convexEnv';
 
-const CONVEX_URL = (import.meta.env.VITE_CONVEX_URL as string) || "https://gregarious-malamute-537.convex.cloud";
+const CONVEX_URL = convexUrlFromEnv();
 
 /**
  * Hook for managing research notebooks, sources, and AI analysis.

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { AloaIcon } from '../../constants';
 import { Z_CLASS } from '../../overlays/constants';
 import { getAssistantName } from '../../utils/assistantIdentity';
+import { convexUrlFromEnv } from '../../utils/convexEnv';
 
 /**
  * AloaAssistantFab — the website assistant (bank-style FAB + panel).
@@ -168,7 +169,7 @@ const BRAND: Record<LandingProduct, {
 // catalogue below becomes the grounding reference + fallback, never the
 // primary engine.
 
-const CONVEX_URL = (import.meta.env.VITE_CONVEX_URL as string) || 'https://gregarious-malamute-537.convex.cloud';
+const CONVEX_URL = convexUrlFromEnv();
 
 /** HTTP actions are served on the deployment's .convex.site URL — .convex.cloud
  *  hosts only the client API (queries/mutations over WebSocket). Calling

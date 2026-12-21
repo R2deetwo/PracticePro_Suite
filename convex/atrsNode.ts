@@ -87,16 +87,21 @@ function computeSid(inputs: { clientSecret: string; vatNumber: string; businessP
 export const atrsDrainQueue = internalAction({
   args: { firmId: v.optional(v.string()), limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    const bills = (await ctx.runQuery(internal.atrs.listQueuedBills, {
-      firmId: args.firmId,
-      limit: args.limit ?? 10,
-    })) as any[];
-
+    // RESOURCE FIX (2026-12-21): the dormancy check runs BEFORE the queue
+    // query. This cron fires every 2 minutes — when ATRS is not configured
+    // the old order paid a database read on every dormant tick (720 reads a
+    // day) before discovering there was nothing to do. Offline tolerance is
+    // unchanged: the queue is preserved untouched either way.
     const active = process.env.ATRS_ENABLED === "true" && !!process.env.ATRS_CLIENT_ID && !!process.env.ATRS_CLIENT_SECRET;
     if (!active) {
       // Dormant: queue is preserved untouched (offline tolerance).
       return { drained: 0, fiscalized: 0, failed: 0, dormant: true };
     }
+
+    const bills = (await ctx.runQuery(internal.atrs.listQueuedBills, {
+      firmId: args.firmId,
+      limit: args.limit ?? 10,
+    })) as any[];
 
     const settingsByFirm = new Map<string, any>();
     let fiscalized = 0;

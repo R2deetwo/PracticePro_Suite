@@ -21,12 +21,11 @@ import type {
   QuickAskActionResult,
 } from "../../../convex/voiceCapture";
 import { bearerStorageKey } from '../../utils/authStorage';
+import { convexUrlFromEnv } from '../../utils/convexEnv';
 
 export type { FinalizeCaptureResult, QuickAskResult, QuickAskSource, QuickAskActionResult };
 
-const CONVEX_URL =
-  (import.meta.env.VITE_CONVEX_URL as string) ||
-  "https://gregarious-malamute-537.convex.cloud";
+const CONVEX_URL = convexUrlFromEnv();
 
 const convex = new ConvexHttpClient(CONVEX_URL);
 

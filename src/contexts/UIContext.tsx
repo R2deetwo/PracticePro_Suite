@@ -17,6 +17,11 @@ import { trackModuleOpen } from '../utils/usageTelemetry';
 import { nextToastId } from '../utils/toastIds';
 import { applyRouteSeo } from '../utils/seo';
 import { sessionLockStorageKey } from '../utils/authStorage';
+// 2026-12-21 resource round: the presence heartbeat cadence lives in ONE
+// testable module (60s, hidden-tab skip, cross-tab dedupe) and the Convex URL
+// has ONE resolver — silent hardcoded fallbacks are retired repo-wide.
+import { startPresenceHeartbeat } from '../utils/presenceHeartbeat';
+import { convexUrlFromEnv } from '../utils/convexEnv';
 
 export interface UIContextType {
     theme: Theme;
@@ -343,6 +348,12 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
     const [isCommandPaletteOpen, setCommandPaletteOpen] = React.useState(false);
     const [contextMenu, setContextMenu] = React.useState<ContextMenuState>({ isOpen: false, x: 0, y: 0, type: null, itemId: null });
     const [isOnline, setIsOnline] = React.useState(navigator.onLine);
+    // 2026-12-21: DIFFERENT FROM OFFLINE. navigator.onLine can be true while
+    // the Convex deployment is disabled/unreachable — the old UI showed
+    // "You're offline" (or nothing) in both cases. backendUnreachable drives
+    // its own accurate banner; a valid user session is NEVER cleared because
+    // of it, and recovery (any successful backend read) clears it.
+    const [backendUnreachable, setBackendUnreachable] = React.useState(false);
     const [viewState, setViewState] = React.useState<ViewState>({
         matters: { statusFilter: MatterStatus.Active, practiceAreaFilter: 'All', assigneeFilter: 'All', searchFilter: '' },
         tasks: { statusFilter: 'All', userFilter: 'All', searchFilter: '' },
@@ -396,6 +407,30 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         }
     }, [isOnline, currentUser]);
 
+    // ── 2026-12-21: backend-unreachable banner ─────────────────────────
+    // A disabled Convex deployment or a backend outage used to masquerade as
+    // "You're offline" (or show nothing at all while every query hung). This
+    // banner is ONLY driven by real backend failures (the health poll or
+    // three consecutive heartbeat failures) while the device still reports
+    // connectivity. It never logs the user out and auto-dismisses when the
+    // backend answers again.
+    const backendBannerShownRef = React.useRef(false);
+    React.useEffect(() => {
+        const shouldShow = backendUnreachable && isOnline;
+        if (shouldShow && !backendBannerShownRef.current) {
+            backendBannerShownRef.current = true;
+            setBanners(prev => prev.some(b => b.type === 'backend-unreachable') ? prev : [...prev, {
+                type: 'backend-unreachable',
+                id: `banner_backend_${Date.now()}`,
+                message: "PracticePro can't reach its backend service (your internet connection looks fine). This is usually a temporary service outage — changes can't be saved right now, and you'll be reconnected automatically.",
+                dismissible: true,
+            } as Banner]);
+        } else if (!shouldShow && backendBannerShownRef.current) {
+            backendBannerShownRef.current = false;
+            setBanners(prev => prev.filter(b => b.type !== 'backend-unreachable'));
+        }
+    }, [backendUnreachable, isOnline]);
+
     // ── User switch guard: reset history when user changes ───────────────
     const prevUserIdRef = React.useRef<string | null | undefined>(currentUser?.id);
     React.useEffect(() => {
@@ -435,13 +470,21 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         return () => window.removeEventListener('storage', onStorage);
     }, []);
 
-    // Heartbeat Effect
+    // Heartbeat Effect (2026-12-21 resource round)
+    // Cadence 20s → 60s via utils/presenceHeartbeat.ts: hidden tabs never
+    // pulse, visible tabs dedupe through a BroadcastChannel, and timers are
+    // cleaned up by the returned handle (no duplicate timers on re-runs).
+    // Three consecutive failed pulses (while online) surface the
+    // backend-unreachable banner; ANY successful pulse clears it. Failures
+    // NEVER clear the user session and never retry aggressively — the next
+    // scheduled pulse is the retry.
     React.useEffect(() => {
         // Demo sessions (DEV-only demo mode) carry no verified bearer, so the
         // server-authed heartbeat would throw Unauthenticated every pulse and
         // trip the Convex error boundary — skip it entirely for the demo user.
         if (!currentUser || !currentUser.firmId || currentUser.email === 'demo@practicepro.ng') return;
 
+        let consecutiveFailures = 0;
         const sendPulse = () => {
             sendHeartbeatMutation({
                 firmId: currentUser.firmId!,
@@ -452,15 +495,20 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
                 // Without this, the heartbeat can fail silently with
                 // "Unauthenticated" — and no presence data is stored.
                 userEmail: currentUser.email, sessionToken: (bearerToken ?? undefined),
-            }).catch(() => { /* Heartbeat failure is non-critical; retry on next interval */ });
+            }).then(() => {
+                consecutiveFailures = 0;
+                setBackendUnreachable(false);
+            }).catch(() => {
+                // Heartbeat failure is non-critical; the next scheduled pulse
+                // is the retry. Escalate to the accurate banner only after a
+                // streak — one transient blip must not cry wolf.
+                consecutiveFailures += 1;
+                if (consecutiveFailures >= 3 && navigator.onLine) setBackendUnreachable(true);
+            });
         };
 
-        // Send immediately
-        sendPulse();
-
-        // Then every 20s
-        const interval = setInterval(sendPulse, 20000);
-        return () => clearInterval(interval);
+        const handle = startPresenceHeartbeat(sendPulse);
+        return () => handle.stop();
     }, [currentUser?.id, currentUser?.firmId, currentUser?.name, currentUser?.email]);
 
     // ─── R12: USER-SCOPED THEME LOAD/RESET ────────────────────────────────
@@ -642,39 +690,27 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         window.addEventListener('online', handleOnline);
         window.addEventListener('offline', handleOffline);
 
-        // Active polling — every 15 seconds, try a HEAD request to Convex.
-        // If it fails, we're offline. If it succeeds, we're online.
-        // This catches the "Wi-Fi connected but no internet" case that
-        // browser events miss.
+        // Active polling — every 60 seconds (raised from 15s in the 2026-12-21
+        // resource round: at 15s this poll alone cost every open client ~5,760
+        // backend function calls per day, and logged-in sessions already have
+        // the 60s heartbeat as a health signal), and ONLY while the tab is
+        // visible — background tabs contribute nothing to health checking.
+        // The result DIFFERENTIATES the failure modes: a failed poll while
+        // the device still reports connectivity means the BACKEND is
+        // unreachable (its own accurate banner) — it no longer hijacks the
+        // offline state; the offline banner is reserved for the device
+        // actually reporting no network.
+        const convexUrl = convexUrlFromEnv();
         let pollInterval: ReturnType<typeof setInterval> | null = null;
         let lastReportedState = navigator.onLine;
         const pollNetwork = async () => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             try {
-                // Use a no-cors fetch to Convex's health endpoint. no-cors
-                // means we can't read the response, but we don't care — we
-                // just want to know if the request succeeds or throws.
-                // A timeout of 5s ensures we don't hang forever on a slow
-                // connection that's actually working.
+                // Call a REAL query (myFunctions.ping) through ConvexHttpClient,
+                // which surfaces backend errors as rejections. A 5s timeout
+                // ensures we don't hang forever on a slow connection.
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), 5000);
-                // Use Convex's query endpoint (valid HTTP path) instead of /health
-                // which doesn't exist. This hits a real Convex API endpoint.
-                // Use the configured Convex URL (env var first, hardcoded
-                // production URL only as fallback) — matches the pattern used
-                // everywhere else in the repo (main.tsx, App.tsx, AloaChat.tsx,
-                // useResearch.ts, geminiService.ts). Previously this hard-coded
-                // the production URL, which meant staging deployments would
-                // health-check production rather than the deployment they
-                // actually depend on — false "online" while actually broken.
-                const convexUrl =
-                    (import.meta as any).env?.VITE_CONVEX_URL ||
-                    'https://gregarious-malamute-537.convex.cloud';
-                // FIX: the old check POSTed to `myFunctions:getServerTime` —
-                // a function that does not exist — with mode:'no-cors', so the
-                // opaque response resolved even for HTTP 404s and the app
-                // reported "online" while the backend errored. Call a REAL
-                // query (myFunctions.ping, added alongside this fix) through
-                // ConvexHttpClient, which surfaces backend errors as rejections.
                 const { ConvexHttpClient } = await import('convex/browser');
                 const { api } = await import('../../convex/_generated/api');
                 const healthClient = new ConvexHttpClient(convexUrl);
@@ -685,11 +721,22 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
                     lastReportedState = true;
                     setIsOnline(true);
                 }
+                setBackendUnreachable(false);
             } catch {
-                // Request failed — we're offline
-                if (lastReportedState) {
-                    lastReportedState = false;
-                    setIsOnline(false);
+                // Request failed. If the DEVICE reports connectivity, the
+                // backend (or the path to it) is down — do NOT claim the user
+                // is offline; raise the backend banner instead.
+                if (navigator.onLine) {
+                    if (lastReportedState) {
+                        lastReportedState = true;
+                        setIsOnline(true);
+                    }
+                    setBackendUnreachable(true);
+                } else {
+                    if (lastReportedState) {
+                        lastReportedState = false;
+                        setIsOnline(false);
+                    }
                 }
             }
         };
@@ -697,7 +744,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         // Start polling after a short delay (don't fire immediately on mount)
         setTimeout(() => {
             pollNetwork();
-            pollInterval = setInterval(pollNetwork, 15000);
+            pollInterval = setInterval(pollNetwork, 60000);
         }, 2000);
 
         // Also try Capacitor's Network plugin if available (more reliable in APK)

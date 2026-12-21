@@ -15,6 +15,11 @@ import App from './components/App';
 import { initSentry } from './utils/sentry';
 import { installNativeSafeAreaGuard } from './utils/nativeSafeAreaGuard';
 import { installAppHeightPublisher } from './utils/appHeight';
+// 2026-12-21 resource round: ONE Convex URL resolver app-wide. A missing
+// VITE_CONVEX_URL now fails at boot with an actionable message — the old
+// silent `|| 'https://<prod>.convex.cloud'` fallback sent dev servers,
+// previews and misconfigured builds to production. Never returns a default.
+import { convexUrlFromEnv } from './utils/convexEnv';
 
 // ─── Initialize crash reporting BEFORE anything else ────────────────────
 // OPS-12 + TRS-12 (2026-12-10 audit): analytics (PostHog) is NO LONGER
@@ -43,11 +48,9 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 // --- DATABASE CONNECTION CONFIGURATION ---
-// Prefers the environment variable; falls back to the live production instance.
-const CONVEX_URL = import.meta.env.VITE_CONVEX_URL || "https://gregarious-malamute-537.convex.cloud";
-if (!CONVEX_URL) {
-  throw new Error("[main.tsx] VITE_CONVEX_URL is not set. Add it to your .env file.");
-}
+// 2026-12-21: the ONLY source of truth is the explicitly configured
+// VITE_CONVEX_URL, validated by the shared resolver. No fallback exists.
+const CONVEX_URL = convexUrlFromEnv();
 
 // Initialize Client
 //

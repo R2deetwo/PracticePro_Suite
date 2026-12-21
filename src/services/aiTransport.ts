@@ -20,8 +20,9 @@
  */
 
 import { bearerStorageKey } from '../utils/authStorage';
+import { convexUrlFromEnv } from '../utils/convexEnv';
 
-const CONVEX_URL = (import.meta.env.VITE_CONVEX_URL as string) || "https://gregarious-malamute-537.convex.cloud";
+const CONVEX_URL = convexUrlFromEnv();
 
 /** HTTP actions are served on the .convex.site URL — .convex.cloud serves
  *  only the client API. /ai/stream on .convex.cloud 404s (verified live

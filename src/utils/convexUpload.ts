@@ -11,6 +11,8 @@
  * This utility wraps that flow in a single function.
  */
 
+import { convexUrlFromEnv } from './convexEnv';
+
 /**
  * Surface a file upload error to the user via addToast with a specific
  * message based on the failure mode (offline / too-large / server error).
@@ -103,7 +105,7 @@ export async function uploadBlobToConvex(
  * @returns The URL to access the file
  */
 export function getStorageFileUrl(storageId: string): string {
-    const convexUrl = import.meta.env.VITE_CONVEX_URL || 'https://gregarious-malamute-537.convex.cloud';
+    const convexUrl = convexUrlFromEnv();
     return `${convexUrl}/api/storage/${storageId}`;
 }
 

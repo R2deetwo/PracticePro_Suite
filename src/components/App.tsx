@@ -276,6 +276,7 @@ import { Z_CLASS, SITE_OVERLAY_FOCUS } from '../overlays/constants';
 // Startup-view preference (Settings → Display): where phones land on boot.
 import { getStartupViewPreference } from '../utils/startupViewPreference';
 import LayoutDebugOverlay from './layout/LayoutDebugOverlay';
+import { convexUrlFromEnv } from '../utils/convexEnv';
 // ── Session idle policy (2026-11-22 owner task #4, legal-grade) ──────────
 // Vega holds confidential/privileged legal records, so EVERY staff
 // session locks on idle — including "Remember Me". Remember Me extends
@@ -1283,7 +1284,7 @@ export const App: React.FC = () => {
             // contains the bare '/apply' prefix, so match the prefix here too.
             if (!publicPaths.includes(pathname) && !pathname.startsWith('/apply/') && !pathname.startsWith('/gatehouse')) return;
             // Fire-and-forget — don't block on analytics
-            fetch(`${import.meta.env.VITE_CONVEX_URL || 'https://gregarious-malamute-537.convex.cloud'}/api/mutation`, {
+            fetch(`${convexUrlFromEnv()}/api/mutation`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
