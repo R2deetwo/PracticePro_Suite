@@ -1423,3 +1423,35 @@ respective representative colors".
 - **Deferred (documented)**: ruler, image NodeView (handles/rotation/containment), visual print/PDF
   re-verification, table/numbering end-to-end re-verification.
   Report: `docs/audits/2026-12-21-draftpro-upgrade-report.md`.
+
+## 2026-12-21 — Procedural party engine + caption composer (DraftPro + VEGA foundation)
+
+- **legal/procedural/parties.ts** — structured party model (identity · capacity ·
+  role · status · presentation) + the event/transition engine with the legal rules
+  enforced in code and pinned by tests: filing ≠ granted; grant-with-modifications
+  applies the ORDERED role; refused leaves the structure untouched; substitution
+  REPLACES; third-party keeps its own identity; a death invents NO representative
+  (flagged); a correction never changes identity; history is append-only.
+- **legal/procedural/caption.ts** — cause-title / motion-caption composer:
+  substantive titles, joinder motion captions (existing parties in position + the
+  proposed party under its own heading — never dropped into BETWEEN), third-party
+  notices, substitution applications, estate captions. Emits REAL DraftPro nodes
+  (partyRow dotted-leader rows, party groups, genuine sup/sub marks — never
+  Unicode lookalikes), no typed dot strings, no hardcoded party counts.
+- **legal/procedural/jurisdiction.ts** — court profiles with an honest verification
+  discipline: logic is universal; citations are per-court and `unverified` unless
+  quoted verbatim in the repo (SC Order 4 Rule 15). Lagos rules never applied to
+  the FHC; unknown courts are refused, not guessed.
+- **DraftPro**: new `PartyCaptionPanel` (build parties · record events · review the
+  consequential-actions checklist · preview and insert the caption at cursor as
+  real nodes; a proposed amended title is inserted "FOR COUNSEL'S REVIEW — NOT
+  FILED"); ribbon button "Caption & Parties".
+- **Tests**: proceduralEngine.test.ts (30) covering the brief's fixtures —
+  representative, estate, pending/granted/refused/modified joinder, third-party,
+  substitution after death, continuation, correction, disability capacities, long
+  multiline descriptions, mixed sup/sub, jurisdictional separation.
+- **Gates**: tsc 0 · eslint 0 · ratchets held 2121/2121 · tokens green ·
+  vitest 383 files / 7,289 pass · build success. Deployed (Vercel, pinned sha).
+- Report: `docs/audits/2026-12-21-civil-procedure-foundation.md` (audit inventory,
+  knowledge architecture, coverage matrix, roadmap, limitations — the VEGA brief's
+  phase-0/1 deliverables; the wider lifecycle engine is roadmap, not claimed).
