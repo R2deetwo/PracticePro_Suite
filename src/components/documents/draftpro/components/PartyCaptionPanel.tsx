@@ -396,7 +396,7 @@ export const PartyCaptionPanel: React.FC<{ editor: Editor | null; onClose: () =>
                 {/* ── Preview ── */}
                 <div className="space-y-2">
                     <p className="text-2xs font-bold uppercase tracking-widest text-slate-400">Caption preview</p>
-                    <div className="rounded-xl border border-slate-200 bg-white p-5 text-slate-900" style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontSize: '12px', lineHeight: 1.5 }}>
+                    <div className="rounded-lg border border-slate-200 bg-white p-5 text-slate-900" style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontSize: '12px', lineHeight: 1.5 }}>
                         <div dangerouslySetInnerHTML={{ __html: composed.html }} />
                     </div>
                     {composed.notes.length > 0 && (
