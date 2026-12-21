@@ -48,6 +48,11 @@ import { openDraftInTab, isDraftTabOpen } from '../../utils/draftTabs';
 import { saveAloaSession } from '../../utils/aloaSession';
 import { mergeAloaHistory, stripMergeInternals, STALE_TURN_MS } from '../../utils/aloaMessageMerge';
 import { shouldBlockToolCall } from '../../utils/intentGate';
+import { buildAttentionFeed, topAttentionItems } from '../../utils/attentionCentre';
+import { isFirmWideRole } from '../../utils/workloadScope';
+import { deriveBuckets, derivePriorityActions } from '../atrium/estateOps/overviewModel';
+import { currentPeriodStarts } from '../../utils/operationsCadence';
+import { lagosToday } from '../../utils/lagosDate';
 import { DocumentPacket, PacketDraftResult, normalizePacketArgs, buildPacketDraftPrompt, packetDocDraftKey, packetDocDraftUrl, mentionsDocumentSet } from '../../utils/documentPacket';
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
 import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../../utils/legalPlaybookStore';
@@ -1270,6 +1275,84 @@ export const AloaChat: React.FC<{
                             toolOutput = { error: err?.message || 'Could not read the workflow history.' };
                             feedbackMessage = 'Could not read the workflow history.';
                         }
+                    }
+                } else if (name === 'get_attention_items') {
+                    // INTELLIGENT WORKSPACE (2026-12-21): the assistant reads the
+                    // SAME deterministic feed the dashboard renders, so "what
+                    // needs my attention?" is answered from records rather than
+                    // from a model summary of the firm payload. READ-ONLY.
+                    try {
+                        const limitRaw = Number(args?.limit);
+                        const limit = Number.isFinite(limitRaw)
+                            ? Math.max(1, Math.min(12, Math.trunc(limitRaw)))
+                            : 8;
+
+                        // ARIA's estate operations ride the same aggregation the
+                        // Operations command centre reads; ALOA never issues it.
+                        let estateActions: any[] = [];
+                        if (isAtrium && (coreState.properties || []).length > 0) {
+                            const propertyIds = Array.from(
+                                new Set(
+                                    (coreState.properties || [])
+                                        .map((p: any) => String(p?._id ?? p?.id ?? ''))
+                                        .filter(Boolean),
+                                ),
+                            );
+                            if (propertyIds.length > 0) {
+                                const overview: any = await convex.query(
+                                    api.estateOperations.getEstateOpsOverview,
+                                    {
+                                        firmId,
+                                        propertyIds,
+                                        periodStarts: currentPeriodStarts(),
+                                        today: lagosToday(),
+                                        userEmail: currentUser?.email ?? undefined,
+                                        sessionToken: (bearerToken ?? undefined) || undefined,
+                                    },
+                                );
+                                const buckets = deriveBuckets(overview, lagosToday(), null);
+                                estateActions = derivePriorityActions(buckets);
+                            }
+                        }
+
+                        const feed = buildAttentionFeed({
+                            userId: currentUser?.id,
+                            isFirmWide: isFirmWideRole(currentUser?.role),
+                            canViewBilling: true,
+                            hasPropertyFeatures: isAtrium || isProperty,
+                            tasks: (executionState.tasks || []) as any,
+                            matters: (matterState.matters || []) as any,
+                            events: (executionState.events || []) as any,
+                            invoices: (financeState.invoices || []) as any,
+                            serviceCharges: (coreState.serviceCharges || []) as any,
+                            insights: (proactiveInsights || []) as any,
+                            estateActions: estateActions as any,
+                        });
+
+                        toolOutput = {
+                            scope: isFirmWideRole(currentUser?.role) ? 'firm' : 'assigned-to-me',
+                            total: feed.total,
+                            counts: feed.counts,
+                            items: topAttentionItems(feed, limit).map((item) => ({
+                                kind: item.kind,
+                                title: item.title,
+                                detail: item.detail,
+                                urgency: item.urgency,
+                                due: item.dueLabel || null,
+                                daysUntil: item.daysUntil,
+                                reasons: item.reasons,
+                                source: item.source,
+                                recommendedAction: item.recommendedAction,
+                                record: item.record,
+                            })),
+                            note: 'Items with source "insight" are generated recommendations, not records. Every other item is derived from a workspace record.',
+                        };
+                        feedbackMessage = feed.total > 0
+                            ? `reviewed ${feed.total} attention item(s)`
+                            : 'found nothing overdue or approaching';
+                    } catch (err) {
+                        console.warn('[ALOA][get_attention_items] failed:', err);
+                        toolOutput = { error: 'Could not read the attention list. Say so plainly and offer to open the dashboard.' };
                     }
                 } else if (name === 'query_firm_data') {
                     const query = (args.query || '').toLowerCase();

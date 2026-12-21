@@ -435,7 +435,18 @@ export const tools: FunctionDeclaration[] = [
             },
             required: ["citation"]
         }
-    }
+    },
+    {
+        name: "get_attention_items",
+        description: "Returns the user's PRIORITISED attention list — the SAME deterministic feed the PracticePro dashboard shows: overdue tasks, approaching court dates, matter review reminders, overdue invoices and service charges, estate operational items, and any generated insight. Call this FIRST whenever the user asks what needs attention, what to do next, what is overdue, what is coming up, or for a briefing on their work. Every item carries its source ('verified' = a workspace record, 'insight' = a generated recommendation), the reason it ranks where it does, and a route to the record. Never answer these questions from memory or from a general data search when this tool is available. Read-only: it changes nothing.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                limit: { type: Type.NUMBER, description: "Maximum items to return, 1-12. Defaults to 8." },
+            },
+            required: [],
+        },
+    },
 ];
 
 // ─── PHASE C (ALOA audit §6/§174) — THE FIVE LEGAL ENGINES AS TOOLS ──────
