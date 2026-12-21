@@ -255,3 +255,52 @@ UI-primitives ratchet held at 2121; design-token gate green (this change also
 repairs the one `rounded-xl` the concurrent DraftPro caption panel had added
 on main — the ratchet only ever moves down); proceedings sole-writer guard
 green (unchanged — the accordion touches no guarded field).
+
+---
+
+## 10. Addendum 2 — "closed ALWAYS on start up" (owner refinement, same day)
+
+The owner re-tested and corrected the first accordion round: the section must
+start **closed on every load** — "all we have is the heading then the user can
+click on the accordion to expand it". The first round had auto-opened the most
+urgent lane, which still spent screen space the owner asked to keep.
+
+Change (component only; model, props contract and row design unchanged):
+
+- the section itself is now the outer accordion (`type="single"`,
+  `defaultValue` empty): on startup the ONLY thing rendered is the heading row
+  as the trigger — bell icon, "Needs attention", a total count badge, the
+  summary line ("N need action · M approaching" / "N upcoming in your scope")
+  and the "includes insights" marker; one click expands the grouped feed;
+- the bell chip and the badge tone now follow the worst urgency
+  (danger/warning/info/neutral) so a collapsed section still communicates
+  severity without spending rows;
+- inside, the lane accordion keeps its behaviour: most urgent lane open on
+  expand, every other lane one click away, honest "…and N more" lines;
+- no auto-open, ever — not even for critical items. Urgency is carried by
+  colour, badge tone and the summary text, not by screen space.
+
+`tests/preview/attentionCentreRender.test.tsx` pins the brief: with a
+single-lane feed the section trigger must render `aria-expanded="false"` on
+first paint (only the section trigger can be false — the one inner lane is
+open-on-expand), content stays `aria-hidden` until expanded, the collapsed
+heading still carries title + count + summary, and an empty workspace keeps
+the plain "Nothing needs your attention" card with no accordion at all.
+
+**Delivery note (why the owner saw nothing):** push to `main` auto-deploys
+STAGING only; production changes exclusively via the deliberate
+`Deploy to Production (promote)` workflow (quality gate on the promoted commit
+→ Vercel prod + Convex prod + Cloudflare mirror → live verification). The
+`VersionRefreshBanner` toast only fires once a promoted deploy rewrites
+`version.json`'s `buildTimestamp` — an un-promoted push cannot produce it. The
+earlier work therefore never reached the production surface the owner tests
+on; after this refinement landed on `main`, the promote workflow was
+dispatched so the owner's next load shows the refresh toast and the collapsed
+section.
+
+Evidence: `npx vitest run` — 385 files / 7,298 tests (1 skipped by design),
+0 failures (incl. the 3 new render tests and the 8 assistant-tool tests);
+`npx tsc --noEmit` 0 errors; eslint clean on changed files; UI-primitives
+ratchet held at 2121 (the outer accordion is built from `ui/CollapsibleAccordion`
+— no raw element added); design-token gate green; proceedings sole-writer
+guard green.

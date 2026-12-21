@@ -9,14 +9,21 @@
  * assistant reads through its `get_attention_items` tool, so the dashboard and
  * ALOA/ARIA can never disagree about what matters.
  *
- * ACCORDION (owner brief, 2026-12-21): the flat feed became unwieldy past a
- * handful of items — the more lanes a firm works, the longer the scroll. The
- * feed now renders GROUPED and COLLAPSIBLE via ui/CollapsibleAccordion:
- *   • groups come from groupAttentionItems — one per kind, in the documented
- *     ladder order (overdue work first, generated advice last);
- *   • the most urgent group starts open, every other group is one click away
- *     behind a count badge carrying its WORST urgency;
- *   • each group shows its first rows plus an honest "…and N more" line —
+ * ACCORDION (owner brief, 2026-12-21, refined same day: "closed ALWAYS on
+ * start up"): the flat feed became unwieldy past a handful of items — the
+ * more lanes a firm works, the longer the scroll. The section now collapses
+ * in TWO levels via ui/CollapsibleAccordion:
+ *   • the WHOLE SECTION starts CLOSED on every load — on startup all the
+ *     owner sees is the heading row (title, count badge, summary line); one
+ *     click opens the feed. It never auto-opens, not even for critical
+ *     items — the dot colour, the badge tone and the summary carry the
+ *     urgency instead of stealing the screen;
+ *   • inside, the feed renders GROUPED via groupAttentionItems — one lane
+ *     per kind, in the documented ladder order (overdue work first,
+ *     generated advice last); when the section is expanded the most urgent
+ *     lane starts open, every other lane is one click away behind a count
+ *     badge carrying its WORST urgency;
+ *   • each lane shows its first rows plus an honest "…and N more" line —
  *     no fake pagination, no silent truncation.
  *
  * DESIGN RULES (product brief §16 — functional clarity, not a redesign):
@@ -116,9 +123,10 @@ export const AttentionCentre: React.FC<AttentionCentreProps> = ({
         );
     }
 
-    // The most urgent group (first in ladder order) starts open; every other
-    // group is one click away. type="multiple" — a lawyer works several lanes
-    // at once and can hold two groups open side by side.
+    // Inside the closed-on-startup section: when the owner expands it, the
+    // most urgent lane (first in ladder order) starts open; every other lane
+    // is one click away. type="multiple" — a lawyer works several lanes at
+    // once and can hold two open side by side.
     const defaultOpen = groups.length > 0 ? [groups[0].key] : [];
 
     const renderRow = (item: AttentionItem) => {
@@ -179,67 +187,106 @@ export const AttentionCentre: React.FC<AttentionCentreProps> = ({
             className="card-premium border-hairline/60 dark:border-zinc-800/60 shadow-xl overflow-hidden"
             aria-label="Needs attention"
         >
-            <header className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-100 dark:border-zinc-800/50 bg-surface/50 dark:bg-zinc-900/50">
-                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                    <div className="p-1.5 rounded-lg bg-status-danger/10 text-status-danger flex-shrink-0">
-                        <BellIcon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                        <h3 className="text-xs sm:text-sm font-black uppercase tracking-widest text-slate-800 dark:text-white leading-none">
-                            Needs attention
-                        </h3>
-                        <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1 truncate">
-                            {feed.counts.critical > 0
-                                ? `${feed.counts.critical} need action · ${feed.counts.warning} approaching`
-                                : feed.counts.warning > 0
-                                    ? `${feed.counts.warning} approaching · nothing overdue`
-                                    : `${feed.total} upcoming in your scope`}
-                        </p>
-                    </div>
-                </div>
-                {feed.items.some((i) => i.source === 'insight') && (
-                    <span className="hidden sm:inline-flex items-center gap-1 text-2xs font-bold uppercase tracking-widest text-slate-500 dark:text-zinc-400">
-                        <SparklesIcon className="w-3 h-3" />
-                        includes insights
-                    </span>
-                )}
-            </header>
-
-            <Accordion
-                type="multiple"
-                defaultValue={defaultOpen}
-                className="divide-y divide-slate-100 dark:divide-zinc-800/50"
-            >
-                {groups.map((group) => (
-                    <AccordionItem key={group.key} value={group.key}>
-                        <AccordionTrigger className="px-4 sm:px-5 py-3 rounded-none hover:bg-surface/50 dark:hover:bg-zinc-900/50">
-                            <span className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-                                <span
-                                    className={`w-2 h-2 rounded-full flex-shrink-0 ${URGENCY_META[group.urgency].dot}`}
-                                    aria-hidden="true"
-                                />
-                                <span className="text-sm font-bold text-slate-800 dark:text-white truncate">
-                                    {group.label}
-                                </span>
-                                <Badge tone={URGENCY_BADGE[group.urgency]} size="xs">
-                                    {group.items.length}
-                                </Badge>
+            {/* SECTION ACCORDION — always closed on startup (owner brief,
+                2026-12-21: "closed ALWAYS on start up, all we have is the
+                heading"). The heading row IS the trigger: bell, title, count
+                badge and the summary line stay visible while collapsed, so
+                the state of the practice is still one glance away. No auto-
+                open, ever — urgency is carried by the dot colour, the badge
+                tone and the summary, not by screen space. */}
+            <Accordion type="single">
+                <AccordionItem value="attention-feed">
+                    <AccordionTrigger className="px-4 sm:px-5 py-3 sm:py-4 rounded-none bg-surface/50 dark:bg-zinc-900/50 hover:bg-surface/80 dark:hover:bg-zinc-900">
+                        <span className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                            <span
+                                className={`p-1.5 rounded-lg flex-shrink-0 ${
+                                    feed.counts.critical > 0
+                                        ? 'bg-status-danger/10 text-status-danger'
+                                        : feed.counts.warning > 0
+                                            ? 'bg-status-warning/10 text-status-warning'
+                                            : 'bg-status-info/10 text-status-info'
+                                }`}
+                                aria-hidden="true"
+                            >
+                                <BellIcon className="w-4 h-4" />
                             </span>
-                        </AccordionTrigger>
-                        <AccordionContent className="px-0 pb-2 pt-0">
-                            <ul className="divide-y divide-slate-50 dark:divide-zinc-900/50">
-                                {group.items.slice(0, MAX_PER_GROUP).map(renderRow)}
-                            </ul>
-                            {group.items.length > MAX_PER_GROUP && (
-                                <p className="px-4 sm:px-5 py-2 text-2xs text-slate-500 dark:text-zinc-400">
-                                    …and {group.items.length - MAX_PER_GROUP} more in{' '}
-                                    {group.label.toLowerCase()} — see the related work area below
-                                    for the full list.
-                                </p>
-                            )}
-                        </AccordionContent>
-                    </AccordionItem>
-                ))}
+                            <span className="min-w-0">
+                                <span className="flex items-center gap-2">
+                                    <span className="text-xs sm:text-sm font-black uppercase tracking-widest text-slate-800 dark:text-white leading-none">
+                                        Needs attention
+                                    </span>
+                                    <Badge
+                                        tone={
+                                            feed.counts.critical > 0
+                                                ? 'danger'
+                                                : feed.counts.warning > 0
+                                                    ? 'warning'
+                                                    : 'neutral'
+                                        }
+                                        size="xs"
+                                    >
+                                        {feed.total}
+                                    </Badge>
+                                </span>
+                                <span className="block text-2xs text-slate-500 dark:text-zinc-400 mt-1 truncate">
+                                    {feed.counts.critical > 0
+                                        ? `${feed.counts.critical} need action · ${feed.counts.warning} approaching`
+                                        : feed.counts.warning > 0
+                                            ? `${feed.counts.warning} approaching · nothing overdue`
+                                            : `${feed.total} upcoming in your scope`}
+                                </span>
+                            </span>
+                        </span>
+                        {feed.items.some((i) => i.source === 'insight') && (
+                            <span className="hidden sm:inline-flex items-center gap-1 text-2xs font-bold uppercase tracking-widest text-slate-500 dark:text-zinc-400 flex-shrink-0">
+                                <SparklesIcon className="w-3 h-3" />
+                                includes insights
+                            </span>
+                        )}
+                    </AccordionTrigger>
+                    <AccordionContent className="p-0">
+                        {/* LANE ACCORDION — grouped by kind, ladder order. The
+                            most urgent lane opens with the section; the rest
+                            stay one click away. type="multiple" — a lawyer
+                            works several lanes at once. */}
+                        <Accordion
+                            type="multiple"
+                            defaultValue={defaultOpen}
+                            className="divide-y divide-slate-100 dark:divide-zinc-800/50"
+                        >
+                            {groups.map((group) => (
+                                <AccordionItem key={group.key} value={group.key}>
+                                    <AccordionTrigger className="px-4 sm:px-5 py-3 rounded-none hover:bg-surface/50 dark:hover:bg-zinc-900/50">
+                                        <span className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+                                            <span
+                                                className={`w-2 h-2 rounded-full flex-shrink-0 ${URGENCY_META[group.urgency].dot}`}
+                                                aria-hidden="true"
+                                            />
+                                            <span className="text-sm font-bold text-slate-800 dark:text-white truncate">
+                                                {group.label}
+                                            </span>
+                                            <Badge tone={URGENCY_BADGE[group.urgency]} size="xs">
+                                                {group.items.length}
+                                            </Badge>
+                                        </span>
+                                    </AccordionTrigger>
+                                    <AccordionContent className="px-0 pb-2 pt-0">
+                                        <ul className="divide-y divide-slate-50 dark:divide-zinc-900/50">
+                                            {group.items.slice(0, MAX_PER_GROUP).map(renderRow)}
+                                        </ul>
+                                        {group.items.length > MAX_PER_GROUP && (
+                                            <p className="px-4 sm:px-5 py-2 text-2xs text-slate-500 dark:text-zinc-400">
+                                                …and {group.items.length - MAX_PER_GROUP} more in{' '}
+                                                {group.label.toLowerCase()} — see the related work area below
+                                                for the full list.
+                                            </p>
+                                        )}
+                                    </AccordionContent>
+                                </AccordionItem>
+                            ))}
+                        </Accordion>
+                    </AccordionContent>
+                </AccordionItem>
             </Accordion>
         </section>
     );
