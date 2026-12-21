@@ -23,6 +23,7 @@ import { MailIcon } from '../../constants';
 import { isAppShell, openMainSiteExternal, websiteUrlForShell } from '../../utils/pwaInstall';
 import { AtriumMark } from '../marketing/brand/ProductMarks';
 import { portalTypeStorageKey, bearerStorageKey } from '../../utils/authStorage';
+import { sanitiseUserText } from '../../utils/backendErrors';
 
 // Inline icon for alert circle
 const AlertCircleIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -231,7 +232,8 @@ const TenantPortalLogin: React.FC = () => {
                 setResetError(result.message || 'Failed to reset password. Please try again.');
             }
         } catch (e: any) {
-            setResetError(e?.message || 'Something went wrong. Please try again.');
+            // Sanitised: a thrown error here is transport/server detail, never screen text.
+            setResetError(sanitiseUserText(e?.message || 'Something went wrong. Please try again.'));
         } finally {
             setIsSubmitting(false);
         }

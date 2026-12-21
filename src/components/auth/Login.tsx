@@ -9,6 +9,7 @@ import { AuthHeader, AUTH_THEMES, resolveAuthThemeId } from './authTheme';
 import { useMutation, useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { biometricAuth } from '../../utils/biometric';
+import { BACKEND_ERROR_CODES } from '../../utils/backendErrors';
 
 interface LoginProps {
  onSwitchToSignup: () => void;
@@ -80,6 +81,7 @@ const Login: React.FC<LoginProps> = ({ onSwitchToSignup, forClient }) => {
  };
  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
  const [isLocked, setIsLocked] = React.useState(false);
+ const [serviceFailure, setServiceFailure] = React.useState(false);
  const [requiresMfa, setRequiresMfa] = React.useState(false);
  // R16 TOFU close: first-login password claim — the account has no stored
  // password yet, so an emailed code verifies the claim (same UI flow as MFA
@@ -198,6 +200,15 @@ const Login: React.FC<LoginProps> = ({ onSwitchToSignup, forClient }) => {
     const msg = result.message || "Invalid email or password.";
     setErrorMsg(msg);
     setIsLocked(!!result.isLocked);
+    // 2026-12-21 sanitisation round: remember whether this failure is a
+    // SERVICE condition (backend unreachable / disabled deployment / device
+    // offline). Those must NOT render as a red invalid-credentials error —
+    // they are not a credential problem; the incident screenshot showed
+    // exactly that mislabelling. Rendered calm/amber below.
+    setServiceFailure(
+      (result as any).errorCode === BACKEND_ERROR_CODES.SERVICE
+      || (result as any).errorCode === BACKEND_ERROR_CODES.NETWORK
+    );
     if (msg.toLowerCase().includes('email not confirmed')) setShowResend(true);
    }
   } catch (err: any) {
@@ -321,8 +332,8 @@ const Login: React.FC<LoginProps> = ({ onSwitchToSignup, forClient }) => {
     </div>
 
     {errorMsg && (
-     <div className={`p-4 text-sm rounded-sm border ${isLocked ? 'bg-red-600 border-red-700 text-white font-bold shadow-md animate-pulse' : 'bg-red-50 text-red-600 border-red-100 rounded-sm'} flex items-start gap-3`}>
-      {isLocked ? <WarningIcon className="w-5 h-5 shrink-0" /> : null}
+     <div className={`p-4 text-sm rounded-sm border ${isLocked ? 'bg-red-600 border-red-700 text-white font-bold shadow-md animate-pulse' : serviceFailure ? 'bg-amber-50 text-amber-700 border-amber-200 rounded-sm' : 'bg-red-50 text-red-600 border-red-100 rounded-sm'} flex items-start gap-3`}>
+      {isLocked || serviceFailure ? <WarningIcon className="w-5 h-5 shrink-0" /> : null}
       <div>{errorMsg}</div>
      </div>
     )}

@@ -38,6 +38,7 @@ import {
 import { clearAllAuthStorage, authSignInUrl } from '../utils/sessionInvalidation';
 
 import { Z_CLASS } from '../overlays/constants';
+import { boundaryDiagnostics } from '../utils/backendErrors';
 import { sessionLockStorageKey } from '../utils/authStorage';
 
 // ─── Product-scoped recovery accents (PART 4, 2026-11-25) ──────────────────
@@ -133,9 +134,16 @@ const SleekErrorScreen: React.FC<SleekErrorScreenProps> = ({
   const [showDetails, setShowDetails] = useState(false);
   const [copied, setCopied] = useState(false);
   const translated = classifyConvexError(error.message);
+  // 2026-12-21 error-sanitisation round: the diagnostics panel and the Copy
+  // button used to expose the RAW error message + stack (Convex wrappers,
+  // request IDs, deployment identifiers, plan/billing language) to whoever
+  // was looking at the screen/clipboard. Production shows ONLY the
+  // deterministic code + safe reference; development keeps the raw log.
+  const isDev = (() => { try { return Boolean((import.meta as any)?.env?.DEV); } catch { return false; } })();
+  const diagnostics = boundaryDiagnostics(error, componentStack);
 
   const handleCopy = () => {
-    const text = [
+    const text = isDev ? [
       `Error: ${error.message}`,
       '',
       'Stack:',
@@ -143,6 +151,13 @@ const SleekErrorScreen: React.FC<SleekErrorScreenProps> = ({
       '',
       'Component Stack:',
       componentStack || '(no component stack)',
+      '',
+      `Time: ${new Date().toISOString()}`,
+      `URL: ${window.location.href}`,
+    ].join('\n') : [
+      `Diagnostic code: ${diagnostics.code}`,
+      `Reference: ${diagnostics.referenceId}`,
+      `Category: ${translated.category}`,
       '',
       `Time: ${new Date().toISOString()}`,
       `URL: ${window.location.href}`,
@@ -315,9 +330,15 @@ const SleekErrorScreen: React.FC<SleekErrorScreenProps> = ({
                 </button>
               </div>
               <pre className="font-mono text-xs text-slate-600 break-all whitespace-pre-wrap max-h-32 overflow-y-auto leading-relaxed">
-                {error.message}
-                {error.stack ? '\n\n' + error.stack.slice(0, 500) : ''}
-                {componentStack ? '\n\nComponent Stack:\n' + componentStack.slice(0, 300) : ''}
+                {isDev ? (
+                  <>
+                    {error.message}
+                    {error.stack ? '\n\n' + error.stack.slice(0, 500) : ''}
+                    {componentStack ? '\n\nComponent Stack:\n' + componentStack.slice(0, 300) : ''}
+                  </>
+                ) : (
+                  diagnostics.productionText
+                )}
               </pre>
               <p className="text-xs text-slate-700 mt-2">
                 {new Date().toISOString()} \u00b7 {window.location.href}

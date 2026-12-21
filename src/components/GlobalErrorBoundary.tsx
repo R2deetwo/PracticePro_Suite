@@ -9,6 +9,7 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { captureError } from '../utils/sentry';
 
 import { Z_CLASS } from '../overlays/constants';
+import { boundaryDiagnostics } from '../utils/backendErrors';
 import { sessionLockStorageKey } from '../utils/authStorage';
 interface Props {
   children: ReactNode;
@@ -60,6 +61,15 @@ class GlobalErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       const rawMsg = this.getErrorMessage(this.state.error);
+      // 2026-12-21 error-sanitisation round: the "Technical Diagnostics"
+      // panel used to print the RAW error message + component stack —
+      // including Convex request wrappers, deployment identifiers and
+      // infrastructure text when a backend failure crashed a render.
+      // Production shows ONLY the deterministic diagnostic code + safe
+      // reference (correlatable to protected internal logs without exposing
+      // Convex request IDs); development keeps the full raw log.
+      const isDev = (() => { try { return Boolean((import.meta as any)?.env?.DEV); } catch { return false; } })();
+      const diagnostics = boundaryDiagnostics(this.state.error, this.state.errorInfo || null);
 
       try {
         return (
@@ -92,7 +102,7 @@ class GlobalErrorBoundary extends Component<Props, State> {
               <p className="text-sm leading-relaxed mb-8" style={{ color: '#94a3b8' }}>
                 Your data is safe. This is a temporary issue — try reloading the app.
                 If the problem persists, your work is backed up locally.
-                <span className="block mt-2 text-xs opacity-70">Diagnostic code: ERR-SYS-500 (see docs/ERROR_CODES.md)</span>
+                <span className="block mt-2 text-xs opacity-70">Diagnostic code: {diagnostics.code} · Reference: {diagnostics.referenceId} (see docs/ERROR_CODES.md)</span>
               </p>
 
               {/* Actions */}
@@ -131,8 +141,8 @@ class GlobalErrorBoundary extends Component<Props, State> {
                   <div className="mt-3 p-4 bg-black/50 border border-white/5 rounded-lg text-left overflow-hidden">
                     <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Error Log</p>
                     <pre className="font-mono text-xs text-slate-600 break-all whitespace-pre-wrap max-h-32 overflow-y-auto leading-relaxed">
-                      {rawMsg}
-                      {this.state.errorInfo ? '\n\nComponent Stack:\n' + this.state.errorInfo.slice(0, 300) : ''}
+                      {isDev ? rawMsg : diagnostics.productionText}
+                      {!isDev && this.state.errorInfo ? '\n\n(Component stack is retained in protected telemetry under the reference above.)' : this.state.errorInfo ? '\n\nComponent Stack:\n' + this.state.errorInfo.slice(0, 300) : ''}
                     </pre>
                     <p className="text-xs text-slate-700 mt-2">
                       {new Date().toISOString()} \u00b7 {window.location.href}

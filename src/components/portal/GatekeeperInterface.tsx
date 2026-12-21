@@ -49,6 +49,7 @@ import { api } from '../../../convex/_generated/api';
 import { Button, Input, Select, Textarea } from '../ui';
 import { GateIcon, CheckIcon, XCircleIcon, ClockIcon, UserIcon, MapPinIcon, SearchIcon, InfoIcon } from '../../constants';
 import { useGatehouseProperties } from '../../hooks/useGatehouseProperties';
+import { sanitiseUserText } from '../../utils/backendErrors';
 import { SentryWalkInPanel } from '../sentry/SentryWalkInPanel';
 
 interface VerificationResult {
@@ -301,7 +302,7 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
             try { localStorage.setItem(STATION_SESSION_KEY, JSON.stringify(session)); } catch {}
             setStationPin('');
         } catch (err: any) {
-            setStationError(err.message || 'Login failed.');
+            setStationError(sanitiseUserText(err.message || 'Login failed.'));
         } finally {
             setStationLoggingIn(false);
         }
@@ -412,7 +413,7 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
             setVerification({
                 valid: false,
                 reason: 'error',
-                message: err.message || 'Verification failed. Check your connection.',
+                message: sanitiseUserText(err.message || 'Verification failed. Check your connection.'),
             });
         } finally {
             setIsVerifying(false);
@@ -461,7 +462,7 @@ export const GatekeeperInterface: React.FC<{ firmId: string; onBack?: () => void
             refreshLogs();
             inputRef.current?.focus();
         } catch (err: any) {
-            setVerification({ ...verification, valid: false, reason: 'error', message: err.message });
+            setVerification({ ...verification, valid: false, reason: 'error', message: sanitiseUserText(err.message) });
         }
     };
 

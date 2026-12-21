@@ -15,7 +15,9 @@ single registry of the codes it emits.
 
 | Code | Kind | What it means | User-facing copy | Rendered by |
 | --- | --- | --- | --- | --- |
-| `ERR-AUTH-401` | auth | Authentication failure: bad credentials, unknown user, lockout, expired/invalid session. | *"Sign-in failed. Please check your email and password, then try again."* (sign-in/up) / *"Authentication failed. Please sign in again and try once more."* (general) | `AuthContext.login` / `signup` failures thrown as transport errors |
+| `ERR-AUTH-401` | auth | Authentication failure: bad credentials, unknown user, lockout (enumeration-safe uniform copy). | *"Sign-in failed. Please check your email and password, then try again."* (sign-in/up) / *"Authentication failed. Please sign in again and try once more."* (general) | `AuthContext.login` / `signup` failures thrown as transport errors |
+| `ERR-AUTH-403` | permission | Authenticated but not permitted: cross-firm guards, portal-role restrictions, admin-only actions. | *"You don't have permission to perform this action. If you believe this is a mistake, contact your administrator."* | sanitiser classification (`PERMISSION_SIGNALS`); surfaces via the toast choke point and any wired caller |
+| `ERR-AUTH-SESSION` | session | The session expired, ended or is no longer valid — the resolution is a fresh sign-in, not a password fix. Distinct from `ERR-AUTH-401` so a dead session is never shown as "wrong password". | *"Your session has expired or is no longer valid. Please sign in again to continue."* | sanitiser classification (`SESSION_SIGNALS`); boundaries route session-category failures to a clean sign-in |
 | `ERR-NET-001` | network | The DEVICE has no network (`navigator.onLine === false`). | *"You appear to be offline. Check your internet connection and try again — anything unsaved stays on this device."* / offline banner | UIContext offline banner (authenticated users only) |
 | `ERR-SVC-503` | service | The backend service is unavailable: outage, disabled/suspended deployment, rate limit, quota exhaustion. | *"The PracticePro service is temporarily unavailable… Your account/data is unaffected — please try again in a few minutes."* / backend-unreachable banner | UIContext backend banner (authenticated only); sign-in/sign-up transport failures; signup timeout (15 s) |
 | `ERR-SYS-500` | system | Unexpected client/system failure — nothing more specific could be classified. | *"Something went wrong on our side. Please try again in a moment."* | `GlobalErrorBoundary`; sanitiser fall-through |
@@ -41,6 +43,16 @@ single registry of the codes it emits.
 5. **Codes are appended, never translated away.** `withErrorCode()` appends
    the code idempotently; the support workflow is: ask for the code → look it
    up here → follow "Rendered by" to the emitting surface.
+6. **Reference IDs correlate without request IDs.** Every sanitised error
+   carries a deterministic `referenceId` (`EP-` + 8 hex, FNV-1a over
+   `code|raw text`). The SAME recurring failure yields the SAME reference
+   across users and time — groupable in protected internal logs
+   (`diagnosticHint` console lines, Sentry) WITHOUT exposing Convex request
+   IDs, stacks or deployment identifiers. Crash/recovery screens show
+   `code + reference` in production; development consoles keep the raw log.
+7. **No upgrade pressure in error copy.** Platform plan/billing failures
+   (e.g. a disabled deployment) classify as `ERR-SVC-503` with calm service
+   copy — never as an upgrade prompt (owner directive, 2026-12-21).
 
 ## Where it is implemented
 
@@ -50,8 +62,13 @@ single registry of the codes it emits.
 | Banner gating + banner codes | `src/contexts/UIContext.tsx` | `ERR-NET-001`, `ERR-SVC-503` |
 | Sign-in transport failures | `src/contexts/AuthContext.tsx` (`login` catch) | `ERR-AUTH-401`, `ERR-NET-001`, `ERR-SVC-503`, `ERR-SYS-500` |
 | Sign-up transport failures | `src/contexts/AuthContext.tsx` (`signup` catch) | same |
-| Global error boundary | `src/components/GlobalErrorBoundary.tsx` | `ERR-SYS-500` |
-| Tests | `tests/unit/backendErrors.test.ts` | classification + no-leak + gating matrix |
+| Global error boundary | `src/components/GlobalErrorBoundary.tsx` | production diagnostics show `code + reference` only; raw log in dev |
+| Convex error boundary | `src/components/ConvexErrorBoundary.tsx` | production diagnostics + Copy button carry `code + reference` only |
+| Toast choke point | `src/contexts/UIContext.tsx` (`addToast`) | rewrites interpolated-error strings via `sanitiseUserText` |
+| Portal logins / gatehouse station login | `src/components/portal/{Client,Tenant}PortalLogin.tsx`, `src/components/portal/GatekeeperInterface.tsx` | `sanitiseUserText` on caught errors |
+| Sign-in styling | `src/components/auth/Login.tsx` | service-class codes (`ERR-SVC-503`/`ERR-NET-001`) render amber, never red invalid-credentials |
+| Legacy error translation | `src/utils/errorTranslator.ts` | delegates to the sanitiser (API kept; upgrade-prompt mapping removed) |
+| Tests | `tests/unit/backendErrors.test.ts` + `tests/unit/backendErrorsExtension.test.ts` + `tests/preview/errorSanitizerRender.test.tsx` | classification + no-leak + gating + DOM-safety matrix |
 
 ## Version.json backend marker
 

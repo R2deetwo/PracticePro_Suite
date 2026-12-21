@@ -27,6 +27,7 @@ import { convexUrlFromEnv } from '../utils/convexEnv';
 // utils/backendErrors.ts + docs/ERROR_CODES.md.
 import {
     shouldShowConnectivityBanners,
+    sanitiseUserText,
     withErrorCode,
     BACKEND_ERROR_CODES,
 } from '../utils/backendErrors';
@@ -459,7 +460,12 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
                 type: 'backend-unreachable',
                 id: `banner_backend_${Date.now()}`,
                 message: withErrorCode(
-                    "PracticePro can't reach its backend service (your internet connection looks fine). This is usually a temporary service outage — changes can't be saved right now, and you'll be reconnected automatically.",
+                    // OWNER BRIEF §5 copy (2026-12-21): says WHAT is
+                    // unreachable, that saved records were NOT deleted by the
+                    // interruption (no absolute data-safety promise — unsaved
+                    // changes may need retrying), and that reconnection
+                    // happens automatically where supported.
+                    "PracticePro is temporarily unable to reach its backend service. Previously saved records have not been deleted by this connection interruption, but new changes may not save until service is restored. We'll reconnect automatically where possible.",
                     BACKEND_ERROR_CODES.SERVICE,
                 ),
                 dismissible: true,
@@ -857,6 +863,17 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
     const currentHistoryEntry = history[historyIndex] || { view: 'dashboard', selectedId: null };
 
     const addToast = React.useCallback((message: React.ReactNode, options?: { type?: Toast['type']; link?: Toast['link']; duration?: number }) => {
+        // 2026-12-21 CENTRAL ERROR SANITISATION — the single choke point every
+        // toast passes through. Dozens of call sites do `addToast(err.message
+        // || 'Failed to …')`; when the caught error is a Convex/transport
+        // failure, the raw infrastructure text (request wrappers, request IDs,
+        // stack frames, deployment identifiers, plan/billing language, vendor
+        // support addresses) would reach the screen. sanitiseUserText passes
+        // clean app copy through UNTOUCHED and rewrites only strings whose
+        // fingerprints show a raw error was interpolated into them.
+        if (typeof message === 'string') {
+            message = sanitiseUserText(message);
+        }
         const id = nextToastId();
         // DEBOUNCING — deduplicate identical toast messages within a 2-second
         // window to prevent UI spam (e.g. when a button is double-clicked or
