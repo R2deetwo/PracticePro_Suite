@@ -51,6 +51,10 @@ export class AIRequestQueue {
     private queue: InternalTask<any>[] = [];
     private processing = false;
     private timeoutMs: number;
+    /** Set by cancelAll() so the in-flight abort can be reported as a USER
+     *  cancellation instead of a timeout — Stop must never persist a
+     *  "Request Timed Out" failure card for a request the user killed. */
+    private cancelledCurrent = false;
 
     constructor(timeoutMs: number = DEFAULT_TIMEOUT_MS) {
         this.timeoutMs = timeoutMs;
@@ -119,6 +123,7 @@ export class AIRequestQueue {
         if (this.queue.length > 0) {
             const current = this.queue[0];
             clearTimeout(current.timeoutId);
+            this.cancelledCurrent = true;
             current.controller.abort();
         }
         // Clear the rest with a deterministic error so their callbacks
@@ -163,15 +168,23 @@ export class AIRequestQueue {
             // PHASE R: the copy states the REAL deadline (templated from the
             // queue's configured timeout), not a hardcoded — and wrong — 15 s.
             if (task.controller.signal.aborted || err?.name === 'AbortError') {
-                const timeoutSeconds = Math.max(1, Math.round(this.timeoutMs / 1000));
-                const timeoutError = new Error(
-                    `Request timed out after ${timeoutSeconds} seconds. Please check your connection and try again.`
-                );
-                task.onError(timeoutError);
+                if (this.cancelledCurrent && this.queue[0] === task) {
+                    // The user pressed Stop — report a cancellation, never a
+                    // timeout, so the chat settles into a "stopped" state.
+                    this.cancelledCurrent = false;
+                    task.onError(new Error(CANCELLED_TEXT));
+                } else {
+                    const timeoutSeconds = Math.max(1, Math.round(this.timeoutMs / 1000));
+                    const timeoutError = new Error(
+                        `Request timed out after ${timeoutSeconds} seconds. Please check your connection and try again.`
+                    );
+                    task.onError(timeoutError);
+                }
             } else {
                 task.onError(err instanceof Error ? err : new Error(String(err)));
             }
         } finally {
+            this.cancelledCurrent = false;
             // Task 63: only shift if this task is STILL at the head — a
             // cancelAll-era re-entry could have re-ordered the queue, and
             // blindly shift()-ing would evict a task that is mid-flight.
@@ -209,6 +222,7 @@ export const getGlobalAIQueue = (): AIRequestQueue => {
  * doomed to fail with a 403.
  */
 import { getGeminiApiKey } from './aiUtils';
+import { CANCELLED_TEXT } from '../assistant/core/activity';
 
 /**
  * Validates that a Gemini API key exists before initiating a network

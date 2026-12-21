@@ -5,6 +5,7 @@ import { useLocalFileSystem, LocalFile } from '../hooks/useLocalFileSystem';
 import { useDataState } from './DataContext';
 import { FileText, Building2 } from 'lucide-react';
 import { saveAloaSession, loadAloaSession, loadGlobalAloaSession, deriveAloaContextKey } from '../utils/aloaSession';
+import { AloaActivity, completeActivity } from '../assistant/core/activity';
 
 export type UrgencyStatus = 'none' | 'important' | 'urgent';
 export type AloaState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking';
@@ -97,6 +98,19 @@ interface AloaContextType {
     setInjectedContext: (ctx: AriaChatContext | null) => void;
     /** Opens the chat panel and pre-loads context from a specific entity (property, matter, etc.) */
     openWithContext: (ctx: AriaChatContext) => void;
+
+    /** ALOA ACTIVITY STATUS (shared typed contract — src/assistant/core/activity.ts).
+     *  Lives in the provider so a panel close/reopen mid-generation keeps the
+     *  truthful "what is ALOA doing" label instead of a bare cursor. */
+    activity: AloaActivity | null;
+    /** The last few completed stages, newest first (small transparency trail). */
+    recentActivity: AloaActivity[];
+    /** Report a new active stage; the previous one moves into recentActivity. */
+    reportActivity: (next: AloaActivity) => void;
+    /** Mark the current stage completed (or failed/cancelled) and settle it into the trail. */
+    finishActivity: (status?: 'completed' | 'failed' | 'cancelled') => void;
+    /** Clear the stage and the trail (new turn / close). */
+    resetActivity: () => void;
 }
 
 export const AloaContext = React.createContext<AloaContextType | undefined>(undefined);
@@ -143,6 +157,45 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     const [activeNoteId, setActiveNoteId] = React.useState<string | null>(null);
     const [liveInsights, setLiveInsights] = React.useState<any[]>([]);
     const [injectedContext, setInjectedContext] = React.useState<AriaChatContext | null>(null);
+
+    // ─── ALOA ACTIVITY STATUS (shared typed contract) ─────────────────────
+    // The activity stage used to be a local string in AloaChat and vanished on
+    // remount (panel close → reopen mid-generation left a bare cursor while
+    // isLoading stayed true). It now lives here; recentActivity keeps a small
+    // trail of completed stages for transparency.
+    const [activity, setActivity] = React.useState<AloaActivity | null>(null);
+    const [recentActivity, setRecentActivity] = React.useState<AloaActivity[]>([]);
+    const activityRef = React.useRef<AloaActivity | null>(null);
+
+    const reportActivity = React.useCallback((next: AloaActivity) => {
+        const prev = activityRef.current;
+        if (prev && prev.id !== next.id) {
+            const settled = completeActivity(prev);
+            if (settled) {
+                setRecentActivity(r => [settled, ...r.filter(x => x.id !== settled.id)].slice(0, 5));
+            }
+        }
+        activityRef.current = next;
+        setActivity(next);
+    }, []);
+
+    const finishActivity = React.useCallback((status: 'completed' | 'failed' | 'cancelled' = 'completed') => {
+        const prev = activityRef.current;
+        if (prev) {
+            const settled = completeActivity(prev, status);
+            if (settled) {
+                setRecentActivity(r => [settled, ...r.filter(x => x.id !== settled.id)].slice(0, 5));
+            }
+        }
+        activityRef.current = null;
+        setActivity(null);
+    }, []);
+
+    const resetActivity = React.useCallback(() => {
+        activityRef.current = null;
+        setActivity(null);
+        setRecentActivity([]);
+    }, []);
 
     const [wordProcessorState, setWordProcessorState] = React.useState({
         isOpen: false, title: '', content: '', disclaimer: '', status: 'thinking'
@@ -355,7 +408,12 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         setActionResult,
         injectedContext,
         setInjectedContext,
-        openWithContext
+        openWithContext,
+        activity,
+        recentActivity,
+        reportActivity,
+        finishActivity,
+        resetActivity
     };
 
     return (

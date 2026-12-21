@@ -54,6 +54,14 @@ import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../.
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
 import { buildJurisdictionalReasoning } from '../../utils/jurisdictionConfig';
 import { runComplianceGate } from '../../legal/complianceGate';
+import {
+    AloaActivity,
+    activityForTool,
+    activityFromLabel,
+    isUserCancellation,
+    startActivity,
+} from '../../assistant/core/activity';
+import { buildAloaSuggestions, aloaEmptyStateNotice } from './askSuggestions';
 // PHASE C (ALOA audit §6/§174): the five Blueprint engines — dead code at
 // audit time, now the executors behind the engines-as-tools declarations
 // (gated by ASSISTANT_ENGINE_ACCESS in geminiService; ARIA never receives
@@ -212,7 +220,8 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         preferredModel, setPreferredModel, localFiles, isFirmSearchEnabled, setIsFirmSearchEnabled,
         activeConversationId, setActiveConversationId, activeView, setActiveView,
         activeNoteId, setActiveNoteId,
-        injectedContext, setInjectedContext
+        injectedContext, setInjectedContext,
+        activity, recentActivity, reportActivity, finishActivity, resetActivity,
     } = useAloa();
     const { matterState } = useMatterState();
     const { executionState } = useExecutionState();
@@ -401,7 +410,6 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
     // content within 1.2s. The intentional multi-message queue is unaffected
     // (a human cannot type a second, different message in under 1.2s).
     const lastSendGuardRef = useRef<{ content: string; at: number } | null>(null);
-    const [aloaStatus, setAloaStatus] = useState('');
     const [showHistory, setShowHistory] = useState(false);
     const [expandedErrorIds, setExpandedErrorIds] = useState<Set<string>>(new Set());
     const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
@@ -411,9 +419,39 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
     const [isAtBottom, setIsAtBottom] = useState(true);
 
     // ─── Reasoning Timer ─────────────────────────────────────────────────
-    // Shows how long the current AI request has been running. Reset to 0
-    // when a new request starts, cleared when the response completes.
+    // Shows how long the current AI request has been running. Started when
+    // the turn actually begins EXECUTING (not at send — queue wait is not
+    // reasoning), reset to 0 when the response completes.
     const [reasoningTime, setReasoningTime] = useState(0);
+
+    // ─── ASK EMPTY STATE — context-aware suggestions ───────────────────
+    // Built from the actual workspace (injected entity, upcoming hearings,
+    // open matters, tasks due soon). Never fabricated stats; the screen has
+    // an honest loading/fallback notice when data has not arrived yet.
+    const askSuggestionInput = useMemo(() => ({
+        isAtrium,
+        matters: matterState?.matters as any,
+        events: executionState?.events as any,
+        tasks: executionState?.tasks as any,
+        injectedContext,
+        dataLoaded: isDataLoaded,
+    }), [isAtrium, matterState?.matters, executionState?.events, executionState?.tasks, injectedContext, isDataLoaded]);
+    const askSuggestions = useMemo(() => buildAloaSuggestions(askSuggestionInput), [askSuggestionInput]);
+    const askNotice = useMemo(() => aloaEmptyStateNotice(askSuggestionInput), [askSuggestionInput]);
+
+    // ─── ALOA ACTIVITY STATUS (shared typed contract) ───────────────────
+    // The old component-local `aloaStatus` string vanished on remount (panel
+    // close → reopen mid-generation left a bare cursor). Every stage now
+    // routes through the provider-held activity contract
+    // (src/assistant/core/activity.ts) — it survives remount, carries a real
+    // stage type, and keeps a small trail of completed stages.
+    const setAloaStatus = (label: string) => {
+        if (!label) {
+            finishActivity();
+            return;
+        }
+        reportActivity(activityFromLabel(label));
+    };
 
     // ─── Insight Detail Panel ───────────────────────────────────────────
     // When the user clicks a proactive insight badge, this opens a detail
@@ -482,7 +520,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
     const handleStopRequest = useCallback(() => {
         aiQueueRef.current.cancelAll();
         setIsLoading(false);
-        setAloaStatus('');
+        finishActivity('cancelled');
         setReasoningTime(0);
         isGeneratingRef.current = false;
         // Remove any empty model message (the streaming placeholder)
@@ -490,7 +528,7 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         addToast('Request cancelled.', { type: 'info' });
         // Auto-focus back to the chat input so the user can continue
         setTimeout(() => chatInputRef.current?.focus(), 100);
-    }, [addToast]);
+    }, [addToast, finishActivity, setMessages]);
 
     // ─── Citation Registry (per-conversation) ────────────────────────────
     // Populated when ALOA responds in research mode with [1], [2] markers
@@ -2057,8 +2095,13 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         id: uuidv4(),
                         role: 'model',
                         content: feedbackMessage,
-                        toolAction: actionData
-                    };
+                        toolAction: actionData,
+                        // PHASE R scoping: a tool/progress bubble belongs to the
+                        // conversation whose turn produced it — without the tag
+                        // the merge shows it under EVERY conversation until a
+                        // reload (the "progress follows me into other chats" bug).
+                        __convId: activeConversationId ?? undefined,
+                    } as any;
                     
                     setMessages(prev => [...prev, modelMsg]);
 
@@ -2315,68 +2358,12 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
         const sentAttachments = [...pendingAttachments];
         setPendingAttachments([]);
 
-        // Show status immediately so the user sees activity even if
-        // the request is queued behind a previous one.
-        // In research mode, show a more descriptive status to set
-        // expectations for the longer processing time.
-        // ─── Dynamic status with real-time tracking + timer ─────────────
-        // Instead of cycling through generic messages ("Researching…",
-        // "Cross-referencing…"), we track what ALOA is ACTUALLY doing
-        // and show a live timer so the user knows how long it's been.
-        const startTime = Date.now();
-        const updateTimer = () => {
-            const elapsed = Math.floor((Date.now() - startTime) / 1000);
-            // Update the timer display (appended to the current status)
-            setReasoningTime(elapsed);
-        };
-        const timerInterval = setInterval(updateTimer, 1000);
-
-        const baseStatus = pendingAttachments.length > 0
-            ? `Reading ${pendingAttachments.length} document${pendingAttachments.length > 1 ? 's' : ''}…`
-            : preferredModel === 'research'
-                ? 'Analyzing your query…'
-                // 2026-09-24 (Task 69): document-set requests ("the documents
-                // necessary for X") get a status that names the instructed
-                // behaviour — mapping the job before drafting anything.
-                : mentionsDocumentSet(content)
-                    ? 'Mapping what this job needs…'
-                    : 'Thinking…';
-        setAloaStatus(baseStatus);
-
-        // In research mode, show dynamic reasoning states that reflect
-        // what's actually happening — NOT generic cycling phrases.
-        // The status updates are triggered by real events (web fetch,
-        // tool call, etc.) rather than a timer.
-        // 2026-09-24 (Task 69): the guard now checks against the KNOWN
-        // generic phrases instead of substring-matching a few keywords —
-        // the new specific statuses (e.g. "Researching “Lagos recovery
-        // process”…", "Structuring your document packet…") are never
-        // clobbered by the cycle.
-        let reasoningTimer: ReturnType<typeof setTimeout> | null = null;
-        if (preferredModel === 'research' && pendingAttachments.length === 0) {
-            const reasoningSteps = [
-                'Analyzing your query…',
-                'Identifying relevant legal principles…',
-                'Formulating response…',
-            ];
-            const genericStatuses = new Set([
-                ...reasoningSteps,
-                'Thinking…',
-                'Writing…',
-                'Working…',
-            ]);
-            let stepIdx = 0;
-            reasoningTimer = setInterval(() => {
-                // Only advance if we're still in a GENERIC "thinking" phase
-                // (not actively researching, reading, drafting, etc.)
-                stepIdx = (stepIdx + 1) % reasoningSteps.length;
-                setAloaStatus(prev => {
-                    if (!genericStatuses.has(prev)) {
-                        return prev;
-                    }
-                    return reasoningSteps[stepIdx];
-                });
-            }, 5000); // Slower cycle — 5s instead of 4s
+        // ALOA ACTIVITY STATUS: the queue wait is reported honestly — the
+        // stage only starts when the turn actually begins executing (inside
+        // execute below), so the timer never counts queue time and no canned
+        // research phrases cycle while a tool is genuinely running.
+        if (aiQueueRef.current.isProcessing) {
+            reportActivity(startActivity('queued', 'Waiting for earlier requests…', { id: 'queued:waiting' }));
         }
 
         // ─── DETERMINISTIC REQUEST QUEUE ────────────────────────────────
@@ -2482,6 +2469,10 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
             conversationId: capturedActiveConvId,
             userSaved: null,
         };
+        // The reasoning timer starts when the turn actually executes (inside
+        // execute) and is cleared from either the success finally or onError.
+        // Declared in the send scope so BOTH boundaries can reach it.
+        let timerInterval: ReturnType<typeof setInterval> | null = null;
         aiQueueRef.current.enqueue({
             id: streamMsgId,
             execute: async (signal: AbortSignal) => {
@@ -2493,6 +2484,27 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                 let skillVersionsForTurn: { skillKey: string; version: number }[] | null = null;
                 isGeneratingRef.current = true; // Prevent history-load from overwriting optimistic UI
                 setIsLoading(true); // Show loading state immediately for ALL message types
+
+                // ─── ALOA ACTIVITY STATUS + TIMER ─────────────────────────
+                // Both start when the turn actually begins EXECUTING, not at
+                // send: queue wait is not reasoning. The label names the real
+                // work (attachments, research, document-set mapping) and is
+                // replaced by real tool stages below.
+                const startTime = Date.now();
+                const updateTimer = () => {
+                    const elapsed = Math.floor((Date.now() - startTime) / 1000);
+                    setReasoningTime(elapsed);
+                };
+                timerInterval = setInterval(updateTimer, 1000);
+                const baseStatus = pendingAttachments.length > 0
+                    ? `Reading ${pendingAttachments.length} document${pendingAttachments.length > 1 ? 's' : ''}…`
+                    : preferredModel === 'research'
+                        ? 'Analyzing your query…'
+                        : mentionsDocumentSet(content)
+                            ? 'Mapping what this job needs…'
+                            : 'Preparing your request…';
+                resetActivity();
+                setAloaStatus(baseStatus);
                 try {
                     const isDemo = currentUser?.email === 'demo@practicepro.ng';
 
@@ -3191,46 +3203,21 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         iterationCount++;
 
                         // ─── Show which tools are being called ──────────────
-                        // 2026-09-24 (Task 69): the status now names the ACTUAL
-                        // subject of the work (the query, the site, the
-                        // document) — truthful, specific "thinking" lines
-                        // instead of generic tool labels. Every label maps to
-                        // real work being executed in this very round.
-                        const trunc = (s: string, n = 42) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-                        const toolLabels = currentResponse.toolCalls.map((tc: any) => {
-                            // Convert tool name + args to a human-readable label
-                            const name = tc.name || '';
-                            const a = tc.args || {};
-                            if (name === 'search_web') return a.query ? `researching “${trunc(String(a.query))}”` : 'searching the web';
-                            if (name === 'fetch_web_page') {
-                                try { return `reading ${new URL(String(a.url)).hostname}`; } catch { return 'reading page'; }
-                            }
-                            if (name === 'query_firm_data') return a.query ? `searching your records for “${trunc(String(a.query))}”` : 'searching your records';
-                            if (name === 'get_workflow_history') return 'reading the matter’s workflow history';
-                            if (name === 'plan_document_packet') return 'structuring your document packet';
-                            if (name === 'start_drafting') return a.title ? `preparing “${trunc(String(a.title))}” in DraftPro` : 'preparing a draft';
-                            if (name === 'analyze_document') return 'analysing the document';
-                            if (name === 'get_note_details') return 'opening the note';
-                            if (name === 'create_matter') return 'opening a new matter form';
-                            if (name === 'create_contact') return 'opening a new contact form';
-                            if (name === 'create_task') return 'opening a new task form';
-                            if (name === 'create_event') return 'opening a new event form';
-                            if (name === 'create_property') return 'opening a new property form';
-                            if (name === 'navigate_to') return 'navigating';
-                            if (name === 'execute_quick_action') return 'executing the change';
-                            if (name === 'update_open_form') return 'filling the form';
-                            if (name === 'draft_workflow') return 'drafting the workflow';
-                            return name.replace(/_/g, ' ');
-                        });
-
-                        // Capitalise the first letter of the first label for
-                        // a sentence-like status line.
-                        const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-                        if (toolLabels.length === 1) {
-                            setAloaStatus(`${capitalise(toolLabels[0])}…`);
-                        } else if (toolLabels.length > 1) {
-                            // Multiple tools called in parallel
-                            setAloaStatus(`${capitalise(toolLabels[0])} (+${toolLabels.length - 1} more)…`);
+                        // ALOA ACTIVITY STATUS: every tool maps to a truthful
+                        // stage through the shared activity module — the
+                        // second wave of legal-engine tools no longer falls
+                        // through to the raw function name.
+                        const toolActivities: AloaActivity[] = currentResponse.toolCalls.map((tc: any) =>
+                            activityForTool(tc.name || '', tc.args || {})
+                        );
+                        if (toolActivities.length === 1) {
+                            reportActivity(toolActivities[0]);
+                        } else if (toolActivities.length > 1) {
+                            reportActivity({
+                                ...toolActivities[0],
+                                id: `tool-multi:${toolActivities.map(t => t.tool).join('+')}`,
+                                label: `${toolActivities[0].label} (+${toolActivities.length - 1} more)`,
+                            });
                         } else {
                             setAloaStatus('Working…');
                         }
@@ -3472,11 +3459,11 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         return emptyMsg;
                     }
                 } finally {
-                    if (reasoningTimer) clearInterval(reasoningTimer);
-                    clearInterval(timerInterval);
+                    if (timerInterval) clearInterval(timerInterval);
+                    timerInterval = null;
                     setReasoningTime(0);
                     setIsLoading(false);
-                    setAloaStatus('');
+                    finishActivity();
                     isGeneratingRef.current = false;
                     // Auto-focus back to the chat input after response completes
                     setTimeout(() => chatInputRef.current?.focus(), 100);
@@ -3486,12 +3473,12 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                 setPendingQueueCount(prev => Math.max(0, prev - 1));
             },
             onError: (error: Error) => {
-                if (reasoningTimer) clearInterval(reasoningTimer);
-                clearInterval(timerInterval);
+                if (timerInterval) clearInterval(timerInterval);
+                timerInterval = null;
                 setReasoningTime(0);
                 setPendingQueueCount(prev => Math.max(0, prev - 1));
                 setIsLoading(false);
-                setAloaStatus('');
+                finishActivity('failed');
 
                 let errorMessage = "I encountered an issue processing your request.";
                 let isAuthError = false;
@@ -3499,7 +3486,11 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                 let helpText = "Please try again later.";
 
                 if (error.message) {
-                    if (error.name === 'AbortError' || error.message.includes('timed out')) {
+                    if (isUserCancellation(error)) {
+                        errorMessage = "Request Stopped";
+                        helpText = "You stopped this request. Your conversation is intact — send the message again when you're ready.";
+                    }
+                    else if (error.name === 'AbortError' || error.message.includes('timed out')) {
                         errorMessage = "Request Timed Out";
                         helpText = "The AI took too long to respond. This is common on slow mobile connections. Please try again.";
                     }
@@ -4619,19 +4610,28 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         </div>
                     )}
                     {displayMessages.length === 0 && !(activeConversationId && serverHistory === undefined) && (
-                        <div className="flex flex-col items-center justify-center h-full text-center p-6 sm:p-8">
+                        <div className="flex flex-col items-center justify-center h-full text-left p-5 sm:p-6 w-full max-w-[380px] mx-auto">
                             {/* §2.2 (Round 24): the empty state is a greeting +
                                 one-sentence capability line — the stacked icon,
                                 name and subtitle are gone (the panel top row
-                                already names ALOA). */}
-                            <h3 className="text-lg font-extrabold text-strong dark:text-white mb-1">
+                                already names ALOA). ALOA OVERHAUL (2026-12-21):
+                                the greeting is compact and the suggestions
+                                come from the ACTUAL workspace (hearings,
+                                matters, tasks, injected entity) — never
+                                fabricated stats. */}
+                            <h3 className="text-base font-bold text-strong dark:text-white mb-0.5">
                                 How can I help{currentUser?.name ? `, ${currentUser.name.split(' ')[0]}` : ''}?
                             </h3>
-                            <p className="text-sm text-muted max-w-[300px] leading-relaxed mb-2">
+                            <p className="text-2xs text-muted max-w-[320px] leading-relaxed mb-1.5">
                                 {isAtrium
-                                    ? 'I can help manage your property portfolio, track revenue, handle tenant communications, and monitor defaulters.'
-                                    : 'I can help draft legal documents, manage cases, research Nigerian law, and streamline your practice operations.'}
+                                    ? 'Portfolio, tenant and drafting support — grounded in your records.'
+                                    : 'Drafting, research and matter support — grounded in your records.'}
                             </p>
+                            {askNotice && (
+                                <p className="text-3xs text-muted text-center max-w-[320px] mb-1" role="status">
+                                    {askNotice}
+                                </p>
+                            )}
 
                             {/* ─── Proactive Insight Badges ──────────────────
                                 These show system-generated alerts (deadline reminders,
@@ -4695,31 +4695,24 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                                 </div>
                             )}
 
-                            {/* §2.2: at most four prompt chips, a 2-column grid of
-                                full-width left-aligned cards — no truncation, text
-                                wraps to two lines. Vega set (final, this round):
-                                the four below; Atrium set: the first four of the
-                                existing Atrium list. Chips only fill the composer
-                                — they never send. */}
-                            <div className="mt-4 grid grid-cols-2 gap-2 w-full max-w-[360px]">
-                                {(isAtrium ? [
-                                    'Who are my defaulters this month?',
-                                    'Summarise my portfolio collections',
-                                    'Which leases expire in the next 90 days?',
-                                    'Draft a rent demand notice',
-                                ] : [
-                                    'What are my court dates this week?',
-                                    'Compute filing deadlines for a Lagos High Court matter',
-                                    'Draft a Motion on Notice',
-                                    'Summarize my active cases',
-                                ]).map(suggestion => (
+                            {/* ─── Context-aware suggestions (ALOA OVERHAUL 2026-12-21)
+                                One compact list, kicker + headline, built from the
+                                real workspace. Tapping only fills the composer —
+                                it never sends. Four max; a drafting action is
+                                always present so the screen is useful even with
+                                no records. */}
+                            <div className="mt-3 w-full space-y-1.5">
+                                {askSuggestions.map(suggestion => (
                                     <button
-                                        key={suggestion}
-                                        onClick={() => setTextInput(suggestion)}
-                                        className="text-left text-2xs font-semibold bg-surface dark:bg-zinc-800/70 text-strong dark:text-zinc-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-700 dark:hover:text-primary-300 transition-all duration-150 active:scale-[0.98] border border-hairline px-3 py-2.5 min-h-[44px] flex items-center"
-                                        aria-label={`Fill the composer: ${suggestion}`}
+                                        key={suggestion.key}
+                                        onClick={() => setTextInput(suggestion.prompt)}
+                                        className="w-full text-left bg-surface dark:bg-zinc-800/70 text-strong dark:text-zinc-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-700 dark:hover:text-primary-300 transition-all duration-150 active:scale-[0.99] border border-hairline px-3 py-2 min-h-[44px] flex flex-col justify-center"
+                                        aria-label={`Fill the composer: ${suggestion.prompt}`}
                                     >
-                                        <span className="line-clamp-2 leading-snug">{suggestion}</span>
+                                        <span className="text-3xs font-bold uppercase tracking-widest text-primary-500 dark:text-primary-400">
+                                            {suggestion.kicker}
+                                        </span>
+                                        <span className="text-2xs font-semibold leading-snug line-clamp-1">{suggestion.label}</span>
                                     </button>
                                 ))}
                             </div>
@@ -5256,14 +5249,27 @@ export const AloaChat: React.FC<{ onDraftStream?: (chunk: string) => void; isMob
                         </div>
                     )}
 
-                    {isLoading && aloaStatus && (
-                        <div className="flex items-center gap-2.5 px-3 py-2 mx-2 rounded-lg bg-primary-50/50 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-900/20">
-                            <div className="flex gap-1 flex-shrink-0">
-                                <span className="w-1.5 h-1.5 rounded-full bg-primary-500 animate-bounce" style={{ animationDelay: '0ms' }} />
-                                <span className="w-1.5 h-1.5 rounded-full bg-primary-500 animate-bounce" style={{ animationDelay: '150ms' }} />
-                                <span className="w-1.5 h-1.5 rounded-full bg-primary-500 animate-bounce" style={{ animationDelay: '300ms' }} />
+                    {isLoading && activity && (
+                        <div
+                            className="flex items-center gap-2.5 px-3 py-2 mx-2 rounded-lg bg-primary-50/50 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-900/20"
+                            role="status"
+                            aria-live="polite"
+                            aria-atomic="true"
+                            aria-label={`ALOA is ${activity.label.replace(/…$/, '')}`}
+                        >
+                            <div className="flex gap-1 flex-shrink-0" aria-hidden="true">
+                                <span className="w-1.5 h-1.5 rounded-full bg-primary-500 motion-safe:animate-bounce" style={{ animationDelay: '0ms' }} />
+                                <span className="w-1.5 h-1.5 rounded-full bg-primary-500 motion-safe:animate-bounce" style={{ animationDelay: '150ms' }} />
+                                <span className="w-1.5 h-1.5 rounded-full bg-primary-500 motion-safe:animate-bounce" style={{ animationDelay: '300ms' }} />
                             </div>
-                            <p className="text-2xs font-medium text-primary-700 dark:text-primary-300 flex-1">{aloaStatus}</p>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-2xs font-medium text-primary-700 dark:text-primary-300 truncate">{activity.label}</p>
+                                {recentActivity.length > 0 && (
+                                    <p className="text-3xs text-primary-500/80 dark:text-primary-400/70 truncate" aria-hidden="true">
+                                        {recentActivity.slice(0, 3).map(a => a.label.replace(/…$/, '')).join(' · ')}
+                                    </p>
+                                )}
+                            </div>
                             {reasoningTime > 0 && (
                                 <span className="text-2xs font-mono text-primary-500 dark:text-primary-400 tabular-nums flex-shrink-0">
                                     {reasoningTime < 60 ? `${reasoningTime}s` : `${Math.floor(reasoningTime / 60)}m ${reasoningTime % 60}s`}
