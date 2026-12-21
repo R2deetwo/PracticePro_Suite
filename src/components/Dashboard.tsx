@@ -3,7 +3,14 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { Matter, Task, Invoice, CalendarEvent, CustomEventType, TimeEntry, Expense, InvoiceStatus, AppMode, User, UserRole, FirmActivity, Contact, Document, View, ModalType, FirmDetails, SubscriptionPlan } from '../types';
 import TasksWidget from './dashboard/TasksWidget';
 import RecentMattersWidget from './dashboard/FocusMatterWidget';
-import DailyFocusView from './DailyFocusView';
+import AttentionCentre from './dashboard/AttentionCentre';
+import { buildAttentionFeed, type AttentionItem, type AttentionFeed } from '../utils/attentionCentre';
+import { canSeeAssignedRecord, isFirmWideRole } from '../utils/workloadScope';
+import { derivePriorityActions, deriveBuckets, type OverviewQueryResult } from '../components/atrium/estateOps/overviewModel';
+import { usePermissions } from '../hooks/usePermissions';
+import { useMutation, useQuery } from 'convex/react';
+import { currentPeriodStarts } from '../utils/operationsCadence';
+import { lagosToday } from '../utils/lagosDate';
 import StatsWidget from './dashboard/StatsWidget';
 import CalendarWidget from './dashboard/CalendarWidget';
 import RecentPropertiesWidget from './dashboard/RecentPropertiesWidget';
@@ -14,7 +21,6 @@ import { useExecutionState } from '../contexts/ExecutionContext';
 import { useFinanceState } from '../contexts/FinanceContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useProduct } from '../contexts/ProductContext';
-import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { checklistProgressPct } from './GettingStartedChecklist';
 import { LockClosedIcon } from '../constants';
@@ -234,6 +240,7 @@ const Dashboard: React.FC = () => {
     const { financeState } = useFinanceState();
     const { currentUser, bearerToken } = useAuth();
     const { navigateTo, openModal, setHighlightTarget } = useUI();
+    const { canViewBilling } = usePermissions();
     const { isLegal, isUnified, isProperty, hasPropertyFeatures } = useProduct();
     // Unified (Komplete) dashboard tab switch — Legal Matters vs Real Estate
     // (the two halves of a combined practice) for the left-column widget.
@@ -261,7 +268,6 @@ const Dashboard: React.FC = () => {
     const safeInvoices = invoices || [];
     const safeContacts = contacts || [];
 
-    const aiEnabled = firmDetails?.aiSettings?.enableAllAiFeatures;
     const plan = firmDetails?.subscriptionPlan || SubscriptionPlan.Core;
 
     // Check for "Downgrade State": Core plan but multiple internal users exist in DB
@@ -271,8 +277,22 @@ const Dashboard: React.FC = () => {
     );
     const isDowngradedState = plan === SubscriptionPlan.Core && internalUsers.length > 1;
 
-    const overdueTasksCount = overdueTasksCountOf(safeTasks as any);
-    const activeMattersCount = activeMattersCountOf(safeMatters as any);
+    // ── INTELLIGENT WORKSPACE (2026-12-21) ────────────────────────────────
+    // The KPI cards and the attention feed read the SAME scoped records. Before
+    // this round the overdue KPI counted the whole firm while the task widget
+    // counted the user's own rows, so the two numbers on one screen disagreed.
+    const firmWide = isFirmWideRole(currentUser?.role);
+    const visibleTasks = useMemo(
+        () => safeTasks.filter((t) => canSeeAssignedRecord(t, currentUser?.id, firmWide)),
+        [safeTasks, currentUser?.id, firmWide],
+    );
+    const visibleMatters = useMemo(
+        () => safeMatters.filter((m) => canSeeAssignedRecord(m, currentUser?.id, firmWide)),
+        [safeMatters, currentUser?.id, firmWide],
+    );
+
+    const overdueTasksCount = overdueTasksCountOf(visibleTasks as any);
+    const activeMattersCount = activeMattersCountOf(visibleMatters as any);
     // K-4/K-6: the INV figure counts LEGAL-origin invoices only — property
     // money (management fees, rent) belongs to the property figures, so no
     // money is double-counted across the INV/RENT cards.
@@ -300,6 +320,110 @@ const Dashboard: React.FC = () => {
         (coreState.ledgerEntries || []) as any,
         safeProperties.map((p: any) => p.id)
     );
+
+    // ── ATTENTION CENTRE (2026-12-21) ────────────────────────────────────
+    // Two existing server reads, both already staff-gated and used elsewhere:
+    // the proactive engine's findings (previously read ONLY inside ALOA) and
+    // the estate overview (previously read ONLY inside the Operations centre).
+    // Both are 'skip'-guarded, so a legal-only firm issues no estate query and
+    // a signed-out shell issues neither.
+    const firmId = (currentUser as any)?.firmId || (firmDetails as any)?.id || '';
+    const showAiSuggestions = (currentUser as any)?.showAiSuggestions !== false;
+    const proactiveInsights = useQuery(
+        api.proactive.getInsights,
+        firmId && bearerToken && showAiSuggestions
+            ? {
+                firmId,
+                dismissed: false,
+                limit: 20,
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser?.email ?? undefined,
+            }
+            : 'skip',
+    ) as any[] | undefined;
+
+    const estateToday = useMemo(() => lagosToday(), []);
+    const periodStarts = useMemo(() => currentPeriodStarts(), []);
+    const estatePropertyIds = useMemo(
+        () => Array.from(new Set(safeProperties.map((p: any) => String(p._id ?? p.id)).filter(Boolean))),
+        [safeProperties],
+    );
+    const estateOverview = useQuery(
+        api.estateOperations.getEstateOpsOverview,
+        hasPropertyFeatures && firmId
+            ? {
+                firmId,
+                propertyIds: estatePropertyIds,
+                periodStarts,
+                today: estateToday,
+                userEmail: currentUser?.email ?? undefined,
+                sessionToken: bearerToken ?? undefined,
+            }
+            : 'skip',
+    ) as any | undefined;
+
+    const estateActions = useMemo(() => {
+        if (!estateOverview) return [];
+        try {
+            const buckets = deriveBuckets(estateOverview as OverviewQueryResult, estateToday, null);
+            return derivePriorityActions(buckets);
+        } catch {
+            // A malformed overview must never take the dashboard down.
+            return [];
+        }
+    }, [estateOverview, estateToday]);
+
+    const attentionFeed: AttentionFeed | null = useMemo(() => {
+        if (isLoading) return null;
+        try {
+            return buildAttentionFeed({
+                userId: currentUser?.id,
+                isFirmWide: firmWide,
+                canViewBilling,
+                hasPropertyFeatures,
+                tasks: safeTasks as any,
+                matters: safeMatters as any,
+                events: events as any,
+                invoices: safeInvoices as any,
+                serviceCharges: (coreState.serviceCharges || []) as any,
+                insights: showAiSuggestions ? (proactiveInsights as any[]) : [],
+                estateActions: estateActions as any,
+            });
+        } catch {
+            return null;
+        }
+    }, [
+        isLoading, currentUser?.id, firmWide, canViewBilling, hasPropertyFeatures,
+        safeTasks, safeMatters, events, safeInvoices, coreState.serviceCharges,
+        showAiSuggestions, proactiveInsights, estateActions,
+    ]);
+
+    const openAttentionItem = (item: AttentionItem) => {
+        const record = item.record;
+        if (!record) return;
+        if (record.view === 'tasks' && record.context?.openTask) {
+            openModal('viewTask', record.context.openTask, { openedFrom: 'dashboard' });
+            return;
+        }
+        if (record.view === 'operations' && record.context?.target) {
+            navigateTo('operations', null, { target: record.context.target });
+            return;
+        }
+        navigateTo(record.view, record.id ?? null, record.context);
+    };
+
+    const dismissInsightFromDashboard = useMutation(api.proactive.dismissInsight);
+    const handleDismissInsight = (insightId: string) => {
+        try {
+            void dismissInsightFromDashboard({
+                insightId: insightId as any,
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser?.email ?? undefined,
+            });
+        } catch {
+            // Dismissal is advisory; the feed re-reads on the next subscription tick.
+        }
+    };
 
     const handleUpgrade = () => {
         navigateTo('settings', null, { settingsTargetId: 'subscription-management' });
@@ -502,25 +626,20 @@ const Dashboard: React.FC = () => {
                     into ALOA Vox with recording already running (Help →
                     ALOA Vox & Voice Guide documents the shortcut). */}
 
-                {/* DailyFocus strip — rendered ONLY when it has content
-                    (loading skeleton or an AI-enabled focus card). The old
-                    unconditional wrapper put a zero-height empty grid into
-                    every desktop layout, which (a) added its own space-y
-                    margin and (b) made the stats row a later sibling, so
-                    the header→cards gap doubled. SPACING (2026-11-27). */}
-                {(isLoading || aiEnabled) && (
-                    <div className="grid grid-cols-1 gap-4 sm:gap-8">
-                        {isLoading ? (
-                            <div className="w-full max-w-xl mx-auto">
-                                <Skeleton height={32} width="100%" className="rounded-full" />
-                            </div>
-                        ) : (
-                            <div className="w-full max-w-2xl mx-auto">
-                                <DailyFocusView currentUser={currentUser} />
-                            </div>
-                        )}
-                    </div>
-                )}
+                {/* ATTENTION CENTRE (2026-12-21) — the dashboard's answer to
+                    "what needs my attention?". Replaces the old DailyFocus strip:
+                    that strip was one item, gated behind an AI toggle although it
+                    contained no AI, and it duplicated the task/hearing rows
+                    below. One prioritised feed now sits above the statistics;
+                    the widgets keep their depth. */}
+                <ErrorBoundary fallback={null}>
+                    <AttentionCentre
+                        feed={attentionFeed}
+                        isLoading={isLoading}
+                        onOpen={openAttentionItem}
+                        onDismissInsight={handleDismissInsight}
+                    />
+                </ErrorBoundary>
 
                 {/* Stats Row */}
                 <div className="flex-shrink-0">
