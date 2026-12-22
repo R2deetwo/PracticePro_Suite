@@ -16,8 +16,9 @@
  * These addresses are PUBLIC by nature — no secret ever lives here. Where an
  * identity is not yet provisioned, the founder Settings → Environment panel
  * (fed by debug_env:getEnvStatus from the server registry) carries the
- * configuration warning; display falls back to the domain default rather
- * than a fabricated or personal address.
+ * configuration warning; display falls back to the REAL operational mailbox
+ * (the flagged legacy bridge) rather than a fictitious domain-default
+ * address — an address at a domain is not proof a mailbox exists.
  */
 
 export type FunctionalEmailRole =
@@ -28,9 +29,18 @@ export type FunctionalEmailRole =
   | "security"
   | "noreply";
 
-/** The company's real domain (founder@ / admin@ exist on it; dpo@ is already
- *  published in SECURITY.md). Overridable at build time. */
-export const DEFAULT_CONTACT_DOMAIN = "practicepro.ng";
+/**
+ * The existing company domain — the owner's delegated `dpdns.org` zone with
+ * WORKING mail infrastructure (owner direction 2026-12-23; MUST mirror
+ * convex/emailRegistry.ts DEFAULT_CONTACT_DOMAIN — drift-pinned by test).
+ * A domain-default alias is an UNPROVISIONED name, never a verified mailbox:
+ * public display falls back to the real operational inbox instead.
+ *
+ * REJECTED — NON-EXISTENT DOMAIN: `practicepro.ng` (NXDOMAIN, verified
+ * 2026-12-22). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. Guarded by
+ * tests/unit/hardcodedEmailGuard.test.ts.
+ */
+export const DEFAULT_CONTACT_DOMAIN = "woosh.dpdns.org";
 
 /**
  * Legacy personal inboxes — retained ONLY as flagged constants for the
@@ -83,16 +93,18 @@ export function contactDomain(env?: Record<string, string | undefined>): string 
 
 /**
  * DISPLAY fallback per role — the REAL operational mailbox for a role whose
- * alias is not yet provisioned. The production reality (verified 2026-12-22):
- * `practicepro.ng` is UNREGISTERED (NXDOMAIN), so a domain-default address
- * like `support@practicepro.ng` is undeliverable — and the 2026-11-24 owner
+ * alias is not yet provisioned. The production reality (verified 2026-12-22,
+ * reaffirmed 2026-12-23): the old default domain `practicepro.ng` is
+ * REJECTED — NON-EXISTENT (NXDOMAIN), so a domain-default address like
+ * `support@practicepro.ng` is undeliverable — and the 2026-11-24 owner
  * direction explicitly bans fictitious addresses on contact surfaces ("the
  * practicepro.ng addresses were fictitious — every contact surface now
  * carries the real inboxes"). An unprovisioned identity therefore renders
  * the flagged legacy bridge (the owner's real inboxes), exactly as the
  * SERVER registry keeps unconfigured deployments DELIVERING via the same
- * bridge. Provision the alias + set the VITE_EMAIL_*_ADDRESS override and
- * the surface moves off the bridge with no code change.
+ * bridge. Provision the alias on the owner's existing dpdns.org
+ * infrastructure + set the VITE_EMAIL_*_ADDRESS override and the surface
+ * moves off the bridge with no code change.
  */
 const LEGACY_DISPLAY_FALLBACK: Record<FunctionalEmailRole, string> = {
   support: LEGACY_SENDER_ADDRESS,

@@ -74,7 +74,7 @@ const OUR_WORK: Array<{
         body: 'Case management, AI-assisted drafting with DraftPro and ALOA, court-rule-aware calendaring and billing for Nigerian law firms — from case intake to filing.',
         cta: { label: 'Explore Vega', href: '/vega', external: false },
         ctaClass: 'group-hover:text-indigo-300 text-indigo-300',
-        frameUrl: 'practicepro.ng/vega',
+        frameUrl: 'practice-pro-vega.vercel.app/vega',
         tourSystem: 'vega',
         stack: ['React + TypeScript', 'Convex', 'Tailwind CSS', 'Gemini AI', 'Paystack', 'Android app (Capacitor)'],
         inside: [
@@ -89,14 +89,14 @@ const OUR_WORK: Array<{
             src: '/assets/landing/work/vega-page-r74.jpg',
             alt: 'The Vega product page — Practice Management for Nigerian Law Firms',
             kind: 'browser',
-            label: 'Product page — practicepro.ng/vega',
+            label: 'Product page — practice-pro-vega.vercel.app/vega',
         },
         detailScreens: [
             {
                 src: '/assets/landing/work/vega-page-r74.jpg',
                 alt: 'The Vega product page — Practice Management for Nigerian Law Firms',
                 kind: 'browser',
-                label: 'Product page — practicepro.ng/vega',
+                label: 'Product page — practice-pro-vega.vercel.app/vega',
             },
             {
                 src: '/assets/landing/work/vega-calendar.jpg',
@@ -126,7 +126,7 @@ const OUR_WORK: Array<{
         body: "Rent and service-charge collection, residents' portal, maintenance workflows and revenue intelligence for property portfolios — applying the tenancy law of all 36 states and the FCT.",
         cta: { label: 'Explore Atrium', href: '/atrium', external: false },
         ctaClass: 'group-hover:text-yellow-300 text-yellow-300',
-        frameUrl: 'practicepro.ng/atrium',
+        frameUrl: 'practice-pro-vega.vercel.app/atrium',
         tourSystem: 'atrium',
         stack: ['React + TypeScript', 'Convex', 'Tailwind CSS', 'Paystack', 'WhatsApp & SMS', 'Web + Android'],
         inside: [
@@ -141,14 +141,14 @@ const OUR_WORK: Array<{
             src: '/assets/landing/work/atrium-page.jpg',
             alt: 'The Atrium product page — Revenue Monitor for Property Managers',
             kind: 'browser',
-            label: 'Product page — practicepro.ng/atrium',
+            label: 'Product page — practice-pro-vega.vercel.app/atrium',
         },
         detailScreens: [
             {
                 src: '/assets/landing/work/atrium-page.jpg',
                 alt: 'The Atrium product page — Revenue Monitor for Property Managers',
                 kind: 'browser',
-                label: 'Product page — practicepro.ng/atrium',
+                label: 'Product page — practice-pro-vega.vercel.app/atrium',
             },
             {
                 src: '/assets/landing/work/atrium-financials.jpg',

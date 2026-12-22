@@ -3,7 +3,7 @@
  * capture (editor-r81.jpg) from the REAL app, dev mode + demo session:
  *
  *   1. boot the dev server (npm run dev — the caller does this)
- *   2. seed the demo session (DEV-only bypass, demo@practicepro.ng) and
+ *   2. seed the demo session (DEV-only bypass, demo@demo.invalid) and
  *      the draft-session store with the properly-assembled Statement of
  *      Claim bundle (built by scripts/build-soc-draft.ts through the
  *      app's own assemble pipeline)
@@ -39,7 +39,7 @@ async function main() {
   // the draft session, then enter the editor route.
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(([firmId, draftKey, sessionJson]) => {
-    sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@practicepro.ng' }));
+    sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@demo.invalid' }));
     sessionStorage.setItem('practicepro_demo_product', 'vega');
     localStorage.setItem(`draftpro:${firmId}:${draftKey}`, sessionJson);
   }, [FIRM_ID, DRAFT_KEY, session]);

@@ -764,7 +764,7 @@ const ServiceChargeMonitor: React.FC<{
   // firm-authenticated and would fail for the demo user) and behind the
   // session dismissal. A unit counts as tracked if ANY non-min-vend charge
   // row keys on its composite or bare id.
-  const isDemo = currentUser?.email === 'demo@practicepro.ng';
+  const isDemo = currentUser?.email === 'demo@demo.invalid';
   const untrackedLease = useMemo(() => {
     if (isDemo) return [];
     const tracked = new Set(allCharges.filter(c => !c.isMinimumVend).map(c => c.unitId));

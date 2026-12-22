@@ -1417,8 +1417,11 @@ export const App: React.FC = () => {
     const roleContext = (() => {
         if (!currentUser) return 'unknown';
         const email = (currentUser.email || '').toLowerCase();
-        // 2026-11-24: the owner's real founder inbox also resolves to 'founder'.
-        if (email.endsWith('@practicepro.ng') || email === 'practiceprosystems@gmail.com') return 'founder';
+        // 2026-11-24: the owner's real founder inbox resolves to 'founder'.
+        // 2026-12-23: the @practicepro.ng endsWith clause was REMOVED — that
+        // domain is REJECTED (non-existent, NXDOMAIN) and must not trigger
+        // role configuration (and could be registered by a third party).
+        if (email === 'practiceprosystems@gmail.com') return 'founder';
         const role = (currentUser.role || '').toLowerCase();
         if (role === 'client' || role === 'tenant') return 'portal_user';
         if (role === 'founder') return 'admin';
@@ -1580,7 +1583,7 @@ export const App: React.FC = () => {
     React.useEffect(() => {
         if (splashRevealDone.current) return;
         if (!isDataLoaded || !currentUser?.firmId) return;
-        if (currentUser?.email === 'demo@practicepro.ng') { splashRevealDone.current = true; return; }
+        if (currentUser?.email === 'demo@demo.invalid') { splashRevealDone.current = true; return; }
         const live = normalizeSplashProduct(product);
         if (live === 'practicepro') return;
         cacheSplashProduct(live as 'vega' | 'atrium' | 'komplete');

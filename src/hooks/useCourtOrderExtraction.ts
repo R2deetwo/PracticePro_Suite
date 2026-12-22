@@ -66,7 +66,7 @@ export function useCourtOrderExtraction() {
 
   const run = useCallback(
     async (file: File) => {
-      if (currentUser?.email === "demo@practicepro.ng") {
+      if (currentUser?.email === "demo@demo.invalid") {
         setPhase("error");
         setError("Sign in with your firm account to use AI extraction.");
         return;

@@ -4,7 +4,8 @@
  * standalone domain, this is the one file that changes.
  *
  *   - productDomain stays null until the standalone domain exists; today
- *     Vega lives at practicepro.ng/vega and the hub is the parent page.
+ *     Vega lives at the live deploy origin (/vega) and the hub is the parent
+ *     page (practicepro.ng is REJECTED — non-existent, NXDOMAIN).
  *   - signupPath/loginPath are the STANDALONE paths (the seam). Today's
  *     flows open the app's signup/login modals — no route change here
  *     alters that until the standalone site lands.

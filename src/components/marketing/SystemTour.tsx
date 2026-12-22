@@ -91,8 +91,8 @@ export const TOUR_STOPS: Record<TourSystem, TourStop[]> = {
                 'Loads fast on the phones your clients actually use',
                 'Every visit ends at one clear next step',
             ],
-            desktop: { src: '/assets/landing/work/vega-page-r74.jpg', url: 'practicepro.ng/vega', kind: 'browser' },
-            mobile: { src: '/assets/landing/work/vega-m-page-r74.jpg', url: 'practicepro.ng/vega', kind: 'phone' },
+            desktop: { src: '/assets/landing/work/vega-page-r74.jpg', url: 'practice-pro-vega.vercel.app/vega', kind: 'browser' },
+            mobile: { src: '/assets/landing/work/vega-m-page-r74.jpg', url: 'practice-pro-vega.vercel.app/vega', kind: 'phone' },
         },
         {
             id: 'dashboard', label: 'Dashboard',
@@ -185,8 +185,8 @@ export const TOUR_STOPS: Record<TourSystem, TourStop[]> = {
                 'Documents and invoices in one place, always current',
                 'Branded to the firm — your portal, not ours',
             ],
-            desktop: { src: '/assets/landing/work/vega-portal.jpg', url: 'practicepro.ng/portal/client', kind: 'browser' },
-            mobile: { src: '/assets/landing/work/vega-m-portal.jpg', url: 'practicepro.ng/portal/client', kind: 'phone' },
+            desktop: { src: '/assets/landing/work/vega-portal.jpg', url: 'practice-pro-vega.vercel.app/portal/client', kind: 'browser' },
+            mobile: { src: '/assets/landing/work/vega-m-portal.jpg', url: 'practice-pro-vega.vercel.app/portal/client', kind: 'phone' },
         },
     ],
     atrium: [
@@ -199,8 +199,8 @@ export const TOUR_STOPS: Record<TourSystem, TourStop[]> = {
                 'Loads fast on the phones your clients actually use',
                 'Every visit ends at one clear next step',
             ],
-            desktop: { src: '/assets/landing/work/atrium-page.jpg', url: 'practicepro.ng/atrium', kind: 'browser' },
-            mobile: { src: '/assets/landing/work/atrium-m-page.jpg', url: 'practicepro.ng/atrium', kind: 'phone' },
+            desktop: { src: '/assets/landing/work/atrium-page.jpg', url: 'practice-pro-vega.vercel.app/atrium', kind: 'browser' },
+            mobile: { src: '/assets/landing/work/atrium-m-page.jpg', url: 'practice-pro-vega.vercel.app/atrium', kind: 'phone' },
         },
         {
             id: 'dashboard', label: 'Dashboard',
@@ -235,8 +235,8 @@ export const TOUR_STOPS: Record<TourSystem, TourStop[]> = {
                 'Maintenance requests flow straight into your workflow',
                 'Payment status visible to residents 24/7 — and to you',
             ],
-            desktop: { src: '/assets/landing/work/atrium-portal.jpg', url: 'practicepro.ng/portal/tenant', kind: 'browser' },
-            mobile: { src: '/assets/landing/work/atrium-m-portal.jpg', url: 'practicepro.ng/portal/tenant', kind: 'phone' },
+            desktop: { src: '/assets/landing/work/atrium-portal.jpg', url: 'practice-pro-vega.vercel.app/portal/tenant', kind: 'browser' },
+            mobile: { src: '/assets/landing/work/atrium-m-portal.jpg', url: 'practice-pro-vega.vercel.app/portal/tenant', kind: 'phone' },
         },
     ],
     kozy: [

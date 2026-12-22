@@ -39,7 +39,7 @@ export const ConversationList: React.FC<ConversationListProps> = ({ activeId, on
     // `firmDetails.id` is undefined for real admin/staff users, which
     // silently skips the query and shows "Loading history…" forever.
     // `currentUser.firmId` is reliably populated from the user document.
-    const isDemoUser = currentUser?.email === 'demo@practicepro.ng';
+    const isDemoUser = currentUser?.email === 'demo@demo.invalid';
     const conversations = useQuery(
         api.myFunctions.getAloaConversations,
         !isDemoUser && currentUser?.id && currentUser?.firmId

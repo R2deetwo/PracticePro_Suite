@@ -267,7 +267,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         if (
             import.meta.env.DEV &&
             peers.length === 0 &&
-            currentUser?.email === 'demo@practicepro.ng'
+            currentUser?.email === 'demo@demo.invalid'
         ) {
             const product = window.sessionStorage.getItem('practicepro_demo_product') || 'vega';
             const memberIds = product === 'atrium'
@@ -527,7 +527,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
         // Demo sessions (DEV-only demo mode) carry no verified bearer, so the
         // server-authed heartbeat would throw Unauthenticated every pulse and
         // trip the Convex error boundary — skip it entirely for the demo user.
-        if (!currentUser || !currentUser.firmId || currentUser.email === 'demo@practicepro.ng') return;
+        if (!currentUser || !currentUser.firmId || currentUser.email === 'demo@demo.invalid') return;
 
         let consecutiveFailures = 0;
         const sendPulse = () => {

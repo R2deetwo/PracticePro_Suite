@@ -357,7 +357,7 @@ describe('D2 — purchaseAddonWithPayment (the paid path settles server-side)', 
     await expect((purchaseAddonWithPayment as any)._handler(ctx, {
       addonId: 'extra_seats_5', quantity: 1,
       paymentReference: 'ADDON-extra_seats_5-nosession',
-      userEmail: 'founder@practicepro.ng', // forged identity string — ignored
+      userEmail: 'founder@fixture.example', // forged identity string — ignored
     })).rejects.toThrow(/Unauthenticated/i);
   });
 

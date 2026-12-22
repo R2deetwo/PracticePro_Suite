@@ -743,7 +743,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ page, matter, onSave, on
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [showRawTranscript, hasExistingTranscript]);
 
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
 
     // PHASE 1: Fetch full content on-demand if missing
     // ID FIX (Practice Notes crash, 2026-12-17): prefer the Convex `_id` over

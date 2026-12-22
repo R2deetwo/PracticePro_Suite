@@ -62,7 +62,7 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // gate now mirrors shouldLoadFirmData: a firm must EXIST and the user
     // must be a non-portal firm-side user before ANY firm-scoped query
     // leaves the client. Unsettled accounts route to onboarding instead.
-    const isDemoForFeed = currentUser?.email === 'demo@practicepro.ng';
+    const isDemoForFeed = currentUser?.email === 'demo@demo.invalid';
     const isPortalUserForFeed = currentUser?.role === 'Client' || currentUser?.role === 'Tenant';
     const shouldLoadFirmActivityFeed = !!currentUser?.firmId && !isDemoForFeed && !isPortalUserForFeed;
     const firmActivityFeed = useQuery(
@@ -995,7 +995,7 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     //          tables (noteNotebooks, workflows, documentCategories, etc.)
     //          once it resolves — no UI freeze, just a silent state update.
 
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
     const isPortalUser = currentUser?.role === 'Client' || currentUser?.role === 'Tenant';
 
     // Portal users don't need the full firm data loading pipeline.

@@ -63,7 +63,7 @@ async function main() {
   // 4: the editor route with the party-row HTML (demo session).
   const session = readFileSync('/tmp/soc-draft-session.json', 'utf8');
   await page.evaluate((sessionJson) => {
-    sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@practicepro.ng' }));
+    sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@demo.invalid' }));
     sessionStorage.setItem('practicepro_demo_product', 'vega');
     localStorage.setItem('draftpro:demo-firm-id:draft:general:statement-of-claim', sessionJson);
   }, session);

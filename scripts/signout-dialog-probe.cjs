@@ -125,7 +125,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
     // 2. Seed the DEV demo session + product flag
     await page.evaluate((product) => {
-        sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@practicepro.ng' }));
+        sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@demo.invalid' }));
         sessionStorage.setItem('practicepro_demo_product', product);
     }, PRODUCT);
     await page.reload({ waitUntil: 'domcontentloaded' });

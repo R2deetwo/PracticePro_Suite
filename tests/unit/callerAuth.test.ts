@@ -119,8 +119,8 @@ const tenant: UserDoc = {
 const founder: UserDoc = {
   _id: "u_founder",
   _creationTime: 0,
-  email: "founder@practicepro.ng",
-  tokenIdentifier: "founder@practicepro.ng",
+  email: "founder@fixture.example",
+  tokenIdentifier: "founder@fixture.example",
   firmId: FIRM,
   role: "Founder",
 };
@@ -318,7 +318,7 @@ describe("requireFounderCaller — the Founder App admission rule (session ident
   it("REJECTS an email-only founder identity under strict mode", async () => {
     const ctx = makeCtx([founder]);
     await expect(
-      requireFounderCaller(ctx, { userEmail: "founder@practicepro.ng" })
+      requireFounderCaller(ctx, { userEmail: "founder@fixture.example" })
     ).rejects.toThrow(/a verified session is required/);
   });
 });

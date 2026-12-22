@@ -678,7 +678,7 @@ const SettingsViewInner: React.FC = () => {
     } catch { /* private mode — no cache, no restore */ }
     const permissions = usePermissions();
 
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
     const { isLegal, isProperty, isUnified } = useProduct();
     const selectedWorkflowId = currentHistoryEntry.context?.selectedWorkflowId;
     const selectedSubCategory = currentHistoryEntry.context?.selectedSubCategory;

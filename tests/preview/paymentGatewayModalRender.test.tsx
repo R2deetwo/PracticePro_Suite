@@ -117,7 +117,7 @@ describe('PaymentGatewayModal — founder payment account workstream', () => {
         // `*@practicepro.ng` domain default may NEVER appear on a payer-facing
         // surface (the domain is unregistered; 2026-11-24 owner direction).
         expect(html).toContain(billingAddress());
-        expect(html).not.toContain('billing@practicepro.ng');
+        expect(html).not.toContain('billing@fixture.example');
         expect(html).not.toContain('Configure receiving account');
         // No transfer card and no confirmation path — nothing fabricates a payment.
         expect(html).not.toContain('Transfer to this account');
@@ -126,7 +126,7 @@ describe('PaymentGatewayModal — founder payment account workstream', () => {
 
     it('not configured, FOUNDER view → inline quick-configure form replaces the email dead end', () => {
         mockPayoutConfig = null;
-        mockAuthState.currentUser = { id: 'u-founder', firmId: '', email: 'founder@practicepro.ng', name: 'Founder', role: 'Founder' };
+        mockAuthState.currentUser = { id: 'u-founder', firmId: '', email: 'founder@fixture.example', name: 'Founder', role: 'Founder' };
         const html = renderToStaticMarkup(React.createElement(PaymentGatewayModal, baseProps));
 
         expect(html).toContain('Payment account not configured');
@@ -140,7 +140,7 @@ describe('PaymentGatewayModal — founder payment account workstream', () => {
         expect(html).toContain('Save receiving account');
         // The payer-facing email loop is not what the founder needs.
         expect(html).not.toContain(billingAddress());
-        expect(html).not.toContain('billing@practicepro.ng');
+        expect(html).not.toContain('billing@fixture.example');
     });
 
     it('paused account (null config) → payer never sees a fake account, currency chip, or notes', () => {

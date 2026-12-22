@@ -99,10 +99,10 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
     // ─── Defense-in-depth: ignore demo flag for real users ──────────────
     // The demo flag ('practicepro_demo_product') is set by LeadCaptureModal
     // when the user clicks "Try Demo". It should ONLY apply to the demo
-    // user (demo@practicepro.ng). For real users, we ignore it and use
+    // user (demo@demo.invalid). For real users, we ignore it and use
     // the firm/user data instead. This prevents a stale demo flag from
     // overriding a Komplete firm's product mode.
-    const isDemoUser = currentUser?.email === 'demo@practicepro.ng';
+    const isDemoUser = currentUser?.email === 'demo@demo.invalid';
 
     if (demoProd && isDemoUser) {
       // Demo switcher takes highest priority — but only for the demo user

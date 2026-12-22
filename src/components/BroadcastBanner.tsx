@@ -355,7 +355,7 @@ export const BroadcastBanner: React.FC = () => {
     const userEmail = currentUser?.email || '';
 
     const broadcasts = useQuery(api.broadcasts.getActiveBroadcasts,
-        isAuthenticated && (userIdStr || userEmail) && currentUser?.email !== 'demo@practicepro.ng'
+        isAuthenticated && (userIdStr || userEmail) && currentUser?.email !== 'demo@demo.invalid'
             ? { userId: userIdStr, email: userEmail, sessionToken: bearerToken ?? undefined }
             : "skip");
 

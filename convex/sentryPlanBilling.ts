@@ -78,8 +78,12 @@ import {
 /** The payment reference prefix that routes to the plan settlement paths. */
 export const SENTRY_PLAN_REFERENCE_PREFIX = "SENTRYPLAN-";
 
-/** The platform-founder identity class (the D1 convention, myFunctions parity). */
-const PLATFORM_FOUNDER_EMAILS = ['founder@practicepro.ng', 'admin@practicepro.ng', 'practiceprosystems@gmail.com'];
+/** The platform-founder identity class (the D1 convention, myFunctions parity).
+ *  2026-12-23: the founder@/admin@practicepro.ng entries were removed — that
+ *  domain is REJECTED (non-existent, NXDOMAIN); allowlist entries keyed to an
+ *  unregistered domain are a latent identity-takeover vector. The owner's
+ *  real operational inbox is the platform-founder identity. */
+const PLATFORM_FOUNDER_EMAILS = ['practiceprosystems@gmail.com'];
 
 // ─── THE SHARED FIRM WRITE ──────────────────────────────────────────────────
 

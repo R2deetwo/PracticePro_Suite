@@ -20,7 +20,7 @@ async function main() {
 
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(([firmId, draftKey, sessionJson]) => {
-    sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@practicepro.ng' }));
+    sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@demo.invalid' }));
     sessionStorage.setItem('practicepro_demo_product', 'vega');
     localStorage.setItem(`draftpro:${firmId}:${draftKey}`, sessionJson);
   }, [FIRM_ID, DRAFT_KEY, session]);

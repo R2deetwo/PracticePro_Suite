@@ -1024,11 +1024,11 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaHero).not.toContain("LIVE MATTER");
     expect(vegaHero).not.toContain("High Court of Lagos State");
     expect(vegaHero).not.toContain("Court of Appeal, Lagos Division");
-    // 2026-11-22 (owner direction): the standalone app.practicepro.ng
+    // 2026-11-22 (owner direction): the standalone app.fixture.example
     // Dashboard viewer card stays retired; all-views browsing lives inside
     // the explorer's See All gallery.
     expect(vegaHero).not.toContain("/assets/landing/app/dashboard.jpg");
-    expect(vegaHero).not.toContain("app.practicepro.ng");
+    expect(vegaHero).not.toContain("app.fixture.example");
     expect(vegaHero).not.toContain("AppShotLightbox");
     expect(vegaHero).not.toContain("ExpandHint");
     expect(vegaHero).not.toContain("OPEN THE INTERACTIVE PREVIEW");
@@ -2046,7 +2046,7 @@ describe("W3 — honest social proof (P8)", () => {
     // configurable) — no personal mailbox hardcoded in the surface.
     expect(drawer).toContain("supportAddress()");
     expect(drawer).not.toContain("practiceprosystems@gmail.com");
-    expect(drawer).not.toContain("sales@practicepro.ng");
+    expect(drawer).not.toContain("sales@fixture.example");
   });
 });
 

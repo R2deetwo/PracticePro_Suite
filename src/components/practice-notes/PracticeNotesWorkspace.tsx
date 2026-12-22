@@ -195,7 +195,7 @@ export const PracticeNotesWorkspace: React.FC<{ noBox?: boolean; deepLinkPageId?
         },
         loadContent: () => contentRef.current ?? selectedPage?.content ?? '',
         save: (id, title, content) => handleUpdatePageContent(id, title, content),
-        enabled: !!selectedPage && currentUser?.email !== 'demo@practicepro.ng',
+        enabled: !!selectedPage && currentUser?.email !== 'demo@demo.invalid',
     });
 
     // Draft recovery probe (§6.5): a newer local draft than the server copy

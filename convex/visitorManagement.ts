@@ -173,8 +173,10 @@ export async function resolveVmsFirm(ctx: any, firmId: string): Promise<any | nu
  *  reserved firm id. */
 function isFounderFirm(firm: any): boolean {
   const founderEmail = (firm.email || '').toLowerCase();
-  return founderEmail.endsWith('@practicepro.ng')
-    || founderEmail === 'practiceprosystems@gmail.com'
+  // 2026-12-23: the @practicepro.ng endsWith clause was REMOVED — that domain
+  // is REJECTED (non-existent, NXDOMAIN) and must not trigger operational
+  // configuration (and could be registered by a third party).
+  return founderEmail === 'practiceprosystems@gmail.com'
     || firm.id === 'practicepro';
 }
 

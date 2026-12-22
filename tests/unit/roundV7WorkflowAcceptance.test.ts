@@ -388,7 +388,7 @@ describe('V7 §G — honest gating and demo-mode integrity', () => {
         // FIRM to exist AND excludes the demo/portal users — the fresh-user
         // race fix tightened the old email-only ternary, and the demo
         // exclusion lives in isDemoForFeed.
-        expect(dp).toContain("currentUser?.email === 'demo@practicepro.ng'");
+        expect(dp).toContain("currentUser?.email === 'demo@demo.invalid'");
         expect(dp).toContain('shouldLoadFirmActivityFeed = !!currentUser?.firmId');
     });
 

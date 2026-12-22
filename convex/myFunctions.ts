@@ -2911,9 +2911,11 @@ export const adminDisableUserMfa = mutation({
 // written from the session-derived email. The two activate* add-on
 // mutations had NO session resolution at all — they now require one.
 // 2026-11-24 (owner direction): practiceprosystems@gmail.com added as the
-// real founder identity — the two legacy addresses stay for any existing
-// production account, but the owner's real inbox now clears the gate.
-const PLATFORM_FOUNDER_EMAILS = new Set(['founder@practicepro.ng', 'admin@practicepro.ng', 'practiceprosystems@gmail.com']);
+// real founder identity. 2026-12-23: the founder@/admin@practicepro.ng
+// entries were REMOVED — that domain is REJECTED (non-existent, NXDOMAIN);
+// an allowlist entry keyed to an unregistered domain is a latent
+// identity-takeover vector, not an operational requirement.
+const PLATFORM_FOUNDER_EMAILS = new Set(['practiceprosystems@gmail.com']);
 
 function isPlatformFounder(user: { email?: string | null }): boolean {
   return PLATFORM_FOUNDER_EMAILS.has(String(user.email || '').toLowerCase());
@@ -11964,7 +11966,8 @@ export const cancelAddon = mutation({
 // Billing model:
 //   - 30-day free trial (no card required)
 //   - Monthly subscription after trial
-//   - Founder (practicepro.ng) firms get VMS free for testing
+//   - Founder (the owner's real operational inbox) firms get VMS free for
+//     testing
 //
 // Add-on state is stored on the firm record at subscriptionAddons.vms:
 //   { status: 'none'|'trial'|'active'|'expired'|'suspended',

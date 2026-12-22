@@ -49,7 +49,7 @@ const PRODUCTION_URL = 'https://practice-pro-vega.vercel.app';
 // admins are not bothered.
 //
 // Roles:
-//   - 'founder'      — platform founder (practicepro.ng staff)
+//   - 'founder'      — platform founder (the owner's real operational inbox)
 //   - 'admin'        — firm admin (Founder role in UserRole enum)
 //   - 'lawyer'       — Vega lawyer / Atrium manager
 //   - 'paralegal'    — Vega paralegal / Atrium associate
@@ -78,15 +78,18 @@ export function expectedTermsVersionFor(roleContext: string): string {
 /**
  * Resolve the user's role context for terms acceptance.
  * Portal users (Tenant/Client) → 'portal_user'.
- * Firm Founder role → 'founder' (if @practicepro.ng or the owner's real
- * founder inbox) or 'admin'.
+ * Firm Founder role → 'founder' (if the owner's real founder inbox) or
+ * 'admin'.
  * Other roles → lowercase role name.
  */
 function resolveRoleContext(user: any): string {
     if (!user) return 'unknown';
     const email = (user.email || '').toLowerCase();
     // 2026-11-24: the owner's real founder inbox also resolves to 'founder'.
-    if (email.endsWith('@practicepro.ng') || email === 'practiceprosystems@gmail.com') return 'founder';
+    // 2026-12-23: the @practicepro.ng endsWith clause was REMOVED — that
+    // domain is REJECTED (non-existent, NXDOMAIN) and must not trigger
+    // role configuration (and could be registered by a third party).
+    if (email === 'practiceprosystems@gmail.com') return 'founder';
     const role = (user.role || '').toLowerCase();
     if (role === 'client' || role === 'tenant') return 'portal_user';
     if (role === 'founder') return 'admin';

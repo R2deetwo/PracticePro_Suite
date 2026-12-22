@@ -188,7 +188,7 @@ function makeWorld() {
     const LAWYER = { _id: 'u-lawyer', id: 'u-lawyer', email: 'lawyer@firm1.com', tokenIdentifier: 'lawyer@firm1.com', name: 'Lola Lawyer', role: 'Lawyer', firmId: 'firm-1' };
     const PORTAL = { _id: 'u-portal', id: 'u-portal', email: 'client@firm1.com', tokenIdentifier: 'client@firm1.com', name: 'Clive Client', role: 'Client', firmId: 'firm-1' };
     const F2_ADMIN = { _id: 'u-f2admin', id: 'u-f2admin', email: 'admin@firm2.com', tokenIdentifier: 'admin@firm2.com', name: 'Bisi Firm2', role: 'Admin', firmId: 'firm-2' };
-    const FOUNDER = { _id: 'u-founder', id: 'u-founder', email: 'founder@practicepro.ng', tokenIdentifier: 'founder@practicepro.ng', name: 'Frank Founder', role: 'Founder', firmId: 'firm-3' };
+    const FOUNDER = { _id: 'u-founder', id: 'u-founder', email: 'founder@fixture.example', tokenIdentifier: 'founder@fixture.example', name: 'Frank Founder', role: 'Founder', firmId: 'firm-3' };
 
     const ADMIN_AUTH = registerUser(w, ADMIN, 'tok-admin');
     const LAWYER_AUTH = registerUser(w, LAWYER, 'tok-lawyer');

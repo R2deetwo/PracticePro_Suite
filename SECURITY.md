@@ -7,13 +7,15 @@
 | Production web app | `https://practice-pro-vega.vercel.app` (+ Cloudflare Worker alias) | ✅ latest |
 | Main Android APK | `com.practicepro.app` — GitHub Releases (sideloaded, in-app updater) | ✅ latest version only |
 | Founder Android APK | `com.practicepro.admin` — GitHub Releases | ✅ latest version only |
-| Convex backend | Production deployment (`gregarious-malamute-537`) | ✅ latest |
+| Convex backend | Production deployment (`grand-starfish-982`, owner-approved cutover 2026-12-22) | ✅ latest |
 
 Older APK versions do not receive patches — the in-app updater prompts users to the current build.
 
 ## Reporting a vulnerability
 
-**Email: `dpo@practicepro.ng`** (the Data Protection contact — security reports are handled by the same channel).
+**Email: `practiceproindex@gmail.com`** (the Data Protection contact — security reports are handled by the same channel).
+
+This is the real operational data-protection inbox resolved from the central email registry (`renderableAddress("dpo")`). The previously published `dpo@practicepro.ng` is **REJECTED — NON-EXISTENT DOMAIN (NXDOMAIN). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION.** A security-report alias on the owner's existing `woosh.dpdns.org` infrastructure may replace this bridge once provisioned (set `EMAIL_DPO_ADDRESS` / `VITE_EMAIL_DPO_ADDRESS`); until then the operational inbox above is the contact of record.
 
 Please include:
 

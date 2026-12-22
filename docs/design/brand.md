@@ -1,5 +1,7 @@
 # PracticePro Systems — Brand Rationale
 
+> **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
+
 > Status: **Active standard** (Phase 1 of the brand overhaul engagement, 2026-10-12)
 > Applies to: every public surface (practicepro.ng hub, /vega, /atrium, auth), the product UI (Vega, Atrium), both Android APKs, OG/social cards, email.
 > Sits above: `docs/brand-architecture.md` (naming), `docs/design/TOKENS.md` (token inventory), `docs/adr/ADR-0004-ui-primitives.md` (primitives).

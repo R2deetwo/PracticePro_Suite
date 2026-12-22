@@ -175,10 +175,11 @@ const LAWYER = { _id: 'u-l-1', email: 'lawyer@example.com', tokenIdentifier: 'la
 const LAWYER_SESSION = { token: 'tok-lawyer-1', userId: 'u-l-1' };
 const OTHER_FIRM_ADMIN = { _id: 'u-o-1', email: 'other@example.com', tokenIdentifier: 'other@example.com', name: 'Ope Other', role: 'Admin', firmId: 'firm-other' };
 const OTHER_FIRM_SESSION = { token: 'tok-other-1', userId: 'u-o-1' };
-const PLATFORM_FOUNDER = { _id: 'u-founder-1', email: 'founder@practicepro.ng', tokenIdentifier: 'founder@practicepro.ng', name: 'Platform Founder', role: 'Admin', firmId: 'firm-platform' };
+// 2026-12-23: the fixture founder identity IS the owner's real operational inbox.
+const PLATFORM_FOUNDER = { _id: 'u-founder-1', email: 'practiceprosystems@gmail.com', tokenIdentifier: 'practiceprosystems@gmail.com', name: 'Platform Founder', role: 'Admin', firmId: 'firm-platform' };
 const FOUNDER_SESSION = { token: 'tok-founder-1', userId: 'u-founder-1' };
 // A platform founder-role user (notifyFounders targets role === 'Founder').
-const FOUNDER_ROLE_USER = { _id: 'u-founder-role', email: 'founder-role@practicepro.ng', tokenIdentifier: 'founder-role@practicepro.ng', name: 'Founder Role', role: 'Founder', firmId: 'firm-platform' };
+const FOUNDER_ROLE_USER = { _id: 'u-founder-role', email: 'founder-role@fixture.example', tokenIdentifier: 'founder-role@fixture.example', name: 'Founder Role', role: 'Founder', firmId: 'firm-platform' };
 
 // Firm fixtures are FACTORIES — the harness's patch() mutates rows in
 // place, so a shared literal would leak state across tests.
@@ -357,7 +358,7 @@ describe('decideVmsAccessRequest — founder Approve / Decline', () => {
     const firm = tables.firms[0];
     expect(firm.vmsEnabled).toBe(true);
     expect(firm.vmsRequestStatus).toBe('approved');
-    expect(firm.vmsRequest.decidedBy).toBe('founder@practicepro.ng');
+    expect(firm.vmsRequest.decidedBy).toBe('practiceprosystems@gmail.com');
     expect(firm.vmsRequest.decisionNote).toBe('Welcome aboard');
 
     // The workspace's admins are notified (in-app row).

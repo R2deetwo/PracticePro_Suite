@@ -82,7 +82,7 @@ class Config:
     embeddings_model: str = "text-embedding-3-small"
 
     user_agent: str = (
-        "PracticePro-LegalKB/1.0 (+polite crawler; contact: founders@practicepro.ng)"
+        "PracticePro-LegalKB/1.0 (+polite crawler; contact: practiceprosystems@gmail.com)"
     )
     max_workers: int = 2
     politeness_min_s: float = 3.0
@@ -145,7 +145,7 @@ def load_config(env_file: str | None = None) -> Config:
         embeddings_model=os.environ.get("EMBEDDINGS_MODEL", "text-embedding-3-small"),
         user_agent=os.environ.get(
             "USER_AGENT",
-            "PracticePro-LegalKB/1.0 (+polite crawler; contact: founders@practicepro.ng)",
+            "PracticePro-LegalKB/1.0 (+polite crawler; contact: practiceprosystems@gmail.com)",
         ),
     )
     try:

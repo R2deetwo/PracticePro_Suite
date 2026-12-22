@@ -25,7 +25,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const TARGET_URL = process.env.AUDIT_URL || 'https://practice-pro-vega.vercel.app';
-const DEMO_LOGIN_URL = `${TARGET_URL}/?impersonate=demo@practicepro.ng`;
+const DEMO_LOGIN_URL = `${TARGET_URL}/?impersonate=demo@demo.invalid`;
 const SCREENSHOT_DIR = path.join(__dirname, '..', 'audit-results', 'master-screenshots');
 const REPORT_PATH = path.join(__dirname, '..', 'audit-results', 'master-report.json');
 

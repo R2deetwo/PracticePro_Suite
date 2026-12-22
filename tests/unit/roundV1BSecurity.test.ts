@@ -175,7 +175,7 @@ function makeWorld() {
     const LAWYER = { _id: 'u-lawyer', id: 'u-lawyer', email: 'lawyer@firm1.com', tokenIdentifier: 'lawyer@firm1.com', name: 'Lola Lawyer', role: 'Lawyer', firmId: 'firm-1' };
     const PORTAL = { _id: 'u-portal', id: 'u-portal', email: 'client@firm1.com', tokenIdentifier: 'client@firm1.com', name: 'Clive Client', role: 'Client', firmId: 'firm-1' };
     const F2_ADMIN = { _id: 'u-f2admin', id: 'u-f2admin', email: 'admin@firm2.com', tokenIdentifier: 'admin@firm2.com', name: 'Bisi Firm2', role: 'Admin', firmId: 'firm-2' };
-    const FOUNDER = { _id: 'u-founder', id: 'u-founder', email: 'founder@practicepro.ng', tokenIdentifier: 'founder@practicepro.ng', name: 'Frank Founder', role: 'Founder', firmId: 'firm-3' };
+    const FOUNDER = { _id: 'u-founder', id: 'u-founder', email: 'founder@fixture.example', tokenIdentifier: 'founder@fixture.example', name: 'Frank Founder', role: 'Founder', firmId: 'firm-3' };
 
     const ADMIN_AUTH = registerUser(w, ADMIN, 'tok-admin');
     const LAWYER_AUTH = registerUser(w, LAWYER, 'tok-lawyer');
@@ -185,7 +185,7 @@ function makeWorld() {
     // A REVOKED session for the founder.
     w.tables.sessions.push({
         tokenHash: hashSessionToken('tok-founder-revoked'),
-        userId: 'u-founder', userEmail: 'founder@practicepro.ng',
+        userId: 'u-founder', userEmail: 'founder@fixture.example',
         createdAt: Date.now() - 3600e3, lastSeenAt: Date.now() - 3600e3,
         expiresAt: Date.now() + 24 * 3600e3,
         revokedAt: Date.now() - 60e3,
@@ -305,7 +305,7 @@ describe('V1-B SEC-9 — adminReplyToFeedback (Brevo + push gated behind Founder
         const row = world.w.tables.user_feedback.find((f) => f._id === 'fb-1')!;
         expect(row.replies).toHaveLength(1);
         // The reply author is the SESSION caller, not the caller-supplied adminId.
-        expect(row.replies[0].adminId).toBe('founder@practicepro.ng');
+        expect(row.replies[0].adminId).toBe('founder@fixture.example');
         expect(String(row.status)).toBe('Replied');
         // Brevo scheduled exactly once, for the thread owner. (The function
         // reference is a Symbol-keyed object — assert on it structurally.)
@@ -411,15 +411,15 @@ describe('V1-B SEC-12b — founder payout configuration (update + pause/resume)'
         bankName: 'Providus Bank',
         accountNumber: '9876543210',
         accountName: 'PracticePro Systems Limited',
-        founderEmail: 'founder@practicepro.ng',
+        founderEmail: 'founder@fixture.example',
     };
 
     it('anonymous and revoked-session callers cannot save or toggle the receiving account', async () => {
         await expect(call(updateOrgPayoutDetails, world.w.ctx, { ...FOUNDER_SAVE })).rejects.toThrow(/Unauthenticated/i);
         await expect(call(updateOrgPayoutDetails, world.w.ctx, { ...FOUNDER_SAVE, sessionToken: 'never-issued' })).rejects.toThrow(/Unauthenticated/i);
-        await expect(call(setOrgPayoutAccountEnabled, world.w.ctx, { enabled: false, founderEmail: 'founder@practicepro.ng' })).rejects.toThrow(/Unauthenticated/i);
+        await expect(call(setOrgPayoutAccountEnabled, world.w.ctx, { enabled: false, founderEmail: 'founder@fixture.example' })).rejects.toThrow(/Unauthenticated/i);
         await expect(call(setOrgPayoutAccountEnabled, world.w.ctx, {
-            enabled: true, founderEmail: 'founder@practicepro.ng', sessionToken: 'never-issued',
+            enabled: true, founderEmail: 'founder@fixture.example', sessionToken: 'never-issued',
         })).rejects.toThrow(/Unauthenticated/i);
     });
 
@@ -444,7 +444,7 @@ describe('V1-B SEC-12b — founder payout configuration (update + pause/resume)'
         expect(active[0].bankName).toBe('Providus Bank');
         expect(active[0].accountNumber).toBe('9876543210');
         expect(active[0].currency).toBe('NGN');           // defaulted
-        expect(active[0].updatedBy).toBe('founder@practicepro.ng');
+        expect(active[0].updatedBy).toBe('founder@fixture.example');
         // The previously seeded active record (payout-1) is deactivated, not deleted.
         const old = rows.find((r) => r._id === 'payout-1');
         expect(old?.isActive).toBe(false);
@@ -491,14 +491,14 @@ describe('V1-B SEC-12b — founder payout configuration (update + pause/resume)'
         rows[0].updatedAt = 5000; // payout-1 is old now
 
         const paused: any = await call(setOrgPayoutAccountEnabled, world.w.ctx, {
-            enabled: false, founderEmail: 'founder@practicepro.ng', ...world.FOUNDER_AUTH,
+            enabled: false, founderEmail: 'founder@fixture.example', ...world.FOUNDER_AUTH,
         });
         expect(paused).toMatchObject({ success: true, enabled: false });
         expect(rows.filter((r) => r.isActive)).toHaveLength(0);
         await expect(call(getOrgPayoutDetails, world.w.ctx, { ...world.PORTAL_AUTH })).resolves.toBeNull();
 
         const resumed: any = await call(setOrgPayoutAccountEnabled, world.w.ctx, {
-            enabled: true, founderEmail: 'founder@practicepro.ng', ...world.FOUNDER_AUTH,
+            enabled: true, founderEmail: 'founder@fixture.example', ...world.FOUNDER_AUTH,
         });
         expect(resumed).toMatchObject({ success: true, enabled: true });
         const active = rows.filter((r) => r.isActive);
@@ -510,7 +510,7 @@ describe('V1-B SEC-12b — founder payout configuration (update + pause/resume)'
         const w2 = makeWorld();
         w2.w.tables.organization_payout_details = [];
         await expect(call(setOrgPayoutAccountEnabled, w2.w.ctx, {
-            enabled: true, founderEmail: 'founder@practicepro.ng', ...w2.FOUNDER_AUTH,
+            enabled: true, founderEmail: 'founder@fixture.example', ...w2.FOUNDER_AUTH,
         })).rejects.toThrow(/Save the account details first/i);
     });
 

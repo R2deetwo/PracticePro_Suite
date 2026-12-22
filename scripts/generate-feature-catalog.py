@@ -219,7 +219,7 @@ story.append(Paragraph(f'Total modules: <b>{len(MODULES)}</b><br/>Total features
 story.append(Spacer(1, 20))
 story.append(Paragraph('PracticePro is a comprehensive practice management platform for Nigerian law firms and property managers. It combines legal practice management (Vega), property management (Atrium), and a unified product (Komplete) that includes both.', ParagraphStyle('SummaryText', parent=styles['Normal'], fontName=FONT, fontSize=10, textColor=SLATE, alignment=TA_JUSTIFY, leading=16)))
 story.append(Spacer(1, 20))
-story.append(Paragraph('For questions or feature requests, contact support@practicepro.ng', footer_style))
+story.append(Paragraph('For questions or feature requests, contact support@fixture.example', footer_style))
 
 doc.build(story)
 print(f"PDF generated: {OUTPUT}")

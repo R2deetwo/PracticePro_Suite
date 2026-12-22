@@ -44,9 +44,21 @@ export type FunctionalEmailRole =
   | "security"
   | "noreply";
 
-/** The company's real domain (founder@ / admin@ exist on it; dpo@ is already
- *  published in SECURITY.md). Overridable per environment. */
-export const DEFAULT_CONTACT_DOMAIN = "practicepro.ng";
+/**
+ * The existing company domain — the owner's delegated `dpdns.org` zone with
+ * WORKING mail infrastructure (owner direction 2026-12-23). Domain-default
+ * aliases (support@…, billing@… ) resolve here and are treated as
+ * UNPROVISIONED until an env override pins a real mailbox: they are never
+ * rendered on a public surface (renderableAddress) and never used as a
+ * reply-to (replyToForRole). Provisioning is a platform-owner action on the
+ * owner's own mail infrastructure — zero budget, no new domain.
+ *
+ * REJECTED — NON-EXISTENT DOMAIN: `practicepro.ng` (NXDOMAIN, verified
+ * 2026-12-22). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. It must
+ * never return as a default, contact surface or register item (guarded by
+ * tests/unit/hardcodedEmailGuard.test.ts).
+ */
+export const DEFAULT_CONTACT_DOMAIN = "woosh.dpdns.org";
 
 /**
  * The legacy personal-Gmail bridge — the ONLY home of this literal in the
@@ -188,11 +200,13 @@ export function replyToForRole(role: FunctionalEmailRole, env?: EnvLike): string
  * (email footers, breach notices, the crawler User-Agent). Same semantics
  * as the client mirror's display fallback: a CONFIGURED override wins; an
  * unprovisioned role falls back to the REAL operational mailbox (the
- * flagged legacy bridge), because `practicepro.ng` is UNREGISTERED
- * (NXDOMAIN, verified 2026-12-22) and the 2026-11-24 owner direction bans
- * fictitious addresses on contact surfaces. Domain-defaults stay visible
- * ONLY in the founder diagnostics panel (resolveEmailRegistry), where they
- * carry their configuration warnings.
+ * flagged legacy bridge), because the old default domain `practicepro.ng`
+ * is REJECTED — NON-EXISTENT (NXDOMAIN, verified 2026-12-22) — and the
+ * 2026-11-24 owner direction bans fictitious addresses on contact
+ * surfaces. An address at a domain is NOT proof a mailbox exists: only a
+ * deliberately provisioned env override counts as configured. Domain-
+ * defaults stay visible ONLY in the founder diagnostics panel
+ * (resolveEmailRegistry), where they carry their configuration warnings.
  */
 export function renderableAddress(role: FunctionalEmailRole, env?: EnvLike): string {
   const resolved = functionalAddress(role, envOf(env));
@@ -246,7 +260,7 @@ export function registryWarnings(env?: EnvLike): string[] {
   }
   for (const spec of FUNCTIONAL_ROLES) {
     if (!String(e[spec.envVar] || "").trim()) {
-      out.push(`${spec.label} (${spec.local}@${contactDomain(e)}) is on the domain default but not confirmed provisioned — set ${spec.envVar} when the mailbox/alias exists.`);
+      out.push(`${spec.label} (${spec.local}@${contactDomain(e)}) is an UNPROVISIONED alias on the domain default — not a verified mailbox. Display falls back to the real operational inbox; set ${spec.envVar} when the mailbox/alias is provisioned.`);
     }
   }
   if (emailProvider(e).provider === "woosh") {

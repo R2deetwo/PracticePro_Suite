@@ -40,7 +40,7 @@ const { chromium } = require('playwright');
   });
   
   // Reload after clearing
-  await page.goto('https://practice-pro-vega.vercel.app/?impersonate=demo@practicepro.ng', { waitUntil: 'networkidle', timeout: 20000 });
+  await page.goto('https://practice-pro-vega.vercel.app/?impersonate=demo@demo.invalid', { waitUntil: 'networkidle', timeout: 20000 });
   await page.waitForTimeout(5000);
 
   const bodyText = await page.textContent('body');

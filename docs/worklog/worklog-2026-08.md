@@ -1,5 +1,7 @@
 # Worklog — 2026-08
 
+> **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
+
 _161 sections. Split additively from the original `worklog.md` (P7 restructure, 2026-09-14); the original remains the reference until the split is confirmed complete._
 
 <!-- section-date: 2026-08-01 (approx; original marker picked up a legal effective date from the ToS content) | Task ID: 3 -->

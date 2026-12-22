@@ -39,7 +39,7 @@ const check = (name, ok, extra = '') => {
 async function bootSession(page, product) {
     await page.goto(URL + '/?boot=prep', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
     await page.evaluate((p) => {
-        sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@practicepro.ng' }));
+        sessionStorage.setItem('practicepro_user_session', JSON.stringify({ token: 'demo@demo.invalid' }));
         sessionStorage.setItem('practicepro_demo_product', p);
         localStorage.setItem('practicepro_terms_accepted_version', '2026-07-27-v4');
         localStorage.setItem('practicepro_terms_accepted_at', new Date().toISOString());

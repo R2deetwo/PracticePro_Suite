@@ -122,7 +122,7 @@ export const ScheduledTab: React.FC<ScheduledTabProps> = ({ firmId }) => {
   // ── Data ─────────────────────────────────────────────────────────────────
   // Demo sessions (DEV demo mode) have no verified bearer — server-authed
   // queries would throw Unauthenticated and kill the tab.
-  const stIsDemo = currentUser?.email === 'demo@practicepro.ng';
+  const stIsDemo = currentUser?.email === 'demo@demo.invalid';
   const queue = useQuery(
     api.automationEngine.getAutomationQueue,
     firmId && currentUser && !stIsDemo ? { firmId, ...auth } : 'skip'
@@ -1097,7 +1097,7 @@ const UpcomingProjection: React.FC<UpcomingProjectionProps> = ({ firmId, auth })
   // paused/opt-out gates at enqueue time, so rows here can still drop out.
   // Demo sessions skip it (no bearer → Unauthenticated).
   const { currentUser: upCurrentUser } = useAuth();
-  const upIsDemo = upCurrentUser?.email === 'demo@practicepro.ng';
+  const upIsDemo = upCurrentUser?.email === 'demo@demo.invalid';
   const upcoming = useQuery(
     api.automationEngine.getUpcomingAutomation,
     firmId && auth.userEmail && !upIsDemo ? { firmId, days: 14, ...auth } : 'skip'

@@ -1,5 +1,7 @@
 # Woosh Workspaces ↔ PracticePro email integration contract
 
+> **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
+
 Status: **outbound contract v1 has LANDED (2026-12-22) — boundary ready,
 PracticePro send-path switch NOT planned** (PracticePro keeps delivering
 via Brevo directly; see the 2026-12-22 update section below).

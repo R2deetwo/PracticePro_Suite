@@ -285,7 +285,7 @@ const DocumentDetailViewContent: React.FC = () => {
     const onGoBack = () => goBack();
 
     const handleRunAnalysis = async () => {
-        if (currentUser?.email === 'demo@practicepro.ng') {
+        if (currentUser?.email === 'demo@demo.invalid') {
             openModal('demoUpsell', null, { context: 'aldia' });
             return;
         }

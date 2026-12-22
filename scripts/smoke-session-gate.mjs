@@ -93,12 +93,12 @@ async function runScenario(name, seedStorage) {
 }
 
 const a = await runScenario('A-legacy-email-session', {
-  practicepro_user_session: JSON.stringify({ token: 'founder@practicepro.ng' }),
+  practicepro_user_session: JSON.stringify({ token: 'founder@fixture.example' }),
   practicepro_session_bearer: null,
 });
 
 const b = await runScenario('B-dead-bearer', {
-  practicepro_user_session: JSON.stringify({ token: 'founder@practicepro.ng' }),
+  practicepro_user_session: JSON.stringify({ token: 'founder@fixture.example' }),
   // A syntactically plausible but server-unknown token: SHA-256 hash will
   // match no session row → validateSessionToken resolves null → retired.
   practicepro_session_bearer: 'pp_dead00000000000000000000000000000000000000000000000000000000beef',

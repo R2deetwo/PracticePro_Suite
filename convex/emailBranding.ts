@@ -18,7 +18,11 @@
  * email without storing one row per send.
  */
 
-export const CONVEX_HTTP_BASE = process.env.CONVEX_SITE_URL || "https://gregarious-malamute-537.convex.cloud";
+/** The Convex HTTP origin for tokenized unsubscribe links. CONVEX_SITE_URL
+ *  is set automatically on the deployment; this fallback names the CURRENT
+ *  production backend (grand-starfish-982, owner-approved cutover
+ *  2026-12-22 — gregarious-malamute-537 is retired). */
+export const CONVEX_HTTP_BASE = process.env.CONVEX_SITE_URL || "https://grand-starfish-982.convex.cloud";
 
 // Code-level pepper: unsubscribe is a low-risk capability (worst case an
 // attacker unsubscribes someone from reminders), so a deterministic keyed

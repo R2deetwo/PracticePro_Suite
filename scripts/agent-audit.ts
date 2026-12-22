@@ -19,8 +19,8 @@ const __dirname = path.dirname(__filename);
 // Test against local dev server (demo login only works in dev mode)
 // Use 127.0.0.1 instead of localhost (Playwright sandbox issue)
 const TARGET_URL = process.env.AUDIT_URL || 'http://127.0.0.1:5173';
-const DEMO_LOGIN_URL = `${TARGET_URL}/?impersonate=demo@practicepro.ng`;
-const ATRIUM_DEMO_LOGIN_URL = `${TARGET_URL}/?impersonate=demo@practicepro.ng&product=atrium`;
+const DEMO_LOGIN_URL = `${TARGET_URL}/?impersonate=demo@demo.invalid`;
+const ATRIUM_DEMO_LOGIN_URL = `${TARGET_URL}/?impersonate=demo@demo.invalid&product=atrium`;
 const SCREENSHOT_DIR = path.join(__dirname, '..', 'audit-results', 'screenshots');
 const REPORT_PATH = path.join(__dirname, '..', 'audit-results', 'report.json');
 
@@ -316,7 +316,7 @@ async function testPublicRoutes(browser: any, report: AuditReport) {
 // ─── Phase 2: Test demo login ────────────────────────────────────────────────
 
 async function testDemoLogin(browser: any, report: AuditReport): Promise<Page | null> {
-  console.log('\n[audit] Phase 2: Logging in via URL bypass (?impersonate=demo@practicepro.ng)...');
+  console.log('\n[audit] Phase 2: Logging in via URL bypass (?impersonate=demo@demo.invalid)...');
   const page = await browser.newPage();
   attachErrorListeners(page, 'login', report);
 
@@ -349,7 +349,7 @@ async function testDemoLogin(browser: any, report: AuditReport): Promise<Page | 
 
       console.log('  ✗ Login appears to have failed — no dashboard content found');
       report.uiDefects.push({
-        route: '/?impersonate=demo@practicepro.ng',
+        route: '/?impersonate=demo@demo.invalid',
         component: 'login-flow',
         issue: 'URL bypass login did not load the dashboard. Demo mode may not be working.',
       });
@@ -360,7 +360,7 @@ async function testDemoLogin(browser: any, report: AuditReport): Promise<Page | 
   } catch (err: any) {
     console.log(`  ✗ Login failed: ${err.message.slice(0, 100)}`);
     report.uiDefects.push({
-      route: '/?impersonate=demo@practicepro.ng',
+      route: '/?impersonate=demo@demo.invalid',
       component: 'login-flow',
       issue: `URL bypass login failed: ${err.message.slice(0, 200)}`,
     });

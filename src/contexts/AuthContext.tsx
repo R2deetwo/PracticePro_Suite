@@ -364,7 +364,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // and stays live for the whole session: validateSessionToken is a
     // reactive query — when revokeSession patches the row mid-session, the
     // query re-runs, resolves null, and the effect signs the client out.
-    const isDemoSession = sessionToken === 'demo@practicepro.ng';
+    const isDemoSession = sessionToken === 'demo@demo.invalid';
     const shouldValidateSession = !!sessionToken && !!bearerToken && !isDemoSession && !impersonateTokenPending;
     const sessionValidation = useQuery(
         api.sessions.validateSessionToken,
@@ -496,14 +496,14 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
     const currentUser: User | null = React.useMemo(() => {
         // DEMO MODE BYPASS — development builds only
-        if (import.meta.env.DEV && sessionToken === 'demo@practicepro.ng') {
+        if (import.meta.env.DEV && sessionToken === 'demo@demo.invalid') {
             const demoProduct = sessionStorage.getItem('practicepro_demo_product') || 'vega';
             const isAtrium = demoProduct === 'atrium';
             return {
                 id: 'demo_user_id',
                 firmId: isAtrium ? 'atrium-demo-firm-id' : 'demo_firm_id',
                 name: isAtrium ? 'David Atrium' : 'Demo User',
-                email: 'demo@practicepro.ng',
+                email: 'demo@demo.invalid',
                 role: UserRole.Admin,
                 avatarUrl: isAtrium
                     ? 'https://ui-avatars.com/api/?name=David+Atrium&background=2563eb&color=fff'
@@ -734,7 +734,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         const token = email.toLowerCase().trim();
 
         // Bypass check for demo user — DEV builds only
-        if (import.meta.env.DEV && token === 'demo@practicepro.ng') {
+        if (import.meta.env.DEV && token === 'demo@demo.invalid') {
             setSessionToken(token);
             sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify({ token }));
             return { success: true };
@@ -1060,7 +1060,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         try { clearSentryUser(); resetAnalyticsUser(); } catch {}
 
         // Fire-and-forget tracking — NEVER block logout on analytics.
-        if (currentUser && currentUser.email !== 'demo@practicepro.ng') {
+        if (currentUser && currentUser.email !== 'demo@demo.invalid') {
             trackEventMutation({
                 firmId: currentUser.firmId || 'none',
                 userId: currentUser.id,
@@ -1445,7 +1445,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // APKs open on "connected but dead" networks (exhausted data plans, dead
     // cell zones) where navigator.onLine still reports true.
     React.useEffect(() => {
-        if (!sessionToken || sessionToken === 'demo@practicepro.ng') return;
+        if (!sessionToken || sessionToken === 'demo@demo.invalid') return;
         if (offlineCacheEngaged || hasTimedOut) return;
         if (userData !== undefined) return; // server answered (even a null verdict)
         // True offline is already covered instantly by the !navigator.onLine
@@ -1480,7 +1480,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             }
             return;
         }
-        if (sessionToken && sessionToken !== 'demo@practicepro.ng' && (!userData || validationPending)) {
+        if (sessionToken && sessionToken !== 'demo@demo.invalid' && (!userData || validationPending)) {
             // Increase to 20s for first attempt; 15s for retries
             const timeoutMs = retryCount === 0 ? 20000 : 15000;
             const timer = setTimeout(() => {
@@ -1538,7 +1538,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     const isSessionValidationPending =
         shouldValidateSession && sessionValidation === undefined && !hasTimedOut && !hasOfflineCache;
     const isLoading = !isStorageLoaded
-        || (!!sessionToken && userData === undefined && sessionToken !== 'demo@practicepro.ng' && !hasTimedOut && !hasOfflineCache)
+        || (!!sessionToken && userData === undefined && sessionToken !== 'demo@demo.invalid' && !hasTimedOut && !hasOfflineCache)
         || isSessionValidationPending;
 
     // Detect if the user's account has been revoked (isVerified=false + role=Pending)
@@ -1599,7 +1599,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // Round 8: the pre-login 'Demo Signup' analytics event was removed —
         // analytics.trackEvent now requires a verified session (auth retrofit),
         // and this call fired before login with synthetic ids.
-        return login('demo@practicepro.ng');
+        return login('demo@demo.invalid');
     }, [trackEventMutation, login]);
 
     const value = React.useMemo(() => ({

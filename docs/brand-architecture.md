@@ -1,5 +1,7 @@
 # PracticePro Systems — Brand Architecture
 
+> **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
+
 > Status: **Active standard** (W0 of the website-repositioning program, 2026-10-07)
 > Applies to: practicepro.ng public website, product surfaces, legal documents, email footers, structured data.
 > Enforced by: `tests/unit/corporateIdentity.test.ts` (legal docs + email footers) and `tests/unit/websiteRepositioning.test.ts` (website + schema).

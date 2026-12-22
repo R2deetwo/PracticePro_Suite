@@ -95,3 +95,44 @@ export const recentEmailDeliveryFailures = query({
       }));
   },
 });
+
+/**
+ * LAST OUTBOUND OUTCOME (2026-12-23): the newest SENT and newest FAILED
+ * rows from email_deliveries, for the founder panel's "last successful
+ * outbound / last failure" state. Provider acceptance (status "sent") is
+ * reported as such — it is NOT claimed as final inbox delivery; the live
+ * E2E rig (internal.emailE2ETest via the email-e2e-test workflow) is the
+ * delivery-confirmation instrument.
+ */
+export const lastEmailDeliveryOutcome = query({
+  args: { sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    await requireFounderCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    const rows = await ctx.db
+      .query("email_deliveries")
+      .withIndex("by_created", (q) => q.gte("createdAt", 0))
+      .order("desc")
+      .take(60);
+    const shape = (r: any) =>
+      r
+        ? {
+            provider: r.provider ?? null,
+            to: r.to ?? null,
+            subject: r.subject ?? null,
+            status: r.status ?? null,
+            error: r.error ?? null,
+            messageId: r.messageId ?? null,
+            createdAt: r.createdAt ?? null,
+          }
+        : null;
+    const lastSent = rows.find((r: any) => r.status === "sent") ?? null;
+    const lastFailure = rows.find((r: any) => r.status !== "sent") ?? null;
+    return {
+      lastSent: shape(lastSent),
+      lastFailure: shape(lastFailure),
+      // Honest annotation: "sent" = the provider accepted the message. It is
+      // not proof of final inbox delivery.
+      sentMeansProviderAccepted: true,
+    };
+  },
+});

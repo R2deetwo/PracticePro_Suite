@@ -1,5 +1,7 @@
 # Email architecture audit — central registry, provider consolidation, Woosh readiness
 
+> **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
+
 Date: 2026-12-22 · Scope: `R2deetwo/PracticePro_Suite` (full sweep: src/, convex/, android/, *.html, docs, tests, workflows)
 Brief: owner directive "central email architecture and Woosh integration" (same date).
 
@@ -52,7 +54,7 @@ Two personal inboxes are published as the company's entire contact surface:
 - `PLATFORM_FOUNDER_EMAILS` / founder-role checks (`founder@practicepro.ng`, `admin@practicepro.ng`, `practiceprosystems@gmail.com`) in `convex/{migrations,sentryPlanBilling,feedback,visitorManagement,myFunctions}.ts`, `App.tsx`, `TermsAcceptance.tsx` — **authorization identity lists**, not contact publication. Changing auth lists without owner direction is risk with no benefit.
 - `FOUNDER_NOTIFICATION_EMAILS` env (already configurable extra recipients).
 - Legitimate user/contact email fields everywhere (tenant emails, client emails, staff emails).
-- `SECURITY.md` publishing `dpo@practicepro.ng` — already a functional, on-domain address (see §6).
+- `SECURITY.md` publishing `dpo@practicepro.ng` — **2026-12-23 CORRECTION: that address was NEVER functional (domain REJECTED, NXDOMAIN); SECURITY.md now publishes the real operational inbox `practiceproindex@gmail.com`** (see §6 correction).
 
 ### 2.2 Duplicate / inconsistent sender identities
 
@@ -73,7 +75,7 @@ Two personal inboxes are published as the company's entire contact surface:
 | noreply | `noreply@<domain>` | `EMAIL_NOREPLY_ADDRESS` | override set |
 | ownerNotify (internal) | legacy founder inbox | `EMAIL_OWNER_NOTIFY_ADDRESS` | override set |
 
-  `<domain>` = `EMAIL_CONTACT_DOMAIN` (default `practicepro.ng` — the company's real domain; `dpo@practicepro.ng` is already published in SECURITY.md, and founder@/admin@ exist on it). Sender identity = `BREVO_SENDER_EMAIL` (verified with Brevo) with the legacy Gmail as the flagged, single-homed legacy bridge. `replyToForRole()` returns an address **only when that identity is explicitly configured** — an unprovisioned alias is never silently used as a reply-to.
+  `<domain>` = `EMAIL_CONTACT_DOMAIN` (**2026-12-23 CORRECTION: default is the owner's existing `woosh.dpdns.org` infrastructure**; the original 2026-12-22 text said `practicepro.ng` — REJECTED, NON-EXISTENT DOMAIN, NXDOMAIN — that claim was wrong: the domain never existed, founder@/admin@ never existed on it, and SECURITY.md's `dpo@` published a dead address until the 2026-12-23 correction). Sender identity = `BREVO_SENDER_EMAIL` (verified with Brevo) with the legacy Gmail as the flagged, single-homed legacy bridge. `replyToForRole()` returns an address **only when that identity is explicitly configured** — an unprovisioned alias is never silently used as a reply-to.
 - **Client**: `src/config/functionalContacts.ts` mirrors the same table (Vite `VITE_EMAIL_*_ADDRESS` / `VITE_EMAIL_CONTACT_DOMAIN` overrides). A drift test pins the two tables to identical role/local/label sets.
 - **Admin surface**: `debug_env:getEnvStatus` (founder-only) extended with the registry snapshot (per-role address + configured flag + warnings) and recent delivery failures from the new `email_deliveries` table; the founder Settings → Environment panel renders it. No secrets exposed.
 - **Guard test**: `tests/unit/hardcodedEmailGuard.test.ts` scans `src/`, `convex/`, `*.html` and fails if a personal literal appears outside the documented allowlist (registry definitions + preserved founder-identity files) — the "search again after implementation" requirement, automated in CI.
@@ -104,10 +106,10 @@ Two personal inboxes are published as the company's entire contact surface:
 
 ## 8. Remaining owner decisions / external dependencies
 
-1. **Provision the functional aliases** on `practicepro.ng` (or map them now via env, e.g. `EMAIL_SUPPORT_ADDRESS=practiceprosystems@gmail.com`, `EMAIL_DPO_ADDRESS=practiceproindex@gmail.com` — the registry accepts either without code change). Until then the UI shows the domain-default addresses with configuration warnings in the founder Settings panel.
+1. **Provision the functional aliases** on the owner's EXISTING `woosh.dpdns.org` infrastructure (**2026-12-23: provisioning on `practicepro.ng` is REMOVED as an option — REJECTED, NON-EXISTENT DOMAIN. NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION.**) (or map them now via env, e.g. `EMAIL_SUPPORT_ADDRESS=practiceprosystems@gmail.com`, `EMAIL_DPO_ADDRESS=practiceproindex@gmail.com` — the registry accepts either without code change). Until then the UI shows the domain-default addresses with configuration warnings in the founder Settings panel.
 2. **Verify a domain sender in Brevo** and set `BREVO_SENDER_EMAIL` on every deployment to retire the legacy Gmail bridge (admin panel flags it until then).
 3. **DPO appointment**: confirm whether a DPO is formally appointed (USAGE policy previously claimed appointment). The legal corpus now says "data protection enquiries" — restore the officer claim only with evidence.
-4. **`security@practicepro.ng`** needs provisioning if it is to appear in SECURITY.md alongside the current `dpo@` channel (SECURITY.md keeps `dpo@` as the working route this round).
+4. **`security@woosh.dpdns.org`** needs provisioning if it is to appear in SECURITY.md alongside the current privacy channel (**2026-12-23: the original `security@practicepro.ng` item is void — REJECTED, NON-EXISTENT DOMAIN**; SECURITY.md now carries the real operational contact).
 5. **Woosh outbound contract** (§5 doc) — PracticePro-side work is complete pending that spec.
 
 ## 9. Test coverage added/updated

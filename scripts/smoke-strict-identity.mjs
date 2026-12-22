@@ -61,7 +61,7 @@ const spoof = await page.evaluate(async () => {
       const res = await fetch(`${base}/api/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: 'myFunctions:getVmsAddonStatus', args: { firmId: 'smoke-probe-firm', userEmail: 'founder@practicepro.ng' } }),
+        body: JSON.stringify({ path: 'myFunctions:getVmsAddonStatus', args: { firmId: 'smoke-probe-firm', userEmail: 'founder@fixture.example' } }),
       });
       const text = await res.text();
       return { base, status: res.status, body: text.slice(0, 300) };

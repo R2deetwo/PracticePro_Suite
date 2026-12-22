@@ -349,7 +349,8 @@ export const getMyFeedbackReplies = query({
  *
  * AUTH:
  *   - User can only delete their OWN threads (verified by userEmail match).
- *   - Founder (practicepro.ng founder email) can delete any thread.
+ *   - Platform founder (the owner's real operational inbox) can delete any
+ *     thread.
  */
 export const deleteFeedbackThread = mutation({
   args: {
@@ -365,8 +366,12 @@ export const deleteFeedbackThread = mutation({
     // AUTH CHECK (R16 strict) — resolve the caller from the verified bearer
     // session. The previous check trusted caller-supplied emails (spoofable
     // — anyone could delete any thread by passing its owner's email).
-    // 2026-11-24: practiceprosystems@gmail.com added (owner's real inbox).
-    const FOUNDER_EMAILS = ['founder@practicepro.ng', 'admin@practicepro.ng', 'practiceprosystems@gmail.com'];
+    // 2026-12-23: the two founder@/admin@practicepro.ng entries were REMOVED
+    // — that domain is REJECTED (non-existent, NXDOMAIN) and an allowlist
+    // entry keyed to an unregistered domain is a latent identity-takeover
+    // vector (a third party could register it and mint a founder identity).
+    // The owner's real operational inbox is the founder identity.
+    const FOUNDER_EMAILS = ['practiceprosystems@gmail.com'];
     let callerEmailLower: string | undefined;
     let isFounder = false;
     if (args.sessionToken) {
@@ -442,8 +447,9 @@ export const deleteFeedbackMessage = mutation({
 
     // AUTH CHECK (R16 strict) — resolve the caller from the verified bearer
     // session; owner-only (founders may moderate). Same list as
-    // deleteFeedbackThread: 2026-11-24 practiceprosystems@gmail.com added.
-    const FOUNDER_EMAILS = ['founder@practicepro.ng', 'admin@practicepro.ng', 'practiceprosystems@gmail.com'];
+    // deleteFeedbackThread (practicepro.ng entries removed 2026-12-23 —
+    // rejected non-existent domain).
+    const FOUNDER_EMAILS = ['practiceprosystems@gmail.com'];
     let callerEmailLower: string | undefined;
     let isFounder = false;
     if (args.sessionToken) {

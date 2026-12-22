@@ -2,6 +2,11 @@
 
 This document describes the end-to-end setup and day-to-day operations for the PracticePro VMS add-on, including the gatehouse portal that security guards use to verify visitor codes.
 
+> **DOMAIN NOTE (2026-12-23):** `practicepro.ng` is REJECTED — NON-EXISTENT
+> DOMAIN (NXDOMAIN). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. All
+> live URLs in this document use the production deploy origin; founder
+> contact is the owner's real operational inbox.
+
 ---
 
 ## 1. Overview
@@ -45,7 +50,7 @@ To convert to a paid subscription after the trial:
 ### Step 3 — Share the Gatehouse URL with Security
 
 1. In **Settings → Subscription → Add-ons → VMS panel**, copy the **Gatehouse Terminal URL**.
-   - Format: `https://app.practicepro.ng/gatehouse?firmId=YOUR_FIRM_ID`
+   - Format: `https://practice-pro-vega.vercel.app/gatehouse?firmId=YOUR_FIRM_ID`
 2. Send this URL to your security team.
 3. Have them open it on a tablet or phone at the gatehouse. Bookmark it on the home screen for one-tap access.
 4. **No PracticePro login is required** for the gatehouse terminal — it is a public page that only verifies visitor codes (no firm data is exposed).
@@ -100,7 +105,7 @@ If a resident needs to cancel a code (e.g. the visitor is no longer coming):
 
 ### Access
 
-- **URL**: `https://app.practicepro.ng/gatehouse?firmId=YOUR_FIRM_ID`
+- **URL**: `https://practice-pro-vega.vercel.app/gatehouse?firmId=YOUR_FIRM_ID`
 - **Login**: None required. The URL itself identifies the firm.
 - **Device**: Tablet or phone recommended. Works offline (caches the last 100 verified codes for offline lookup).
 
@@ -144,13 +149,13 @@ The gatehouse terminal shows the last 50 check-ins/check-outs for the current da
 - The backend `generateVisitorToken` mutation checks the firm's VMS add-on status before generating any new token.
 - If the trial has expired, the status is automatically flipped to `expired` and the mutation throws a `VMS_TRIAL_EXPIRED` error.
 - If the subscription is `none` / `expired` / `suspended`, the mutation throws `VMS_ADDON_REQUIRED`.
-- Founder firms (`*@practicepro.ng`) bypass the gate for testing.
+- The founder's own firm (the owner's real operational inbox) bypasses the gate for testing.
 
 ### Reactivation
 
 To reactivate an expired add-on:
 
-1. Firm admin emails `founder@practicepro.ng` to arrange payment.
+1. Firm admin emails `practiceprosystems@gmail.com` (the owner's real operational inbox) to arrange payment.
 2. Founder runs `activateVmsAddon` mutation from the admin dashboard.
 3. The firm's VMS panel flips to "Active" within minutes.
 4. Residents can immediately generate new codes.
@@ -223,6 +228,6 @@ Concluded records are purged daily once older than the estate's gate-log retenti
 
 ## 8. Contact & Support
 
-- **Founder (subscriptions, activations)**: `founder@practicepro.ng`
+- **Founder (subscriptions, activations)**: `practiceprosystems@gmail.com`
 - **Support (bugs, feature requests)**: Submit via the in-app **Help → Send Feedback** form.
-- **Urgent (gatehouse down)**: Email `founder@practicepro.ng` with subject `URGENT: VMS Gatehouse Down` and include your firm name + the gatehouse URL.
+- **Urgent (gatehouse down)**: Email `practiceprosystems@gmail.com` with subject `URGENT: VMS Gatehouse Down` and include your firm name + the gatehouse URL.

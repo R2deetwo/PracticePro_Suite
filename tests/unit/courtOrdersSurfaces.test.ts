@@ -76,7 +76,7 @@ describe("C4: the sanctioned client family (src/hooks/useCourtOrders.ts)", () =>
   });
 
   it("the read is skipped for demo sessions (no verified bearer)", () => {
-    expect(hooks).toContain("demo@practicepro.ng");
+    expect(hooks).toContain("demo@demo.invalid");
     expect(hooks).toContain("overflow: data?.overflow ?? false");
   });
 });

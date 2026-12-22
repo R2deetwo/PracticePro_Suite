@@ -70,7 +70,7 @@ const FullScreenSearch: React.FC = () => {
     // Sidebar's queries, the server-authed search is skipped for them and
     // the surface shows the prompt state instead of an auth error.
     const trimmed = debouncedQuery.trim();
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
     const canSearch = !isDemo && Boolean(currentUser?.firmId && currentUser?.email) && trimmed.length >= 2;
     const queryState = useQuery_experimental({
         query: api.search.searchAll,

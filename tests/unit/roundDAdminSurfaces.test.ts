@@ -200,7 +200,9 @@ const PARALEGAL_SESSION = { token: 'tok-para-def', userId: 'u-para-1' };
 const OTHER_FIRM_ADMIN = { _id: 'u-admin-2', email: 'other@example.com', tokenIdentifier: 'other@example.com', name: 'Ope Other', role: 'Admin', firmId: 'firm-2' };
 const OTHER_FIRM_SESSION = { token: 'tok-admin-2', userId: 'u-admin-2' };
 // The platform super-admin: session-proven, sits in its own holding firm.
-const PLATFORM_FOUNDER = { _id: 'u-founder-1', email: 'founder@practicepro.ng', tokenIdentifier: 'founder@practicepro.ng', name: 'Platform Founder', role: 'Admin', firmId: 'firm-platform' };
+// 2026-12-23: the fixture founder identity IS the owner's real operational
+// inbox — the production founder gate matches exactly this identity.
+const PLATFORM_FOUNDER = { _id: 'u-founder-1', email: 'practiceprosystems@gmail.com', tokenIdentifier: 'practiceprosystems@gmail.com', name: 'Platform Founder', role: 'Admin', firmId: 'firm-platform' };
 const FOUNDER_SESSION = { token: 'tok-founder-1', userId: 'u-founder-1' };
 
 const FIRM_1 = { _id: 'f-1', id: 'firm-1', name: 'Firm One', subscriptionPlan: 'Starter', subscriptionAddons: {} };
@@ -223,7 +225,7 @@ describe('D1 — deactivateTeamMember', () => {
     await expect((deactivateTeamMember as any)._handler(ctx, {
       userId: 'u-victim-1',
       sessionToken: LAWYER_SESSION.token, // valid session of a NON-admin
-      deactivatedBy: 'founder@practicepro.ng', // the legacy spoof — must be ignored
+      deactivatedBy: 'founder@fixture.example', // the legacy spoof — must be ignored
     })).rejects.toThrow(/Only administrators can deactivate team members/);
     expect(tables.users.find((u) => u._id === 'u-victim-1')!.deactivatedAt).toBeUndefined();
   });
@@ -232,7 +234,7 @@ describe('D1 — deactivateTeamMember', () => {
     const { ctx } = makeCtx({});
     await expect((deactivateTeamMember as any)._handler(ctx, {
       userId: 'u-victim-1',
-      deactivatedBy: 'founder@practicepro.ng',
+      deactivatedBy: 'founder@fixture.example',
     })).rejects.toThrow(/Unauthenticated/);
   });
 
@@ -282,7 +284,7 @@ describe('D1 — deactivateTeamMember', () => {
       userId: 'u-victim-2', sessionToken: FOUNDER_SESSION.token,
     });
     expect(result.success).toBe(true);
-    expect(tables.users.find((u) => u._id === 'u-victim-2')!.deactivatedBy).toBe('founder@practicepro.ng');
+    expect(tables.users.find((u) => u._id === 'u-victim-2')!.deactivatedBy).toBe('practiceprosystems@gmail.com');
   });
 
   it('is idempotent for already-deactivated members', async () => {
@@ -306,7 +308,7 @@ describe('D1 — reactivateTeamMember', () => {
     await expect((reactivateTeamMember as any)._handler(ctx, {
       userId: 'u-victim-1',
       sessionToken: PARALEGAL_SESSION.token,
-      reactivatedBy: 'admin@practicepro.ng', // legacy spoof — ignored
+      reactivatedBy: 'admin@fixture.example', // legacy spoof — ignored
     })).rejects.toThrow(/Only administrators can reactivate team members/);
   });
 
@@ -456,7 +458,7 @@ describe('D1 — startVmsAddonTrial', () => {
       tables: { firms: [{ ...FIRM_1 }] },
     });
     await expect((startVmsAddonTrial as any)._handler(ctx, {
-      firmId: 'firm-1', userEmail: 'founder@practicepro.ng', // legacy spoof — ignored
+      firmId: 'firm-1', userEmail: 'founder@fixture.example', // legacy spoof — ignored
       sessionToken: LAWYER_SESSION.token,
     })).rejects.toThrow(/Only firm administrators can start add-on trials/);
     expect((tables.firms[0].subscriptionAddons as any)?.vms).toBeUndefined();
@@ -493,7 +495,7 @@ describe('D1 — activateVmsAddon (previously NO session at all)', () => {
     });
     await expect((activateVmsAddon as any)._handler(ctx, {
       firmId: 'firm-1',
-      activatedBy: 'founder@practicepro.ng', // the entire pre-D1 "auth" — now ignored
+      activatedBy: 'founder@fixture.example', // the entire pre-D1 "auth" — now ignored
     })).rejects.toThrow(/Unauthenticated/);
     expect((tables.firms[0].subscriptionAddons as any)?.vms).toBeUndefined();
   });
@@ -505,7 +507,7 @@ describe('D1 — activateVmsAddon (previously NO session at all)', () => {
     });
     await expect((activateVmsAddon as any)._handler(ctx, {
       firmId: 'firm-1', sessionToken: ADMIN_SESSION.token,
-      activatedBy: 'founder@practicepro.ng',
+      activatedBy: 'founder@fixture.example',
     })).rejects.toThrow(/Only the platform founder can activate add-ons/);
   });
 
@@ -520,7 +522,7 @@ describe('D1 — activateVmsAddon (previously NO session at all)', () => {
     expect(result.success).toBe(true);
     const vms = (tables.firms[0].subscriptionAddons as any).vms;
     expect(vms.status).toBe('active');
-    expect(vms.activatedBy).toBe('founder@practicepro.ng'); // from the session, not the wire
+    expect(vms.activatedBy).toBe('practiceprosystems@gmail.com'); // from the session, not the wire
     expect(vms.expiresAt).toBe(NOW + 31 * 24 * 60 * 60 * 1000);
   });
 });
@@ -532,7 +534,7 @@ describe('D1 — cancelVmsAddon', () => {
       tables: { firms: [{ ...FIRM_1, subscriptionAddons: { vms: { status: 'active' } } }] },
     });
     await expect((cancelVmsAddon as any)._handler(spoof.ctx, {
-      firmId: 'firm-1', userEmail: 'founder@practicepro.ng', sessionToken: LAWYER_SESSION.token,
+      firmId: 'firm-1', userEmail: 'founder@fixture.example', sessionToken: LAWYER_SESSION.token,
     })).rejects.toThrow(/Only firm administrators can cancel add-ons/);
 
     const crossFirm = makeCtx({
@@ -590,7 +592,7 @@ describe('D1 — Estate Community add-on family', () => {
       tables: { firms: [{ ...FIRM_1 }] },
     });
     await expect((startEstateCommunityTrial as any)._handler(spoof.ctx, {
-      firmId: 'firm-1', userEmail: 'founder@practicepro.ng', sessionToken: LAWYER_SESSION.token,
+      firmId: 'firm-1', userEmail: 'founder@fixture.example', sessionToken: LAWYER_SESSION.token,
     })).rejects.toThrow(/Only firm administrators can start add-on trials/);
 
     const crossFirm = makeCtx({
@@ -617,7 +619,7 @@ describe('D1 — Estate Community add-on family', () => {
       tables: { firms: [{ ...FIRM_1 }] },
     });
     await expect((activateEstateCommunityAddon as any)._handler(spoof.ctx, {
-      firmId: 'firm-1', activatedBy: 'admin@practicepro.ng',
+      firmId: 'firm-1', activatedBy: 'admin@fixture.example',
     })).rejects.toThrow(/Unauthenticated/);
     expect((spoof.tables.firms[0].subscriptionAddons as any)?.estateCommunity).toBeUndefined();
 
@@ -631,7 +633,7 @@ describe('D1 — Estate Community add-on family', () => {
     expect(result.success).toBe(true);
     const ec = (legit.tables.firms[0].subscriptionAddons as any).estateCommunity;
     expect(ec.status).toBe('active');
-    expect(ec.activatedBy).toBe('founder@practicepro.ng');
+    expect(ec.activatedBy).toBe('practiceprosystems@gmail.com');
   });
 
   it('cancelEstateCommunityAddon: REJECTS spoof + cross-firm; ALLOWS own-firm Admin', async () => {
@@ -640,7 +642,7 @@ describe('D1 — Estate Community add-on family', () => {
       tables: { firms: [{ ...FIRM_1, subscriptionAddons: { estateCommunity: { status: 'active' } } }] },
     });
     await expect((cancelEstateCommunityAddon as any)._handler(spoof.ctx, {
-      firmId: 'firm-1', userEmail: 'founder@practicepro.ng', sessionToken: PARALEGAL_SESSION.token,
+      firmId: 'firm-1', userEmail: 'founder@fixture.example', sessionToken: PARALEGAL_SESSION.token,
     })).rejects.toThrow(/Only firm administrators can cancel add-ons/);
 
     const crossFirm = makeCtx({

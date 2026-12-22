@@ -264,9 +264,10 @@ describe('S-ARCH-3 — plan > add-on > trial > founder-permanent (the real gate)
       product: 'atrium', vmsEnabled: true,
       subscriptionAddons: { vms: { status: 'active' } },
     })).toBe('founder');
-    // the platform founder's own firm with nothing else
+    // the platform founder's own firm with nothing else (2026-12-23: the
+    // founder identity is the owner's real operational inbox)
     expect(resolveVmsEntitlementSource({
-      product: 'atrium', vmsEnabled: false, email: 'ops@practicepro.ng', subscriptionAddons: {},
+      product: 'atrium', vmsEnabled: false, email: 'practiceprosystems@gmail.com', subscriptionAddons: {},
     })).toBe('founder');
     // nothing at all
     expect(resolveVmsEntitlementSource({ product: 'atrium', vmsEnabled: true, subscriptionAddons: {} })).toBe('none');

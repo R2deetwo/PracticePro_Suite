@@ -20,19 +20,19 @@ describe('founder boot gate (black-screen fix, 2026-11-18)', () => {
   });
 
   it('token + query in flight → loading (the only true case)', () => {
-    expect(isSessionQueryPending('founder@practicepro.ng', undefined)).toBe(true);
+    expect(isSessionQueryPending('founder@fixture.example', undefined)).toBe(true);
   });
 
   it('token + query resolved to no user → NOT loading (was the black-screen bug)', () => {
     // Convex useQuery returns null when the query resolved to no user.
     // The old expression `sessionToken && !userData` returned TRUE here,
     // parking the founder app on the splash's near-black final frame forever.
-    expect(isSessionQueryPending('founder@practicepro.ng', null)).toBe(false);
+    expect(isSessionQueryPending('founder@fixture.example', null)).toBe(false);
   });
 
   it('token + user resolved → not loading', () => {
     expect(
-      isSessionQueryPending('founder@practicepro.ng', {
+      isSessionQueryPending('founder@fixture.example', {
         _id: 'x',
         role: 'Founder',
       })

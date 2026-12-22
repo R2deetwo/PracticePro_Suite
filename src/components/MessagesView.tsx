@@ -338,7 +338,7 @@ const MessagesView: React.FC = () => {
     // queries would throw Unauthenticated and trip the error boundary.
     // Defined BEFORE the first such query (getChatMessages) so every
     // server-authed query below can gate on it.
-    const mvIsDemo = currentUser?.email === 'demo@practicepro.ng';
+    const mvIsDemo = currentUser?.email === 'demo@demo.invalid';
 
     const conversations = coreState.chatConversations || [];
     const users = coreState.users || [];

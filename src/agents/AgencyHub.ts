@@ -206,7 +206,7 @@ export const getSystemInstruction = (
         teamScheduleContext = sd(teamScheduleContext);
     }
 
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
     const demoGuide = isDemo ? `
     **DEMO MODE ACTIVE:**
     - You are communicating with a guest in our public demo. 

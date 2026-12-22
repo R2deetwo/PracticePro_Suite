@@ -37,9 +37,9 @@ export const VEGA_DEMO_APP_STATE: AppState = {
         }
     },
     users: [
-        { id: dId('u', '1'), name: 'Seun Badejo', email: 'demo@practicepro.ng', role: UserRole.Admin, firmId: 'demo-firm-id', showProTips: true, avatarUrl: 'https://ui-avatars.com/api/?name=Seun+Badejo&background=0D8ABC&color=fff' },
-        { id: dId('u', '2'), name: 'Kemi Okonkwo', email: 'kemi@demo.practicepro.ng', role: UserRole.Lawyer, firmId: 'demo-firm-id', showProTips: false, avatarUrl: 'https://ui-avatars.com/api/?name=Kemi+Okonkwo&background=6b46c1&color=fff' },
-        { id: dId('u', '3'), name: 'Tunde Abubakar', email: 'tunde@demo.practicepro.ng', role: UserRole.Paralegal, firmId: 'demo-firm-id', showProTips: false, avatarUrl: 'https://ui-avatars.com/api/?name=Tunde+Abubakar&background=38a169&color=fff' }
+        { id: dId('u', '1'), name: 'Seun Badejo', email: 'demo@demo.invalid', role: UserRole.Admin, firmId: 'demo-firm-id', showProTips: true, avatarUrl: 'https://ui-avatars.com/api/?name=Seun+Badejo&background=0D8ABC&color=fff' },
+        { id: dId('u', '2'), name: 'Kemi Okonkwo', email: 'kemi@demo.invalid', role: UserRole.Lawyer, firmId: 'demo-firm-id', showProTips: false, avatarUrl: 'https://ui-avatars.com/api/?name=Kemi+Okonkwo&background=6b46c1&color=fff' },
+        { id: dId('u', '3'), name: 'Tunde Abubakar', email: 'tunde@demo.invalid', role: UserRole.Paralegal, firmId: 'demo-firm-id', showProTips: false, avatarUrl: 'https://ui-avatars.com/api/?name=Tunde+Abubakar&background=38a169&color=fff' }
     ],
     matters: [
         {
@@ -368,8 +368,8 @@ export const ATRIUM_DEMO_APP_STATE: AppState = {
         { id: 'scc_4', firmId: 'atrium-demo-firm-id', name: 'Agent' }
     ],
     users: [
-        { id: dId('su', '1'), name: 'David Atrium', email: 'demo@practicepro.ng', role: UserRole.Admin, firmId: 'atrium-demo-firm-id', showProTips: true, avatarUrl: 'https://ui-avatars.com/api/?name=David+Atrium&background=2563eb&color=fff' },
-        { id: dId('su', '2'), name: 'Sarah Property', email: 'sarah@demo.practicepro.ng', role: UserRole.Lawyer, firmId: 'atrium-demo-firm-id', showProTips: false, avatarUrl: 'https://ui-avatars.com/api/?name=Sarah+Property&background=10b981&color=fff' }
+        { id: dId('su', '1'), name: 'David Atrium', email: 'demo@demo.invalid', role: UserRole.Admin, firmId: 'atrium-demo-firm-id', showProTips: true, avatarUrl: 'https://ui-avatars.com/api/?name=David+Atrium&background=2563eb&color=fff' },
+        { id: dId('su', '2'), name: 'Sarah Property', email: 'sarah@demo.invalid', role: UserRole.Lawyer, firmId: 'atrium-demo-firm-id', showProTips: false, avatarUrl: 'https://ui-avatars.com/api/?name=Sarah+Property&background=10b981&color=fff' }
     ],
     matters: [],
     contacts: [

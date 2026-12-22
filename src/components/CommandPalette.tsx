@@ -88,7 +88,7 @@ const CommandPalette: React.FC = () => {
         return () => clearTimeout(t);
     }, [query]);
     const trimmedServerQuery = debouncedQuery.trim();
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
     const canServerSearch = !isDemo && Boolean(currentUser?.firmId && currentUser?.email) && trimmedServerQuery.length >= 2;
     const serverState = useQuery_experimental({
         query: api.search.searchAll,

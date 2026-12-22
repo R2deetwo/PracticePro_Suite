@@ -146,7 +146,7 @@ export const NotificationSettings: React.FC = () => {
   // went wrong" for demo users opening this tab). Skip it for demo — the
   // tab renders with defaults (same pattern as the Header's app-notification
   // queries).
-  const isDemoSession = currentUser?.email === 'demo@practicepro.ng';
+  const isDemoSession = currentUser?.email === 'demo@demo.invalid';
 
   // Fetch notification preferences (merged with defaults)
   const prefsData = useQuery(api.portals.getNotificationPreferences, firmId && !isDemoSession ? { firmId, sessionToken: (bearerToken ?? undefined) || undefined } : 'skip');

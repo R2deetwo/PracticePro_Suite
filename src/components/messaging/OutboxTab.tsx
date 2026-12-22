@@ -305,7 +305,7 @@ export const OutboxTab: React.FC<OutboxTabProps> = ({ firmId }) => {
 
   // Demo sessions have no verified bearer — the opt-out query is skipped
   // (same guard the sibling tabs use).
-  const mvIsDemo = currentUser?.email === 'demo@practicepro.ng';
+  const mvIsDemo = currentUser?.email === 'demo@demo.invalid';
 
   const retryFailed = useMutation(api.communications.retryFailedWhatsApp as any);
 

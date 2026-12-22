@@ -84,7 +84,7 @@ describe('R52 accent persistence — per-account, localStorage', () => {
     });
 
     it('derives a per-user key from the normalized email', () => {
-        expect(userAccentKey('Demo@PracticePro.NG ')).toBe('practicepro_accent_u:demo@practicepro.ng');
+        expect(userAccentKey('Demo@Demo.Invalid ')).toBe('practicepro_accent_u:demo@demo.invalid');
         expect(userAccentKey(null)).toBeNull();
         expect(userAccentKey('   ')).toBeNull();
         expect(isUserAccentKey('practicepro_accent_u:a@b.c')).toBe(true);

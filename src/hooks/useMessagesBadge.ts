@@ -39,7 +39,7 @@ export function useMessagesBadge(): number {
     const { matterState } = useMatterState();
 
     const firmId = coreState.firmDetails?.id || currentUser?.firmId || '';
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
     const queryable = Boolean(firmId) && !isDemo;
 
     // Unread inbound resident messages (property-capable firms).

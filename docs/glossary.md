@@ -35,7 +35,7 @@ Terms a new developer (or AI agent) needs when working in this codebase. Product
 
 | Term | Meaning |
 |------|---------|
-| **NDPA 2023** | Nigeria Data Protection Act 2023 — the privacy law the platform aligns to (DPO contact: `dpo@practicepro.ng`). |
+| **NDPA 2023** | Nigeria Data Protection Act 2023 — the privacy law the platform aligns to (DPO contact: `practiceproindex@gmail.com` — the real operational inbox; the former `dpo@practicepro.ng` is REJECTED — non-existent domain, NXDOMAIN). |
 | **FCCPA 2018** | Federal Competition and Consumer Protection Act 2018 — the consumer-protection baseline referenced in refund terms. |
 | **Governor's Consent** | State governor's approval required for transfer of statutory right of occupancy — a standard conveyancing milestone in Lagos and most states. |
 | **C of O (Certificate of Occupancy)** | Document evidencing statutory right of occupancy over land, issued by the state governor. |

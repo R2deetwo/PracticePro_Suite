@@ -68,7 +68,7 @@ export interface ApplicationEventRow {
 export function useApplications(matterId: string | null | undefined) {
   const { currentUser, bearerToken } = useAuth();
   const firmId = currentUser?.firmId || "";
-  const isDemo = currentUser?.email === "demo@practicepro.ng";
+  const isDemo = currentUser?.email === "demo@demo.invalid";
   const queryable = Boolean(firmId && matterId) && !isDemo;
 
   const data = useQuery(

@@ -1679,11 +1679,11 @@ const VmsAddonPanel: React.FC<{ firmDetails: FirmDetails }> = ({ firmDetails }) 
                 <p className="text-xs text-slate-600 dark:text-zinc-400 mb-2">Share this URL with your security guards. They can bookmark it on a tablet at the gatehouse — no PracticePro login required.</p>
                 <div className="flex items-center gap-2">
                     <code className="flex-1 px-3 py-2 bg-slate-50 dark:bg-zinc-800 rounded text-xs text-slate-700 dark:text-zinc-300 font-mono overflow-x-auto whitespace-nowrap">
-                        {typeof window !== 'undefined' ? window.location.origin : 'https://app.practicepro.ng'}/gatehouse?firmId={firmDetails.id}
+                        {typeof window !== 'undefined' ? window.location.origin : 'https://practice-pro-vega.vercel.app'}/gatehouse?firmId={firmDetails.id}
                     </code>
                     <button
                         onClick={() => {
-                            const url = `${typeof window !== 'undefined' ? window.location.origin : 'https://app.practicepro.ng'}/gatehouse?firmId=${firmDetails.id}`;
+                            const url = `${typeof window !== 'undefined' ? window.location.origin : 'https://practice-pro-vega.vercel.app'}/gatehouse?firmId=${firmDetails.id}`;
                             navigator.clipboard.writeText(url);
                             addToast('Gatehouse URL copied to clipboard.', { type: 'success' });
                         }}

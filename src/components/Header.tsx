@@ -106,10 +106,10 @@ const Header: React.FC = React.memo(() => {
     // session-scoped server-side now. Dev-demo users have no session, so
     // the queries stay skipped for them (badge 0, same as before).
     const appNotifications = useQuery(api.pushNotifications.getUserNotifications,
-        currentUser?.id && currentUser?.email !== 'demo@practicepro.ng' ? { userId: currentUser.id, limit: 10, sessionToken: (bearerToken ?? undefined) } : 'skip'
+        currentUser?.id && currentUser?.email !== 'demo@demo.invalid' ? { userId: currentUser.id, limit: 10, sessionToken: (bearerToken ?? undefined) } : 'skip'
     );
     const appUnreadCount = useQuery(api.pushNotifications.getUnreadNotificationCount,
-        currentUser?.id && currentUser?.email !== 'demo@practicepro.ng' ? { userId: currentUser.id, sessionToken: (bearerToken ?? undefined) } : 'skip'
+        currentUser?.id && currentUser?.email !== 'demo@demo.invalid' ? { userId: currentUser.id, sessionToken: (bearerToken ?? undefined) } : 'skip'
     );
     const markAppNotifRead = useMutation(api.pushNotifications.markNotificationRead);
     const markAllAppNotifsRead = useMutation(api.pushNotifications.markAllNotificationsRead);
@@ -136,7 +136,7 @@ const Header: React.FC = React.memo(() => {
     const headerFirmId = coreState.firmDetails?.id || currentUser?.firmId || '';
     // Demo sessions (DEV demo mode) have no verified bearer — the server-authed
     // inbox query would throw Unauthenticated and trip the error boundary.
-    const headerIsDemo = currentUser?.email === 'demo@practicepro.ng';
+    const headerIsDemo = currentUser?.email === 'demo@demo.invalid';
     const inboundTenantMessages = useQuery(api.sentry.getInboundMessages, hasPropertyFeatures && headerFirmId && !headerIsDemo ? { firmId: headerFirmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) } : 'skip') || [];
 
     const rawUserName = currentUser?.name || currentUser?.email?.split('@')[0] || 'User';
@@ -919,7 +919,7 @@ const Header: React.FC = React.memo(() => {
                         >
                             Settings
                         </MenuItem>
-                        {currentUser.email === 'demo@practicepro.ng' ? (
+                        {currentUser.email === 'demo@demo.invalid' ? (
                             <MenuItem
                                 icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>}
                                 onClick={() => { openModal('signup'); setUserMenuOpen(false); }}
@@ -946,7 +946,7 @@ const Header: React.FC = React.memo(() => {
                                 setUserMenuOpen(false);
                             }}
                         >
-                            {currentUser.email === 'demo@practicepro.ng' ? 'Exit Demo' : 'Sign out'}
+                            {currentUser.email === 'demo@demo.invalid' ? 'Exit Demo' : 'Sign out'}
                         </MenuItem>
                     </Menu>
                 </div>

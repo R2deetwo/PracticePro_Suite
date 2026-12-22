@@ -81,6 +81,10 @@ export const Settings: React.FC = () => {
     // V1-B (SEC-16): checkEnv is internal now — this founder-gated wrapper
     // forwards the verified bearer and returns the same diagnostics.
     const envStatus = useQuery(api.debug_env.getEnvStatus, { sessionToken: (bearerToken ?? undefined) });
+    // 2026-12-23 EMAIL DELIVERY PANEL: last outbound outcome from the
+    // central email_deliveries log — provider acceptance ("sent") is shown
+    // as exactly that, never claimed as final inbox delivery.
+    const emailOutcome = useQuery(api.debug_env.lastEmailDeliveryOutcome, { sessionToken: (bearerToken ?? undefined) });
     // Sept 2026: moved to pushNotificationsNode (node runtime) so the action
     // dispatches FCM inline and returns the REAL delivery result.
     const testPush = useAction(api.pushNotificationsNode.sendTestPush);
@@ -507,6 +511,56 @@ export const Settings: React.FC = () => {
 
                 {tab === 'system' && (
                     <div className="space-y-4">
+                        <div className={CARD}>
+                            <p className={SECTION_TITLE}>Email Delivery (central registry)</p>
+                            <div className="space-y-2">
+                                <SystemStatusRow
+                                    label="Outbound provider"
+                                    status={envStatus?.hasPracticeProMailer || envStatus?.hasBrevoApiKey ? 'connected' : 'error'}
+                                    detail={envStatus?.emailRegistry?.provider?.provider === 'woosh'
+                                        ? 'EMAIL_PROVIDER=woosh — contract unavailable, sends fail honestly'
+                                        : 'Brevo (direct transactional API via sendEmailCore)'}
+                                />
+                                <SystemStatusRow
+                                    label="Sender identity"
+                                    status={envStatus?.emailRegistry?.sender?.legacy ? 'pending' : 'connected'}
+                                    detail={envStatus?.emailRegistry?.sender?.legacy
+                                        ? `Legacy bridge active — ${LEGACY_SENDER_ADDRESS} (Brevo-verified; set BREVO_SENDER_EMAIL to retire)`
+                                        : `${envStatus?.emailRegistry?.sender?.email || ''} (configured sender, Brevo-verified)`}
+                                />
+                                <SystemStatusRow
+                                    label="Inbound receiving"
+                                    status={envStatus?.hasWooshApiKey ? 'connected' : 'pending'}
+                                    detail={envStatus?.hasWooshApiKey
+                                        ? 'Woosh API key configured — receive-only inbox pipeline (woosh.dpdns.org)'
+                                        : 'WOOSH_API_KEY not set — Woosh receive path not wired on this deployment'}
+                                />
+                                <SystemStatusRow
+                                    label="Last outbound result"
+                                    status={emailOutcome?.lastSent ? 'connected' : 'pending'}
+                                    detail={emailOutcome?.lastSent
+                                        ? `Provider ACCEPTED a message to ${emailOutcome.lastSent.to} (${new Date(emailOutcome.lastSent.createdAt).toLocaleString()})${emailOutcome.lastSent.messageId ? ` · id ${String(emailOutcome.lastSent.messageId).slice(0, 24)}…` : ''} — acceptance ≠ final inbox delivery`
+                                        : 'No recorded provider-accepted send yet (run the Email E2E Test workflow)'}
+                                />
+                                <SystemStatusRow
+                                    label="Last delivery failure"
+                                    status={emailOutcome?.lastFailure ? 'error' : 'connected'}
+                                    detail={emailOutcome?.lastFailure
+                                        ? `${emailOutcome.lastFailure.status ?? 'failed'} → ${emailOutcome.lastFailure.to} — ${String(emailOutcome.lastFailure.error || '').slice(0, 90)}`
+                                        : 'No recorded delivery failure in the recent window'}
+                                />
+                                <SystemStatusRow
+                                    label="Functional aliases"
+                                    status={(envStatus?.emailRegistry?.roles || []).every((r: any) => r.configured) ? 'connected' : 'pending'}
+                                    detail={(envStatus?.emailRegistry?.roles || []).filter((r: any) => !r.configured).length === 0
+                                        ? 'All six roles resolve from explicit env overrides'
+                                        : `UNPROVISIONED on the ${envStatus?.emailRegistry?.domain || 'default'} domain default: ${(envStatus?.emailRegistry?.roles || []).filter((r: any) => !r.configured).map((r: any) => r.role).join(', ')} — public surfaces fall back to the real operational inbox`}
+                                />
+                            </div>
+                            <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-2">
+                                An address at a domain is not a verified mailbox: only an explicit EMAIL_* override counts as configured, and provider "sent" is acceptance — delivery is proven by the live E2E workflow (GitHub → Actions → Email E2E Test).
+                            </p>
+                        </div>
                         <div className={CARD}>
                             <p className={SECTION_TITLE}>API Integrations</p>
                             <div className="space-y-2">

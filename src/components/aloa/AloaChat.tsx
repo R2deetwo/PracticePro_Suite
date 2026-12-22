@@ -2363,7 +2363,7 @@ export const AloaChat: React.FC<{
                     
                     setMessages(prev => [...prev, modelMsg]);
 
-                    if (currentUser?.email !== 'demo@practicepro.ng' && activeConversationId) {
+                    if (currentUser?.email !== 'demo@demo.invalid' && activeConversationId) {
                         try {
                             const convexMsgId = await saveMessageMutation({
                                 conversationId: activeConversationId!,
@@ -2508,7 +2508,7 @@ export const AloaChat: React.FC<{
         // Check that a valid Gemini API key exists BEFORE we do any work.
         // If missing, show a graceful error card instead of letting the
         // request fail with an unhandled exception mid-stream.
-        const isDemo = currentUser?.email === 'demo@practicepro.ng';
+        const isDemo = currentUser?.email === 'demo@demo.invalid';
         if (!isDemo) {
             const aiSettings = coreState.firmDetails?.aiSettings;
             // S2: the firm key material is redacted from reads — when the
@@ -2782,7 +2782,7 @@ export const AloaChat: React.FC<{
                 resetActivity();
                 setAloaStatus(baseStatus);
                 try {
-                    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+                    const isDemo = currentUser?.email === 'demo@demo.invalid';
 
                     // TASK 63 FIX: Convex mutations don't observe AbortSignals.
                     // On a connected-but-dead network (the Task 62 boot-grace
@@ -3856,7 +3856,7 @@ export const AloaChat: React.FC<{
                 // (pre-conversation failure), insert the card. The timeout copy
                 // shown here now reflects the REAL queue deadline (PHASE R fix
                 // in aiRequestQueue).
-                if (currentUser?.email !== 'demo@practicepro.ng' && taskCtx.conversationId) {
+                if (currentUser?.email !== 'demo@demo.invalid' && taskCtx.conversationId) {
                     void (async () => {
                         try {
                             const patched = await updateAloaMessageMutation({

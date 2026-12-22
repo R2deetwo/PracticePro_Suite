@@ -124,7 +124,7 @@ export const AutomationWorkflows: React.FC<{ firmId: string }> = ({ firmId }) =>
   const auth = { userEmail: currentUser?.email, sessionToken };
   // Demo sessions (DEV demo mode) have no verified bearer — server-authed
   // queries would throw Unauthenticated and trip the section boundary.
-  const awIsDemo = currentUser?.email === 'demo@practicepro.ng';
+  const awIsDemo = currentUser?.email === 'demo@demo.invalid';
 
   const overview = useQuery(
     api.automationEngine.getAutomationOverview,

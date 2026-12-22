@@ -128,7 +128,7 @@ function baseTables(): Record<string, Row[]> {
       { _id: 'sessions_1', tokenHash: FOUNDER_HASH, userId: FOUNDER_ID, expiresAt: NOW + DAY, revokedAt: null },
     ],
     users: [
-      { _id: FOUNDER_ID, id: FOUNDER_ID, name: 'Platform Founder', email: 'founder@practicepro.ng', role: 'Founder', firmId: 'firm_founder' },
+      { _id: FOUNDER_ID, id: FOUNDER_ID, name: 'Platform Founder', email: 'founder@fixture.example', role: 'Founder', firmId: 'firm_founder' },
     ],
     firms: [],
     matters: [],
@@ -156,7 +156,7 @@ describe('ADM-03: getFounderMetrics revenue excludes trials and suspended firms'
       ],
     });
 
-    const metrics: any = await h(getFounderMetrics)(ctx, { tokenIdentifier: 'founder@practicepro.ng', sessionToken: FOUNDER_TOKEN });
+    const metrics: any = await h(getFounderMetrics)(ctx, { tokenIdentifier: 'founder@fixture.example', sessionToken: FOUNDER_TOKEN });
     expect(metrics).toBeTruthy();
 
     // The classifier saw exactly one firm per state.
@@ -187,7 +187,7 @@ describe('ADM-03: getFounderMetrics revenue excludes trials and suspended firms'
       ],
     });
 
-    const metrics: any = await h(getFounderMetrics)(ctx, { tokenIdentifier: 'founder@practicepro.ng', sessionToken: FOUNDER_TOKEN });
+    const metrics: any = await h(getFounderMetrics)(ctx, { tokenIdentifier: 'founder@fixture.example', sessionToken: FOUNDER_TOKEN });
     expect(metrics.trialFirmCount).toBe(0);
     expect(metrics.payingFirmCount).toBe(2);
     expect(Number(metrics.monthlyRecurringRevenue)).toBeCloseTo(Number(metrics.planValueAllFirms), 6);
@@ -211,7 +211,7 @@ describe('ADM-01: getAuditTrail reads audit_logs, founder-gated', () => {
       ],
     });
 
-    const trail: any = await h(getAuditTrail)(ctx, { tokenIdentifier: 'founder@practicepro.ng', sessionToken: FOUNDER_TOKEN });
+    const trail: any = await h(getAuditTrail)(ctx, { tokenIdentifier: 'founder@fixture.example', sessionToken: FOUNDER_TOKEN });
     expect(trail.rows.length).toBe(2);
     expect(trail.count).toBe(2);
     expect(trail.complete).toBe(true); // 2 rows < the 200 default limit
@@ -233,7 +233,7 @@ describe('ADM-01: getAuditTrail reads audit_logs, founder-gated', () => {
 
     await expect(h(getAuditTrail)(ctx, { tokenIdentifier: 'admin@firm.ng', sessionToken: 'sess-admin-plain' }))
       .rejects.toThrow(/founder access required/i);
-    await expect(h(getAuditTrail)(ctx, { tokenIdentifier: 'founder@practicepro.ng' }))
+    await expect(h(getAuditTrail)(ctx, { tokenIdentifier: 'founder@fixture.example' }))
       .rejects.toThrow(/verified session is required/i);
   });
 });
@@ -246,7 +246,7 @@ describe('ADM-01: founder admin actions land in the server-side trail', () => {
     });
 
     const res: any = await h(logAdminAction)(ctx, {
-      tokenIdentifier: 'founder@practicepro.ng',
+      tokenIdentifier: 'founder@fixture.example',
       sessionToken: FOUNDER_TOKEN,
       action: 'SUSPEND FIRM',
       targetFirmId: 'firm_1',

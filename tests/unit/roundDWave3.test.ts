@@ -209,7 +209,7 @@ function makeCtx(fix: Fixtures = {}, overrides: Record<string, any> = {}) {
 const ADMIN = { _id: 'u-admin-1', email: 'admin@firm1.com', tokenIdentifier: 'admin@firm1.com', name: 'Ada Admin', role: 'Admin', firmId: 'firm-1' };
 const ADMIN_SESSION = { token: 'tok-admin-xyz', userId: 'u-admin-1' };
 // Platform founder — no firmId (founders are platform-level users).
-const PLATFORM_FOUNDER = { _id: 'u-pf-1', email: 'founder@practicepro.ng', tokenIdentifier: 'founder@practicepro.ng', name: 'Fola Founder', role: 'Founder', firmId: null };
+const PLATFORM_FOUNDER = { _id: 'u-pf-1', email: 'founder@fixture.example', tokenIdentifier: 'founder@fixture.example', name: 'Fola Founder', role: 'Founder', firmId: null };
 const PLATFORM_FOUNDER_SESSION = { token: 'tok-pf-1', userId: 'u-pf-1' };
 const TARGET_USER = { _id: 'u-target-1', email: 'target@firm1.com', tokenIdentifier: 'target@firm1.com', name: 'Tayo Target', role: 'Lawyer', firmId: 'firm-1' };
 const FIRM2_ADMIN = { _id: 'u-f2-admin', email: 'admin@firm2.com', tokenIdentifier: 'admin@firm2.com', name: 'Bisi Firm2', role: 'Admin', firmId: 'firm-2' };
@@ -294,7 +294,7 @@ describe('D4 — securityHelpers actions (founder-gated, attribution from the se
     await (blockIp as any)._handler(ctx, { tokenIdentifier: 'whoever@example.com', sessionToken: 'tok-pf-1', ip: '197.210.0.5', reason: 'AI proxy abuse' });
     const row = tables.blockedIps.find((r) => r.ip === '197.210.0.5');
     expect(row).toBeTruthy();
-    expect(row!.blockedBy).toBe('founder@practicepro.ng');
+    expect(row!.blockedBy).toBe('founder@fixture.example');
   });
 
   it('blockIp is idempotent (re-blocking returns the existing row)', async () => {
@@ -317,7 +317,7 @@ describe('D4 — securityHelpers actions (founder-gated, attribution from the se
     await (suspendUser as any)._handler(ctx, { tokenIdentifier: 'f', sessionToken: 'tok-pf-1', userId: 'u-target-1', reason: 'Abuse' });
     const s = tables.suspendedUsers.find((r) => r.userId === 'u-target-1');
     expect(s).toBeTruthy();
-    expect(s!.suspendedBy).toBe('founder@practicepro.ng');
+    expect(s!.suspendedBy).toBe('founder@fixture.example');
 
     await (unsuspendUser as any)._handler(ctx, { tokenIdentifier: 'f', sessionToken: 'tok-pf-1', userId: 'u-target-1' });
     expect(tables.suspendedUsers.find((r) => r.userId === 'u-target-1')).toBeFalsy();
@@ -418,7 +418,7 @@ describe('D5 — approveSubscriptionRequestAsFounder carries the revenue-leak gu
       { _id: 'firm-1', id: 'firm-1', subscriptionPlan: 'Komplete', product: 'unified' },
     ));
     await expect(
-      (approveSubscriptionRequestAsFounder as any)._handler(ctx, { requestId: 'req-amb', tokenIdentifier: 'founder@practicepro.ng', sessionToken: 'tok-pf-1' })
+      (approveSubscriptionRequestAsFounder as any)._handler(ctx, { requestId: 'req-amb', tokenIdentifier: 'founder@fixture.example', sessionToken: 'tok-pf-1' })
     ).rejects.toThrow(/Ambiguous downgrade/i);
   });
 
@@ -427,13 +427,13 @@ describe('D5 — approveSubscriptionRequestAsFounder carries the revenue-leak gu
       { _id: 'req-dg', firmId: 'firm-1', status: 'pending_review', requestedPlan: 'Pro', requestedProduct: 'legal', billingInterval: 'annual', amount: 768000 },
       { _id: 'firm-1', id: 'firm-1', subscriptionPlan: 'Komplete', product: 'unified' },
     ));
-    await (approveSubscriptionRequestAsFounder as any)._handler(ctx, { requestId: 'req-dg', tokenIdentifier: 'founder@practicepro.ng', sessionToken: 'tok-pf-1' });
+    await (approveSubscriptionRequestAsFounder as any)._handler(ctx, { requestId: 'req-dg', tokenIdentifier: 'founder@fixture.example', sessionToken: 'tok-pf-1' });
     const firm = tables.firms.find((f) => f._id === 'firm-1')!;
     expect(firm.subscriptionPlan).toBe('Pro');
     expect(firm.product).toBe('legal'); // THE FIX — was left 'unified' before
     const req = tables.subscriptionRequests[0];
     expect(req.status).toBe('approved');
-    expect(req.reviewedBy).toBe('founder@practicepro.ng');
+    expect(req.reviewedBy).toBe('founder@fixture.example');
   });
 
   it('leaves product untouched when the request does not cross products', async () => {
@@ -443,7 +443,7 @@ describe('D5 — approveSubscriptionRequestAsFounder carries the revenue-leak gu
       { _id: 'req-up', firmId: 'firm-1', status: 'pending_review', requestedPlan: 'Growth', billingInterval: 'annual', amount: 500000 },
       { _id: 'firm-1', id: 'firm-1', subscriptionPlan: 'Core', product: 'legal' },
     ));
-    await (approveSubscriptionRequestAsFounder as any)._handler(ctx, { requestId: 'req-up', tokenIdentifier: 'founder@practicepro.ng', sessionToken: 'tok-pf-1' });
+    await (approveSubscriptionRequestAsFounder as any)._handler(ctx, { requestId: 'req-up', tokenIdentifier: 'founder@fixture.example', sessionToken: 'tok-pf-1' });
     const firm = tables.firms.find((f) => f._id === 'firm-1')!;
     expect(firm.subscriptionPlan).toBe('Growth');
     expect(firm.product).toBe('legal');

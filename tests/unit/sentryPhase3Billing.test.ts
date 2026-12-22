@@ -155,7 +155,8 @@ function baseTables(extra: Partial<Record<string, Row[]>> = {}, firm: Row = plan
     users: [
       { _id: 'users_admin', id: 'users_admin', name: 'Adaeze Okafor', email: ADMIN_EMAIL, role: 'Admin', firmId: FIRM, tokenIdentifier: ADMIN_EMAIL },
       { _id: 'users_staff', id: 'users_staff', name: 'Bola Staff', email: 'bola@blueharbour.ng', role: 'Security', firmId: FIRM, tokenIdentifier: 'bola@blueharbour.ng' },
-      { _id: 'users_founder', id: 'users_founder', name: 'The Founder', email: 'founder@practicepro.ng', role: 'Founder', firmId: null, tokenIdentifier: 'founder@practicepro.ng' },
+      // 2026-12-23: the fixture founder identity IS the owner's real operational inbox.
+      { _id: 'users_founder', id: 'users_founder', name: 'The Founder', email: 'practiceprosystems@gmail.com', role: 'Founder', firmId: null, tokenIdentifier: 'practiceprosystems@gmail.com' },
     ],
     sessions: [
       { _id: 'sess_admin', tokenHash: hashSessionToken(ADMIN_TOKEN), userId: 'users_admin', expiresAt: NOW + DAY, revokedAt: null },

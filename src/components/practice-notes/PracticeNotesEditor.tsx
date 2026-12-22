@@ -854,7 +854,7 @@ export const PracticeNotesEditor: React.FC<PracticeNotesEditorProps> = ({ page, 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [showRawTranscript, hasExistingTranscript]);
 
-    const isDemo = currentUser?.email === 'demo@practicepro.ng';
+    const isDemo = currentUser?.email === 'demo@demo.invalid';
 
     // PHASE 1: Fetch full content on-demand if missing
     // ID FIX (Practice Notes crash, 2026-12-17): the row's `id` is the

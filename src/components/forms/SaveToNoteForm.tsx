@@ -426,7 +426,7 @@ export const SaveToNoteForm: React.FC<SaveToNoteFormProps> = ({ initialContent, 
     };
 
     const handleToggleRecording = async () => {
-        if (currentUser?.email === 'demo@practicepro.ng') {
+        if (currentUser?.email === 'demo@demo.invalid') {
             openModal('demoUpsell', null, { context: 'voice_notes' });
             return;
         }
