@@ -58,12 +58,16 @@ jobs:
         run: |
           curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts" \
-            | python3 - <<'PY'
-          import json, sys
-          d = json.load(sys.stdin)
+            > scripts-raw.json
+          # NOTE: the API response is written to a file first — a
+          # `curl | python3 - <<PY` one-liner silently feeds the heredoc to
+          # python's stdin instead of the API payload (pipe+heredoc collide).
+          python3 - <<'PY'
+          import json
+          d = json.load(open('scripts-raw.json'))
           if not d.get('success'):
               print('LIST FAILED:', d.get('errors'))
-              sys.exit(1)
+              raise SystemExit(1)
           for s in d['result']:
               print('script:', s.get('id'), '| modified:', s.get('modified_on', s.get('created_on')))
           PY
@@ -116,9 +120,10 @@ jobs:
         run: |
           curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
-            | python3 - <<'PY'
-          import json, sys
-          d = json.load(sys.stdin)
+            > domains-raw.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('domains-raw.json'))
           if d.get('success'):
               for dm in d.get('result', []):
                   svc = dm.get('service') or dm.get('worker', {}).get('id')
@@ -131,11 +136,12 @@ jobs:
         run: |
           curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database" \
-            | python3 - <<'PY'
-          import json, sys
-          d = json.load(sys.stdin)
+            > d1-list-raw.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('d1-list-raw.json'))
           if not d.get('success'):
-              print('D1 LIST FAILED:', d.get('errors')); sys.exit(1)
+              print('D1 LIST FAILED:', d.get('errors')); raise SystemExit(1)
           for db in d['result']:
               print('db:', db.get('uuid'), '|', db.get('name'), '| tables:', db.get('num_tables'), '| size:', db.get('file_size'))
           PY
