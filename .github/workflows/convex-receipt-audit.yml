@@ -1,6 +1,6 @@
 # Convex receipt audit — duplicate-receipt forensics (R1–R5) against the
-# Convex PRODUCTION deployment, using the repo's CONVEX_DEPLOY_KEY secret —
-# the same authentication/invocation pattern as convex-tenancy-reconcile.yml.
+# Convex PRODUCTION deployment (grand-starfish-982), using the repo's
+# CONVEX_CONTINUATION_DEPLOY_KEY secret.
 #
 # WHY (F-F4 / P0 brief §9 — backlog recovery audit 2026-12-20): the
 # duplicate-receipt code fix is live (172a1cd1) but remediation items
@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
       FIRM_ID: ${{ inputs.firm_id }}
       SESSION_TOKEN: ${{ inputs.session_token }}
       MESSAGE_WINDOW: ${{ inputs.message_window }}
@@ -103,4 +103,8 @@ jobs:
       - name: Run read-only receipt audit (R1–R5)
         run: |
           set -euo pipefail
+          if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
+            echo "::error::CONVEX_CONTINUATION_DEPLOY_KEY secret is not configured. Add the grand-starfish-982 deploy key in GitHub Secrets before running this production audit."
+            exit 1
+          fi
           node scripts/audit-receipts.mjs

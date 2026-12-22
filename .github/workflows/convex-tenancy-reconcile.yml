@@ -1,6 +1,6 @@
 # Runs the one-off duplicate-tenancy reconciliation against the Convex
-# PRODUCTION deployment (gregarious-malamute-537), using the repo's
-# CONVEX_DEPLOY_KEY secret — the same pattern as convex-backfill*.yml.
+# PRODUCTION deployment (grand-starfish-982), using the repo's
+# CONVEX_CONTINUATION_DEPLOY_KEY secret.
 #
 # WHY (property-scope round, 2026-12-19): the field report showed two
 # identical ACTIVE lease rows for "No. 20 Westsyde Drive" (27 Oct 2025 →
@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
       FIRM_ID: ${{ inputs.firm_id }}
       DRY_RUN: ${{ inputs.dry_run }}
       NOTE: ${{ inputs.note }}
@@ -80,6 +80,13 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Require grand-starfish-982 deploy key
+        run: |
+          if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
+            echo "::error::CONVEX_CONTINUATION_DEPLOY_KEY secret is not configured. Add the grand-starfish-982 deploy key in GitHub Secrets before running this production reconciliation."
+            exit 1
+          fi
 
       - name: Discover firms (when no firm id is given)
         if: ${{ inputs.firm_id == '' }}

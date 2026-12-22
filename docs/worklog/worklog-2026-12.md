@@ -1792,3 +1792,35 @@ ship with the next approved deploy; until then `--target-adapter convex`
 fails closed at the probe. Committed on
 `feat/legacy-migration-import-executor` (not merged to main — merge is the
 owner's call).
+
+---
+
+## Task 2026-12-22 — "Master Outstanding Work Recovery, Verification & Delivery Register"
+
+Executed the full repository and GitHub state audit against `origin/main`
+(`08ed027` / `9bbea36`):
+1. **Verified already-completed workstreams (no duplicate rebuild):**
+   - Skills Phase 4 (6 skills) & Phase 5 (`get_tenancy_notice_period`, ARIA-only),
+     `DEF-001..005`: `agent-system-check` 76/76, `agent-system-eval` 6/6 profiles,
+     `skill-eval` 15/15 `tested` (`coverage=covered`).
+   - Sentry Phase 0–5: 17/18 suites (285/286 local, green on Linux CI `#918`),
+     `SentryLanding.tsx` QR claim removed, global webhook fallback retired.
+   - DraftPro Word ribbon & continuation pagination: core pure suites green.
+   - Shortlet (`feature/atrium-shortlet-stage1`): 100% contained in `main` (0
+     unmerged commits, 0 conflicts), 62/62 Shortlet tests pass, `G1/G2/G3/G5/G6`
+     gates preserved OFF.
+   - Atrium Rent & Receipt Integrity: 83/83 tests pass (`rentManagementScope`,
+     `rentWestsydeVerification`, `receiptDelivery`, `residentAttention`,
+     `roundEBackfill`). Historical financial records left untouched.
+   - Dependencies & PRs: 0 open PRs, 0 open Dependabot alerts.
+2. **Infrastructure & Workflow Fixes:**
+   - Updated `.github/workflows/convex-receipt-audit.yml` and
+     `.github/workflows/convex-tenancy-reconcile.yml` to target
+     `CONVEX_CONTINUATION_DEPLOY_KEY` (`grand-starfish-982`) with a fail-closed
+     guard instead of retired `CONVEX_DEPLOY_KEY` (`gregarious-malamute-537`).
+3. **Delivery Register:**
+   - Recorded consolidated status across all 8 workstreams in
+     `docs/audits/2026-12-22-master-delivery-register.md`, isolating the
+     remaining owner actions (`CONVEX_CONTINUATION_DEPLOY_KEY` secret, Vercel
+     Git disconnect + `VITE_CONVEX_URL` env update, `CLOUDFLARE_API_TOKEN`
+     rotation, and authorised dry-run/remediation sign-offs).
