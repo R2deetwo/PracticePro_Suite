@@ -2126,11 +2126,15 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
     // SENTRY STANDALONE PHASE 1 (S-ARCH-1): 'sentry' is a first-class signup
     // product — the standalone Sentry Access organisation. Stored verbatim
     // on users.product; createFirm's validator accepts the same literal.
-    let selectedProduct: 'legal' | 'property' | 'unified' | 'sentry' | undefined =
+    let selectedProduct: 'legal' | 'property' | 'unified' | 'sentry' | 'shortlet' | undefined =
       rawProduct === 'vega' || rawProduct === 'legal' ? 'legal' :
       rawProduct === 'atrium' || rawProduct === 'property' ? 'property' :
       rawProduct === 'unified' || rawProduct === 'komplete' ? 'unified' :
       rawProduct === 'sentry' ? 'sentry' :
+      // ATRIUM SHORTLET (ADR-0008 D1): a first-class product. NOTE: public
+      // signup for Shortlet stays DISABLED until the launch gates pass — this
+      // parse exists so internally provisioned workspaces resolve correctly.
+      rawProduct === 'shortlet' ? 'shortlet' :
       undefined;
 
     // BUG FIX (Task 16): When no product is passed (e.g. resendConfirmation),
@@ -2143,7 +2147,7 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
     if (!selectedProduct) {
       const existingUserForProduct: any = await ctx.runQuery(api.myFunctions.getUser, { tokenIdentifier: args.email.toLowerCase().trim() });
       const existingProduct = existingUserForProduct?.product;
-      if (existingProduct === 'legal' || existingProduct === 'property' || existingProduct === 'unified' || existingProduct === 'sentry') {
+      if (existingProduct === 'legal' || existingProduct === 'property' || existingProduct === 'unified' || existingProduct === 'sentry' || existingProduct === 'shortlet') {
         selectedProduct = existingProduct;
       }
     }
@@ -2168,7 +2172,7 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
 
       // GUARD 2: Block product cross-contamination
       if (existingUser.isVerified && existingUser.product && existingUser.product !== selectedProduct) {
-        const existingProductName: string = existingUser.product === 'legal' ? 'Vega' : existingUser.product === 'property' ? 'Atrium' : existingUser.product === 'sentry' ? 'Sentry' : 'Unified';
+        const existingProductName: string = existingUser.product === 'legal' ? 'Vega' : existingUser.product === 'property' ? 'Atrium' : existingUser.product === 'sentry' ? 'Sentry' : existingUser.product === 'shortlet' ? 'Atrium Shortlet' : 'Unified';
         return {
           success: false,
           code: 'PRODUCT_MISMATCH',
@@ -3936,7 +3940,7 @@ export const createFirm = mutation({
     user_email: v.string(), 
     user_name: v.string(), 
     tokenIdentifier: v.string(),
-    product: v.optional(v.union(v.literal("legal"), v.literal("property"), v.literal("unified"), v.literal("vega"), v.literal("atrium"), v.literal("sentry"))),
+    product: v.optional(v.union(v.literal("legal"), v.literal("property"), v.literal("unified"), v.literal("vega"), v.literal("atrium"), v.literal("sentry"), v.literal("shortlet"))),
     isDataMigration: v.optional(v.boolean()),
     // ─── CRO Audit Track B: Trial system support ───────────────────────
     // When trial=true, the firm is created with subscriptionPlan='Core' but
@@ -4049,7 +4053,7 @@ export const createFirm = mutation({
       // SENTRY STANDALONE PHASE 1: visitor passes ride WhatsApp too, so a
       // standalone organisation gets the SAME plan-table depth as an Atrium
       // signup (not the blanket unlimited a Vega-only firm gets).
-      whatsappLimit: args.product === "property" || args.product === "sentry" ? (ATRIUM_LIMITS[args.subscriptionPlan]?.whatsapp || 999999) : 999999,
+      whatsappLimit: args.product === "property" || args.product === "sentry" || args.product === "shortlet" ? (ATRIUM_LIMITS[args.subscriptionPlan]?.whatsapp || 999999) : 999999,
       whatsappMessagesSent: 0,
       setupFeePaid: (args.subscriptionPlan === "Enterprise" || args.isDataMigration) ? false : true, // If they need a setup fee, it's NOT paid yet
       // ─── Trial fields ──────────────────────────────────────────────────
@@ -8479,6 +8483,8 @@ const PRODUCT_BRANDING: Record<string, { name: string; accent: string; tagline: 
   // SENTRY STANDALONE PHASE 1 (S-ARCH-1): the standalone organisation's
   // verification email carries the Gatehouse identity.
   sentry: { name: "Sentry", accent: "#0B1220", tagline: "Visitor Management & Access Control", productColor: "#0B1220" },
+  // ATRIUM SHORTLET (ADR-0008 D1): the operator-facing product identity.
+  shortlet: { name: "Atrium Shortlet", accent: "#2F6F66", tagline: "Shortlet & Serviced-Apartment Operations", productColor: "#2F6F66" },
 };
 
 /**

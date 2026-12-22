@@ -1,0 +1,93 @@
+G4 harness: 1000 concurrent holds over 20 listings, nights 2031-01-10..2031-01-13
+{
+  "attempts": 1000,
+  "listings": 20,
+  "winners": 40,
+  "losers": 960,
+  "losersWithUnexpectedErrors": 0,
+  "doubleBooked": [
+    [
+      "n57w7p7w0nvyytxf81jresjhvn8mjvq1",
+      2
+    ],
+    [
+      "n57mw5wz0esf2ssxyne774wm218mkpss",
+      2
+    ],
+    [
+      "n57x9q8e7g34fxbp4ww8441n5s8mk6cp",
+      2
+    ],
+    [
+      "n57j1m2bdd6w7rssvckppt7r018mjcfm",
+      2
+    ],
+    [
+      "n57tr5zgzxymdw7qpjvxtn7zvx8mjt1h",
+      2
+    ],
+    [
+      "n57sf0c5nzytbkxjdm51zvg66h8mkft1",
+      2
+    ],
+    [
+      "n57tpfzbf8fjdb1s07rd05n4pd8mjeeq",
+      2
+    ],
+    [
+      "n57w2hs05b9pdxz68dx67j7fen8mjhqc",
+      2
+    ],
+    [
+      "n57txg5cyzdzs1ehva8j3rjcgs8mj43v",
+      2
+    ],
+    [
+      "n57yrwqzmvthej7490v2amsthn8mk2qd",
+      2
+    ],
+    [
+      "n57kwkc5tywb5h58rxg3qqnwv58mj941",
+      2
+    ],
+    [
+      "n57mh7a3smw54appdg0mhmyw458mk5hb",
+      2
+    ],
+    [
+      "n57xkrrd9j5pxgrx397eq7v9n98mk1cd",
+      2
+    ],
+    [
+      "n57yygan1pybbabjy5hr8z5f558mkq25",
+      2
+    ],
+    [
+      "n57x1a7tenfb7wh3x0xrfqr2xh8mj5kq",
+      2
+    ],
+    [
+      "n57kkwvxx7v13rtgnsn4waejqs8mjzfe",
+      2
+    ],
+    [
+      "n57x495wa5c5krjrkwfpn7dgv98mkksr",
+      2
+    ],
+    [
+      "n57sebvtgas4ysmysqznrc1mds8mjmtx",
+      2
+    ],
+    [
+      "n57hjfc4d4we1k3cpzfjhm52px8mj31y",
+      2
+    ],
+    [
+      "n57pmcz57jfgh0dav1w3qszx5n8mkfkk",
+      2
+    ]
+  ],
+  "verdict": "FAIL",
+  "runAt": "2026-12-22T04:48:23.235Z",
+  "deployment": "http://127.0.0.1:3210"
+}

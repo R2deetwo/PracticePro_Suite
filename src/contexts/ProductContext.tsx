@@ -35,8 +35,12 @@ interface ProductContextValue {
   isAtrium: boolean;
   /** True for a standalone Sentry Access organisation (product 'sentry'). */
   isSentry: boolean;
+  /** ATRIUM SHORTLET (ADR-0008 D1): shortlet-product workspace. */
+  isShortlet: boolean;
   /** True if firm has property-management features (Atrium OR Komplete). */
   hasPropertyFeatures: boolean;
+  /** ATRIUM SHORTLET: the Shortlet operator surfaces. */
+  hasShortletFeatures: boolean;
   /** True if firm has legal-practice features (Vega OR Komplete). */
   hasLegalFeatures: boolean;
   terminology: Terminology;
@@ -64,7 +68,9 @@ const ProductContext = createContext<ProductContextValue>({
   isVega: false,
   isAtrium: false,
   isSentry: false,
+  isShortlet: false,
   hasPropertyFeatures: true,
+  hasShortletFeatures: false,
   hasLegalFeatures: true,
   terminology: {
     matter: 'Matter',
@@ -175,7 +181,9 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
       property: 'atrium',
       legal: 'vega',
       komplete: 'unified',
-    };
+      // ATRIUM SHORTLET (ADR-0008 D1): resolves to itself.
+      shortlet: 'shortlet',
+    } as Record<string, ProductType>;
     const product = (aliases[rawProduct] ?? rawProduct) as ProductType;
 
     // ROUND 15: did the product decision come from real data, or the
@@ -198,10 +206,14 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
     // nor Komplete: the standalone journey (Sentry onboarding → /sentry/admin)
     // is its home, and the standalone admin surface reads this flag.
     const isSentry = product === "sentry";
+    // ATRIUM SHORTLET: its own resolved product. NOT property-capable in the
+    // Atrium-Estate sense — the Shortlet workspace is the home surface.
+    const isShortlet = (product as string) === "shortlet";
     // FEATURE FLAGS — which product features are available.
     // Komplete (unified) has BOTH legal and property features.
     const isLegal = isVega || isUnified;
     const hasPropertyFeatures = isAtrium || isUnified || isSentry;
+    const hasShortletFeatures = isShortlet;
     const hasLegalFeatures = isVega || isUnified;
 
     // ASSISTANT NAME FLAG — which AI assistant name to use by default.
@@ -257,7 +269,7 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
       };
     }
 
-    return { product, isLegal, isProperty, isUnified, isVega, isAtrium, isSentry, hasPropertyFeatures, hasLegalFeatures, terminology, signerContext, isProductResolved };
+    return { product, isLegal, isProperty, isUnified, isVega, isAtrium, isSentry, isShortlet, hasPropertyFeatures, hasShortletFeatures, hasLegalFeatures, terminology, signerContext, isProductResolved };
   }, [currentUser, isDataLoaded, appState?.firmDetails]);
 
   // R29: publish the resolved product for logout routing (see

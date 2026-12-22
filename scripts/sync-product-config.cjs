@@ -38,6 +38,7 @@ const { execSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 
 const PRODUCTS = {
+    shortlet: { label: 'Shortlet', config: 'capacitor.shortlet.config.ts' },
     vega: { displayName: 'Vega' },
     atrium: { displayName: 'Atrium' },
     komplete: { displayName: 'Komplete' },

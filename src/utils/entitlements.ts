@@ -46,7 +46,7 @@ import { SubscriptionPlan } from '../types';
 // (the K-8 interaction defect: ProductContext resolved 'komplete' →
 // 'unified' for navigation, while the raw value reached useFeatures and
 // stripped BOTH capability flags).
-export type NormalizedProduct = 'vega' | 'atrium' | 'unified' | 'sentry';
+export type NormalizedProduct = 'vega' | 'atrium' | 'unified' | 'sentry' | 'shortlet';
 
 const PRODUCT_ALIASES: Record<string, NormalizedProduct> = {
     vega: 'vega',
@@ -64,6 +64,9 @@ const PRODUCT_ALIASES: Record<string, NormalizedProduct> = {
     sentry: 'sentry',
     unified: 'unified',
     komplete: 'unified',
+    // ATRIUM SHORTLET (ADR-0008 D1): resolves to ITSELF — the operator
+    // workspace is its own product surface, never an atrium alias.
+    shortlet: 'shortlet',
 };
 
 export function normalizeProduct(raw?: string | null): NormalizedProduct {
@@ -142,6 +145,13 @@ export interface Entitlements {
     canUseExternalCounsel: boolean;
     canUseAdvancedSecurity: boolean;
     canUseEstateCommunity: boolean;
+    // ATRIUM SHORTLET keys (ADR-0008 D6). While pricing is unapproved these
+    // resolve for shortlet-product firms only (internal dogfood); plan gating
+    // activates with the pricing approval gate (shortletTiers.ts).
+    canUseShortlet: boolean;
+    canUseShortletOwnerStatements: boolean;
+    canUseShortletBookingWidget: boolean;
+    canUseShortletGuestPortal: boolean;
     estateCommunityStatus: string;
     estateCommunityTrialEndsAt: number | null;
     estateCommunityIncludedInPlan: boolean;
@@ -169,6 +179,9 @@ export function computeEntitlements(input: EntitlementInput): Entitlements {
     // 'sentry' is property-capable (legacy continuity under the removed
     // sentry→atrium alias — see isPropertyCapableProduct above).
     const isPropertyFirm = product === 'atrium' || product === 'unified' || product === 'sentry';
+    // ATRIUM SHORTLET (ADR-0008 D1): NOT property-capable — the Shortlet
+    // workspace never inherits the Atrium Estate surfaces.
+    const isShortletFirm = product === 'shortlet';
     const isLegalFirm = product === 'vega' || product === 'unified';
     const isKompleteFirm = product === 'unified';
 
@@ -205,6 +218,14 @@ export function computeEntitlements(input: EntitlementInput): Entitlements {
 
     const canUseRegulatoryEngine = isLegalFirm && (isEnterpriseOrAbove || regulatoryActive || regulatoryTrial);
     const canUseEstateCommunity = isPropertyFirm && (isProOrAbove || estateActive || estateTrial);
+
+    // ATRIUM SHORTLET (ADR-0008 D6): a Shortlet-product firm gets the complete
+    // core loop while pricing is unapproved (internal dogfood). The plan gate
+    // becomes real with SHORTLET_PRICING_APPROVED — the server enforces it.
+    const canUseShortlet = isShortletFirm;
+    const canUseShortletOwnerStatements = isShortletFirm;
+    const canUseShortletBookingWidget = isShortletFirm;
+    const canUseShortletGuestPortal = isShortletFirm;
 
     const entitlements: Entitlements = {
         currentPlan: plan,
@@ -246,6 +267,10 @@ export function computeEntitlements(input: EntitlementInput): Entitlements {
         canUseExternalCounsel: isEnterpriseOrAbove,
         canUseAdvancedSecurity: isEnterpriseOrAbove,
         canUseEstateCommunity,
+        canUseShortlet,
+        canUseShortletOwnerStatements,
+        canUseShortletBookingWidget,
+        canUseShortletGuestPortal,
         estateCommunityStatus: addons.estateCommunity?.status || 'none',
         estateCommunityTrialEndsAt: addons.estateCommunity?.trialEndsAt || null,
         estateCommunityIncludedInPlan: isPropertyFirm && isProOrAbove,
@@ -277,6 +302,10 @@ export function computeEntitlements(input: EntitlementInput): Entitlements {
                 case 'contractAnalyzer': return isLegalFirm;
                 case 'regulatoryEngine': return canUseRegulatoryEngine;
                 case 'estateCommunity': return canUseEstateCommunity;
+                case 'shortlet': return canUseShortlet;
+                case 'shortletOwnerStatements': return canUseShortletOwnerStatements;
+                case 'shortletBookingWidget': return canUseShortletBookingWidget;
+                case 'shortletGuestPortal': return canUseShortletGuestPortal;
                 default: return true;
             }
         },

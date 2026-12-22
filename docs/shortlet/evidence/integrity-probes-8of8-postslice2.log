@@ -1,0 +1,16 @@
+PASS P1a sequential same-key retry reuses the hold — hold1=ms7vz3s68d9xy47xxks6ysyyrh8mkpzz hold2=ms7vz3s68d9xy47xxks6ysyyrh8mkpzz replay=true
+PASS P1b 6-way concurrent same-key race yields one hold — winners=6 distinctHoldIds=1 replays=5
+PASS P2 hold→reserve keeps status reserved/unpaid/unconfirmed — status=reserved paymentState=unpaid confirmationMethod=null
+PASS P2a public hold alone creates no reservation — live reservations before reserve: 0 (cancelled ones excluded)
+PASS P3a firm A cannot see firm B listings (and vice versa) — firmA sees 20 listings, overlap with B: 0
+PASS P3b firm A staff CANNOT hold nights on firm B listing — rejected: [Request ID: d596965226aa9715] Server Error
+Uncaught Error: Listing not found in your workspace.
+    at handler (../../convex/shortletHolds.ts:171:12)
+
+PASS P3c firm A cannot release firm B's hold — rejected: [Request ID: b504dfa4a7bdc05e] Server Error
+Uncaught Error: Hold not found in your workspace.
+    at handler (../../convex/shortletHolds.ts:225:47)
+
+PASS P4 nights recover after release and can be re-held — held=[held,held,held] freed=[available,available,available] reHold=true
+
+SUMMARY: 8/8 probes passed

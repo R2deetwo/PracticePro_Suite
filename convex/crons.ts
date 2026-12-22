@@ -546,4 +546,14 @@ crons.interval(
   {}
 );
 
+// ─── ATRIUM SHORTLET: HOLD EXPIRY (Stage 1, ADR-0008 D3) ───────────────────
+// Every minute: release nights held by expired holds. Never touches nights
+// that belong to a reservation (state reserved/confirmed/blocked + reservationId).
+crons.interval(
+  "shortletExpireHolds",
+  { minutes: 1 },
+  internal.shortletHolds.expireHolds,
+  {}
+);
+
 export default crons;

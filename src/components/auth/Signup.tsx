@@ -594,6 +594,7 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
   property: 'The Well-Kept Estate — property and portfolio management, built by PracticePro.',
   unified: 'Vega and Atrium in one unified workspace.',
   sentry: 'Visitor management and gatehouse access control for estates and organisations.',
+  shortlet: 'Run the whole shortlet operation in one place — bookings, payments, staff and owner reporting.',
  };
  return (
   <div className="flex flex-col h-full animate-fade-in">

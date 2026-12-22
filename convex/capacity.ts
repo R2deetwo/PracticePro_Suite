@@ -42,6 +42,9 @@ import {
   sentryCapacityForPlan,
   type SentryCapacity,
 } from "./tierLimits";
+// ATRIUM SHORTLET: the single-source catalogue (no import cycle —
+// shortletTiers imports nothing from capacity/tierLimits).
+import { shortletCapacityFor } from "./shortletTiers";
 // S-ARCH-2/3 (Phase 3): the plan blob resolves the tier BEFORE the interim
 // effective-plan fallback, and firms holding an active standalone Sentry
 // plan (incl. converted Atrium workspaces) route to the Sentry branch.
@@ -59,7 +62,9 @@ export const CAPACITY_LIMIT = "CAPACITY_LIMIT";
 export type CapacityCode =
   | "SEATS" | "MATTERS" | "UNITS" | "TENANTS"
   // Sentry (Phase 2): the standalone organisation's dimension set.
-  | "ESTATES" | "GATES" | "STAFF_ACCOUNTS";
+  | "ESTATES" | "GATES" | "STAFF_ACCOUNTS"
+  // Atrium Shortlet (ADR-0008 D6): creation-time caps for Shortlet firms.
+  | "SHORTLET_LISTINGS";
 
 /** Tables whose CREATION is capacity-gated for standalone Sentry organisations. */
 export const SENTRY_CAPACITY_TABLES = ["properties", "tenancies", "gatehouse_accounts", "users"] as const;
@@ -304,6 +309,24 @@ export async function assertCreationAllowed(
   data: Record<string, any>,
   additional = 1,
 ): Promise<void> {
+  // ATRIUM SHORTLET (ADR-0008 D6): Shortlet firms gate LISTING creation with
+  // the shortletTiers catalogue. Shortlet firms never read the Atrium ladder.
+  if (table === "shortlet_listings") {
+    const firm: any = await ctx.db.get(firmId as any).catch(() => null);
+    if (!firm || String(firm.product ?? "") !== "shortlet") return;
+    const cap = shortletCapacityFor(effectiveFirmPlan(firm));
+    if (cap.listings === null) return;
+    const current = await takeByFirm(ctx, "shortlet_listings", firmId);
+    const active = (current as any[]).filter((l: any) => l.status !== "suspended").length;
+    if (active + additional > cap.listings) {
+      throw capacityError(
+        "SHORTLET_LISTINGS",
+        `You've reached the ${cap.listings}-listing limit of your Atrium Shortlet plan. ` +
+          `Existing listings keep working — upgrade to add more.`
+      );
+    }
+    return;
+  }
   if ((SENTRY_CAPACITY_TABLES as readonly string[]).includes(table)) {
     const sentryFirm = await resolveFirmLoose(ctx, firmId);
     if (sentryFirm && (isSentryProduct(sentryFirm) || sentryPlanIsActive(sentryFirm))) {

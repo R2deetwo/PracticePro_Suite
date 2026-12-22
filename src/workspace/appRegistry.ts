@@ -33,7 +33,8 @@ export type WorkspaceAppId =
   | 'reporting'
   | 'archive'
   | 'help'
-  | 'settings';
+  | 'settings'
+  | 'shortlet';
 
 export type WorkspaceAppGroup = 'main' | 'operations';
 
@@ -47,7 +48,7 @@ export interface WorkspaceApp {
   group: WorkspaceAppGroup;
   /** Product boundary: legal = Vega/Komplete, property = Atrium/Komplete,
    *  shared = every product. */
-  product: 'legal' | 'property' | 'shared';
+  product: 'legal' | 'property' | 'shared' | 'shortlet';
   /** Search keywords (lowercase). */
   keywords: string[];
 }
@@ -115,6 +116,17 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     group: 'main',
     product: 'property',
     keywords: ['residents', 'tenants', 'tenancies', 'roster', 'leases'],
+  },
+  {
+    // ATRIUM SHORTLET (ADR-0008 D1): the operator command centre as a
+    // first-class workspace app. Shortlet firms only.
+    id: 'shortlet',
+    label: 'Shortlet Ops',
+    description: 'Bookings, availability, guests, housekeeping and owner reporting',
+    view: 'shortlet',
+    group: 'main',
+    product: 'shortlet',
+    keywords: ['shortlet', 'bookings', 'availability', 'guests', 'housekeeping', 'turnover'],
   },
   {
     id: 'messaging',
@@ -246,6 +258,8 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
 
 /** Product/entitlement inputs the resolver needs — supplied by the shell. */
 export interface AppVisibilityInput {
+    /** ATRIUM SHORTLET (ADR-0008): shortlet-product firm. */
+    isShortlet?: boolean;
   isLegal: boolean;
   hasPropertyFeatures: boolean;
   canViewBilling: boolean;
@@ -278,6 +292,9 @@ export function resolveWorkspaceApps(input: AppVisibilityInput): ResolvedWorkspa
 
     if (app.product === 'legal' && !input.isLegal) hidden = true;
     if (app.product === 'property' && !input.hasPropertyFeatures) hidden = true;
+    // ATRIUM SHORTLET: shortlet apps are visible ONLY to shortlet firms, and
+    // the shared apps stay visible to shortlet firms (they are product-neutral).
+    if (app.product === 'shortlet' && input.isShortlet !== true) hidden = true;
 
     switch (app.id) {
       case 'indexer':

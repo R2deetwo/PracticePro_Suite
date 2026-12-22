@@ -50,6 +50,7 @@ export const APP_ICONS: Record<WorkspaceAppId, React.ReactNode> = {
   archive: <ArchiveIcon />,
   help: <HelpIcon />,
   settings: <CogIcon />,
+  shortlet: <CogIcon />,
 };
 
 export const WorkspaceAppIcon: React.FC<{ id: WorkspaceAppId; className?: string }> = ({ id, className }) => (
