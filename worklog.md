@@ -1,4 +1,77 @@
 ---
+Task ID: aria-aloa-chat-runtime-repair (master implementation prompt)
+Agent: Super Z (main)
+Date: 2026-12-22
+
+Task: "ARIA/ALOA copilot chat — chronological flow, sticky scroll, trust
+signals & Gemini configuration repair" (shared chat-runtime defect; ARIA =
+Atrium OS and ALOA = Vega must keep one conversation-flow/scroll-management
+behaviour with separate product identities). Non-negotiables from the prompt:
+preserve the reading position when the user scrolls up (NOT "always scroll to
+the bottom"); keep every trust safeguard, proportionately; classify the real
+Gemini key failure instead of demanding a key that exists.
+
+Work Log (commit ccc544a, 16 files, +1182/−93, frontend-only — zero convex/
+changes):
+
+- ROOT CAUSE (ordering): optimistic messages carried no createdAt →
+  normalizeAloaMessage mapped them to sentAt=0 and MessageThread's defensive
+  oldest-first sort placed every fresh turn ABOVE the entire history until
+  reload. Fixed at the creation contract: every optimistic site stamps
+  createdAt (user send, stream placeholder, retry patch, tool bubbles,
+  finalized/empty/error cards, provider follow-ups); the thread sort gained a
+  deterministic id tie-breaker; no container reverses the array.
+- ROOT CAUSE (scroll): an effect forced scrollIntoView({smooth}) on EVERY
+  displayMessages/isLoading identity change — per streamed token, ignoring
+  the user's reading position, and scrollIntoView also scrolled the app shell
+  behind the drawer. Replaced with ONE authoritative controller in AloaChat
+  (MessageThread stays embedded; no competing controller): new pure policy
+  module src/utils/aloaScrollPolicy.ts (80px follow threshold with
+  fractional-pixel tolerance, prepend anchor restore, immediate-vs-smooth
+  chooser), rAF-coalesced scroll sync, ResizeObserver on the content wrapper
+  AND the container (markdown/citations/tool output/error cards/draft
+  previews re-pin only while following), container-level scrollTo only, full
+  observer/listener cleanup, conversation switch lands on the latest
+  position, up-chevron → beginning / down-chevron → latest + re-enable
+  following, chevrons hidden when they have no meaningful destination.
+- ROOT CAUSE (key discrepancy): the chat pre-flight resolved
+  firmKey || personalKey, so a MASKED/redacted firm value (••••) or short
+  stale firm setting shadowed a healthy personal key — Settings probed "Key
+  active" while chat demanded "API Key Required". Masked material now counts
+  as absent (fall-through); missing vs malformed are distinct states naming
+  the resolving source; AuthContext hydration can no longer downgrade a
+  fresh Settings save/clear with a stale server emission (10s settle window,
+  source-tracked in aiUtils).
+- TRUST (proportionate, safeguards intact): trustPresentationFor renders the
+  full Review Required header for formal legal documents / court processes /
+  interactive forms (Vega drafting AND Atrium action proposals), ONE quiet
+  metadata row ("AI · review required" + heuristic confidence chip + served-
+  by model, hint in tooltip) for ordinary answers, NOTHING above error cards.
+  Per-session disclaimer, unverified-citation ⚠ markers and the R32 key
+  probe remain wired.
+- ERROR STATES: onError gains region-restriction, provider-outage and
+  workspace-proxy classes — a user is never told to re-enter a valid key
+  because of quota, network, region or provider problems.
+- TESTS: +68 (aloaScrollPolicy / aloaMessageOrdering / aloaKeyResolution /
+  aloaTrustPresentation incl. source-contract suites); persistenceRegression
+  + roundR2SecuritySpine updated to the stricter contract.
+- GATES: root tsc 0 · convex tsc 0 · vitest 411 files / 7,832 tests green ·
+  lint + ADR-0004 ratchet 2118 == baseline · production build ok.
+- DEPLOY: main push → "Deploy to Production" run #278 SUCCESS — frontend
+  verified healthy serving ccc544a8 wired to grand-starfish-982; Convex ping
+  ok; landing AI live (source=ai — real provider request); backend deploy
+  step skipped LOUDLY (CONVEX_CONTINUATION_DEPLOY_KEY secret still absent —
+  the standing owner one-time action) — irrelevant to this patch (frontend-
+  only) but STILL the blocker for the email architecture's backend half
+  recorded above.
+- NOT claimed: interactive browser smoke of the drawer itself (no
+  authenticated browser session here) — covered by the 68 unit/source-
+  contract tests + the pipeline's live AI request.
+
+Verified: every production probe re-run post-deploy (frontend version.json
+sha ccc544a8 healthy; shortlet console + public booking still fail-closed).
+
+---
 Task ID: intelligent-workspace-operational-intelligence (audit -> 3-phase implementation)
 Agent: Super Z (main)
 Date: 2026-12-21
