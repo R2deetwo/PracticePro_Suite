@@ -42,10 +42,11 @@ export const vegaSiteConfig: VegaSiteConfig = {
         usage: '/usage-policy',
     },
     // AUDIT REMEDIATION P1-9 (2026-12-18): the never-rendered Vega
-    // mailbox constant is deleted — one company mailbox
-    // (practiceprosystems@gmail.com) plus one data-protection alias
-    // (practiceproindex@gmail.com: DPA, Cookie Policy, the data FAQ) is
-    // the whole published set.
+    // mailbox constant is deleted — one company mailbox plus one
+    // data-protection alias (DPA, Cookie Policy, the data FAQ) is the
+    // whole published set. 2026-12-22 (central email architecture): both
+    // now resolve from src/config/functionalContacts.ts — the legacy
+    // personal inboxes survive only as flagged registry constants.
     portal: {
         client: '/portal/client/login',
     },

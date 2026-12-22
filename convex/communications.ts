@@ -22,6 +22,12 @@ import { isWithin24hWindow } from "./whatsappOptIn";
 export const CHAKRA_WHATSAPP_BILLING_URL =
   "https://app.chakrahq.com/admin/billing/chakra-whatsapp-upgrade";
 
+// CENTRAL EMAIL REGISTRY (2026-12-22, owner brief): sender identity, provider
+// seam and retry policy resolve from convex/emailRegistry.ts — no component
+// hardcodes functional addresses or the legacy personal fallback any more.
+import { senderIdentity, emailProvider, EMAIL_RETRY, isRetryableDeliveryStatus } from "./emailRegistry";
+import { sendViaWoosh } from "./wooshMailAdapter";
+
 // ─── INTERNAL WRAPPER: sendWhatsAppInternal ──────────────────────────────
 // ROUND A (C6): the send logic lives in the INTERNAL cores
 // (sendWhatsAppCore / sendEmailCore) so trusted server-side callers
@@ -107,6 +113,10 @@ export const sendEmail = action({ // ROUND A (C6): public gate — auth + firm b
       name: v.string(),
       contentBase64: v.string(),
     })),
+    // IDEMPOTENCY (2026-12-22): a caller-supplied key that dedupes retries —
+    // the same key within the delivery log returns the FIRST result instead
+    // of double-sending. Optional; unkeyed callers behave exactly as before.
+    idempotencyKey: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
     userEmail: v.optional(v.string()),
   },
@@ -270,22 +280,95 @@ export const sendEmailCore = internalAction({
       name: v.string(),
       contentBase64: v.string(),
     })),
+    // IDEMPOTENCY (2026-12-22): optional caller-supplied key. A replay with
+    // the same key returns the FIRST delivery result instead of double-
+    // sending (see email_deliveries in convex/schema.ts).
+    idempotencyKey: v.optional(v.string()),
   },
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args) => {
+    // ── IDEMPOTENCY: a keyed replay returns the FIRST result. ─────────────
+    if (args.idempotencyKey) {
+      const existing: any = await ctx.runQuery(internal.communications.getEmailDeliveryByKey, { key: args.idempotencyKey });
+      if (existing) {
+        return { success: existing.status === "sent", simulated: false, error: existing.status === "sent" ? undefined : existing.error, messageId: existing.messageId ?? undefined, deduped: true };
+      }
+    }
+
+    // ── PROVIDER SEAM (2026-12-22): EMAIL_PROVIDER routes the send. ──────
+    // 'brevo' (default) is the live adapter below; 'woosh' delegates to the
+    // versioned outbound adapter, which honestly reports the missing
+    // contract until Woosh publishes it (docs/WOOSH_INTEGRATION_CONTRACT.md)
+    // — never a fabricated success.
+    if (emailProvider(process.env).provider === "woosh") {
+      const viaWoosh = await sendViaWoosh({
+        role: "noreply",
+        to: args.to,
+        toName: args.toName ?? null,
+        subject: args.subject,
+        htmlContent: args.htmlContent,
+        replyTo: args.replyTo ?? null,
+        idempotencyKey: args.idempotencyKey ?? null,
+      });
+      // Discriminated union: handle EVERY adapter outcome honestly — a "sent"
+      // result is recorded as a real delivery, everything else is a visible
+      // failure (never a fabricated success).
+      if (viaWoosh.status === "sent") {
+        await ctx.runMutation(internal.communications.recordEmailDelivery, {
+          key: args.idempotencyKey ?? undefined,
+          firmId: args.firmId ?? undefined,
+          provider: "woosh",
+          to: String(args.to || "").trim(),
+          subject: String(args.subject || "").slice(0, 200) || undefined,
+          status: "sent",
+          messageId: viaWoosh.providerMessageId,
+        });
+        return { success: true, simulated: false, messageId: viaWoosh.providerMessageId };
+      }
+      await logError(ctx, {
+        scope: "messaging", name: "communications:woosh:outboundUnavailable",
+        error: new Error(viaWoosh.reason),
+        severity: "warning",
+      });
+      await ctx.runMutation(internal.communications.recordEmailDelivery, {
+        key: args.idempotencyKey ?? undefined,
+        firmId: args.firmId ?? undefined,
+        provider: "woosh",
+        to: String(args.to || "").trim(),
+        subject: String(args.subject || "").slice(0, 200) || undefined,
+        status: "failed",
+        error: viaWoosh.reason.slice(0, 500),
+      });
+      return { success: false, simulated: false, error: viaWoosh.reason };
+    }
+
     // Use the same env var as myFunctions.ts sendBrevoEmail (PracticePro_Vega_Mailer)
     // Fall back to BREVO_API_KEY for backwards compatibility
     const BREVO_API_KEY = process.env.PracticePro_Vega_Mailer || process.env.BREVO_API_KEY;
+
+    const recordFailure = async (error: string, attempts: number) => {
+      await ctx.runMutation(internal.communications.recordEmailDelivery, {
+        key: args.idempotencyKey ?? undefined,
+        firmId: args.firmId ?? undefined,
+        provider: "brevo",
+        to: String(args.to || "").trim(),
+        subject: String(args.subject || "").slice(0, 200) || undefined,
+        status: "failed",
+        error: error.slice(0, 500),
+        attempts,
+      });
+    };
 
     if (!BREVO_API_KEY) {
       // HONESTY FIX (Messages false-"sent" bug): previously returned
       // { success: true, simulated: true } here, so every caller that only
       // checked result.success marked the message "sent" while NOTHING was
       // delivered. An unconfigured provider is a FAILURE, not a success.
-      await logError(_ctx, {
+      await logError(ctx, {
         scope: "messaging", name: "communications:brevo:missingApiKey",
         error: new Error("Brevo API key not set — email NOT delivered"),
         severity: "warning",
       });
+      await recordFailure("Brevo API key missing on deployment", 0);
       return {
         success: false,
         simulated: true,
@@ -294,7 +377,9 @@ export const sendEmailCore = internalAction({
     }
 
     if (!args.to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.to).trim())) {
-      return { success: false, simulated: false, error: `Invalid recipient email address: "${args.to}"` };
+      const reason = `Invalid recipient email address: "${args.to}"`;
+      await recordFailure(reason, 0);
+      return { success: false, simulated: false, error: reason };
     }
 
     // Attachment guards: a malformed or oversized payload must fail LOUDLY
@@ -303,77 +388,143 @@ export const sendEmailCore = internalAction({
     if (args.attachment) {
       const b64 = String(args.attachment.contentBase64 || "");
       if (!b64) {
-        return { success: false, simulated: false, error: "Attachment contentBase64 is empty — the email was NOT sent." };
+        const reason = "Attachment contentBase64 is empty — the email was NOT sent.";
+        await recordFailure(reason, 0);
+        return { success: false, simulated: false, error: reason };
       }
       if (b64.length > 8_000_000) {
-        return { success: false, simulated: false, error: `Attachment "${args.attachment.name}" is too large (${Math.round(b64.length / 1024)}KB base64) — the email was NOT sent.` };
+        const reason = `Attachment "${args.attachment.name}" is too large (${Math.round(b64.length / 1024)}KB base64) — the email was NOT sent.`;
+        await recordFailure(reason, 0);
+        return { success: false, simulated: false, error: reason };
       }
     }
 
-    try {
-      // BREVO replyTo SHAPE FIX (owner report 2026-12-16: Brevo API error
-      // (400) {"code":"invalid_parameter","message":"replyTo is not valid"}):
-      // Brevo's v3/smtp/email schema types `replyTo` as a SINGLE OBJECT
-      // { email, name } — NOT the array shape that `to`/`cc`/`bcc` use. The
-      // array here made Brevo reject EVERY send that carried a reply-to,
-      // silently killing the email channel. It is now only included when the
-      // caller's address is a well-formed email (regex-validated) and always
-      // as the object shape Brevo expects; otherwise the field is omitted
-      // entirely and Brevo defaults replies to the verified sender address.
-      const replyToObject =
-        args.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.replyTo).trim())
-          ? {
-              email: String(args.replyTo).trim(),
-              name: (args.senderName || "PracticePro").toString().slice(0, 90),
-            }
+    // ── SENDER IDENTITY (central registry): the Brevo-verified address wins;
+    // the legacy personal bridge keeps unconfigured deployments delivering —
+    // flagged in emailRegistry + the founder panel, never silent.
+    const sender = senderIdentity(process.env);
+    let attempts = 0;
+    let lastError = "";
+    while (attempts < EMAIL_RETRY.maxAttempts) {
+      attempts++;
+      try {
+        // BREVO replyTo SHAPE FIX (owner report 2026-12-16: Brevo API error
+        // (400) {"code":"invalid_parameter","message":"replyTo is not valid"}):
+        // Brevo's v3/smtp/email schema types `replyTo` as a SINGLE OBJECT
+        // { email, name } — NOT the array shape that `to`/`cc`/`bcc` use. The
+        // array here made Brevo reject EVERY send that carried a reply-to,
+        // silently killing the email channel. It is now only included when the
+        // caller's address is a well-formed email (regex-validated) and always
+        // as the object shape Brevo expects; otherwise the field is omitted
+        // entirely and Brevo defaults replies to the verified sender address.
+        const replyToObject =
+          args.replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.replyTo).trim())
+            ? {
+                email: String(args.replyTo).trim(),
+                name: (args.senderName || "PracticePro").toString().slice(0, 90),
+              }
+            : undefined;
+        const cc = args.cc && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.cc).trim())
+          ? [{ email: String(args.cc).trim() }]
           : undefined;
-      const cc = args.cc && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(args.cc).trim())
-        ? [{ email: String(args.cc).trim() }]
-        : undefined;
-      const response = await fetch("https://api.brevo.com/v3/smtp/email", {
-        method: "POST",
-        headers: {
-          "Accept": "application/json",
-          "Content-Type": "application/json",
-          "api-key": BREVO_API_KEY,
-        },
-        body: JSON.stringify({
-          sender: {
-            name: (args.senderName || "PracticePro").toString().slice(0, 90),
-            email: process.env.BREVO_SENDER_EMAIL || "practiceprosystems@gmail.com",
+        const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "api-key": BREVO_API_KEY,
           },
-          to: [{ email: String(args.to).trim(), name: (args.toName || args.to).toString().slice(0, 90) }],
-          ...(cc ? { cc } : {}),
-          ...(replyToObject ? { replyTo: replyToObject } : {}),
-          subject: args.subject,
-          htmlContent: args.htmlContent,
-          ...(args.attachment
-            ? { attachment: [{ name: args.attachment.name, content: String(args.attachment.contentBase64) }] }
-            : {}),
-        }),
-      });
-
-      if (!response.ok) {
-        const err = await response.text();
-        await logError(_ctx, {
-          scope: "messaging", name: "communications:brevo:apiError",
-          error: new Error(`Brevo API error (${response.status}): ${err}`),
-          context: { status: response.status },
+          body: JSON.stringify({
+            sender: {
+              name: (args.senderName || sender.name).toString().slice(0, 90),
+              email: sender.email,
+            },
+            to: [{ email: String(args.to).trim(), name: (args.toName || args.to).toString().slice(0, 90) }],
+            ...(cc ? { cc } : {}),
+            ...(replyToObject ? { replyTo: replyToObject } : {}),
+            subject: args.subject,
+            htmlContent: args.htmlContent,
+            ...(args.attachment
+              ? { attachment: [{ name: args.attachment.name, content: String(args.attachment.contentBase64) }] }
+              : {}),
+          }),
         });
-        return { success: false, simulated: false, error: `Brevo API error (${response.status}): ${err}` };
-      }
 
-      const data = await response.json().catch(() => ({}));
-      // Brevo returns { messageId: "<...>" } on success — surface it so the
-      // audit trail can correlate with the provider.
-      return { success: true, simulated: false, messageId: data?.messageId };
-    } catch (error: any) {
-      await logError(_ctx, {
-        scope: "messaging", name: "communications:brevo:sendFailed",
-        error,
-      });
-      return { success: false, simulated: false, error: error.message };
+        if (!response.ok) {
+          const err = await response.text();
+          lastError = `Brevo API error (${response.status}): ${err}`;
+          // BOUNDED RETRY (2026-12-22): only transient conditions (429/5xx)
+          // get another attempt; 4xx rejections fail immediately and visibly.
+          if (isRetryableDeliveryStatus(response.status) && attempts < EMAIL_RETRY.maxAttempts) {
+            await new Promise((r) => setTimeout(r, EMAIL_RETRY.backoffMs[Math.min(attempts - 1, EMAIL_RETRY.backoffMs.length - 1)]));
+            continue;
+          }
+          break;
+        }
+
+        const data = await response.json().catch(() => ({}));
+        // Brevo returns { messageId: "<...>" } on success — surface it so the
+        // audit trail can correlate with the provider.
+        await ctx.runMutation(internal.communications.recordEmailDelivery, {
+          key: args.idempotencyKey ?? undefined,
+          firmId: args.firmId ?? undefined,
+          provider: "brevo",
+          to: String(args.to).trim(),
+          subject: String(args.subject || "").slice(0, 200) || undefined,
+          status: "sent",
+          messageId: data?.messageId ? String(data.messageId) : undefined,
+          attempts,
+        });
+        return { success: true, simulated: false, messageId: data?.messageId, attempts };
+      } catch (error: any) {
+        lastError = String(error?.message || error);
+        if (attempts < EMAIL_RETRY.maxAttempts) {
+          await new Promise((r) => setTimeout(r, EMAIL_RETRY.backoffMs[Math.min(attempts - 1, EMAIL_RETRY.backoffMs.length - 1)]));
+          continue;
+        }
+        break;
+      }
     }
+
+    // Exhausted retries or a non-retryable rejection — loud, logged, recorded.
+    await logError(ctx, {
+      scope: "messaging", name: "communications:brevo:sendFailed",
+      error: new Error(lastError || "unknown Brevo failure"),
+      context: { attempts },
+    });
+    await recordFailure(lastError || "unknown Brevo failure", attempts);
+    return { success: false, simulated: false, error: lastError, attempts };
+  },
+});
+
+// ─── Delivery log helpers (central email architecture, 2026-12-22) ───────────
+// The idempotency lookup behind sendEmailCore's keyed replay.
+export const getEmailDeliveryByKey = internalQuery({
+  args: { key: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("email_deliveries")
+      .withIndex("by_key", (q) => q.eq("key", args.key))
+      .first();
+  },
+});
+
+// One row per send attempt (success AND failure) — the delivery record that
+// makes provider outages visible. Never stores message bodies.
+export const recordEmailDelivery = internalMutation({
+  args: {
+    key: v.optional(v.string()),
+    firmId: v.optional(v.string()),
+    provider: v.string(),
+    to: v.string(),
+    subject: v.optional(v.string()),
+    status: v.string(),
+    messageId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    attempts: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("email_deliveries", { ...args, createdAt: Date.now() });
   },
 });
 

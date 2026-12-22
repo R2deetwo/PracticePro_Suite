@@ -28,6 +28,10 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sendWelcomeEmail } from '../../convex/myFunctions';
+// CENTRAL EMAIL ARCHITECTURE (2026-12-22): platform emails now delegate
+// through ctx.runAction(internal.communications.sendEmailCore) — the harness
+// routes that call to the REAL core handler below.
+import { sendEmailCore } from '../../convex/communications';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = existsSync(resolvePath(here, '../../convex/myFunctions.ts'))
@@ -235,9 +239,21 @@ describe('PART 3b — sendWelcomeEmail handler emits one unified CTA (real handl
         vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
             captured.url = url;
             captured.body = JSON.parse(String(init?.body));
-            return { ok: true } as Response;
+            return { ok: true, json: async () => ({ messageId: 'test-mid' }) } as unknown as Response;
         }));
-        await (sendWelcomeEmail as any)._handler({}, {
+        // The minimal ctx the internal core needs: no idempotency key in play
+        // (runQuery returns null) and a no-op delivery-log mutation.
+        const coreCtx = {
+            runQuery: async () => null,
+            runMutation: async () => ({}),
+        };
+        const ctx = {
+            runQuery: async () => null,
+            runMutation: async () => ({}),
+            runAction: async (_ref: unknown, args: any) =>
+                await (sendEmailCore as any)._handler(coreCtx, args),
+        };
+        await (sendWelcomeEmail as any)._handler(ctx, {
             email: 'lawyer@example.ng',
             product,
             name: 'Ada',

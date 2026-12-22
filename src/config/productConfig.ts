@@ -17,6 +17,10 @@
  * (tierLimits.ts, founderMetrics.ts) should import from here.
  */
 
+// CENTRAL EMAIL REGISTRY (2026-12-22): the published company contact resolves
+// from the functional-contacts registry — no personal mailbox hardcoded here.
+import { supportAddress, LEGACY_SENDER_ADDRESS } from './functionalContacts';
+
 // ─── Product Definitions ─────────────────────────────────────────────────
 
 export type ProductId = 'vega' | 'atrium' | 'komplete';
@@ -165,8 +169,12 @@ export const COMPANY = {
   name: 'PracticePro Systems Limited',
   shortName: 'PracticePro',
   location: 'Lagos, Nigeria',
-  email: 'practiceprosystems@gmail.com',
-  founderEmail: 'practiceprosystems@gmail.com',
+  // Public contact: registry support identity (EMAIL_SUPPORT_ADDRESS /
+  // VITE_EMAIL_SUPPORT_ADDRESS override, else support@<contact domain>).
+  email: supportAddress(),
+  // Founder identity: the flagged legacy bridge constant (founder AUTH
+  // surfaces keep their own lists — this is the legacy published value).
+  founderEmail: LEGACY_SENDER_ADDRESS,
   website: 'https://practice-pro-vega.vercel.app',
   established: '2026',
 };

@@ -10,6 +10,8 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { UserRole } from '../../types';
 import { Button, Input, Select, Textarea } from '../ui';
+// CENTRAL EMAIL REGISTRY (2026-12-22): billing contact from the registry.
+import { billingAddress } from '../../config/functionalContacts';
 
 interface PaymentGatewayModalProps {
   amount: number;
@@ -445,7 +447,7 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
                 {forcePracticeProAccount
                   ? (isFounderViewer
                     ? 'No PracticePro receiving account is configured yet, so this checkout cannot complete. Configure the account in the Founder Financial Hub — saving it lifts this block immediately for every payer, with no redeploy.'
-                    : 'No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact practiceprosystems@gmail.com to complete your subscription.')
+                    : `No PracticePro payment account has been configured yet, so this transfer cannot be completed right now. Do not transfer money to any account shown elsewhere — you will not be charged anything at this step. Contact ${billingAddress()} to complete your subscription.`)
                   : 'No bank account is configured for this payment, so the transfer step cannot be completed right now. Contact your firm (or reply to the invoice) to arrange payment.'}
               </p>
               {/* Founder-only direct path out of the dead end: an INLINE

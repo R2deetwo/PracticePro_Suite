@@ -1,5 +1,7 @@
 import React from 'react';
 import { ChevronLeftIcon as ChevronLeft } from '../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): contact addresses from the registry.
+import { supportAddress, dpoAddress } from '../config/functionalContacts';
 
 export const PortalTermsOfUse: React.FC<{ onBack: () => void; activeProduct?: 'vega' | 'atrium' }> = ({ onBack, activeProduct = 'vega' }) => {
     const isVega = activeProduct === 'vega';
@@ -213,8 +215,8 @@ export const PortalTermsOfUse: React.FC<{ onBack: () => void; activeProduct?: 'v
                                 <div className="pl-4 border-l-2 border-slate-100 space-y-3">
                                     <p><strong>Company:</strong> PracticePro Systems Limited</p>
                                     <p><strong>Address:</strong> No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State, Nigeria</p>
-                                    <p><strong>General Enquiries:</strong> <a href="mailto:practiceprosystems@gmail.com">practiceprosystems@gmail.com</a></p>
-                                    <p><strong>Data Protection / Privacy:</strong> <a href="mailto:practiceproindex@gmail.com">practiceproindex@gmail.com</a></p>
+                                    <p><strong>General Enquiries:</strong> <a href={`mailto:${supportAddress()}`}>{supportAddress()}</a></p>
+                                    <p><strong>Data Protection / Privacy:</strong> <a href={`mailto:${dpoAddress()}`}>{dpoAddress()}</a></p>
                                 </div>
                                 <p>We aim to respond to all formal notices and complaints within five (5) business days.</p>
                             </div>

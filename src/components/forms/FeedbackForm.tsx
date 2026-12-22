@@ -5,6 +5,8 @@ import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { RefreshCw } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
+// CENTRAL EMAIL REGISTRY (2026-12-22): fallback contact from the registry.
+import { supportAddress } from '../../config/functionalContacts';
 
 const FeedbackForm: React.FC = () => {
     const { addToast, closeModal } = useUI();
@@ -50,7 +52,7 @@ const FeedbackForm: React.FC = () => {
                 closeModal();
             } catch (error) {
                 console.error('Restore request failed:', error);
-                addToast('Failed to submit. Please email practiceprosystems@gmail.com directly.', { type: 'error' });
+                addToast(`Failed to submit. Please email ${supportAddress()} directly.`, { type: 'error' });
             } finally {
                 setIsSubmitting(false);
             }
@@ -180,7 +182,7 @@ const FeedbackForm: React.FC = () => {
                     </div>
 
                     <p className="text-xs text-blue-600/80 dark:text-blue-400/80 border-t border-blue-200 dark:border-blue-800 pt-3">
-                        Alternatively, email us directly at <strong>practiceprosystems@gmail.com</strong> with "Workspace Restore" in the subject line.
+                        Alternatively, email us directly at <strong>{supportAddress()}</strong> with "Workspace Restore" in the subject line.
                     </p>
                 </div>
             ) : (

@@ -1,5 +1,9 @@
 import React from 'react';
 import { ChevronLeftIcon as ChevronLeft } from '../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): functional contact addresses resolve
+// from src/config/functionalContacts.ts — no personal mailbox is hardcoded
+// in the legal corpus any more.
+import { supportAddress, dpoAddress, securityAddress } from '../config/functionalContacts';
 
 /**
  * Terms of Service — rewritten in plain English.
@@ -316,7 +320,7 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                     </ul>
                                     <p>Your consent decision is recorded with a timestamp to your user profile, for audit trail purposes under NDPA 2023 Section 25.</p>
                                     <p>You may withdraw your AI processing consent at any time via the AI Settings panel in your account. Withdrawing consent turns off all AI Agent features for your account.</p>
-                                    <p><strong>AI conversation persistence:</strong> Your interactions with {isVega ? 'ALOA™' : 'ARIA™'} are stored in a database only your firm can see. This keeps conversation context across sessions and improves AI response quality within your firm. These conversations are <strong>not</strong> used to train AI models. You can ask for your AI conversation history to be deleted at any time by contacting your firm administrator or practiceproindex@gmail.com.</p>
+                                    <p><strong>AI conversation persistence:</strong> Your interactions with {isVega ? 'ALOA™' : 'ARIA™'} are stored in a database only your firm can see. This keeps conversation context across sessions and improves AI response quality within your firm. These conversations are <strong>not</strong> used to train AI models. You can ask for your AI conversation history to be deleted at any time by contacting your firm administrator or {dpoAddress()}.</p>
                                 </div>
                             </div>
                         </section>
@@ -466,7 +470,7 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                     <ul className="list-disc pl-8 space-y-4">
                                         <li>Not sharing your password with anyone;</li>
                                         <li>Logging out when using shared or public devices; and</li>
-                                        <li>Telling us immediately at practiceproindex@gmail.com if you suspect unauthorised access to your account.</li>
+                                        <li>Telling us immediately at {securityAddress()} if you suspect unauthorised access to your account.</li>
                                     </ul>
                                 </div>
                             </div>
@@ -736,8 +740,8 @@ export const TermsOfService: React.FC<{ onBack: () => void; activeProduct?: 'veg
                                 <div className="pl-4 border-l-2 border-slate-100 space-y-3">
                                     <p><strong>Company:</strong> PracticePro Systems Limited</p>
                                     <p><strong>Address:</strong> No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State, Nigeria</p>
-                                    <p><strong>General enquiries:</strong> <a href="mailto:practiceprosystems@gmail.com" className="text-primary-600 no-underline hover:underline">practiceprosystems@gmail.com</a></p>
-                                    <p><strong>Data protection / privacy:</strong> <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 no-underline hover:underline">practiceproindex@gmail.com</a></p>
+                                    <p><strong>General enquiries:</strong> <a href={`mailto:${supportAddress()}`} className="text-primary-600 no-underline hover:underline">{supportAddress()}</a></p>
+                                    <p><strong>Data protection / privacy:</strong> <a href={`mailto:${dpoAddress()}`} className="text-primary-600 no-underline hover:underline">{dpoAddress()}</a></p>
                                 </div>
                                 <p>We aim to respond to all formal notices and complaints within 5 business days.</p>
                             </div>

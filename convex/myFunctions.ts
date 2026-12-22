@@ -1,5 +1,5 @@
 
-import { query, mutation, action, internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { query, mutation, action, internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal, api } from "./_generated/api";
 import { logError } from "./observability";
@@ -41,6 +41,11 @@ import { dispatchWorkflowEvent, emitTaskCompletedIfClosed } from "./workflowEven
 import { taskOverdueNotificationLink, LEASE_EXPIRY_WINDOW_DAYS } from "./proactive";
 import { notifyFounders } from "./founderNotifications";
 import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
+// CENTRAL EMAIL REGISTRY (2026-12-22, owner brief): functional identities,
+// sender identity and the internal owner-notify recipient resolve from
+// convex/emailRegistry.ts — no personal mailbox is hardcoded as a contact
+// or a sender in this module any more.
+import { functionalAddress, ownerNotifyAddress, senderIdentity } from "./emailRegistry";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
 // ROUND 53 (owner spec 2026-12-06): per-user reminder delivery channels —
 // default-true { inApp, email, whatsapp } preferences, E.164 user numbers.
@@ -8445,11 +8450,13 @@ export const forceDeleteItem = mutation({
   }
 });
 
-// --- EMAIL SERVICE (Brevo) ---
+// --- EMAIL SERVICE (Brevo via the central adapter) ---
 // Migrated from Resend to Brevo (April 2026) for improved deliverability.
-// Sender: practiceprovega@gmail.com (verified individual sender on Brevo)
-
-const BREVO_SENDER = { name: "PracticePro Systems", email: process.env.BREVO_SENDER_EMAIL || "practiceprosystems@gmail.com" };
+// 2026-12-22 (central email architecture): the SENDER identity and the
+// published contact addresses now resolve from convex/emailRegistry.ts —
+// the legacy personal fallback lives ONLY there (flagged, env-retirable),
+// and the private sendBrevoEmail helper delegates to the ONE provider call
+// path (internal.communications.sendEmailCore) instead of duplicating it.
 
 // Product-specific branding for emails — ALL products use the brand green
 // (#16A34A) as the primary color, with product-specific accent colors
@@ -8490,6 +8497,10 @@ function brandedEmailWrapper(opts: {
   const pColor = opts.productColor || BRAND_GREEN;
   const tagline = opts.tagline || 'PracticePro';
   const productBadge = pName ? `<span style="color: ${pColor}; font-weight: 800;"> ${pName}</span>` : '';
+  // CENTRAL REGISTRY: the footer contact is the configured support identity
+  // (env EMAIL_SUPPORT_ADDRESS, else support@EMAIL_CONTACT_DOMAIN) — never a
+  // hardcoded personal mailbox.
+  const supportEmail = functionalAddress("support", process.env).address;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -8507,7 +8518,7 @@ function brandedEmailWrapper(opts: {
 </td></tr>
 <tr><td style="padding:40px 32px;">${opts.bodyHtml}</td></tr>
 <tr><td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:24px 32px;text-align:center;">
-<p style="color:#94a3b8;font-size:11px;line-height:1.6;margin:0;">&copy; ${year} PracticePro Systems Limited. All rights reserved.<br/>No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State, Nigeria.<br/><a href="mailto:practiceprosystems@gmail.com" style="color:#64748b;text-decoration:none;">practiceprosystems@gmail.com</a></p>
+<p style="color:#94a3b8;font-size:11px;line-height:1.6;margin:0;">&copy; ${year} PracticePro Systems Limited. All rights reserved.<br/>No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State, Nigeria.<br/><a href="mailto:${supportEmail}" style="color:#64748b;text-decoration:none;">${supportEmail}</a></p>
 </td></tr>
 </table>
 </td></tr>
@@ -8525,43 +8536,35 @@ function getProductBranding(product?: string) {
   return PRODUCT_BRANDING[product] || PRODUCT_BRANDING.legal;
 }
 
-async function sendBrevoEmail(args: {
+/**
+ * sendBrevoEmail — the platform-account email helper (verification codes,
+ * recovery, welcome, breach notices, founder alerts, dunning, broadcasts).
+ *
+ * 2026-12-22 (central email architecture): this helper no longer implements
+ * its own Brevo HTTP call — it DELEGATES to the ONE provider call path
+ * (internal.communications.sendEmailCore), so every platform email gets the
+ * registry sender identity, the bounded retry policy, honest failure and the
+ * email_deliveries delivery record. Must be called from an action (runAction).
+ */
+async function sendBrevoEmail(ctx: ActionCtx, args: {
   to: string;
   subject: string;
   html: string;
   productName?: string;
+  replyTo?: string;
 }) {
-  const apiKey = process.env.PracticePro_Vega_Mailer || process.env.BREVO_API_KEY;
-  if (!apiKey) {
-    console.warn("[Brevo] CRITICAL: BREVO_API_KEY environment variable is missing. Email not sent.");
-    return { success: false, error: "API key missing" };
-  }
-
-  const senderName = args.productName
-    ? `PracticePro ${args.productName}`
-    : BREVO_SENDER.name;
-
-  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "api-key": apiKey,
-    },
-    body: JSON.stringify({
-      sender: { name: senderName, email: BREVO_SENDER.email },
-      to: [{ email: args.to }],
-      subject: args.subject,
-      htmlContent: args.html,
-    }),
+  const sender = senderIdentity(process.env);
+  const result = await ctx.runAction(internal.communications.sendEmailCore, {
+    to: args.to,
+    subject: args.subject,
+    htmlContent: args.html,
+    // Platform-account sends are not tenant-billed; the internal core does
+    // not firm-check — this only rides the delivery record.
+    firmId: "platform",
+    senderName: args.productName ? `PracticePro ${args.productName}` : sender.name,
+    ...(args.replyTo ? { replyTo: args.replyTo } : {}),
   });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    console.error(`[Brevo] Send failed (${response.status}):`, errorBody);
-    return { success: false, error: errorBody };
-  }
-
-  return { success: true };
+  return { success: result.success === true, error: result.error };
 }
 
 export const sendVerificationEmail = internalAction({
@@ -8619,7 +8622,7 @@ export const sendVerificationEmail = internalAction({
       ? (brand.name ? `PracticePro ${brand.name} — Your Sign-In Code` : `PracticePro — Your Sign-In Code`)
       : (brand.name ? `PracticePro ${brand.name} — Your Verification Code` : `PracticePro — Your Verification Code`);
 
-    await sendBrevoEmail({
+    await sendBrevoEmail(ctx, {
       to: args.email,
       subject,
       html,
@@ -8672,7 +8675,7 @@ export const sendRecoveryEmail = internalAction({
       bodyHtml,
     });
 
-    await sendBrevoEmail({
+    await sendBrevoEmail(ctx, {
       to: args.email,
       subject: brand.name ? `Reset your PracticePro ${brand.name} Password` : `Reset your PracticePro Password`,
       html,
@@ -8793,7 +8796,7 @@ export const sendWelcomeEmail = internalAction({
       bodyHtml,
     });
 
-    await sendBrevoEmail({
+    await sendBrevoEmail(ctx, {
       to: args.email,
       subject: brand.name ? `Welcome to PracticePro ${brand.name}!` : 'Welcome to PracticePro!',
       html,
@@ -8868,7 +8871,7 @@ export const sendPortalRecoveryEmail = internalAction({
       </div>
     `;
 
-    await sendBrevoEmail({
+    await sendBrevoEmail(ctx, {
       to: args.email,
       subject: `Reset your PracticePro ${brandName} Portal Password`,
       html,
@@ -8890,6 +8893,9 @@ export const sendBreachNotification = internalAction({
     incidentDate: v.string(),
   },
   handler: async (ctx, args) => {
+    // CENTRAL REGISTRY: the breach notice's public privacy contact is the
+    // configured dpo identity (env EMAIL_DPO_ADDRESS, else dpo@<domain>).
+    const dpoEmail = functionalAddress("dpo", process.env).address;
     const html = `
       <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
         
@@ -8920,7 +8926,7 @@ export const sendBreachNotification = internalAction({
           <p style="color: #718096; font-size: 13px; line-height: 1.6; margin: 0;">
             <strong>Incident Date:</strong> ${args.incidentDate}<br/>
             This notification is issued in accordance with the Nigeria Data Protection Act 2023, Section 40 (72-hour breach notification obligation).<br/><br/>
-            If you have questions, contact our Data Protection team at <a href="mailto:practiceproindex@gmail.com" style="color: #e53e3e;">practiceproindex@gmail.com</a>.
+            If you have questions, contact our Data Protection team at <a href="mailto:${dpoEmail}" style="color: #e53e3e;">${dpoEmail}</a>.
           </p>
         </div>
         
@@ -8934,7 +8940,7 @@ export const sendBreachNotification = internalAction({
       </div>
     `;
 
-    await sendBrevoEmail({
+    await sendBrevoEmail(ctx, {
       to: args.affectedEmail,
       subject: `[Important Security Notice] ${args.incidentTitle} — PracticePro VEGA`,
       html,
@@ -9940,7 +9946,8 @@ async function sendTaskReminder(ctx: any, task: any, type: 'halfway' | 'final') 
  * verifies their email and joins the platform.
  *
  * Sends to:
- *   - practiceprosystems@gmail.com (primary founder email)
+ *   - the platform owner-notify recipient (convex/emailRegistry.ts:
+ *     EMAIL_OWNER_NOTIFY_ADDRESS, else the legacy founder inbox)
  *   - Any additional notification recipients stored in the
  *     FOUNDER_NOTIFICATION_EMAILS env var (comma-separated)
  *
@@ -9983,8 +9990,8 @@ export const sendFounderSignupNotification = internalAction({
     });
 
     // Primary founder email
-    await sendBrevoEmail({
-      to: "practiceprosystems@gmail.com",
+    await sendBrevoEmail(ctx, {
+      to: ownerNotifyAddress(process.env),
       subject: `New ${productName} Signup: ${args.newUserName || args.newUserEmail}`,
       html,
       productName: 'Founder Alert',
@@ -9996,7 +10003,7 @@ export const sendFounderSignupNotification = internalAction({
     if (additionalEmails) {
       const emails = additionalEmails.split(',').map((e: string) => e.trim()).filter(Boolean);
       for (const email of emails) {
-        await sendBrevoEmail({
+        await sendBrevoEmail(ctx, {
           to: email,
           subject: `New ${productName} Signup: ${args.newUserName || args.newUserEmail}`,
           html,
@@ -10244,7 +10251,7 @@ export const sendBroadcastEmail = internalAction({
       bodyHtml,
     });
 
-    await sendBrevoEmail({
+    await sendBrevoEmail(ctx, {
       to: args.to,
       subject: args.title,
       html,
@@ -10946,7 +10953,7 @@ export const runSubscriptionDunning = internalAction({
     // already advanced).
     for (const email of result.emails) {
       try {
-        await sendBrevoEmail(email);
+        await sendBrevoEmail(ctx, email);
       } catch (e: any) {
         console.warn(`[Dunning] email send failed (${email.to}):`, e?.message);
       }
@@ -12488,7 +12495,7 @@ export const sendVmsRequestFounderEmail = internalAction({
     requestedBy: v.string(),
     requestedByEmail: v.string(),
   },
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args) => {
     const bodyHtml = `
       <p style="color:#1a202c;font-size:17px;font-weight:600;margin:0 0 8px 0;">New VMS (SentryPass) access request</p>
       <p style="color:#4a5568;font-size:15px;line-height:1.7;margin:0 0 24px 0;">
@@ -12514,8 +12521,8 @@ export const sendVmsRequestFounderEmail = internalAction({
       tagline: "Practice Management OS",
       bodyHtml,
     });
-    await sendBrevoEmail({
-      to: "practiceprosystems@gmail.com",
+    await sendBrevoEmail(ctx, {
+      to: ownerNotifyAddress(process.env),
       subject: `VMS Access Request — ${args.firmName} (${args.planLabel})`,
       html,
       productName: "Systems",

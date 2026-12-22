@@ -1,6 +1,8 @@
 import React from 'react';
 import { ChevronLeftIcon as ChevronLeft } from '../constants';
 import { useProduct } from '../contexts/ProductContext';
+// CENTRAL EMAIL REGISTRY (2026-12-22): privacy contact from the registry.
+import { dpoAddress } from '../config/functionalContacts';
 
 /**
  * Cookie Policy — rewritten in plain English.
@@ -214,7 +216,7 @@ const CookiePolicy: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     <p>
                         <strong>PracticePro Systems Limited</strong><br />
                         Data Compliance Desk<br />
-                        Email: <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 hover:text-primary-700 underline">practiceproindex@gmail.com</a>
+                        Email: <a href={`mailto:${dpoAddress()}`} className="text-primary-600 hover:text-primary-700 underline">{dpoAddress()}</a>
                     </p>
 
                     <p className="text-xs text-slate-400 italic mt-12 pt-6 border-t border-slate-100">

@@ -50,6 +50,7 @@ import { assertCreationAllowed } from "./capacity";
 import {
   wooshBaseUrl,
   wooshConfigured,
+  wooshMailDomain,
   createWooshInbox,
   listWooshMessages,
   readWooshMessage,
@@ -156,7 +157,7 @@ export const provisionGatehouseStationViaWoosh = mutation({
       pinHash: pinHashFor(salt, pin),
       pinSalt: salt,
       status: "active",
-      wooshEmail: `${localPart}@woosh.dpdns.org`, // final domain confirmed by the dispatch action
+      wooshEmail: `${localPart}@${wooshMailDomain()}`, // final domain confirmed by the dispatch action
       wooshProvisionedAt: now,
       wooshDeliveryStatus: "pending",
       createdBy: String(user._id),
@@ -174,7 +175,7 @@ export const provisionGatehouseStationViaWoosh = mutation({
         action: "create",
         resource: "gatehouse_account_woosh",
         resourceId: String(accountId),
-        metadata: { stationName, propertyId: args.propertyId, wooshEmail: `${localPart}@woosh.dpdns.org` },
+        metadata: { stationName, propertyId: args.propertyId, wooshEmail: `${localPart}@${wooshMailDomain()}` },
         timestamp: now,
       });
     } catch { /* best-effort audit */ }
@@ -199,7 +200,7 @@ export const provisionGatehouseStationViaWoosh = mutation({
       propertyId: args.propertyId,
       propertyName: property.name,
       pin, // shown once — copy it now
-      wooshEmail: `${localPart}@woosh.dpdns.org`,
+      wooshEmail: `${localPart}@${wooshMailDomain()}`,
       quickAccessPath: `/gatehouse?firmId=${encodeURIComponent(args.firmId)}`,
       woosh: "scheduled" as const,
     };
@@ -340,7 +341,7 @@ export const dispatchGatehouseCredentialsEmail = internalAction({
     rotation: v.boolean(),
   },
   handler: async (ctx, args) => {
-    let address = `${args.localPart}@woosh.dpdns.org`;
+    let address = `${args.localPart}@${wooshMailDomain()}`;
     try {
       // 1. Create (or re-create on rotation) the inbox the key will own.
       const inbox = await createWooshInbox(args.localPart, WOOSH_INBOX_TTL_MINUTES);

@@ -6,6 +6,8 @@ import { useContactSales } from '../shared/useSignupOpener';
 import { useSignupOpener } from '../shared/useSignupOpener';
 import ContactSalesDrawer from '../shared/ContactSalesDrawer';
 import { GateIcon, ArrowLeftIcon, ExternalLinkIcon, ShieldCheckIcon } from '../../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): footer contact from the registry.
+import { supportAddress } from '../../config/functionalContacts';
 
 import { SITE_OVERLAY_FOCUS, Z_CLASS } from '../../overlays/constants';
 import { SENTRY_TIERS } from '../../constants/sentryPlans';
@@ -397,7 +399,7 @@ export const SentrySite: React.FC = () => {
                                 <button onClick={() => navigate('/terms-of-service')} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Terms of Service</button>
                                 <button onClick={() => navigate('/cookie-policy')} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Cookie Policy</button>
                                 <button onClick={enquire} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Contact Sales</button>
-                                <a href="mailto:practiceprosystems@gmail.com" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Email Us</a>
+                                <a href={`mailto:${supportAddress()}`} className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Email Us</a>
                             </div>
                         </div>
                     </div>

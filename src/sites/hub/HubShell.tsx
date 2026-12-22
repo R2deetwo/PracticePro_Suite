@@ -2,6 +2,8 @@ import React from 'react';
 import { Logo } from '../../constants';
 import { VegaMark, AtriumMark } from '../../components/marketing/brand/ProductMarks';
 import { GateIcon } from '../../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): footer contact from the registry.
+import { supportAddress } from '../../config/functionalContacts';
 
 import { Z_CLASS } from '../../overlays/constants';
 import { useOverlayFocusTrap } from '../../hooks/useOverlayFocusTrap';
@@ -298,7 +300,7 @@ export const HubFooter: React.FC<{
                         <a href="/cookie-policy" onClick={(e) => { e.preventDefault(); onCookieClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Cookie Policy</a>
                         <a href="/usage-policy" onClick={(e) => { e.preventDefault(); onUsageClick(); }} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] flex items-center">Usage Policy</a>
                         <button onClick={onContactSales} className="text-slate-500 hover:text-slate-300 text-sm transition-colors min-h-[2rem] text-left flex items-center">Contact Sales</button>
-                        <a href="mailto:practiceprosystems@gmail.com" className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
+                        <a href={`mailto:${supportAddress()}`} className="text-slate-500 hover:text-slate-300 text-sm cursor-pointer transition-colors min-h-[2rem] flex items-center">Email Us</a>
                         {/* R47: the Security link retired from the company
                             footer — the security statements live with each
                             product's Resources page now (the Vega and

@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { urlHash } from "./shared";
 import { embedTexts, embeddingConfigured, EMBEDDING_DIMS } from "./embed";
 import { PRIORITY } from "./schema";
+import { functionalAddress } from "../emailRegistry";
 import {
   robotsUrlFor,
   robotsAllows,
@@ -62,8 +63,12 @@ import {
  * Every step writes system_audit_logs (actor "ingester:engine").
  */
 
-const ENGINE_UA =
-  "PracticePro-LegalKB-Engine/1.0 (+autonomous in-app crawler; contact: practiceprosystems@gmail.com)";
+// ENGINE_UA (central email architecture 2026-12-22): the public crawler
+// contact is the registry's legal identity (env EMAIL_LEGAL_ADDRESS, else
+// legal@EMAIL_CONTACT_DOMAIN) — no personal mailbox in a public UA string.
+const ENGINE_UA = `PracticePro-LegalKB-Engine/1.0 (+autonomous in-app crawler; contact: ${
+  functionalAddress("legal", process.env).address
+})`;
 const FETCH_TIMEOUT_MS = 15_000;
 const ROBOTS_TIMEOUT_MS = 8_000;
 const MAX_BODY_BYTES = 2_000_000;

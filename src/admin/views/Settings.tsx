@@ -9,6 +9,9 @@ import { Capacitor } from '@capacitor/core';
 import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useFounderTheme, THEME_OPTIONS } from '../useFounderTheme';
+// CENTRAL EMAIL REGISTRY (2026-12-22): the legacy-bridge display reads the
+// flagged registry constant — the literal lives only in the registry.
+import { LEGACY_SENDER_ADDRESS } from '../../config/functionalContacts';
 
 // Build-time constants — injected by vite.admin.config.ts at build time
 // via Vite's `define` option. __APP_VERSION__ and __APP_MODE__ are
@@ -509,7 +512,7 @@ export const Settings: React.FC = () => {
                             <div className="space-y-2">
                                 <SystemStatusRow label="Convex Backend" status="connected" detail={CONVEX_DEPLOYMENT} />
                                 <SystemStatusRow label="Email Service (Brevo)" status={envStatus?.hasPracticeProMailer || envStatus?.hasBrevoApiKey ? 'connected' : 'pending'} detail={envStatus?.hasPracticeProMailer ? `Key: ${envStatus.mailerPrefix || '...'}...` : envStatus?.hasBrevoApiKey ? 'BREVO_API_KEY set' : 'No API key configured'} />
-                                <SystemStatusRow label="Sender Email" status={envStatus?.hasBrevoSenderEmail ? 'connected' : 'pending'} detail={envStatus?.hasBrevoSenderEmail ? 'Custom domain' : 'Using default (practiceprosystems@gmail.com)'} />
+                                <SystemStatusRow label="Sender Email" status={envStatus?.hasBrevoSenderEmail ? 'connected' : 'pending'} detail={envStatus?.hasBrevoSenderEmail ? 'Custom domain' : `Using legacy bridge (${LEGACY_SENDER_ADDRESS})`} />
                                 <SystemStatusRow
                                     label="Push Notifications (FCM)"
                                     status={envStatus?.hasFcmServiceAccount ? 'connected' : 'error'}

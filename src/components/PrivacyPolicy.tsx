@@ -1,5 +1,10 @@
 import React from 'react';
 import { ChevronLeftIcon as ChevronLeft } from '../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): contact addresses resolve from
+// src/config/functionalContacts.ts. Per the owner brief, an email address
+// does not by itself evidence a formally appointed DPO — the labels below
+// describe the CONTACT ROUTE, not an appointment.
+import { supportAddress, dpoAddress } from '../config/functionalContacts';
 
 /**
  * Privacy Policy — rewritten in plain English.
@@ -146,8 +151,8 @@ export const PrivacyPolicy: React.FC<{ onBack: () => void; activeProduct?: 'vega
                                     <strong>Company Name:</strong> PracticePro Systems Limited<br />
                                     <strong>Products:</strong> PracticePro Vega (legal practice) and PracticePro Atrium (property management)<br />
                                     <strong>Registered Address:</strong> No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State<br />
-                                    <strong>Email:</strong> <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 no-underline hover:underline">practiceproindex@gmail.com</a><br />
-                                    <strong>Data Protection Officer (DPO):</strong> <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 no-underline hover:underline">practiceproindex@gmail.com</a>
+                                    <strong>Email:</strong> <a href={`mailto:${supportAddress()}`} className="text-primary-600 no-underline hover:underline">{supportAddress()}</a><br />
+                                    <strong>Data protection enquiries:</strong> <a href={`mailto:${dpoAddress()}`} className="text-primary-600 no-underline hover:underline">{dpoAddress()}</a>
                                 </p>
                                 <p>
                                     For your account, billing, and platform usage, PracticePro is the Data
@@ -488,8 +493,8 @@ export const PrivacyPolicy: React.FC<{ onBack: () => void; activeProduct?: 'vega
                                     Under Nigerian data protection law, you can access, see, correct,
                                     delete, limit, move, or stop us using your personal data. You can also
                                     withdraw consent and make a complaint to the Nigeria Data Protection
-                                    Commission (NDPC). To use any of these rights, contact our Data Protection
-                                    Officer at practiceproindex@gmail.com.
+                                    Commission (NDPC). To use any of these rights, contact our data protection
+                                    team at {dpoAddress()}.
                                 </p>
                             </div>
                         </section>
@@ -548,8 +553,8 @@ export const PrivacyPolicy: React.FC<{ onBack: () => void; activeProduct?: 'vega
                                 <div className="space-y-6">
                                     <p>
                                         <strong>PracticePro Systems Limited</strong><br />
-                                        <strong>Data Protection Officer:</strong> <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 hover:underline">practiceproindex@gmail.com</a><br />
-                                        <strong>General Inquiries:</strong> <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 hover:underline">practiceproindex@gmail.com</a>
+                                        <strong>Data protection enquiries:</strong> <a href={`mailto:${dpoAddress()}`} className="text-primary-600 hover:underline">{dpoAddress()}</a><br />
+                                        <strong>General Inquiries:</strong> <a href={`mailto:${supportAddress()}`} className="text-primary-600 hover:underline">{supportAddress()}</a>
                                     </p>
                                 </div>
                             </div>

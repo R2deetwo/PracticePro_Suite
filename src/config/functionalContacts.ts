@@ -1,0 +1,125 @@
+/**
+ * functionalContacts — the CLIENT mirror of convex/emailRegistry.ts.
+ *
+ * The server registry is the authority for SENDING (sender, reply-to,
+ * delivery policy); this mirror is the authority for DISPLAY: public pages,
+ * legal corpus, settings surfaces and error fallbacks read functional
+ * addresses from here instead of hardcoding personal mailboxes (2026-12-22
+ * owner brief — "no component should independently hardcode these functional
+ * email addresses").
+ *
+ * WHY A MIRROR: the server reads Convex runtime env (EMAIL_*), the client
+ * reads Vite build env (VITE_EMAIL_*). They are pinned together by
+ * tests/unit/emailRegistry.test.ts (registry drift check), which fails CI if
+ * the two role tables diverge.
+ *
+ * These addresses are PUBLIC by nature — no secret ever lives here. Where an
+ * identity is not yet provisioned, the founder Settings → Environment panel
+ * (fed by debug_env:getEnvStatus from the server registry) carries the
+ * configuration warning; display falls back to the domain default rather
+ * than a fabricated or personal address.
+ */
+
+export type FunctionalEmailRole =
+  | "support"
+  | "billing"
+  | "legal"
+  | "dpo"
+  | "security"
+  | "noreply";
+
+/** The company's real domain (founder@ / admin@ exist on it; dpo@ is already
+ *  published in SECURITY.md). Overridable at build time. */
+export const DEFAULT_CONTACT_DOMAIN = "practicepro.ng";
+
+/**
+ * Legacy personal inboxes — retained ONLY as flagged constants for the
+ * founder admin panel (which shows whether the legacy bridge is still in
+ * use) and the repo-wide hardcoded-address guard test. Never render these
+ * as public contacts.
+ */
+export const LEGACY_SENDER_ADDRESS = "practiceprosystems@gmail.com";
+export const LEGACY_DPO_ADDRESS = "practiceproindex@gmail.com";
+
+export interface RoleSpec {
+  role: FunctionalEmailRole;
+  local: string;
+  label: string;
+  purpose: string;
+  viteEnvVar: string;
+}
+
+/** MUST mirror convex/emailRegistry.ts FUNCTIONAL_ROLES (drift-pinned). */
+export const FUNCTIONAL_ROLES: readonly RoleSpec[] = [
+  { role: "support", local: "support", label: "Support", purpose: "Customer support and general enquiries", viteEnvVar: "VITE_EMAIL_SUPPORT_ADDRESS" },
+  { role: "billing", local: "billing", label: "Billing", purpose: "Subscriptions, invoices and payment correspondence", viteEnvVar: "VITE_EMAIL_BILLING_ADDRESS" },
+  { role: "legal", local: "legal", label: "Legal", purpose: "Legal notices and contractual correspondence", viteEnvVar: "VITE_EMAIL_LEGAL_ADDRESS" },
+  { role: "dpo", local: "dpo", label: "Data protection", purpose: "Privacy and data-protection enquiries (privacy contact route)", viteEnvVar: "VITE_EMAIL_DPO_ADDRESS" },
+  { role: "security", local: "security", label: "Security", purpose: "Security reports and incident notifications", viteEnvVar: "VITE_EMAIL_SECURITY_ADDRESS" },
+  { role: "noreply", local: "noreply", label: "No-reply", purpose: "Automated transactional messages", viteEnvVar: "VITE_EMAIL_NOREPLY_ADDRESS" },
+];
+
+/** Vite build-time env (undefined in plain node — tests pass overrides in). */
+function viteEnv(): Record<string, string | undefined> {
+  try {
+    const meta = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    return meta && typeof meta === "object" ? meta : {};
+  } catch {
+    return {};
+  }
+}
+
+export function roleSpec(role: FunctionalEmailRole): RoleSpec {
+  const spec = FUNCTIONAL_ROLES.find((r) => r.role === role);
+  if (!spec) throw new Error(`Unknown functional email role: ${role}`);
+  return spec;
+}
+
+export function contactDomain(env?: Record<string, string | undefined>): string {
+  const e = env ?? viteEnv();
+  const raw = String(e.VITE_EMAIL_CONTACT_DOMAIN || DEFAULT_CONTACT_DOMAIN).trim();
+  return raw.replace(/^@+/, "") || DEFAULT_CONTACT_DOMAIN;
+}
+
+export interface FunctionalContact {
+  role: FunctionalEmailRole;
+  label: string;
+  purpose: string;
+  address: string;
+  /** true only when the build-time override names a provisioned mailbox. */
+  configured: boolean;
+}
+
+/** Resolve one functional identity for display. */
+export function functionalContact(
+  role: FunctionalEmailRole,
+  env?: Record<string, string | undefined>,
+): FunctionalContact {
+  const spec = roleSpec(role);
+  const e = env ?? viteEnv();
+  const override = String(e[spec.viteEnvVar] || "").trim();
+  if (override) {
+    return { role, label: spec.label, purpose: spec.purpose, address: override, configured: true };
+  }
+  return {
+    role,
+    label: spec.label,
+    purpose: spec.purpose,
+    address: `${spec.local}@${contactDomain(e)}`,
+    configured: false,
+  };
+}
+
+/** Shorthand for the two most common display roles. */
+export function supportAddress(env?: Record<string, string | undefined>): string {
+  return functionalContact("support", env).address;
+}
+export function dpoAddress(env?: Record<string, string | undefined>): string {
+  return functionalContact("dpo", env).address;
+}
+export function billingAddress(env?: Record<string, string | undefined>): string {
+  return functionalContact("billing", env).address;
+}
+export function securityAddress(env?: Record<string, string | undefined>): string {
+  return functionalContact("security", env).address;
+}

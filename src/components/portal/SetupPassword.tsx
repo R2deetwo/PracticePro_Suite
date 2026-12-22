@@ -20,6 +20,8 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
 import { Logo, LockClosedIcon, ShieldCheckIcon, EyeIcon, EyeOffIcon, CheckCircleIcon, XIcon, ExternalLinkIcon } from '../../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): legal footer contact from the registry.
+import { supportAddress } from '../../config/functionalContacts';
 // UNIFIED PASS (2026-12-15): the portal setup screens wear the product
 // mark ONLY (Atrium for residents, Vega for clients).
 import { AtriumMark, VegaMark } from '../marketing/brand/ProductMarks';
@@ -582,7 +584,7 @@ const SetupPassword: React.FC = () => {
                                     <p>These Portal Terms are governed by the laws of the Federal Republic of Nigeria. Any dispute shall be subject to the exclusive jurisdiction of the courts of Lagos State, Nigeria.</p>
 
                                     <h4 className="text-sm font-bold text-slate-200">11. Contact Information</h4>
-                                    <p>PracticePro Systems Limited, No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State, Nigeria. Email: <a href="mailto:practiceprosystems@gmail.com" className="text-amber-400 underline">practiceprosystems@gmail.com</a></p>
+                                    <p>PracticePro Systems Limited, No. 6 Sulaiman Adekanbi Street, Igbo-Efon, Lekki-Epe Expressway, Lagos State, Nigeria. Email: <a href={`mailto:${supportAddress()}`} className="text-amber-400 underline">{supportAddress()}</a></p>
 
                                     <div className="mt-4 pt-4 border-t border-white/[0.08]">
                                         <p className="text-xs text-slate-500">For full details, see the PracticePro <a href="/terms-of-service" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline">Terms and Conditions of Service</a>, <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline">Privacy Policy</a>, and <a href="/data-processing-agreement" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline">Data Processing Agreement</a>.</p>

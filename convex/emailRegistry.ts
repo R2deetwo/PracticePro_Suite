@@ -1,0 +1,239 @@
+/**
+ * emailRegistry — THE one authoritative configuration layer for PracticePro's
+ * functional email identities (owner brief 2026-12-22: "central email
+ * architecture and Woosh integration").
+ *
+ * WHY THIS EXISTS: before this module, two personal Gmail inboxes were the
+ * company's entire published contact surface (support + data protection),
+ * the Brevo sender fallback was a hardcoded personal address duplicated in
+ * two independent sender implementations, and legal/privacy pages each
+ * hardcoded their own mailto. No component may hardcode functional
+ * addresses any more — every surface reads them from here (server) or from
+ * src/config/functionalContacts.ts (client mirror, drift-pinned by test).
+ *
+ * THE RULES (pinned by tests/unit/emailRegistry.test.ts):
+ *   1. Six functional roles — support, billing, legal, dpo, security,
+ *      noreply — each resolvable to { address, configured }.
+ *   2. An identity is CONFIGURED only when its env override is set
+ *      (EMAIL_<ROLE>_ADDRESS). Otherwise it resolves to the domain default
+ *      (support@EMAIL_CONTACT_DOMAIN …) and callers must treat it as
+ *      UNPROVISIONED: surface a configuration warning, never silently
+ *      fabricate deliverability.
+ *   3. replyToForRole() returns an address ONLY for configured identities —
+ *      an unprovisioned alias is never used as a reply-to (Brevo would
+ *      bounce replies into the void).
+ *   4. The SENDER stays the Brevo-verified identity (BREVO_SENDER_EMAIL).
+ *      The legacy personal address is retained as a FLAGGED legacy bridge
+ *      so unconfigured deployments keep delivering — the single home of
+ *      that literal is this file; retire it by setting BREVO_SENDER_EMAIL.
+ *   5. ownerNotifyAddress() is the internal operational recipient for
+ *      platform alerts (founder signup notifications, VMS access requests).
+ *      It is NOT a public contact and defaults to the legacy founder inbox.
+ *   6. Environment-specific: every value resolves per-deployment from env
+ *      (dev/staging/production carry their own).
+ *
+ * PURE MODULE: no Convex / _generated imports. Unit tests pass a stub env;
+ * the Convex runtime passes process.env.
+ */
+
+export type FunctionalEmailRole =
+  | "support"
+  | "billing"
+  | "legal"
+  | "dpo"
+  | "security"
+  | "noreply";
+
+/** The company's real domain (founder@ / admin@ exist on it; dpo@ is already
+ *  published in SECURITY.md). Overridable per environment. */
+export const DEFAULT_CONTACT_DOMAIN = "practicepro.ng";
+
+/**
+ * The legacy personal-Gmail bridge — the ONLY home of this literal in the
+ * codebase besides the preserved founder-AUTH identity lists (authorization
+ * is identity, not contact publication — see the 2026-12-22 email audit §2.1).
+ * Retire by setting BREVO_SENDER_EMAIL + the EMAIL_* overrides.
+ */
+export const LEGACY_SENDER_ADDRESS = "practiceprosystems@gmail.com";
+/** Legacy data-protection alias (was the published privacy contact). */
+export const LEGACY_DPO_ADDRESS = "practiceproindex@gmail.com";
+
+export interface RoleSpec {
+  role: FunctionalEmailRole;
+  local: string;
+  label: string;
+  purpose: string;
+  envVar: string;
+}
+
+export const FUNCTIONAL_ROLES: readonly RoleSpec[] = [
+  { role: "support", local: "support", label: "Support", purpose: "Customer support and general enquiries", envVar: "EMAIL_SUPPORT_ADDRESS" },
+  { role: "billing", local: "billing", label: "Billing", purpose: "Subscriptions, invoices and payment correspondence", envVar: "EMAIL_BILLING_ADDRESS" },
+  { role: "legal", local: "legal", label: "Legal", purpose: "Legal notices and contractual correspondence", envVar: "EMAIL_LEGAL_ADDRESS" },
+  { role: "dpo", local: "dpo", label: "Data protection", purpose: "Privacy and data-protection enquiries (privacy contact route)", envVar: "EMAIL_DPO_ADDRESS" },
+  { role: "security", local: "security", label: "Security", purpose: "Security reports and incident notifications", envVar: "EMAIL_SECURITY_ADDRESS" },
+  { role: "noreply", local: "noreply", label: "No-reply", purpose: "Automated transactional messages", envVar: "EMAIL_NOREPLY_ADDRESS" },
+];
+
+export type EnvLike = Record<string, string | undefined>;
+
+function envOf(env?: EnvLike): EnvLike {
+  if (env) return env;
+  return (typeof process !== "undefined" ? (process.env as EnvLike) : {}) as EnvLike;
+}
+
+export function roleSpec(role: FunctionalEmailRole): RoleSpec {
+  const spec = FUNCTIONAL_ROLES.find((r) => r.role === role);
+  if (!spec) throw new Error(`Unknown functional email role: ${role}`);
+  return spec;
+}
+
+/** The configured contact domain for this environment. */
+export function contactDomain(env?: EnvLike): string {
+  const raw = String(envOf(env).EMAIL_CONTACT_DOMAIN || DEFAULT_CONTACT_DOMAIN).trim();
+  return raw.replace(/^@+/, "") || DEFAULT_CONTACT_DOMAIN;
+}
+
+export interface FunctionalAddress {
+  role: FunctionalEmailRole;
+  label: string;
+  purpose: string;
+  address: string;
+  /** true only when the env override names a deliberately provisioned mailbox. */
+  configured: boolean;
+  source: "env" | "domain-default";
+}
+
+/** Resolve one functional identity for this environment. */
+export function functionalAddress(role: FunctionalEmailRole, env?: EnvLike): FunctionalAddress {
+  const spec = roleSpec(role);
+  const e = envOf(env);
+  const override = String(e[spec.envVar] || "").trim();
+  if (override) {
+    return { role, label: spec.label, purpose: spec.purpose, address: override, configured: true, source: "env" };
+  }
+  return {
+    role,
+    label: spec.label,
+    purpose: spec.purpose,
+    address: `${spec.local}@${contactDomain(e)}`,
+    configured: false,
+    source: "domain-default",
+  };
+}
+
+/** The whole registry snapshot for one environment (admin UI + tests). */
+export function resolveEmailRegistry(env?: EnvLike): {
+  domain: string;
+  roles: FunctionalAddress[];
+  sender: ReturnType<typeof senderIdentity>;
+  ownerNotify: { address: string; configured: boolean };
+  provider: ReturnType<typeof emailProvider>;
+  warnings: string[];
+} {
+  const e = envOf(env);
+  const roles = FUNCTIONAL_ROLES.map((r) => functionalAddress(r.role, e));
+  const sender = senderIdentity(e);
+  const ownerNotify = {
+    address: ownerNotifyAddress(e),
+    configured: !!String(e.EMAIL_OWNER_NOTIFY_ADDRESS || "").trim(),
+  };
+  return {
+    domain: contactDomain(e),
+    roles,
+    sender,
+    ownerNotify,
+    provider: emailProvider(e),
+    warnings: registryWarnings(e),
+  };
+}
+
+export interface SenderIdentity {
+  email: string;
+  name: string;
+  /** true when the legacy personal bridge is in use (BREVO_SENDER_EMAIL unset). */
+  legacy: boolean;
+  source: "env" | "legacy";
+}
+
+/** The FROM identity for outbound transactional email. The sender must be a
+ *  Brevo-VERIFIED address: the env value wins; the legacy bridge keeps
+ *  unconfigured deployments delivering (flagged, never silent). */
+export function senderIdentity(env?: EnvLike): SenderIdentity {
+  const configured = String(envOf(env).BREVO_SENDER_EMAIL || "").trim();
+  if (configured) {
+    return { email: configured, name: "PracticePro Systems", legacy: false, source: "env" };
+  }
+  return { email: LEGACY_SENDER_ADDRESS, name: "PracticePro Systems", legacy: true, source: "legacy" };
+}
+
+/** Internal operational recipient for platform alerts (NOT a public contact). */
+export function ownerNotifyAddress(env?: EnvLike): string {
+  const override = String(envOf(env).EMAIL_OWNER_NOTIFY_ADDRESS || "").trim();
+  return override || LEGACY_SENDER_ADDRESS;
+}
+
+/**
+ * Reply-to for a role — null unless that identity is CONFIGURED. Omitting
+ * reply-to makes Brevo default replies to the verified sender, which is the
+ * safe behaviour; a bounce-bound unprovisioned alias is not.
+ */
+export function replyToForRole(role: FunctionalEmailRole, env?: EnvLike): string | null {
+  const resolved = functionalAddress(role, envOf(env));
+  return resolved.configured ? resolved.address : null;
+}
+
+export type EmailProvider = "brevo" | "woosh";
+
+/**
+ * The outbound provider seam. "brevo" (default) is the live adapter;
+ * "woosh" is RESERVED until Woosh publishes its outbound contract — see
+ * convex/wooshMailAdapter.ts + docs/WOOSH_INTEGRATION_CONTRACT.md. Setting
+ * EMAIL_PROVIDER=woosh before the contract exists yields an honest
+ * "contract unavailable" result, never a fabricated success.
+ */
+export function emailProvider(env?: EnvLike): { provider: EmailProvider; wooshOutboundReady: boolean } {
+  const raw = String(envOf(env).EMAIL_PROVIDER || "brevo").trim().toLowerCase();
+  if (raw === "woosh") return { provider: "woosh", wooshOutboundReady: false };
+  return { provider: "brevo", wooshOutboundReady: false };
+}
+
+// ─── Retry policy (pure — shared by every provider call path) ────────────────
+// Bounded, only for transient conditions; 4xx rejections (bad address, auth,
+// quota-shape errors) must fail immediately and visibly.
+
+export const EMAIL_RETRY = {
+  maxAttempts: 3,
+  backoffMs: [500, 2000] as const,
+} as const;
+
+/** Transient HTTP statuses worth one more attempt. */
+const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
+
+export function isRetryableDeliveryStatus(status: number): boolean {
+  return RETRYABLE_STATUSES.has(status);
+}
+
+/** True when a thrown fetch/network error should be retried (pure shape). */
+export function isRetryableDeliveryError(error: unknown): boolean {
+  return error instanceof Error;
+}
+
+/** Configuration warnings for the founder Settings panel (no secrets). */
+export function registryWarnings(env?: EnvLike): string[] {
+  const e = envOf(env);
+  const out: string[] = [];
+  const sender = senderIdentity(e);
+  if (sender.legacy) {
+    out.push("Sender identity uses the legacy personal-address bridge — set BREVO_SENDER_EMAIL (a Brevo-verified domain sender) to retire it.");
+  }
+  for (const spec of FUNCTIONAL_ROLES) {
+    if (!String(e[spec.envVar] || "").trim()) {
+      out.push(`${spec.label} (${spec.local}@${contactDomain(e)}) is on the domain default but not confirmed provisioned — set ${spec.envVar} when the mailbox/alias exists.`);
+    }
+  }
+  if (emailProvider(e).provider === "woosh") {
+    out.push("EMAIL_PROVIDER=woosh is set but the Woosh outbound contract is not yet published — sends will report WOOSH_OUTBOUND_CONTRACT_UNAVAILABLE.");
+  }
+  return out;
+}

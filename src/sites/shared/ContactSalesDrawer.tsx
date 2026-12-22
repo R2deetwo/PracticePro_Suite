@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { whatsappSupportUrl } from '../../utils/whatsappShare';
+// CENTRAL EMAIL REGISTRY (2026-12-22): fallback contact from the registry.
+import { supportAddress } from '../../config/functionalContacts';
 
 import { Z_CLASS } from '../../overlays/constants';
 import { useOverlayFocusTrap } from '../../hooks/useOverlayFocusTrap';
@@ -163,7 +165,7 @@ const ContactSalesDrawer: React.FC<{
             setIsSubmitted(true);
         } catch (err) {
             console.error('[ContactSales] Submission failed:', err);
-            setErrors({ submit: 'Something went wrong. Please try again or email us directly at practiceprosystems@gmail.com' });
+            setErrors({ submit: `Something went wrong. Please try again or email us directly at ${supportAddress()}` });
         } finally {
             setIsSubmitting(false);
         }

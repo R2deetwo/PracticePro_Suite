@@ -19,6 +19,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
+// CENTRAL EMAIL ARCHITECTURE (2026-12-22): assertions are registry-driven.
+import { billingAddress } from '../../src/config/functionalContacts';
 
 // ── Mutable auth state — each test points the role at payer or founder. ──
 // (vitest hoists vi.mock factories; `mock`-prefixed vars are referenceable.)
@@ -103,12 +105,16 @@ describe('PaymentGatewayModal — founder payment account workstream', () => {
         expect(html).toContain('disabled');
     });
 
-    it('not configured, PAYER view → honest notice with the support email; no founder configuration link', () => {
+    it('not configured, PAYER view → honest notice with the registry billing contact; no founder configuration link', () => {
         mockPayoutConfig = null;
         const html = renderToStaticMarkup(React.createElement(PaymentGatewayModal, baseProps));
 
         expect(html).toContain('Payment account not configured');
-        expect(html).toContain('practiceprosystems@gmail.com');
+        // 2026-12-22 (central email architecture): the honest notice carries the
+        // registry billing contact (billing@<contact domain>) — never a personal
+        // mailbox hardcoded in the surface.
+        expect(html).toContain(billingAddress());
+        expect(html).not.toContain('practiceprosystems@gmail.com');
         expect(html).not.toContain('Configure receiving account');
         // No transfer card and no confirmation path — nothing fabricates a payment.
         expect(html).not.toContain('Transfer to this account');

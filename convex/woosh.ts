@@ -30,6 +30,17 @@ export function wooshBaseUrl(): string {
   return (process.env.WOOSH_BASE_URL || "https://woosh.dpdns.org").replace(/\/+$/, "");
 }
 
+/**
+ * The Woosh MAIL domain — the single home of the `woosh.dpdns.org` literal
+ * (central email architecture, 2026-12-22). Gatehouse identities and any
+ * future Woosh-routed mail display addresses derive from here instead of
+ * repeating the literal (WOOSH_MAIL_DOMAIN env override for test rigs).
+ * The dispatch action still confirms the final address from POST /api/inbox.
+ */
+export function wooshMailDomain(): string {
+  return (process.env.WOOSH_MAIL_DOMAIN || "woosh.dpdns.org").replace(/^@+/, "");
+}
+
 /** True when the deployment carries a Woosh scoped API key. */
 export function wooshConfigured(): boolean {
   return typeof process.env.WOOSH_API_KEY === "string" && process.env.WOOSH_API_KEY.length > 0;

@@ -2040,9 +2040,12 @@ describe("W3 — honest social proof (P8)", () => {
     expect(drawer).not.toContain("We will never share your data with third parties");
     expect(drawer).toContain("We never sell your data or share it outside essential infrastructure and email delivery providers bound by confidentiality");
     // 2026-11-24 (owner direction): the practicepro.ng addresses were
-    // fictitious — every contact surface now carries the real inboxes.
-    // The sales fallback in the drawer is the company Gmail.
-    expect(drawer).toContain("practiceprosystems@gmail.com");
+    // fictitious — every contact surface carried the real inboxes.
+    // 2026-12-22 (central email architecture): the fallback contact now
+    // resolves from src/config/functionalContacts.ts (support role, env-
+    // configurable) — no personal mailbox hardcoded in the surface.
+    expect(drawer).toContain("supportAddress()");
+    expect(drawer).not.toContain("practiceprosystems@gmail.com");
     expect(drawer).not.toContain("sales@practicepro.ng");
   });
 });
@@ -2375,7 +2378,11 @@ describe("AUDIT REMEDIATION Round 3 — P1-7 / P1-8 / P1-9 (2026-12-18)", () => 
   });
 
   it("P1-9: one mailbox, one alias, one wordmark — and footer legal links are real anchors", () => {
-    expect(vegaFAQ).toContain("account matters (practiceprosystems@gmail.com)");
+    // 2026-12-22 (central email architecture): the FAQ's account-matters
+    // contact resolves from the registry (support role) — the personal
+    // mailbox is gone from the surface.
+    expect(vegaFAQ).toContain("account matters (${supportAddress()})");
+    expect(vegaFAQ).not.toContain("practiceprosystems@gmail.com");
     expect(vegaSiteConfig).not.toContain("practiceprovega@gmail.com");
     for (const shell of [vegaShell, atriumShell, hubShell]) {
       // the published strings — owner-quote comments keep their verbatim text

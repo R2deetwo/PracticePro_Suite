@@ -1810,6 +1810,29 @@ export default defineSchema({
     .index("by_user_id", ["userId"])
     .index("by_firm_agent", ["firmId", "agentId"]),
 
+  // ─── EMAIL DELIVERIES (central email architecture, 2026-12-22) ─────────
+  // One row per outbound transactional send attempt through the central
+  // adapter (internal.communications.sendEmailCore). Success AND failure are
+  // recorded so a provider outage is visible, never silent — email is
+  // best-effort/secondary for receipts and reminders, and the founder
+  // Settings → Environment panel reads recent failures from here.
+  // `key` carries the caller-supplied idempotency key: a retry/duplicate
+  // send with the same key returns the FIRST result instead of double-sending.
+  email_deliveries: defineTable({
+    key: v.optional(v.string()),
+    firmId: v.optional(v.string()),
+    provider: v.string(),            // 'brevo' | 'woosh' (adapter seam)
+    to: v.string(),                  // recipient address (delivery audit)
+    subject: v.optional(v.string()),
+    status: v.string(),              // 'sent' | 'failed'
+    messageId: v.optional(v.string()),
+    error: v.optional(v.string()),   // provider error, truncated — never message bodies
+    attempts: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_key", ["key"])
+    .index("by_created", ["createdAt"]),
+
+
   // ─── ORGANIZATION PAYOUT DETAILS ───────────────────────────────────
   // Single source of truth for PracticePro Systems Limited's corporate
   // bank account. Used by all manual bank transfer checkouts across

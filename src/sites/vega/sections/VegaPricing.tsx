@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { PrimaryButton, GhostButton } from '../../shared/ctas';
 import { VEGA_TIERS, formatTierPrice, annualSavingsPct, type TierId } from '../../../constants/tiers';
+// CENTRAL EMAIL REGISTRY (2026-12-22): FAQ contact addresses from the registry.
+import { supportAddress, dpoAddress } from '../../../config/functionalContacts';
 
 /**
  * VegaPricing — R56: the light-enterprise pricing band.
@@ -58,11 +60,11 @@ const FAQS = [
     },
     {
         q: 'What happens to my data if I leave?',
-        a: 'Your data stays yours. If you close your account you can export it within 60 days; after that it is permanently deleted, except records we are legally required to keep. Data protection questions go to practiceproindex@gmail.com.',
+        a: `Your data stays yours. If you close your account you can export it within 60 days; after that it is permanently deleted, except records we are legally required to keep. Data protection questions go to ${dpoAddress()}.`,
     },
     {
         q: 'How do support and updates work?',
-        a: 'Support runs in-app — send feedback from the app and receive replies — plus email for account matters (practiceprosystems@gmail.com). Product updates arrive continuously, and the Resources page carries the changelog.',
+        a: `Support runs in-app — send feedback from the app and receive replies — plus email for account matters (${supportAddress()}). Product updates arrive continuously, and the Resources page carries the changelog.`,
     },
 ];
 

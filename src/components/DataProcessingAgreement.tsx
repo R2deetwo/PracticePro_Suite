@@ -1,5 +1,8 @@
 import React from 'react';
 import { ChevronLeftIcon as ChevronLeft } from '../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): the DPA's privacy contact resolves
+// from src/config/functionalContacts.ts (contact route, not a DPO claim).
+import { dpoAddress } from '../config/functionalContacts';
 
 /**
  * Data Processing Agreement — rewritten in plain English.
@@ -44,8 +47,9 @@ import { ChevronLeftIcon as ChevronLeft } from '../constants';
  * Clauses for international transfers, the dual-role acknowledgement, Founder
  * administrative access (role-restricted, audit-logged, not for reading user
  * content), the emergency data purge right (with 24-hour post-notification),
- * the practiceproindex@gmail.com contact, and the "no manual signature required"
- * auto-effect rule.
+ * the privacy contact's registry route (see src/config/functionalContacts.ts —
+ * the legacy personal alias was retired there), and the "no manual signature
+ * required" auto-effect rule.
  */
 
 export const DataProcessingAgreement: React.FC<{ onBack: () => void; activeProduct?: 'vega' | 'atrium' }> = ({ onBack, activeProduct = 'vega' }) => {
@@ -320,7 +324,7 @@ export const DataProcessingAgreement: React.FC<{ onBack: () => void; activeProdu
                                     </p>
                                 </div>
                             </div>
-                            <p className="mt-6">For any questions about this DPA, contact our Data Protection Officer at <a href="mailto:practiceproindex@gmail.com" className="text-primary-600 no-underline hover:underline">practiceproindex@gmail.com</a>.</p>
+                            <p className="mt-6">For any questions about this DPA, contact our data protection team at <a href={`mailto:${dpoAddress()}`} className="text-primary-600 no-underline hover:underline">{dpoAddress()}</a>.</p>
                         </section>
 
                     </div>

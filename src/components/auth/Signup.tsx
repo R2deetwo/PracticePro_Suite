@@ -7,6 +7,8 @@ import { isNativePlatform } from '../../utils/capacitor';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { EyeIcon, EyeOffIcon, MailIcon, CheckCircleIcon, ZapIcon } from '../../constants';
+// CENTRAL EMAIL REGISTRY (2026-12-22): fallback contact from the registry.
+import { supportAddress } from '../../config/functionalContacts';
 import { Button } from '../ui';
 import { AppMode, SubscriptionPlan } from '../../types';
 // R13: the signup form's ToS + Privacy checkboxes are a REAL legal consent —
@@ -306,7 +308,7 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
    setRestoreSubmitted(true);
    addToast('Restoration request sent! We will reach out within 24 hours.', { type: 'success' });
   } catch (err) {
-   addToast('Could not submit. Please email practiceprosystems@gmail.com directly.', { type: 'error' });
+   addToast(`Could not submit. Please email ${supportAddress()} directly.`, { type: 'error' });
   } finally {
    setIsSubmittingRestore(false);
   }

@@ -1,7 +1,12 @@
 
+
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireFounderCaller } from "./callerAuth";
+// CENTRAL EMAIL REGISTRY (2026-12-22): the founder diagnostics panel reads
+// the email identity registry snapshot + recent delivery failures from here
+// (founder-only, derived from a verified session — no secrets, ever).
+import { resolveEmailRegistry } from "./emailRegistry";
 
 /**
  * V1-B (SEC-16): the old PUBLIC `debug_env:checkEnv` query — which reported
@@ -49,6 +54,44 @@ export const getEnvStatus = query({
       hasFcmServiceAccount: fcmValidShape,
       fcmProjectId,
       hasLegacyFcmServerKey: !!process.env.FCM_SERVER_KEY,
+      // ─── Central email registry snapshot (2026-12-22) ──────────────────
+      // Per-identity configured flags + configuration warnings + the Woosh
+      // receive-only key state. Addresses are public by nature; no secrets.
+      emailRegistry: resolveEmailRegistry(process.env),
+      hasWooshApiKey: !!process.env.WOOSH_API_KEY,
     };
+  },
+});
+
+/**
+ * CENTRAL EMAIL DELIVERIES (2026-12-22): recent failed sends from
+ * email_deliveries (convex/communications.ts records every attempt). The
+ * founder panel shows these so a provider outage or misconfiguration is
+ * VISIBLE instead of silently eating account/billing/legal notifications.
+ * Bounded to the newest 20 failures; rows carry recipient/subject/error
+ * metadata only — never message bodies.
+ */
+export const recentEmailDeliveryFailures = query({
+  args: { sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    await requireFounderCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+    const rows = await ctx.db
+      .query("email_deliveries")
+      .withIndex("by_created", (q) => q.gte("createdAt", 0))
+      .order("desc")
+      .take(60);
+    return rows
+      .filter((r: any) => r.status !== "sent")
+      .slice(0, 20)
+      .map((r: any) => ({
+        _id: String(r._id),
+        provider: r.provider,
+        to: r.to,
+        subject: r.subject ?? null,
+        status: r.status,
+        error: r.error ?? null,
+        attempts: r.attempts ?? null,
+        createdAt: r.createdAt,
+      }));
   },
 });
