@@ -27442,3 +27442,74 @@ staging CONVEX_STAGING_* secrets still name the disabled shiny-echidna-432.
 - LOCAL BACKEND CAVEATS (recorded in GATES.md, not product defects): this self-hosted build registers crons ("Crons Added" includes shortletExpireHolds) but the cron executor never fires and persisted deployment env vars are not injected into function process.env — cron-driven expiry stays unit-proven + cloud-proven; hold default 15 min governs. Expiry semantics verified E2E at the API level (past-expiry hold conversion is rejected; release restores availability).
 - TESTS: full suite green post-fix — 401 files / 7,628 tests passed (2 new G4 regression tests). Typecheck clean. No schema weakening, no check bypassed.
 - BRANCH HYGIENE: all changes on feature/atrium-shortlet-stage1 — no merge to main, no production deploy, no payment activation, no public signup/access. Deployment is local-only. CLI regen noise (api.d.ts) and the convex-agent-rules AGENTS.md block restored/kept out of the commit per repo convention.
+
+## 2026-12-22 — PRODUCTION-FIRST DEPLOYMENT POLICY IMPLEMENTED (permanent) + pipeline executed on itself
+
+Owner directive received ("PERMANENT PRODUCTION-FIRST DEVELOPMENT AND
+DEPLOYMENT DIRECTIVE"): all completed/verified/approved work deploys to
+PRODUCTION by default; staging is no longer the terminal destination;
+Commit → Quality Gates → Main → Production Deployment → Production
+Verification. Implemented in one round, no owner pauses:
+
+- AUDIT (Phase A, evidence-based): production = Vercel
+  practice-pro-vega.vercel.app (serving a0fcf2fc, backend marker
+  grand-starfish-982, healthy) + Convex grand-starfish-982 (authoritative
+  since the same-day owner-approved cutover) + Cloudflare mirror
+  (best-effort, token OK). THREE manual production paths existed
+  (production-deploy.yml promote — Convex steps still targeted the DISABLED
+  gregarious-malamute-537 and gated on staging health; two targeted escape
+  hatches). NO CI path to the authoritative backend existed (its deploy key
+  lived in a custody store lost with a recycled sandbox; the GitHub secrets
+  list has no continuation key). Red CI explained: all failures on non-main
+  WIP branches (feature/atrium-shortlet-stage1 ×5 Tests, ops/woosh-recovery
+  ×3) — main fully green. Full audit: docs/audits/2026-12-22-production-first-deployment.md.
+- ARCHITECTURE (Phase B): production-deploy.yml rewritten as THE single
+  authoritative production path — `push: main` + workflow_dispatch (sha
+  rollback); full gate (convex tsc 0, root tsc 0, identity audit, ADR-0004
+  ratchet, vitest) on the gated commit, ancestor-of-main check enforced;
+  Convex backend deploys to grand-starfish-982 via NEW secret
+  CONVEX_CONTINUATION_DEPLOY_KEY with code-only deploys + env-var rotations
+  (unset secrets never clear deployment values); Vercel deploy with the
+  fail-closed bundle guard + cap tolerance; THREE live probes
+  (version.json sha+backend assertion, direct myFunctions:ping, landing-AI
+  source=ai); Cloudflare mirror unchanged (best-effort). Blocking staging
+  gate → non-blocking advisory (staging's data plane is plan-disabled; per
+  directive it must not bottleneck production). Concurrency group
+  production-deploy, cancel-in-progress false (queue, never kill mid-flight).
+  RETIRED vercel-production-deploy.yml + convex-production-deploy.yml
+  (duplicate paths; their landing-AI probe folded into the main pipeline;
+  all-targets-at-one-sha rollback). Docs updated: RUNBOOK §1/§2 (invariant
+  3 rewritten: production auto-deploys on main push; §2.0 single-writer
+  Vercel-Git-integration rule), ENVIRONMENTS.md (authoritative-target rows +
+  policy block), BRANCH_PROTECTION.md addendum, audit doc §6 (register
+  conventions: local/committed/merged/staging/production-deployed/
+  production-verified/failed/blocked states — staging-verified ≠
+  production-verified).
+- RECONCILIATION (Phase C): unreleased range a0fcf2fc..main = 8 commits
+  (legacy migration executor — inert §29-gated by design; ATRIUM commercial
+  reset follow-through; CENTRAL EMAIL ARCHITECTURE 5e512651; version
+  metadata; Westsyde rent test pin 15009e7a). Eligibility: all merged,
+  CI-green on 15009e7a (Tests/E2E/CodeQL/Staging/APK #1606), money-integrity
+  re-verified locally READ-ONLY (rentWestsydeVerification 16/16 +
+  rentManagementScope 30/30; emailRegistry drift pin 25/25; convex tsc 0).
+  Frontend/backend decoupling of the email architecture verified (client
+  mirror is env-driven; zero api.emailRegistry imports) — shipping the
+  frontend before the backend deploy is safe. convex/ drift = 5e512651 only
+  (865f5888 + 57959c38 already live on 982 via the migration-engine push,
+  ledger probed live). Stale local branch feat/central-email-architecture
+  fully contained in main (no unique work). Concurrent sessions' branches
+  untouched.
+- DEPLOYMENT (Phase D): the policy commit rides main; the push triggered
+  the new pipeline on itself. Backend deploy of 5e512651 SKIPPED LOUDLY —
+  CONVEX_CONTINUATION_DEPLOY_KEY does not exist yet (owner one-time action:
+  Convex dashboard → convex-pink-jacket-30ba5 → Deploy keys → new GitHub
+  secret; ~2 minutes; the device-auth path initiate.mjs→exchange.mjs is the
+  alternative). Per directive §4 the isolated gap does not hold unrelated
+  safe work hostage: frontend + mirror shipped; the next push after the
+  secret lands deploys the backend automatically with the same gate.
+  OWNER DECISIONS (consequential only, audit doc §5): (1) add the secret;
+  (2) Vercel dashboard one-time — confirm Git integration disconnected +
+  correct project env VITE_CONVEX_URL (dead happy-otter-123) to
+  grand-starfish-982; (3) optional staging revival (owner-minted staging
+  keys). No production data touched anywhere: deploys push code only; the
+  §29 migration approval gate stays closed; no DNS/D1/provider changes.

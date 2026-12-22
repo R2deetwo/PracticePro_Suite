@@ -70,3 +70,15 @@ need the existing rebase-retry logic carried over to the PR flow. After one
 supervised green release run under the new flow, activate the blueprint above
 (one API call) — at that point every change to main passes the test gate by
 construction, and the owner keeps an emergency bypass.
+
+---
+
+## 2026-12-22 addendum — production-first changes the stakes
+
+Under the permanent production-first policy, a merge/push to `main` deploys
+PRODUCTION automatically (quality gate → Convex `grand-starfish-982` +
+Vercel + Cloudflare mirror → live verification). main's greenness is now
+production-critical: never merge past a red gate, never push a WIP state to
+main "temporarily". The enforced ruleset (`main-history-integrity`) is
+UNCHANGED — force-push protection and deletion protection matter more than
+ever, because main's history is the rollback surface for production.

@@ -201,7 +201,7 @@ account's deployments. What was executed, in order:
   wirings, only one was viable: `grand-starfish-982` (live, full tree
   deployed, ping `{"ok":true}`); `gregarious-malamute-537` is disabled till
   2027 by the owner's own label and `happy-otter-123` does not exist.
-  Executed at the BUILD level in `vercel-production-deploy.yml`: step-level
+  Executed at the BUILD level in `vercel-production-deploy.yml` (retired 2026-12-22 — the same guard now lives in the authoritative `production-deploy.yml`): step-level
   `VITE_CONVEX_URL` override (the same mechanism `staging-deploy.yml` proves
   at CLI 68), a fail-closed pre-deploy bundle guard (refuses to ship a
   production frontend whose `dist/assets` lacks the continuation URL — the

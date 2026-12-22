@@ -15,16 +15,16 @@ decisions + evidence).
 
 | Thing | Where |
 |---|---|
-| Production frontend | https://practice-pro-vega.vercel.app — serves `e34395b8` (product-scoped PWA architecture), **wired to the continuation backend** (owner-approved cutover 2026-12-22; see `docs/ops/CONVEX_TEMPORARY_SWITCH.md` §6) |
-| Production backend | Convex `gregarious-malamute-537` — **DISABLED** (free-plan limits; owner: off till 2027). See `docs/ops/CONVEX_TEMPORARY_SWITCH.md` |
-| **Continuation backend (active — also serves production traffic)** | Convex `grand-starfish-982` (https://grand-starfish-982.convex.cloud) — owner-designated "new db for continued testing", deployed 2026-12-22; production frontend cutover executed 2026-12-22 on the owner's directive |
+| Production frontend | https://practice-pro-vega.vercel.app (Vercel project `practice-pro-vega`) — **wired to the production backend** (owner-approved cutover 2026-12-22; see `docs/ops/CONVEX_TEMPORARY_SWITCH.md` §6) |
+| Production backend | Convex `grand-starfish-982` (https://grand-starfish-982.convex.cloud) — **THE authoritative production backend** since the owner-approved cutover 2026-12-22. `gregarious-malamute-537` is free-plan-DISABLED (owner: off till 2027) and is NOT a deploy target |
+| Production CI secret | `CONVEX_CONTINUATION_DEPLOY_KEY` (grand-starfish-982 deploy key, owner-minted) — if absent, the pipeline deploys frontend + mirror and SKIPS the backend LOUDLY (isolated gap, restore steps in the run summary) |
 | Staging | https://staging-practice-pro-vega.vercel.app → Convex `shiny-echidna-432` — **DATA-PLANE DISABLED** (free-plan limits, same account): deploys to it still complete (management ops) but the backend cannot serve any query (see §8) |
 | Cloudflare mirror | https://practice-pro-vega.prototypechigo.workers.dev — **frozen** (see §9) |
 | Android APK | GitHub Releases (`build-apk.yml` workflow) |
 | Health check | `version.json` on any frontend target (sha + status) |
 | Automated watchdog | `.github/workflows/health-watchdog.yml` (every 15 min) |
 | Backend error log | `error_events` table (founder query `observability:getRecentErrorEvents`) |
-| Deploy pipeline | push to `main` → staging gate; production = manual promotion |
+| Deploy pipeline | **PRODUCTION-FIRST (2026-12-22, permanent owner directive): push to `main` → full quality gate → production (Convex `grand-starfish-982` + Vercel + Cloudflare mirror) → live verification.** Staging (preview surface) deploys in parallel, advisorially — it never gates production. Dispatch with an older sha = rollback |
 
 **Invariants that must never be violated** (each has a CI gate):
 1. Backend identity is **session-bearer only** (Round 15/16). No public
@@ -32,28 +32,38 @@ decisions + evidence).
    identity audit if one appears.
 2. `convex/` typecheck must be 0 errors; root tsc must stay ≤ baseline
    (currently 131 — trend it DOWN, never up).
-3. Production deploys only via `production-deploy.yml` (quality gate →
-   deploy → live probes). Nothing auto-ships to production.
-4. Every promotion is sha-pinned. Rollback = re-promote an older sha.
+3. Production deploys ONLY via `production-deploy.yml` (quality gate →
+   deploy → live probes). It auto-triggers on every push to `main`
+   (production-first policy, 2026-12-22) and stays dispatch-available for
+   rollbacks. No other workflow may write production.
+4. Every deployment is sha-pinned. Rollback = re-run the workflow with an
+   older main sha.
+5. Never report a deployment as successful without the live probe: the
+   pipeline itself asserts `version.json` → `status: healthy`, the served
+   sha, and `backend: grand-starfish-982`.
 
 ---
 
 ## 2. Deploy procedure
 
-### 2.0 ⚠️ KNOWN HOLE (2026-09-05): Vercel auto-deploys main to production
+### 2.0 ⚠️ Vercel Git integration must stay DISCONNECTED (single production writer)
 
-Evidence: version.json showed sha `fe58506b` (a docs/workflows-only commit
-nobody promoted) built 2026-09-05T08:41Z minutes after its push. Vercel's
-Git integration auto-deploys every `main` push to production, which bypasses
-the promotion gate's live-probe step. Today this is survivable because every
-push to main is locally gated (vitest + convex tsc + build) before pushing —
-but it is NOT the intended model. **Close it (one-time, dashboard):**
-Vercel → Project → Settings → Git → set "Production Branch" to a dedicated
-`release` branch (or disable auto-deploys), so only the promotion workflow's
-`vercel deploy --prod` touches production. Until then, treat every `git
-push origin main` as a production deploy and gate accordingly.
+2026-09-05 evidence: a docs/workflows-only commit (fe58506b) reached
+production minutes after its push via Vercel's Git integration, bypassing
+every probe. Under the production-first policy (2026-12-22),
+`production-deploy.yml` is the ONLY production writer: it deploys WITH the
+correct backend wiring (step-level `VITE_CONVEX_URL` override) and VERIFIES
+the served sha. A Git-integration build would use the Vercel project env,
+which still names the nonexistent `happy-otter-123` — a broken bundle.
+**Owner dashboard action (one-time):** Vercel → Project `practice-pro-vega`
+→ Settings → Git → confirm the repo integration is disconnected (or point
+its production branch away from `main`), AND correct the project env
+`VITE_CONVEX_URL` to `https://grand-starfish-982.convex.cloud` so no future
+build can resurrect the dead wiring (see `CONVEX_TEMPORARY_SWITCH.md` §6).
+The pipeline's verify step fails loudly if a racing build overwrites the
+gated sha, but prevention beats detection.
 
-### 2.1 Everyday change (goes to staging gate, NOT to users)
+### 2.1 Everyday change (gated, production-shipping)
 
 ```bash
 git checkout main && git pull
@@ -64,33 +74,49 @@ npm run build               # must succeed
 git commit -am "..." && git push origin main
 ```
 
-Push to `main` runs `staging-deploy.yml`: typecheck + tests + (once
-staging is configured) staging backend + staging frontend. Users are
-untouched.
+Push to `main` triggers `production-deploy.yml` automatically: the full
+quality gate (convex tsc, root tsc, identity audit, ADR-0004 ratchet, unit
+tests) → Convex `grand-starfish-982` (when `CONVEX_CONTINUATION_DEPLOY_KEY`
+is set) → Vercel production → live probes (version.json sha + backend
+wiring, direct backend ping, landing AI) → Cloudflare mirror.
+`staging-deploy.yml` runs in parallel as a preview surface (advisorial —
+never gates production).
 
-### 2.2 Production promotion (deliberate, gated, verified)
+**A push to `main` IS a production deploy.** Gate it locally exactly as
+above; a red main now means degraded production within minutes.
 
-1. Open **Actions → Deploy to Production (promote) → Run workflow**.
-2. Set `sha` to the **full 40-character** commit sha to promote
-   (blank = latest main; an older main sha = rollback). Short shas fail
-   checkout — use the full form.
+### 2.2 Production deployment (automatic) + manual dispatch (rollback/override)
+
+1. Normal path: merge/push to `main` — the pipeline fires by itself.
+2. Manual path: **Actions → Deploy to Production → Run workflow**; set
+   `sha` to the **full 40-character** commit sha (blank = latest main; an
+   older main sha = rollback). Short shas fail checkout — use the full
+   form.
 3. The pipeline runs:
-   - Quality gate: convex tsc = 0, root tsc ≤ baseline, vitest green,
-     commit must be an ancestor of `main`.
-   - Convex production deploy + SITE_URL point.
-   - Vercel production build + deploy.
-   - Live probes (never trust the deploy step's own claim).
-   - Cloudflare mirror deploy — best-effort (Round 20): SKIPS with a
-     loud warning while the token is expired (§9). It never blocks the
-     promote; Vercel + Convex are the production truth.
+   - Quality gate: convex tsc = 0, root tsc = 0, identity audit,
+     UI-primitives ratchet, vitest green, commit must be an ancestor of
+     `main`.
+   - Convex production deploy to `grand-starfish-982` + env-var rotations
+     (FIREBASE/GEMINI/META/SITE_URL) — requires
+     `CONVEX_CONTINUATION_DEPLOY_KEY`; without it the backend step SKIPS
+     LOUDLY (isolated gap) while frontend + mirror still ship.
+   - Vercel production build + deploy (fail-closed bundle guard).
+   - Live probes (never trust the deploy step's own claim): version.json
+     sha + backend wiring, direct backend ping, landing-AI smoke.
+   - Cloudflare mirror deploy — best-effort (Round 20): skips with a loud
+     warning when the token is missing/unusable. It never blocks the
+     deploy; Vercel + Convex are the production truth.
 4. Verify manually: `curl https://practice-pro-vega.vercel.app/version.json`
-   → `status: "healthy"` and the sha you promoted.
+   → `status: "healthy"`, the deployed sha, `backend: grand-starfish-982`.
+5. Record the deployment in the delivery register (`worklog.md` + the
+   round's audit doc).
 
 ### 2.3 Rollback
 
 **Frontend + backend together (the normal path):**
-re-run the promotion workflow with the last-known-good FULL sha. The
-pipeline redeploys Vercel + Convex at that commit. (~5–8 min.)
+re-run `production-deploy.yml` (dispatch) with the last-known-good FULL
+sha. The pipeline redeploys Convex `grand-starfish-982` + Vercel + the
+mirror at that commit. (~5–8 min.)
 
 **Convex function-level emergency rollback** (dashboard):
 Convex dashboard → Functions → deploy a previous function bundle. Use

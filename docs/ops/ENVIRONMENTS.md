@@ -12,15 +12,17 @@
 > there 2026-12-22, env vars migrated, local `.env.local` repointed. On the
 > owner's explicit directive ("push to production"), the PRODUCTION FRONTEND
 > was cut over to `grand-starfish-982` the same day (build-level
-> `VITE_CONVEX_URL` override + fail-closed guard in `vercel-production-deploy.yml`;
+> `VITE_CONVEX_URL` override + fail-closed guard (executed in `vercel-production-deploy.yml` at the time; that workflow was RETIRED 2026-12-22 — the guard now lives in the authoritative `production-deploy.yml`);
 > production verified serving `e34395b8` with `backend: grand-starfish-982`).
 > See `docs/ops/CONVEX_TEMPORARY_SWITCH.md` for the switch record, the cutover
 > record and the return path.
 
 | Role | Deployment | URL | Deploy key lives in | Who deploys |
 |---|---|---|---|---|
-| **Continuation / testing — also serves the production frontend** (cutover 2026-12-22) | `grand-starfish-982` (project `convex-pink-jacket-30ba5`) | https://grand-starfish-982.convex.cloud | build-agent custody store `/home/z/my-project/config/convex-deploy-keys.env` (owner-provided 2026-12-22, outside repo) | `npx convex dev --once` with the custody key; local `.env.local` points here |
-| **Production** (⚠ DISABLED — original production DB; the frontend no longer points here) | `gregarious-malamute-537` | https://gregarious-malamute-537.convex.cloud | GitHub secret `CONVEX_DEPLOY_KEY` | `production-deploy.yml` / `convex-production-deploy.yml` (manual promote only) — **disabled for free-plan limits; owner: off till 2027; see `CONVEX_TEMPORARY_SWITCH.md`** |
+| **Continuation deployment (local/dev ops)** | `grand-starfish-982` (project `convex-pink-jacket-30ba5`) | https://grand-starfish-982.convex.cloud | build-agent custody store `/home/z/my-project/config/convex-deploy-keys.env` (owner-provided 2026-12-22, outside repo; RE-CREATE from the dashboard if the sandbox was recycled — see the production row for the CI secret) | `npx convex dev --once` with the custody key; local `.env.local` points here |
+| **Production backend (authoritative since the 2026-12-22 cutover)** | `grand-starfish-982` (project `convex-pink-jacket-30ba5`) | https://grand-starfish-982.convex.cloud | GitHub secret `CONVEX_CONTINUATION_DEPLOY_KEY` (owner-minted — **add it if absent**) | `production-deploy.yml` on every push to `main` (auto) + dispatch (rollback) |
+| **Production frontend** | Vercel project `practice-pro-vega` | https://practice-pro-vega.vercel.app | GitHub secrets `VERCEL_TOKEN`/`VERCEL_ORG_ID`/`VERCEL_PROJECT_ID` | Same `production-deploy.yml` run (bundle guard asserts the grand-starfish-982 wiring) |
+| **Production backend — RETIRED** | `gregarious-malamute-537` | https://gregarious-malamute-537.convex.cloud | GitHub secret `CONVEX_DEPLOY_KEY` (legacy name, retained — never delete keys) | **Nothing** — disabled for free-plan limits; owner: off till 2027; NOT a deploy target |
 | **Staging** (⚠ DATA-PLANE DISABLED) | `shiny-echidna-432` | https://shiny-echidna-432.convex.cloud | GitHub secret `CONVEX_STAGING_DEPLOY_KEY` (+ `CONVEX_STAGING_URL`) | `staging-deploy.yml` — every push to `main`, auto (deploy completes — management op — but the deployment cannot serve data while the plan disablement stands) |
 | **Aloa X** (reserved) | `groovy-mandrill-732` | https://groovy-mandrill-732.convex.cloud | GitHub secret `CONVEX_ALOAX_DEPLOY_KEY` (+ `CONVEX_ALOAX_URL`) | Nothing yet — reserved for the Aloa X supervisor backend (below) |
 | **Dev** (local) | `keen-jaguar-204` | https://keen-jaguar-204.convex.cloud | local `.env.local` only (not in CI) | `npx convex dev` from a developer machine |
@@ -35,6 +37,16 @@ they cannot delete deployments or touch each other.
 > management ops like env list/set and function push still work via deploy
 > key — this is how the env vars were exported); on `grand-starfish-982` →
 > `{"ok": true}`. The continuation deployment serves normally.
+>
+> **PRODUCTION-FIRST POLICY (2026-12-22, permanent owner directive):** every
+> push to `main` deploys production (quality gate → Convex
+> `grand-starfish-982` → Vercel prod → Cloudflare mirror → live
+> verification) via `production-deploy.yml`. Staging is a preview surface
+> and never gates production. The backend deploy authenticates with the
+> GitHub secret `CONVEX_CONTINUATION_DEPLOY_KEY` (owner-minted from the
+> `grand-starfish-982` deployment); until that secret exists, the pipeline
+> ships frontend + mirror and skips the backend LOUDLY (isolated gap, exact
+> restore steps in the run summary).
 
 ## Aloa X — what the reserved deployment is for
 
