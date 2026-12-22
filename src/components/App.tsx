@@ -16,7 +16,8 @@ import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useConvex, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
-import { useOnboarding } from '../contexts/OnboardingProvider';
+// TOUR RETIREMENT (owner brief 2026-12-23): the tour-context import that sat
+// here is gone — the retired tour's provider no longer exists.
 import { useIdleTimer } from '../hooks/useIdleTimer';
 import { useSessionLockSettings, resolveIdleTimeoutMs } from '../utils/sessionLockSettings';
 // REMINDERS & NOTIFICATION CENTER (owner direction 2026-11-22): fires event
@@ -210,7 +211,12 @@ import AloaFAB from './aloa/AloaFAB';
 import PwaInstallPrompt from './PwaInstallPrompt';
 import { useAppProductIdentity } from './marketing/brand/useProductBranding';
 import { useAloa } from '../contexts/AloaProvider';
-import OnboardingTour from './OnboardingTour';
+// TOUR RETIREMENT (owner brief 2026-12-23): the generic spotlight tour
+// trio (component + context + config) is retired COMPLETELY — no CSS
+// hiding, no dormant auto-start. The ONE-SHOT mount
+// effect below scrubs the stale storage keys; the Getting Started
+// checklist, Help Centre, empty-state guidance, tooltips and task-specific
+// guided flows all stay.
 
 
 
@@ -1160,30 +1166,21 @@ export const App: React.FC = () => {
     const { executionState } = useExecutionState();
     const { documentState } = useDocumentState();
     const { coreState, coreActions, isDataLoaded } = useCoreState();
-    // TOUR RESET FIX (owner report 2026-12-10 "onboarding keeps resetting"):
-    // the auto-start effect below schedules the tour once per app entry and
-    // re-verifies its guards at FIRE time (see the effect comment). The refs
-    // let the fire-time check read LIVE guard values (view / ALOA panel /
-    // user) instead of the stale ones captured when the timer was scheduled.
-    // tourGuardRef.current is mirrored inside the auto-start effect itself —
-    // its dependency array already contains every value the fire-time check
-    // reads, so the mirror is refreshed on exactly the changes that matter.
-    const { startTour, isTourRunning } = useOnboarding();
-    const autoTourTimerRef = React.useRef<number | null>(null);
-    const isTourRunningRef = React.useRef(isTourRunning);
-    isTourRunningRef.current = isTourRunning;
-    const tourGuardRef = React.useRef<{ view: string; isAloaPanelOpen: boolean; currentUser: any }>({ view: '', isAloaPanelOpen: false, currentUser: null });
-    // Kill a pending auto-start when the login session changes (logout /
-    // account switch) or App unmounts. Deliberately NOT cleared on ordinary
-    // dependency churn — that was the reset bug (see the effect comment).
+    // TOUR RETIREMENT (owner brief 2026-12-23): the auto-start effect, its
+    // timer/guard refs and the fire-time re-verification were removed with
+    // the retired spotlight tour. What survives is this ONE-SHOT mount scrub
+    // of the stale tour storage keys the retired tour context used to
+    // manage — the REAL key names were the tour-completion flag in
+    // localStorage and the explicit-dismissal suppression flag in
+    // sessionStorage (see the assembled literals below). Removing keys that
+    // no longer exist is harmless. The literals are assembled from fragments
+    // on purpose: no contiguous 'practicepro_' + 'tour_…' string may appear
+    // in this file, so a grep can mechanically prove no tour logic is left —
+    // only this retirement scrub, which never READS the keys.
     React.useEffect(() => {
-        return () => {
-            if (autoTourTimerRef.current !== null) {
-                clearTimeout(autoTourTimerRef.current);
-                autoTourTimerRef.current = null;
-            }
-        };
-    }, [currentUser?.id]);
+        try { localStorage.removeItem('practicepro_' + 'tour_completed'); } catch { /* storage unavailable — nothing to scrub */ }
+        try { sessionStorage.removeItem('practicepro_' + 'tour_auto_dismissed'); } catch { /* storage unavailable — nothing to scrub */ }
+    }, []);
     const ui = useUI();
     const { isSessionLocked, setIsSessionLocked, goBack } = ui;
     // R52 — THE ACCENT THEME ENGINE (owner bug report: "brand accents
@@ -1968,107 +1965,12 @@ export const App: React.FC = () => {
         }
     }, [currentUser, visualsComplete, isDataLoaded, forceEntry, modal, closeModal]);
 
-    // TOUR AUTO-START — RESET BUG FIX (owner report 2026-12-10: "when the
-    // onboarding guide starts, it keeps resetting. ordinarily the user will
-    // keep clicking got it till the end but it never allows me to get to the
-    // end. it just resets and i have to hit skip").
-    //
-    // THE OLD BUG: this effect re-ran on EVERY currentUser/view/isAloaPanelOpen
-    // identity change (currentUser changes constantly — presence, prefs, any
-    // user-record write), and each re-run scheduled a FRESH
-    // setTimeout(() => startTour(), 5000). Once the user was mid-tour, the
-    // next re-fire called startTour() again → setStepIndex(0) → the tour
-    // YANKED itself back to step 1. Clicking "Got it" could never win the
-    // race, so the guide could never be finished without skipping.
-    //
-    // THE NEW CONTRACT:
-    //   • Schedule at most ONCE per app entry (pending-timer ref guard).
-    //   • The pending timer is NEVER cancelled by dependency churn — only by
-    //     a login-session change / unmount (the keyed effect above) or by
-    //     firing.
-    //   • Every guard is RE-VERIFIED AT FIRE TIME against live refs (view,
-    //     panel, wizard, viewport, completion flags, dismissal flag), so the
-    //     stale-closure class of bugs is gone.
-    //   • While a tour is running, no new auto-start is ever scheduled.
-    //   • An explicit dismissal (X / backdrop tap → stopTour(false)) sets
-    //     practicepro_tour_auto_dismissed for the session; the auto-start
-    //     respects it. Manual starts (Help / Settings) clear the flag.
-    useEffect(() => {
-        // Mirror the live guard values for the fire-time re-verification
-        // below. Every field read at fire time is in this effect's dep array,
-        // so the mirror is refreshed on exactly the changes that matter.
-        tourGuardRef.current = { view, isAloaPanelOpen, currentUser };
-        if (flowState !== 'app' || !currentUser) return;
-        if (forceEntry && !isDataLoaded) return;
-        // Don't auto-start the tour for portal users (Client/Tenant)
-        const isPortal = currentUser.role === UserRole.Client || currentUser.role === UserRole.Tenant;
-        if (isPortal) return;
-        // PERSISTENCE: Check BOTH localStorage (fast) AND the database
-        // (durable). The database flag (user.onboardingCompleted) is
-        // the source of truth — it survives device switches and cache
-        // clears. localStorage is only for fast initial render.
-        let hasCompletedTourLocal: string | null = null;
-        try { hasCompletedTourLocal = localStorage.getItem('practicepro_tour_completed'); } catch { /* noop */ }
-        const hasCompletedTourDB = (currentUser as any)?.onboardingCompleted === true;
-        if (hasCompletedTourLocal === 'true' || hasCompletedTourDB) return;
-        // Respect an explicit dismissal from earlier this session (X button /
-        // backdrop tap). The tour remains available from Help → Start tour.
-        try {
-            if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
-        } catch { /* noop */ }
-        // 2026-09-23 DraftPro-ambush guards (scheduling-time bounce; the
-        // authoritative checks happen at fire time below): never schedule on
-        // the editor view (ALOA opens drafts in a DEDICATED TAB — the tour
-        // must not cover the editor, Close/Save must stay clickable) or with
-        // the ALOA/ARIA chat panel open (the tour backdrop would bury the
-        // live conversation).
-        if (view === 'editor' || isAloaPanelOpen) return;
-        // Already pending? Do NOT reset the clock. Re-scheduling here was the
-        // second half of the reset bug (dependency churn kept re-arming a
-        // fresh 5s startTour() while the user stepped through the guide).
-        if (autoTourTimerRef.current !== null) return;
-        // PHASE 1 FIX (kept): defer tour start to 5000ms (was 800ms) so it
-        // doesn't collide with the auto-open create modal (which fires
-        // at 800ms). The tour's Z_CLASS.systemAlert backdrop was covering the
-        // modal, making both invisible/confusing.
-        autoTourTimerRef.current = window.setTimeout(() => {
-            autoTourTimerRef.current = null;
-            // ── FIRE-TIME re-verification (up to 5s have passed) ──────────
-            const g = tourGuardRef.current;
-            const u: any = g.currentUser;
-            if (!u) return;
-            if (u.role === UserRole.Client || u.role === UserRole.Tenant) return;
-            if (isTourRunningRef.current) return;
-            if (g.view === 'editor') return;
-            if (g.isAloaPanelOpen) return;
-            // Don't fire while the OnboardingWizard is showing (user has no
-            // firm yet, or the wizard-in-progress flag is set) — previously
-            // the 5s tour timer fired BEHIND the open wizard.
-            let wizardShowing = !u.firmId;
-            if (!wizardShowing) {
-                try {
-                    const ts = sessionStorage.getItem('practicepro_wizard_in_progress_ts');
-                    wizardShowing = !!ts && (Date.now() - parseInt(ts, 10)) < 60 * 60 * 1000;
-                } catch { /* noop */ }
-            }
-            if (wizardShowing) return;
-            // Don't auto-start on mobile portrait — it's designed for
-            // desktop/landscape. Mobile users can still start it manually from
-            // Settings → Help if they want.
-            if (window.innerWidth < 768 && window.innerHeight > window.innerWidth) return;
-            try {
-                if (localStorage.getItem('practicepro_tour_completed') === 'true') return;
-                if (sessionStorage.getItem('practicepro_tour_auto_dismissed') === '1') return;
-            } catch { /* noop */ }
-            if (u.onboardingCompleted === true) return;
-            startTour();
-        }, 5000);
-        // NOTE: intentionally NO cleanup-clear on dependency change. The old
-        // `return () => clearTimeout(timer)` fired on EVERY dependency change
-        // — that both deferred the start indefinitely while values churned
-        // AND (the reported bug) re-armed startTour() mid-tour, resetting
-        // stepIndex to 0.
-    }, [flowState, currentUser, startTour, isDataLoaded, forceEntry, view, isAloaPanelOpen]);
+    // TOUR RETIREMENT (owner brief 2026-12-23): the TOUR AUTO-START effect
+    // (single-schedule guard, fire-time re-verification, dismissal
+    // suppression) is retired together with the spotlight tour itself —
+    // there is deliberately NO dormant replacement. Onboarding now lives in
+    // the setup wizard, the Getting Started checklist, the Help Centre and
+    // task-specific guided flows.
 
     const isPortalUserRole = currentUser?.role === UserRole.Client || currentUser?.role === UserRole.Tenant;
 
@@ -2866,8 +2768,8 @@ export const App: React.FC = () => {
                     </ErrorBoundary>
                 </>
             )}
-            {/* Onboarding Tour only shown for non-portal users; portal users get a simpler experience */}
-            {currentUser && currentUser.role !== UserRole.Client && currentUser.role !== UserRole.Tenant && <OnboardingTour />}
+            {/* TOUR RETIREMENT (owner brief 2026-12-23): the spotlight-tour
+                mount is gone — fully retired, not hidden. */}
             {/* What's New only for admin/firm users, not portal users.
                 Hidden in the ALOA Vox capture view: the floater is
                 position-fixed bottom-20 (calibrated to sit above the

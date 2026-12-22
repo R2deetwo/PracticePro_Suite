@@ -423,6 +423,24 @@ export default defineSchema({
     phone: nullableString,
     clientRemindersEnabled: nullableBoolean,
     address: nullableString,
+    // ─── GOVERNED NIGERIAN LOCATION DIRECTORY (rebuild 2-a) ───────────
+    // Structured location is additive; the free-text address field is
+    // NEVER rewritten from it. lgaKind distinguishes constitutional LGAs
+    // from FCT Area Councils (the FCT is a territory — its 6 units are
+    // Area Councils, never LGAs); locationId points at an approved
+    // location_directory row. User suggestions stay pending + unverified
+    // until a Founder approves (see convex/locations.ts).
+    location: v.optional(v.object({
+      country: v.optional(v.string()),
+      stateKey: v.optional(v.string()),
+      stateName: v.optional(v.string()),
+      lgaName: v.optional(v.string()),
+      lgaKind: v.optional(v.union(v.literal("lga"), v.literal("area_council"))),
+      locality: v.optional(v.string()),
+      locationId: v.optional(v.string()),
+      custom: v.optional(v.boolean()),
+      suggestedName: v.optional(v.string()),
+    })),
     contactType: nullableString,
     category: nullableString,
     jobTitle: nullableString,
@@ -1544,6 +1562,24 @@ export default defineSchema({
     // created via createSentryEstate set it.
     name: nullableString,
     address: nullableString,
+    // ─── GOVERNED NIGERIAN LOCATION DIRECTORY (rebuild 2-a) ───────────
+    // Structured location is additive; the free-text address field is
+    // NEVER rewritten from it. lgaKind distinguishes constitutional LGAs
+    // from FCT Area Councils (the FCT is a territory — its 6 units are
+    // Area Councils, never LGAs); locationId points at an approved
+    // location_directory row. User suggestions stay pending + unverified
+    // until a Founder approves (see convex/locations.ts).
+    location: v.optional(v.object({
+      country: v.optional(v.string()),
+      stateKey: v.optional(v.string()),
+      stateName: v.optional(v.string()),
+      lgaName: v.optional(v.string()),
+      lgaKind: v.optional(v.union(v.literal("lga"), v.literal("area_council"))),
+      locality: v.optional(v.string()),
+      locationId: v.optional(v.string()),
+      custom: v.optional(v.boolean()),
+      suggestedName: v.optional(v.string()),
+    })),
     category: nullableString,
     ownershipType: nullableString,
     propertyType: nullableString,
@@ -6027,5 +6063,93 @@ export default defineSchema({
   })
     .index("by_guest", ["guestId"])
     .index("by_delete_at", ["deleteAt"]),
+
+  // ─── GOVERNED NIGERIAN LOCATION DIRECTORY (rebuild 2-a) ─────────────────
+  // Owner brief: one governed directory of Nigerian localities. The FCT is a
+  // TERRITORY, not a state — its 6 units are Area Councils, never LGAs (FCT
+  // + the 36 states carry the 768 constitutional LGAs; Lagos keeps its 20
+  // LGAs and 37 LCDAs strictly separate). Firm users may SUGGEST entries;
+  // every suggestion lands pending + unverified. ALOA-X research prepares
+  // evidence only — it can never approve, publish, merge, edit or
+  // reclassify a directory entry; every one of those actions requires a
+  // Founder and is server-side gated + audit-logged
+  // (convex/locations.ts + location_review_log below).
+  location_directory: defineTable({
+    country: v.optional(v.string()),          // e.g. "Nigeria"
+    stateKey: v.string(),                     // canonical state/territory key (e.g. "Lagos", "FCT")
+    stateName: v.string(),                    // display name (e.g. "Lagos State", "Federal Capital Territory")
+    areaName: v.optional(v.string()),         // parent LGA / Area Council canonical name
+    areaKind: v.optional(v.union(v.literal("lga"), v.literal("area_council"))),
+    areaPcode: v.optional(v.string()),        // parent admin-area pcode (e.g. "NGA.025.005")
+    name: v.string(),                         // canonical display name (set/corrected at approval)
+    normalizedName: v.string(),               // lowercased/trimmed lookup key
+    aliases: v.optional(v.array(v.string())), // accepted alternative spellings
+    locationType: v.optional(v.string()),     // e.g. "town" | "estate" | "district" | "street"
+    status: v.union(
+      v.literal("pending"),
+      v.literal("approved"),
+      v.literal("rejected"),
+      v.literal("merged"),
+      v.literal("deprecated"),
+    ),
+    source: v.union(
+      v.literal("user_submission"),
+      v.literal("founder_research"),
+      v.literal("alox_research"),
+      v.literal("import"),
+    ),
+    sourceConfidence: v.union(
+      v.literal("verified"),
+      v.literal("corroborated"),
+      v.literal("unverified"),
+    ),
+    originalText: v.optional(v.string()),     // submitter raw text preserved verbatim
+    suggestedByFirmId: v.optional(v.id("firms")),
+    suggestedByUserId: v.optional(v.id("users")),
+    mergedIntoId: v.optional(v.id("location_directory")),
+    version: v.number(),                      // writers default this to 1 on insert; bumped on founder edits
+    reviewNote: v.optional(v.string()),
+    landmark: v.optional(v.string()),
+    note: v.optional(v.string()),
+    createdAtMs: v.number(),
+    updatedAtMs: v.number(),
+    reviewedAtMs: v.optional(v.number()),
+    reviewedBy: v.optional(v.id("users")),
+  })
+    .index("by_status", ["status"])
+    .index("by_firm", ["suggestedByFirmId"])
+    .index("by_state_status", ["stateKey", "status"])
+    .index("by_name", ["normalizedName"]),
+
+  // Append-only founder review trail — every approve/reject/clarify/merge/
+  // reclassify decision writes one row here (server-side gated in
+  // convex/locations.ts). Evidence blobs carried by ALOA-X research may be
+  // attached for the audit, but research NEVER writes status itself.
+  location_review_log: defineTable({
+    submissionId: v.id("location_directory"),
+    action: v.string(),                       // e.g. "approve" | "reject" | "clarify" | "merge" | "reclassify" | "research"
+    reviewerId: v.optional(v.id("users")),
+    previousStatus: v.optional(v.string()),
+    newStatus: v.optional(v.string()),
+    reason: v.optional(v.string()),
+    note: v.optional(v.string()),
+    evidence: v.optional(v.any()),
+    createdAtMs: v.number(),
+  })
+    .index("by_submission", ["submissionId"])
+    .index("by_created", ["createdAtMs"]),
+
+  // ALOA-X research output: evidence reports prepared FOR a Founder review.
+  // Written only by the storeResearch internalMutation (see
+  // convex/locations.ts) — nothing else in this table is touched, and no
+  // status ever changes as a side effect of research.
+  location_research: defineTable({
+    submissionId: v.id("location_directory"),
+    confidence: v.optional(v.string()),
+    report: v.any(),                          // structured evidence report (JSON)
+    createdBy: v.optional(v.id("users")),
+    createdAtMs: v.number(),
+  })
+    .index("by_submission", ["submissionId"]),
 
 }, { schemaValidation: false });

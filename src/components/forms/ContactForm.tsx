@@ -13,7 +13,12 @@ import { useDataActions } from '../../contexts/DataContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { getAssistantName } from '../../utils/assistantIdentity';
 import { useMatterState } from '../../contexts/MatterContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { isNativePlatform } from '../../utils/capacitor';
+// Governed Nigerian location picker — structured state/LGA/locality captured
+// ALONGSIDE the free-text address (never rewrites it); suggestions go to the
+// pending review queue and are usable immediately by the submitter.
+import NigeriaLocationPicker, { type StructuredLocation } from '../location/NigeriaLocationPicker';
 // 2026-12-16 (onboarding/contacts brief §5): clean enterprise category model —
 // primary chips + "Others", role-/entity-aware KYC profiles, structured duty
 // schedules with the live On-Duty/Closed badge (Africa/Lagos).
@@ -49,6 +54,8 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
     const { coreState, isDataLoaded } = useCoreState();
     const { addToast, openModal, navigateTo } = useUI();
     const dataHandlers = useDataActions();
+    // Session bearer for the governed location picker's convex calls.
+    const { bearerToken } = useAuth();
     // Product-aware flags. Previously this form hardcoded
     // `product === 'legal' || product === 'vega'` which MISSED 'unified' (Komplete).
     // Komplete firms need BOTH legal and property contact categories.
@@ -79,6 +86,11 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
         return { emailMatch, phoneMatches, nameMatches };
     }, [matterState.contacts, email, phone, name, contactToEdit]);
     const [address, setAddress] = useState('');
+    // Structured location (governed directory) — rides the save payload as the
+    // optional `location` arg (untyped location arg until convex codegen).
+    const [location, setLocation] = useState<StructuredLocation | null>(
+        () => (contactToEdit as any)?.location ?? null
+    );
     const [contactType, setContactType] = useState<ContactType>(ContactType.Individual);
     const [category, setCategory] = useState<string>(contactCategories.find(c => c.name === 'Client')?.id || contactCategories[0]?.id || '');
     const [jobTitle, setJobTitle] = useState('');
@@ -245,6 +257,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             setEmail(contactToEdit.email || '');
             setPhone(contactToEdit.phone || '');
             setAddress(contactToEdit.address || '');
+            setLocation((contactToEdit as any)?.location ?? null);
             setContactType(contactToEdit.contactType || ContactType.Individual);
             setJobTitle(contactToEdit.jobTitle || '');
             setCompanyName(contactToEdit.companyName || '');
@@ -474,7 +487,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 if (typeof v === 'string' && v.trim()) (kycExtras as any)[k] = v.trim();
             }
 
-            const contactData: Omit<Contact, 'id'> = {
+            // `location` rides the contact payload (untyped location arg until
+            // convex codegen adds it to the contacts save mutation's validator).
+            const contactData: Omit<Contact, 'id'> & { location?: StructuredLocation } = {
                 firmId: coreState.firmDetails.id,
                 name,
                 email,
@@ -511,6 +526,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 // access (authentication flows through verified users).
                 kycDetails: Object.keys(kycExtras).length > 0 ? kycExtras : undefined,
                 facilityPropertyId: !operationalRole && facilityPropertyId ? facilityPropertyId : undefined,
+                location: location ?? undefined,
             };
 
             if (isEditing && contactToEdit) {
@@ -775,6 +791,16 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                             <MapPinIcon className="absolute left-4 top-4 w-3.5 h-3.5 text-slate-400" />
                             <textarea id="contactAddress" value={address} onChange={e => setAddress(e.target.value)} rows={2} className={`${commonInputClass} pl-11 resize-none`} placeholder="Full physical or registered address..." />
                         </div>
+                        {/* Structured Nigerian location — governed directory search
+                            + State→Area→Locality + suggestion path. Sits BELOW the
+                            free-text address above; selecting here never edits the
+                            address text. */}
+                        <NigeriaLocationPicker
+                            value={location}
+                            onChange={setLocation}
+                            sessionToken={bearerToken || ''}
+                            compact
+                        />
                     </div>
                 </div>
 

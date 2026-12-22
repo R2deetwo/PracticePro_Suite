@@ -14,14 +14,16 @@
  *   Also pinned: the Header watcher must NOT post a local tray row for
  *   team_join_request (the FCM push owns the tray row — double-notify guard).
  *
- * PART 2 — TOUR RESET FIX (App.tsx + OnboardingProvider.tsx):
- *   Owner report: "when the onboarding guide starts, it keeps resetting…
- *   it never allows me to get to the end." Root cause: the auto-start effect
- *   re-ran on every currentUser/view/panel change and each re-run armed a
- *   fresh setTimeout(startTour) — startTour() sets stepIndex(0), so the tour
- *   YANKED itself back to step 1 mid-run. Pinned: single-schedule guard,
- *   fire-time re-verification against live refs, never-schedule-while-running,
- *   and explicit dismissal (X / backdrop) suppression for the session.
+ * PART 2 — TOUR RETIREMENT (owner brief 2026-12-23, supersedes the 2026-12-10
+ *   tour-reset fix): the generic spotlight tour is retired COMPLETELY — the
+ *   three tour files are DELETED, no consumer still imports or mounts them,
+ *   App.tsx carries no auto-start effect/timers, and a ONE-SHOT mount effect
+ *   scrubs the stale tour storage keys (the retired provider used
+ *   'practicepro_tour_completed' in localStorage and
+ *   'practicepro_tour_auto_dismissed' in sessionStorage — App.tsx assembles
+ *   the literals from fragments so no contiguous tour-key string can match).
+ *   Preserved: Getting Started checklist, Help Centre, empty-state guidance,
+ *   tooltips, task-specific guided flows.
  *
  * PART 3 — PRESENCE MONIKER CIRCLE FIX (ui/PresenceAvatars.tsx):
  *   Owner report (screenshots img_17969060/17969059): the teammate presence
@@ -31,6 +33,14 @@
  *   padding+border (36px) exceeded the box, so the browser expanded it to
  *   36x32 and rounded-full became a stadium. Pinned: the moniker Button is
  *   iconOnly + size="sm" (no padding classes) with w-8 h-8 rounded-full.
+ *
+ * PART 4 — ATRIUM WIZARD SIMPLIFICATION (owner brief 2026-12-23): the Atrium
+ *   practice-profile step asks a role/relationship question (with a capacity
+ *   follow-up), swaps the exact unit-count input for coarse portfolio-size
+ *   ranges, makes coverage states OPTIONAL, and NEVER requires a primary
+ *   state (no defaultStateOfPractice write for Atrium). The Vega jurisdiction
+ *   path stays COMPLETELY unchanged. The persisted onboardingProfile is a
+ *   stored preference — never proof of ownership, never a permission grant.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
@@ -94,39 +104,92 @@ describe('join-request notification ladder (owner brief 2026-12-10)', () => {
     });
 });
 
-// ─── PART 2 — tour auto-start reset fix ─────────────────────────────────────
+// ─── PART 2 — tour retirement (owner brief 2026-12-23) ──────────────────────
 
-describe('tour auto-start reset fix (owner brief 2026-12-10)', () => {
-    const app = read('src/components/App.tsx');
-    const provider = read('src/contexts/OnboardingProvider.tsx');
-    const autoStart = fnBlock(app, 'TOUR AUTO-START — RESET BUG FIX');
-
-    it('the auto-start schedules at most ONCE (no re-arm on dependency churn)', () => {
-        expect(autoStart).toContain('if (autoTourTimerRef.current !== null) return;');
-        // The old bug, verbatim — must never come back:
-        expect(autoStart).not.toContain('const timer = setTimeout(() => startTour(), 5000);');
-        expect(autoStart).toContain('autoTourTimerRef.current = window.setTimeout(');
+describe('tour retirement (owner brief 2026-12-23)', () => {
+    it('the three tour files are deleted — no dormant auto-start path', () => {
+        expect(existsSync(resolve(repoRoot, 'src/components/OnboardingTour.tsx'))).toBe(false);
+        expect(existsSync(resolve(repoRoot, 'src/contexts/OnboardingProvider.tsx'))).toBe(false);
+        expect(existsSync(resolve(repoRoot, 'src/onboardingConfig.ts'))).toBe(false);
     });
 
-    it('guards are re-verified at FIRE time against live values', () => {
-        expect(autoStart).toContain('tourGuardRef.current = { view, isAloaPanelOpen, currentUser };');
-        expect(autoStart).toContain('if (isTourRunningRef.current) return;');
-        expect(autoStart).toContain("if (localStorage.getItem('practicepro_tour_completed') === 'true') return;");
-        expect(autoStart).toContain('if (u.onboardingCompleted === true) return;');
+    it('App.tsx no longer mounts, imports, timers or auto-starts the tour', () => {
+        const app = read('src/components/App.tsx');
+        expect(app).not.toContain('OnboardingTour');
+        expect(app).not.toContain('useOnboarding(');
+        expect(app).not.toContain('startTour');
+        expect(app).not.toContain('isTourRunning');
+        expect(app).not.toContain('autoTourTimerRef');
+        // No tour auto-start gating: the retired storage keys never appear
+        // as a contiguous literal in App.tsx (the one-shot retirement scrub
+        // assembles them from fragments — it only ever REMOVES them).
+        expect(app).not.toContain('practicepro_tour');
+        // The ONE-SHOT mount scrub of the stale keys survives, with the REAL
+        // key names ('practicepro_tour_completed' in localStorage and
+        // 'practicepro_tour_auto_dismissed' in sessionStorage).
+        expect(app).toContain("localStorage.removeItem('practicepro_' + 'tour_completed')");
+        expect(app).toContain("sessionStorage.removeItem('practicepro_' + 'tour_auto_dismissed')");
     });
 
-    it('an explicit dismissal suppresses auto-restarts for the session', () => {
-        expect(autoStart).toContain("sessionStorage.getItem('practicepro_tour_auto_dismissed')");
-        // stopTour(false) writes the flag; startTour clears it (manual starts
-        // from Help/Settings re-engage the tour).
-        expect(provider).toContain("sessionStorage.setItem('practicepro_tour_auto_dismissed', '1')");
-        expect(provider).toContain("sessionStorage.removeItem('practicepro_tour_auto_dismissed')");
+    it('AppProvider.tsx no longer mounts the tour context provider', () => {
+        const provider = read('src/contexts/AppProvider.tsx');
+        expect(provider).not.toContain('OnboardingProvider');
+        expect(provider).not.toContain('OnboardingTour');
+        // The provider list still composes the surviving contexts.
+        expect(provider).toContain('<AuthProvider />');
+        expect(provider).toContain('<AloaProvider />');
     });
 
-    it('the pending timer is cleared only on login-session change / unmount', () => {
-        expect(app).toContain('}, [currentUser?.id]);');
-        const sessionClear = app.indexOf('if (autoTourTimerRef.current !== null) {\n                clearTimeout(autoTourTimerRef.current);');
-        expect(sessionClear).toBeGreaterThan(-1);
+    it('SettingsView drops the restart-tour row and KEEPS the checklist restore', () => {
+        const settings = read('src/components/settings/SettingsView.tsx');
+        expect(settings).not.toContain('useOnboarding');
+        expect(settings).not.toContain('OnboardingProvider');
+        expect(settings).not.toContain('Restart App Tour');
+        expect(settings).not.toContain('resetTour');
+        // Preserved onboarding-recovery surfaces:
+        expect(settings).toContain('Restore Setup Checklist');
+        expect(settings).toContain('handleResetChecklist');
+        expect(settings).toContain('setGettingStartedChecklistDismissed');
+        expect(settings).toContain('Full Help Center');
+    });
+});
+
+// ─── PART 2b — wizard-level Atrium simplification pins (source-level) ───────
+
+describe('atrium wizard simplification (owner brief 2026-12-23)', () => {
+    const wizard = read('src/components/modals/OnboardingWizard.tsx');
+
+    it('the Atrium step asks the relationship question with the capacity follow-up', () => {
+        expect(wizard).toContain('PROPERTY_RELATIONSHIP_OPTIONS');
+        expect(wizard).toContain("from '../../utils/atriumOnboardingProfile'");
+        expect(wizard).toContain('What best describes your relationship with the properties you manage?');
+        expect(wizard).toContain('needsCapacityFollowUp(relationship)');
+        expect(wizard).toContain('CAPACITY_OPTIONS');
+        expect(wizard).toContain('What is your capacity?');
+    });
+
+    it('Atrium does not require a primary state; Vega keeps the jurisdiction question', () => {
+        // Next gating: disabled only when NOT Atrium and no primary state.
+        expect(wizard).toContain('disabled={!isAtrium && !primaryState}');
+        // Atrium skips the defaultStateOfPractice write via the spread trick.
+        expect(wizard).toContain('...(isAtrium ? {} : { defaultStateOfPractice: primaryState })');
+        // Vega's jurisdiction question is COMPLETELY unchanged:
+        expect(wizard).toContain("'Primary State of Operation'");
+        expect(wizard).toContain('Also operate in…');
+    });
+
+    it('the Atrium onboarding profile is persisted as a preference inside practiceProfile', () => {
+        expect(wizard).toContain('buildAtriumOnboardingProfile({');
+        expect(wizard).toContain('onboardingProfile:');
+        expect(wizard).toContain('coverageStates: additionalStates,');
+    });
+
+    it('the exact unit-count input is replaced by portfolio-size ranges', () => {
+        expect(wizard).toContain('PORTFOLIO_SIZE_RANGES');
+        expect(wizard).toContain('Used for reporting only — not property addresses.');
+        expect(wizard).toContain('States covered');
+        expect(wizard).not.toContain('Units under management');
+        expect(wizard).not.toContain('unitsUnderManagement');
     });
 });
 

@@ -19,6 +19,22 @@ import { normalizeSignupProduct } from '../../utils/signupProduct';
 // wizard directly on "Join Existing", prefilled.
 import { readPendingInviteCode, takePendingInviteCode } from '../../utils/colleagueInvite';
 import { NIGERIAN_STATES, PORTFOLIO_TYPE_OPTIONS, ATRIUM_FOCUS_OPTIONS } from '../../utils/jurisdictionConfig';
+// ATRIUM ONBOARDING SIMPLIFICATION (owner brief 2026-12-23): the Atrium
+// practice-profile step swaps the mandatory primary state for a
+// role/relationship question (with a capacity follow-up), coarse
+// portfolio-size ranges instead of an exact unit count, and OPTIONAL
+// coverage states. The persisted onboardingProfile is a stored PREFERENCE —
+// see the util's header: it is NOT proof of ownership and it NEVER grants
+// property or financial permissions. The Vega jurisdiction path (mandatory
+// 'Primary State of Operation' + 'Also operate in…') is COMPLETELY unchanged.
+import {
+  PROPERTY_RELATIONSHIP_OPTIONS,
+  CAPACITY_OPTIONS,
+  PORTFOLIO_SIZE_RANGES,
+  buildAtriumOnboardingProfile,
+  needsCapacityFollowUp,
+  type PropertyRelationship,
+} from '../../utils/atriumOnboardingProfile';
 // PROFESSIONAL IDENTITY (user feedback 2026-09-16): the "How should you
 // appear in correspondence?" card (professional title + legal form) moved
 // here from the signup form — this is the stage where the user describes
@@ -322,7 +338,12 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
   const [practiceAreas, setPracticeAreas] = useState<string[]>([]);
   const [portfolioTypes, setPortfolioTypes] = useState<string[]>([]);
   const [focusAreas, setFocusAreas] = useState<string[]>([]);
-  const [unitsUnderManagement, setUnitsUnderManagement] = useState<string>('');
+  // ATRIUM SIMPLIFICATION (owner brief 2026-12-23): the relationship question
+  // + capacity follow-up + coarse portfolio-size ranges. All OPTIONAL — Next
+  // is never gated on them (only Vega/Komplete gate on the primary state).
+  const [relationship, setRelationship] = useState<PropertyRelationship | null>(null);
+  const [capacity, setCapacity] = useState<string | null>(null);
+  const [portfolioSize, setPortfolioSize] = useState<string | null>(null);
 
   // Professional identity (optional) — collected on Step 1 next to the firm
   // name, parked + applied on wizard completion. See import note above.
@@ -623,14 +644,36 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
           // ── Practice Profile (Step 3) — jurisdictional + practice-type config ──
           // These feed the AI drafting/chat prompts (correct state captions,
           // procedural rules, and practice focus) and the firm settings UI.
-          defaultStateOfPractice: primaryState,
-          statesOfPractice: [primaryState, ...additionalStates.filter(s => s !== primaryState)],
+          //
+          // ATRIUM SIMPLIFICATION (owner brief 2026-12-23): Atrium writes NO
+          // defaultStateOfPractice (it has no mandatory state) and derives
+          // statesOfPractice from the OPTIONAL coverage states instead. The
+          // Vega/Komplete path below is COMPLETELY unchanged.
+          ...(isAtrium ? {} : { defaultStateOfPractice: primaryState }),
+          statesOfPractice: isAtrium
+            ? [...additionalStates]
+            : [primaryState, ...additionalStates.filter(s => s !== primaryState)],
           ...( practiceAreas.length > 0 ? { firmSpecialties: practiceAreas } : {} ),
           practiceProfile: {
             practiceAreas: practiceAreas.length > 0 ? practiceAreas : undefined,
             portfolioTypes: (isAtrium || isKomplete(product)) && portfolioTypes.length > 0 ? portfolioTypes : undefined,
             focusAreas: (isAtrium || isKomplete(product)) && focusAreas.length > 0 ? focusAreas : undefined,
-            unitsUnderManagement: (isAtrium || isKomplete(product)) && unitsUnderManagement ? parseInt(unitsUnderManagement, 10) || undefined : undefined,
+            // ATRIUM SIMPLIFICATION (owner brief 2026-12-23): the onboarding
+            // profile — a stored PREFERENCE (relationship, capacity,
+            // portfolio-size range, optional coverage states). It is NOT
+            // proof of ownership and it NEVER grants property or financial
+            // permissions. Persisted only when the relationship question was
+            // answered; convex stores practiceProfile as v.any(). (The old
+            // exact unit-count number is replaced by the coarse
+            // portfolioSize range inside the profile.)
+            ...(relationship ? {
+              onboardingProfile: buildAtriumOnboardingProfile({
+                relationship,
+                capacity,
+                portfolioSize,
+                coverageStates: additionalStates,
+              }),
+            } : {}),
             completedAt: new Date().toISOString(),
             // Blueprint applied by the Practice Profile Engine — the Getting
             // Started checklist's "Pre-configure your practice/portfolio"
@@ -1206,18 +1249,78 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
               </p>
             </div>
 
-            {/* ── State(s) of operation — ALL products ──
-                PROPERTY-SCOPE WORDING (owner brief §1, 2026-12-16): Atrium
-                asks a PROPERTY question (where the property/estate sits;
-                whether they manage or have properties in other states),
-                NOT the legal "Also operate in…" jurisdiction framing —
-                that stays Vega-only. */}
+            {/* ── State(s) of operation ──
+                ATRIUM SIMPLIFICATION (owner brief 2026-12-23): Atrium asks NO
+                mandatory state — it asks the relationship question (above),
+                then OPTIONAL "States covered" used for reporting only. Vega
+                keeps the mandatory 'Primary State of Operation' + "Also
+                operate in…" jurisdiction framing, COMPLETELY unchanged. */}
             <div className="max-w-lg mx-auto space-y-4">
+              {/* ── ATRIUM SIMPLIFICATION (owner brief 2026-12-23): relationship
+                  question + capacity follow-up. The onboarding profile this
+                  feeds is a stored PREFERENCE — never proof of ownership,
+                  never a permission grant. Rendered for the property side of
+                  the step (same gating as Portfolio Composition below). */}
+              {(isAtrium || isKomplete(product)) && (
+                <div>
+                  <label className="block text-2xs font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
+                    What best describes your relationship with the properties you manage?
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {PROPERTY_RELATIONSHIP_OPTIONS.map(opt => (
+                      <Button
+                        key={opt.value}
+                        variant="bare"
+                        size="sm"
+                        onClick={() => {
+                          setRelationship(opt.value);
+                          // An owner answers for themselves — clear any
+                          // capacity picked for a previous relationship.
+                          if (opt.value === 'owner') setCapacity(null);
+                        }}
+                        className={`w-full px-3 py-3 flex-col items-start justify-start text-left rounded-xl border-2 transition-all ${relationship === opt.value ? 'border-primary-400 bg-primary-50/60' : 'border-slate-100 hover:border-slate-200'}`}
+                      >
+                        <p className={`text-xs font-bold ${relationship === opt.value ? 'text-primary-700' : 'text-slate-700'}`}>{opt.label}</p>
+                        <p className="text-2xs text-slate-400 font-medium mt-0.5">{opt.hint}</p>
+                      </Button>
+                    ))}
+                  </div>
+
+                  {/* CAPACITY FOLLOW-UP — shown for EVERY relationship except
+                      a direct owner (owners answer for themselves). */}
+                  {needsCapacityFollowUp(relationship) && (
+                    <div className="mt-4">
+                      <label className="block text-2xs font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
+                        What is your capacity? <span className="normal-case font-medium">(optional)</span>
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {CAPACITY_OPTIONS.map(c => (
+                          <Button
+                            key={c.value}
+                            variant="bare"
+                            size="sm"
+                            onClick={() => setCapacity(capacity === c.value ? null : c.value)}
+                            className={`px-3 py-1.5 rounded-full border-2 transition-all ${capacity === c.value ? 'border-primary-400 bg-primary-50 text-primary-700' : 'border-slate-100 text-slate-500 hover:border-slate-200'}`}
+                          >
+                            <span className="text-2xs font-bold">{c.label}</span>
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── Primary state — Vega/Komplete ONLY.
+                  ATRIUM SIMPLIFICATION (owner brief 2026-12-23): Atrium has
+                  NO mandatory state — the wizard proceeds without one and
+                  does NOT write defaultStateOfPractice for Atrium (see the
+                  completion payload). Vega's jurisdiction question is
+                  COMPLETELY unchanged. */}
+              {!isAtrium && (
               <div>
                 <label className="block text-2xs font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
-                  {isAtrium
-                    ? 'Primary State — where your main property or estate is located'
-                    : 'Primary State of Operation'}
+                  {'Primary State of Operation'}
                 </label>
                 <select
                   value={primaryState}
@@ -1234,20 +1337,25 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                   ))}
                 </select>
                 <p className="text-2xs text-slate-400 font-medium mt-1.5 ml-1">
-                  {isAtrium
-                    ? 'Where most of your portfolio sits — notices will cite this state\u2019s tenancy law by default.'
-                    : 'Your default judicial division — court processes use this state\u2019s captions and rules.'}
+                  Your default judicial division — court processes use this state’s captions and rules.
                 </p>
               </div>
+              )}
 
               <div>
                 <label className="block text-2xs font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
                   {isAtrium
-                    ? <>Do you manage or have properties in other states? <span className="normal-case font-medium">(optional — multi-state portfolio)</span></>
+                    ? <>States covered <span className="normal-case font-medium">(optional)</span></>
                     : <>Also operate in… <span className="normal-case font-medium">(optional — pick all that apply)</span></>}
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {NIGERIAN_STATES.filter(s => s.key !== primaryState).slice(0, 12).map(s => (
+                  {/* ATRIUM SIMPLIFICATION: with no primary state there is no
+                      state to exclude — Atrium sees the full top-12 list.
+                      Vega/Komplete keep the primary-exclusion behaviour. */}
+                  {(isAtrium
+                    ? NIGERIAN_STATES
+                    : NIGERIAN_STATES.filter(s => s.key !== primaryState)
+                  ).slice(0, 12).map(s => (
                     <button
                       key={s.key}
                       onClick={() => toggleInArray(additionalStates, setAdditionalStates, s.key, 6)}
@@ -1260,10 +1368,15 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                     <span className="text-2xs text-slate-400 font-medium self-center">Max 6 additional states</span>
                   )}
                 </div>
+                {isAtrium && (
+                  <p className="text-2xs text-slate-400 font-medium mt-1.5 ml-1">
+                    Used for reporting only — not property addresses.
+                  </p>
+                )}
                 {additionalStates.length > 0 && (
                   <p className="text-2xs text-emerald-600 font-bold mt-2 ml-1">
                     {isAtrium
-                      ? '✓ Multi-state portfolio: rent logic and notices will follow the correct state\u2019s tenancy law for each property.'
+                      ? '✓ Coverage recorded for reporting.'
                       : '✓ Multi-state mode: drafts will switch to the correct state\u2019s rules when a matter or property is located there.'}
                   </p>
                 )}
@@ -1346,16 +1459,24 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                 </div>
                 <div>
                   <label className="block text-2xs font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">
-                    Units under management <span className="normal-case font-medium">(optional)</span>
+                    Portfolio size <span className="normal-case font-medium">(optional)</span>
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="e.g. 40"
-                    value={unitsUnderManagement}
-                    onChange={e => setUnitsUnderManagement(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-40 p-3 border border-slate-100 rounded-2xl bg-white focus:ring-4 focus:ring-primary-500/10 focus:border-primary-500 transition-all outline-none text-slate-900 placeholder:text-slate-300"
-                  />
+                  {/* ATRIUM SIMPLIFICATION (owner brief 2026-12-23): coarse
+                      ranges REPLACE the old exact unit-count input. Skippable
+                      — 'Prefer not to say' is a first-class range. */}
+                  <div className="flex flex-wrap gap-2">
+                    {PORTFOLIO_SIZE_RANGES.map(r => (
+                      <Button
+                        key={r.value}
+                        variant="bare"
+                        size="sm"
+                        onClick={() => setPortfolioSize(portfolioSize === r.value ? null : r.value)}
+                        className={`px-3 py-1.5 rounded-full border-2 transition-all ${portfolioSize === r.value ? 'border-primary-400 bg-primary-50 text-primary-700' : 'border-slate-100 text-slate-500 hover:border-slate-200'}`}
+                      >
+                        <span className="text-2xs font-bold">{r.label}</span>
+                      </Button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -1363,7 +1484,10 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
             <div className="max-w-lg mx-auto pt-2 space-y-3">
               <button
                 onClick={() => setStep(4)}
-                disabled={!primaryState}
+                // ATRIUM SIMPLIFICATION (owner brief 2026-12-23): Next is
+                // gated on the primary state ONLY for the Vega/Komplete
+                // jurisdiction path — Atrium can proceed with no state.
+                disabled={!isAtrium && !primaryState}
                 className="w-full py-4 bg-primary-600 text-white font-black text-xs uppercase tracking-wide-label rounded-2xl shadow-xl shadow-primary-600/20 hover:bg-primary-700 hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50 disabled:translate-y-0 disabled:shadow-none"
               >
                 Next: Communication Channels
@@ -1635,8 +1759,14 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
               <div className="px-5 py-4 border-b border-slate-50">
                 <p className="text-2xs font-black text-slate-400 uppercase tracking-widest">Practice Profile</p>
                 <p className="text-sm font-bold text-slate-900 mt-0.5">
-                  {NIGERIAN_STATES.find(s => s.key === primaryState)?.name || primaryState}
-                  {additionalStates.length > 0 && (
+                  {/* ATRIUM SIMPLIFICATION: no mandatory state — Atrium reports
+                      its OPTIONAL coverage instead. Vega/Komplete unchanged. */}
+                  {isAtrium
+                    ? (additionalStates.length > 0
+                      ? `${additionalStates.length} state${additionalStates.length > 1 ? 's' : ''} covered`
+                      : 'Portfolio-wide (no state selected)')
+                    : NIGERIAN_STATES.find(s => s.key === primaryState)?.name || primaryState}
+                  {!isAtrium && additionalStates.length > 0 && (
                     <span className="text-2xs text-slate-500 font-medium"> + {additionalStates.length} more state{additionalStates.length > 1 ? 's' : ''}</span>
                   )}
                 </p>
@@ -1651,8 +1781,8 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                   {focusAreas.slice(0, 3).map(f => (
                     <span key={f} className="px-2 py-0.5 bg-amber-50 text-amber-700 text-2xs font-bold rounded-full border border-amber-100">{ATRIUM_FOCUS_OPTIONS.find(o => o.value === f)?.label || f}</span>
                   ))}
-                  {unitsUnderManagement && (
-                    <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-2xs font-bold rounded-full border border-slate-200">{unitsUnderManagement}+ units</span>
+                  {portfolioSize && (
+                    <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-2xs font-bold rounded-full border border-slate-200">{PORTFOLIO_SIZE_RANGES.find(r => r.value === portfolioSize)?.label || portfolioSize}</span>
                   )}
                   {practiceAreas.length === 0 && portfolioTypes.length === 0 && focusAreas.length === 0 && (
                     <span className="text-2xs text-slate-400 font-medium">General practice — configure later if needed</span>

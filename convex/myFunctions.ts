@@ -5126,8 +5126,57 @@ const stripCriminalRepresentativeFields = (parties: any[]) =>
     return cleanParty;
   });
 
+// ─── STRUCTURED LOCATION (governed Nigerian directory, rebuild task 2-a) ────
+// Optional structured location carried on properties/contacts documents.
+// MUST stay shape-identical to the `location` object in convex/schema.ts
+// (properties + contacts, immediately after `address`). Additive: the
+// free-text `address` field is NEVER rewritten from it.
+export const locationObjectValidator = v.object({
+  country: v.optional(v.string()),
+  stateKey: v.optional(v.string()),
+  stateName: v.optional(v.string()),
+  lgaName: v.optional(v.string()),
+  lgaKind: v.optional(v.union(v.literal("lga"), v.literal("area_council"))),
+  locality: v.optional(v.string()),
+  locationId: v.optional(v.string()),
+  custom: v.optional(v.boolean()),
+  suggestedName: v.optional(v.string()),
+});
+
+/** Whitelist-reduce a caller-supplied structured location to the schema
+ *  shape. Unknown keys, empty strings and junk are dropped; the returned
+ *  object (or null) is what lands on the document. */
+function normalizeStructuredLocation(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: Record<string, any> = {};
+  const stringKeys = [
+    "country", "stateKey", "stateName", "lgaName",
+    "locality", "locationId", "suggestedName",
+  ];
+  for (const k of stringKeys) {
+    const val = raw[k];
+    if (typeof val === "string" && val.trim() !== "") out[k] = val.trim();
+  }
+  if (raw.lgaKind === "lga" || raw.lgaKind === "area_council") out.lgaKind = raw.lgaKind;
+  if (raw.custom === true) out.custom = true;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+const LOCATION_TABLES = new Set(["properties", "contacts"]);
+
 export const createItem = mutation({
-  args: { sessionToken: v.optional(v.string()), table: v.string(), data: v.any(), userEmail: v.optional(v.string()) },
+  args: {
+    sessionToken: v.optional(v.string()),
+    table: v.string(),
+    data: v.any(),
+    userEmail: v.optional(v.string()),
+    // ─── STRUCTURED LOCATION (rebuild task 2-a) ─────────────────────
+    // Optional for properties/contacts. Also accepted INSIDE `data`
+    // (the generic DataProvider path embeds it there); whichever is
+    // present is whitelist-normalized and written to the document as
+    // `location`. The free-text `address` field is NEVER touched.
+    location: v.optional(locationObjectValidator),
+  },
   handler: async (ctx, args) => {
     const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
     const firmId = auth.firmId;
@@ -5175,6 +5224,19 @@ export const createItem = mutation({
           continue;
         }
         sanitizedData[key] = val;
+      }
+    }
+
+    // ─── STRUCTURED LOCATION (rebuild task 2-a) ─────────────────────────
+    // properties/contacts only: honor the explicit `location` arg, falling
+    // back to `data.location` (the generic form path embeds it in data).
+    // ADDITIVE: the free-text `address` field is NEVER rewritten from the
+    // structured location — forms keep owning address verbatim.
+    if (LOCATION_TABLES.has(table)) {
+      const rawLocation = args.location !== undefined ? args.location : (data as any).location;
+      if (rawLocation !== undefined) {
+        const structuredLocation = normalizeStructuredLocation(rawLocation);
+        if (structuredLocation) sanitizedData.location = structuredLocation;
       }
     }
 
@@ -6603,7 +6665,19 @@ export async function resolveRecordForUpdate(
 }
 
 export const updateItem = mutation({
-  args: { sessionToken: v.optional(v.string()), table: v.string(), id: v.string(), data: v.any(), userEmail: v.optional(v.string()), expectedUpdatedAt: v.optional(v.number()) },
+  args: {
+    sessionToken: v.optional(v.string()),
+    table: v.string(),
+    id: v.string(),
+    data: v.any(),
+    userEmail: v.optional(v.string()),
+    expectedUpdatedAt: v.optional(v.number()),
+    // ─── STRUCTURED LOCATION (rebuild task 2-a) ─────────────────────
+    // Optional for properties/contacts; also accepted INSIDE `data`.
+    // Written to the document as `location` after whitelist
+    // normalization — the free-text `address` field is NEVER touched.
+    location: v.optional(locationObjectValidator),
+  },
   handler: async (ctx, args) => {
     const { table, id, data } = args;
 
@@ -6827,6 +6901,19 @@ export const updateItem = mutation({
       if (val === null) continue;
 
       patchData[key] = sanitizeForConvex(val);
+    }
+
+    // ─── STRUCTURED LOCATION (rebuild task 2-a) ─────────────────────────
+    // properties/contacts only: honor the explicit `location` arg, falling
+    // back to `data.location` (the generic form path embeds it in data).
+    // ADDITIVE: the free-text `address` field is NEVER rewritten from the
+    // structured location — forms keep owning address verbatim.
+    if (LOCATION_TABLES.has(table)) {
+      const rawLocation = args.location !== undefined ? args.location : (data as any).location;
+      if (rawLocation !== undefined) {
+        const structuredLocation = normalizeStructuredLocation(rawLocation);
+        if (structuredLocation) patchData.location = structuredLocation;
+      }
     }
 
     if (table === "notePages" && Array.isArray(patchData.followUpActionStates)) {
@@ -13510,6 +13597,42 @@ export const getGettingStartedChecklist = query({
       }
     })();
 
+    // ─── ATRIUM PORTFOLIO DEPTH (rebuild task 2-a) ───────────────────
+    // Three deeper configuration signals for the Getting-Started checklist:
+    //   hasUnitsConfigured — at least one REAL unit row exists on any of the
+    //     firm's properties. Units live as the embedded `properties.units`
+    //     array (see convex/schema.ts properties.units / unitLookup.ts);
+    //   hasRentConfigured  — a rent amount is set at property level
+    //     (rentalDetails.rentAmount, or the legacy top-level rentAmount
+    //     writer) or on any embedded unit (unit.rentAmount);
+    //   hasPropertyContact — at least one property has its owner/landlord/
+    //     contact reference set (ownerId / landlordId / contactId).
+    // Computed from the allProperties rows already fetched above (no extra
+    // queries); wrapped defensively like the court-events block — on any
+    // failure we log and default all three to false rather than breaking
+    // the checklist response.
+    let hasUnitsConfigured = false;
+    let hasRentConfigured = false;
+    let hasPropertyContact = false;
+    try {
+      hasUnitsConfigured = allProperties.some((p: any) =>
+        Array.isArray(p.units) && p.units.length > 0
+      );
+      hasRentConfigured = allProperties.some((p: any) =>
+        !!(p.rentalDetails?.rentAmount ?? p.rentAmount) ||
+        (Array.isArray(p.units) &&
+          p.units.some((u: any) => !!(u?.rentAmount ?? u?.rentalDetails?.rentAmount)))
+      );
+      hasPropertyContact = allProperties.some((p: any) =>
+        !!(p.ownerId || p.landlordId || p.contactId)
+      );
+    } catch (err) {
+      console.error('[getGettingStartedChecklist] Atrium depth checks failed:', err);
+      hasUnitsConfigured = false;
+      hasRentConfigured = false;
+      hasPropertyContact = false;
+    }
+
     return {
       product,
       // SERVER-SIDE DISMISSAL (2026-09-14): durable across APK reinstalls,
@@ -13529,6 +13652,13 @@ export const getGettingStartedChecklist = query({
       hasInvitedUser,
       hasInvitedResidentToPortal,
       hasSentReminder,
+      // ─── ATRIUM PORTFOLIO DEPTH (rebuild task 2-a) ───────────────────
+      // Deeper configuration signals — see the computation block above
+      // for the exact field semantics. All three default false on any
+      // internal failure (defensive, like the court-events block).
+      hasUnitsConfigured,
+      hasRentConfigured,
+      hasPropertyContact,
       // PRACTICE-PROFILE ENGINE flags (see computation above).
       hasPracticeProfile,
       hasPortfolioProfile,

@@ -50,6 +50,9 @@ import { IngestionEngine } from './views/IngestionEngine';
 // when something turns unhealthy. Also the home of the founder login
 // push alerts ("founder login detected").
 import { AloaX } from './views/AloaX';
+// GOVERNED LOCATION DIRECTORY (owner brief): the Founder-only review queue
+// for firm-submitted Nigerian locations (estates, LCDAs, neighbourhoods).
+import { LocationDirectoryReview } from './views/LocationDirectoryReview';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 
 import { Z_CLASS } from '../overlays/constants';
@@ -106,7 +109,7 @@ class ViewErrorBoundary extends React.Component<
     }
 }
 
-export type AdminView = 'dashboard' | 'signals' | 'organizations' | 'feedback' | 'broadcast' | 'audit' | 'settings' | 'system' | 'export' | 'analytics' | 'subscriptions' | 'security' | 'notifications' | 'aloaUsage' | 'financials' | 'sales' | 'refunds' | 'ingestion' | 'aloax';
+export type AdminView = 'dashboard' | 'signals' | 'organizations' | 'feedback' | 'broadcast' | 'audit' | 'settings' | 'system' | 'export' | 'analytics' | 'subscriptions' | 'security' | 'notifications' | 'aloaUsage' | 'financials' | 'sales' | 'refunds' | 'ingestion' | 'aloax' | 'locations';
 
 const FounderApp: React.FC = () => {
     const [activeView, setActiveView] = useState<AdminView>('dashboard');
@@ -240,6 +243,7 @@ const FounderApp: React.FC = () => {
             case 'sales': return <ViewErrorBoundary viewName="Sales"><SalesPipeline /></ViewErrorBoundary>;
             case 'ingestion': return <ViewErrorBoundary viewName="Ingestion"><IngestionEngine /></ViewErrorBoundary>;
             case 'aloax': return <ViewErrorBoundary viewName="AloaX"><AloaX onNavigate={(v) => setActiveView(v)} /></ViewErrorBoundary>;
+            case 'locations': return <ViewErrorBoundary viewName="Location Review"><LocationDirectoryReview /></ViewErrorBoundary>;
             default: return null;
         }
     };

@@ -2,8 +2,10 @@
  * Onboarding polish + New Contact enterprise workflow (2026-12-16)
  * ===========================================================================
  * Pins the owner-brief fixes:
- *  §1  wizard starts cleanly at the top (scroll reset) + property-scope
- *      state/multi-state wording (no Vega "also operate in" on Atrium)
+ *  §1  wizard starts cleanly at the top (scroll reset) + Atrium simplification
+ *      (owner brief 2026-12-23: relationship question, optional coverage
+ *      states, NO mandatory primary state for Atrium; Vega jurisdiction
+ *      framing unchanged)
  *  §2  Atrium/Vega channel copy split, Email standard+default, WhatsApp
  *      opt-in with concrete impact notes
  *  §3  no literal "$Atrium" token; product-aware team role copy
@@ -43,13 +45,20 @@ describe('§1 — vertical positioning + property-scope state questions', () => 
     expect(w).toMatch(/scroll-smooth py-10 sm:py-12 px-6/);
   });
 
-  it('Atrium asks the property question; Vega keeps the legal jurisdiction framing', () => {
+  it('Atrium asks the relationship question with optional coverage; Vega keeps the legal jurisdiction framing', () => {
     const w = wizard();
     expect(w).toContain("What kind of properties do you manage?");
-    expect(w).toContain("'Primary State — where your main property or estate is located'");
-    expect(w).toContain('Do you manage or have properties in other states?');
-    expect(w).toContain('Multi-state portfolio: rent logic and notices will follow the correct state');
-    // The legal-only wording stays available for Vega but never unconditionally.
+    // ATRIUM SIMPLIFICATION (owner brief 2026-12-23): the relationship
+    // question replaces the mandatory property-state question; coverage
+    // states are optional and reporting-only.
+    expect(w).toContain('What best describes your relationship with the properties you manage?');
+    expect(w).toContain('States covered');
+    expect(w).toContain('Used for reporting only — not property addresses.');
+    expect(w).toContain('disabled={!isAtrium && !primaryState}');
+    // The old mandatory Atrium state wording is gone (no mandatory state).
+    expect(w).not.toContain("'Primary State — where your main property or estate is located'");
+    expect(w).not.toContain('Do you manage or have properties in other states?');
+    // The legal-only wording stays for Vega, never unconditional.
     expect(w).toContain("'Primary State of Operation'");
     expect(w).toContain('Also operate in…');
   });

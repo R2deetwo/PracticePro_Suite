@@ -67,6 +67,11 @@ interface ChecklistItem {
   /** Optional how-to pointer shown beneath the why in the floater
    *  (carried over from the old per-item hints). */
   how?: string;
+  /** OWNER BRIEF 2026-12-23: rent-only steps (e.g. the rent reminder) are
+   *  HIDDEN when the backend reports hasRentConfigured === false —
+   *  service-charge-only portfolios must never see rent setup/reminder
+   *  steps. Every other item is product-agnostic and always shows. */
+  requiresRent?: boolean;
 }
 
 const VEGA_ITEMS: ChecklistItem[] = [
@@ -134,6 +139,24 @@ const ATRIUM_ITEMS: ChecklistItem[] = [
     action: { kind: 'modal', modalType: 'newProperty' },
     why: 'Properties are the backbone of your portfolio: units, residents, rent schedules and service charges all hang off them.',
   },
+  // NEW ATRIUM ITEMS (owner brief 2026-12-23) — gated exactly like the other
+  // product-specific items (they live in this Atrium list, so Komplete picks
+  // them up through the same merge below). Done-state + fallback semantics
+  // are the defensive contract documented in the component body.
+  {
+    key: 'hasUnitsConfigured',
+    label: 'Set up your unit structure',
+    action: { kind: 'view', view: 'properties' },
+    why: 'Units are how rent schedules, service charges and residents are tracked per space. Setting up your unit structure (blocks, floors, unit names) keeps every charge attached to the right unit.',
+    how: 'Open a property → Units tab → Add Unit.',
+  },
+  {
+    key: 'hasPropertyContact',
+    label: 'Add an owner or property contact',
+    action: { kind: 'modal', modalType: 'newContact' },
+    why: 'Owners, estate contacts and property managers are the people you send notices to and collect from. Adding them unlocks notices, receipts and the contact directory across your portfolio.',
+    how: 'Contacts → New Contact — pick the Owner or Property Manager type.',
+  },
   {
     key: 'hasTenantOnProperty',
     label: 'Add a resident to a unit',
@@ -166,6 +189,9 @@ const ATRIUM_ITEMS: ChecklistItem[] = [
     action: { kind: 'view', view: 'messaging' },
     why: 'Reminders are how arrears get paid before they become disputes. Send one and see the delivery status tracked per resident.',
     how: 'Email/portal nudge to a defaulter (or a one-tap WhatsApp share).',
+    // OWNER BRIEF 2026-12-23: rent-only — hidden for service-charge-only
+    // portfolios (hasRentConfigured === false).
+    requiresRent: true,
   },
 ];
 
@@ -177,9 +203,18 @@ const KOMPLETE_ITEMS: ChecklistItem[] = [
 
 /** Active checklist for the current product (Komplete merges both sides).
  *  Single source of truth — never inline the ternary, the hydration-window
- *  bugs (Round 15) came from item-set selection drifting between effects. */
-const getActiveItems = (isProperty: boolean, isUnified: boolean): ChecklistItem[] =>
-  isUnified ? KOMPLETE_ITEMS : isProperty ? ATRIUM_ITEMS : VEGA_ITEMS;
+ *  bugs (Round 15) came from item-set selection drifting between effects.
+ *
+ *  OWNER BRIEF 2026-12-23: the optional third argument filters rent-only
+ *  steps for service-charge-only portfolios. hasRent defaults to TRUE so
+ *  every existing caller/stub (and the hydration window, before the Convex
+ *  query lands) keeps today's behaviour — items are only ever HIDDEN on an
+ *  explicit hasRentConfigured === false from the backend.
+ */
+const getActiveItems = (isProperty: boolean, isUnified: boolean, hasRent: boolean = true): ChecklistItem[] => {
+  const base = isUnified ? KOMPLETE_ITEMS : isProperty ? ATRIUM_ITEMS : VEGA_ITEMS;
+  return hasRent ? base : base.filter(item => item.requiresRent !== true);
+};
 
 const GettingStartedChecklist: React.FC = () => {
   const { currentUser, bearerToken } = useAuth();
@@ -231,6 +266,20 @@ const GettingStartedChecklist: React.FC = () => {
     api.myFunctions.getGettingStartedChecklist,
     firmId ? { firmId, sessionToken: bearerToken ?? undefined } : 'skip'
   );
+
+  // BACKEND CONTRACT (owner brief 2026-12-23): getGettingStartedChecklist
+  // will additionally return the booleans hasUnitsConfigured,
+  // hasRentConfigured and hasPropertyContact. They are consumed DEFENSIVELY
+  // — with the defaults below — so stubs, tests and backends that have not
+  // shipped the fields yet stay green:
+  //   • hasRent defaults TRUE: rent steps stay visible unless the backend
+  //     EXPLICITLY reports hasRentConfigured === false (service-charge-only
+  //     portfolios must not see rent setup/reminder steps).
+  //   • hasUnits / hasContact default FALSE: the new Atrium items read as
+  //     not-done until the backend reports the flags.
+  const hasRent = (checklist as any)?.hasRentConfigured ?? true;
+  const hasUnits = (checklist as any)?.hasUnitsConfigured ?? false;
+  const hasContact = (checklist as any)?.hasPropertyContact ?? false;
 
   // Celebration machinery refs — declared BEFORE every effect that uses
   // them (the server-dismissal adoption effect below cancels an armed
@@ -298,6 +347,12 @@ const GettingStartedChecklist: React.FC = () => {
   const isItemDone = (cl: any, item: ChecklistItem): boolean => {
     if (cl[item.key] === true) return true;
     if (item.key === 'hasInvitedUser' && cl.skippedTeamInvite === true) return true;
+    // NEW ATRIUM FLAGS (owner brief 2026-12-23): defensive fallbacks so the
+    // celebration / why-floater logic agrees with the row rendering even for
+    // a momentarily-stale evaluation snapshot (hasUnits / hasContact mirror
+    // the CURRENT checklist render values).
+    if (item.key === 'hasUnitsConfigured' && hasUnits === true) return true;
+    if (item.key === 'hasPropertyContact' && hasContact === true) return true;
     return false;
   };
 
@@ -307,7 +362,7 @@ const GettingStartedChecklist: React.FC = () => {
     // briefly evaluate the wrong (KOMPLETE) item set for VEGA/ATRIUM firms.
     if (!isProductResolved) return;
 
-    const items = getActiveItems(isProperty, isUnified);
+    const items = getActiveItems(isProperty, isUnified, hasRent);
     latestEvalRef.current = { checklist, items };
     const allDone = items.every(item => isItemDone(checklist, item));
     if (!allDone) {
@@ -382,7 +437,7 @@ const GettingStartedChecklist: React.FC = () => {
       return;
     }
     const prev = prevChecklistRef.current;
-    const currentItems = getActiveItems(isProperty, isUnified);
+    const currentItems = getActiveItems(isProperty, isUnified, hasRent);
     for (const item of currentItems) {
       const wasDone = (prev as any)[item.key] === true;
       const isDone = (checklist as any)[item.key] === true;
@@ -405,7 +460,7 @@ const GettingStartedChecklist: React.FC = () => {
     } catch {
       // localStorage blocked — show it anyway (session-only, no persistence).
     }
-    const activeItems = getActiveItems(isProperty, isUnified);
+    const activeItems = getActiveItems(isProperty, isUnified, hasRent);
     const firstIncomplete = activeItems.find(item => !isItemDone(checklist, item));
     if (firstIncomplete) {
       setWhyStepKey(firstIncomplete.key);
@@ -429,7 +484,7 @@ const GettingStartedChecklist: React.FC = () => {
   // forward to the next incomplete step instead of explaining a finished one.
   useEffect(() => {
     if (!whyStepKey || !checklist || !isProductResolved) return;
-    const activeItems = getActiveItems(isProperty, isUnified);
+    const activeItems = getActiveItems(isProperty, isUnified, hasRent);
     const shown = activeItems.find(item => item.key === whyStepKey);
     if (!shown || !isItemDone(checklist, shown)) return;
     const remaining = activeItems.filter(item => !isItemDone(checklist, item));
@@ -442,7 +497,7 @@ const GettingStartedChecklist: React.FC = () => {
   // render KOMPLETE items on a VEGA/ATRIUM sidebar).
   if (!firmId || !checklist || isDismissed || !isProductResolved) return null;
 
-  const items = getActiveItems(isProperty, isUnified);
+  const items = getActiveItems(isProperty, isUnified, hasRent);
   // SKIPPED-STATE: 'skipped' counts toward progress so solo practitioners
   // can reach 100% without being blocked by a deliberate opt-out.
   const doneCount = items.filter(item => isItemDone(checklist, item)).length;
@@ -563,6 +618,22 @@ const GettingStartedChecklist: React.FC = () => {
         return;
       }
 
+      // "Set up your unit structure" → deep-link to first property's Units tab
+      // (same pattern as the other property items; without a property the
+      // generic view navigation below lands on the Properties page).
+      if (item.key === 'hasUnitsConfigured' && (checklist as any).firstPropertyId) {
+        setHighlightTarget({
+          view: 'propertyDetail' as any,
+          filter: { id: 'checklist-cta-hasUnitsConfigured' },
+          color: 'shimmer',
+        });
+        navigateTo('propertyDetail' as any, (checklist as any).firstPropertyId, {
+          tab: 'units',
+          checklistAction: item.key,
+        });
+        return;
+      }
+
       // "Invite a team member" → deep-link to Settings → User Management
       if (item.key === 'hasInvitedUser') {
         navigateTo('settings' as any, null, {
@@ -663,7 +734,10 @@ const GettingStartedChecklist: React.FC = () => {
       {!isCollapsed && (
         <ul className="py-1 max-h-[40vh] overflow-y-auto custom-scrollbar">
           {items.map((item, idx) => {
-            const isDone = (checklist as any)[item.key] === true;
+            const isDone = (checklist as any)[item.key] === true
+              // NEW ATRIUM FLAGS: same defensive fallbacks as isItemDone.
+              || (item.key === 'hasUnitsConfigured' && hasUnits === true)
+              || (item.key === 'hasPropertyContact' && hasContact === true);
             // SKIPPED-STATE: 'hasInvitedUser' can be skipped if the admin chose
             // "Just me for now" in the wizard. Render with a distinct visual
             // (dashed circle instead of empty, "Skipped" label) so solo
@@ -833,7 +907,10 @@ const GettingStartedChecklist: React.FC = () => {
  */
 export function checklistProgressPct(checklist: any, isProperty: boolean, isUnified: boolean): number | null {
     if (!checklist) return null;
-    const items = getActiveItems(isProperty, isUnified);
+    // Same defensive rent gate as the sidebar widget (owner brief 2026-12-23):
+    // service-charge-only portfolios must not be blocked at 100% by a
+    // rent-only step they can never see.
+    const items = getActiveItems(isProperty, isUnified, checklist.hasRentConfigured ?? true);
     if (items.length === 0) return null;
     const done = items.filter(item =>
         checklist[item.key] === true ||

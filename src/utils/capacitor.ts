@@ -81,3 +81,28 @@ export function getPlatform(): 'android' | 'ios' | 'web' {
 export function resetPlatformDetection(): void {
     cachedIsNative = null;
 }
+
+/**
+ * Returns true when the Android/iOS native Contacts plugin can be used —
+ * i.e. the app runs inside a Capacitor native shell AND the
+ * @capacitor-community/contacts plugin is present on this build.
+ *
+ * CONTACTS PRIVACY RULE (owner brief): this gates ONLY the user-driven
+ * "Pick from phone contacts" path (pickContact — the user explicitly
+ * selects each contact). Bulk address-book reads are never allowed, so
+ * `getContacts` must never be wired to this flag. On web this always
+ * returns false and callers hide the native picker entirely.
+ */
+export function canUseNativeContacts(): boolean {
+    if (!isNativePlatform()) return false;
+    try {
+        if (typeof window === 'undefined') return false;
+        // The plugin registers itself on the Capacitor bridge at startup;
+        // absence means this APK predates the contacts plugin — fall back
+        // to CSV/VCF import.
+        const plugins = (window as any).Capacitor?.Plugins;
+        return !!(plugins && plugins.Contacts);
+    } catch {
+        return false;
+    }
+}

@@ -10,6 +10,8 @@ import { whatsappShareUrl } from '../../utils/whatsappShare';
 // ROUND 54 (WhatsApp pipeline): ui/ primitives (ADR-0004 — no raw buttons).
 import { Button } from '../ui';
 import { PlusIcon, EditIcon, TrashIcon, LinkIcon, OfficeBuildingIcon, ChevronRightIcon } from '../../constants';
+import { Phone, Mail, MessageCircle, Copy, ClipboardList } from 'lucide-react';
+import { copyToClipboard } from '../../utils/clipboard';
 import { ExpandablePropertyGroup } from '../sentry/ExpandablePropertyGroup';
 // ROUND E (Wave E2): the consolidated resident profile for contact-linked residents.
 import { ResidentProfilePanel } from './ResidentProfilePanel';
@@ -402,6 +404,98 @@ const WhatsAppOptInRow: React.FC<{ contact: Contact }> = ({ contact }) => {
   );
 };
 
+// ─── CONTACTS TOOLKIT (rebuilt): one-tap quick actions on the client ────
+// copy phone / email / address / full details, call (tel:), email (mailto:)
+// and WhatsApp (wa.me via the shared normaliser). Every action is HIDDEN —
+// not merely disabled — when the data it needs is missing.
+const QuickActionsRow: React.FC<{ contact: Contact }> = ({ contact }) => {
+  const { addToast } = useUI();
+
+  const copy = async (value: string | undefined, label: string) => {
+    const ok = await copyToClipboard(value);
+    addToast(ok ? `${label} copied.` : `Could not copy the ${label.toLowerCase()}.`, { type: ok ? 'success' : 'error' });
+  };
+
+  // Composed multi-line card — only the fields that actually hold data.
+  const cardLines: string[] = [];
+  if (contact.name) cardLines.push(`Name: ${contact.name}`);
+  if (contact.category) cardLines.push(`Category: ${contact.category}`);
+  if (contact.companyName) cardLines.push(`Company: ${contact.companyName}`);
+  if (contact.jobTitle) cardLines.push(`Title: ${contact.jobTitle}`);
+  if (contact.phone) cardLines.push(`Phone: ${contact.phone}`);
+  if ((contact as any).whatsappNumber) cardLines.push(`WhatsApp: ${(contact as any).whatsappNumber}`);
+  if (contact.email) cardLines.push(`Email: ${contact.email}`);
+  if (contact.address) cardLines.push(`Address: ${contact.address}`);
+  if (contact.website) cardLines.push(`Website: ${contact.website}`);
+  if (contact.notes) cardLines.push(`Notes: ${contact.notes}`);
+  const contactCard = cardLines.join('\n');
+
+  const whatsappNumber = (contact as any).whatsappNumber || contact.phone || '';
+  const whatsappHref = whatsappNumber
+    ? whatsappShareUrl(whatsappNumber, `Hello ${contact.name || ''}, `)
+    : null;
+
+  if (!contact.phone && !contact.email && !contact.address && !contactCard) return null;
+
+  const linkClass =
+    'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-700 text-xs font-bold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-600 transition-colors shadow-sm';
+
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-800/30 p-3">
+      <p className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-2">Quick actions</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {contact.phone && (
+          <a href={`tel:${contact.phone.replace(/\s+/g, '')}`} className={linkClass} title={`Call ${contact.phone}`}>
+            <Phone className="w-3.5 h-3.5" aria-hidden="true" /> Call
+          </a>
+        )}
+        {whatsappHref && (
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${linkClass} border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400`}
+            title="Open WhatsApp chat"
+          >
+            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" /> WhatsApp
+          </a>
+        )}
+        {contact.email && (
+          <a href={`mailto:${contact.email}`} className={linkClass} title={`Email ${contact.email}`}>
+            <Mail className="w-3.5 h-3.5" aria-hidden="true" /> Email
+          </a>
+        )}
+        {contact.phone && (
+          <Button type="button" variant="secondary" size="sm" icon={Copy} onClick={() => void copy(contact.phone, 'Phone number')}>
+            Copy phone
+          </Button>
+        )}
+        {contact.email && (
+          <Button type="button" variant="secondary" size="sm" icon={Copy} onClick={() => void copy(contact.email, 'Email')}>
+            Copy email
+          </Button>
+        )}
+        {contact.address && (
+          <Button type="button" variant="secondary" size="sm" icon={Copy} onClick={() => void copy(contact.address, 'Address')}>
+            Copy address
+          </Button>
+        )}
+        {cardLines.length > 0 && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            icon={ClipboardList}
+            onClick={() => void copy(contactCard, 'Contact card')}
+          >
+            Copy contact card
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId, onGoBack, openModal, isPane }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   useHighlight(containerRef, 'contactDetail');
@@ -668,6 +762,11 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
                             wa.me thread in one tap. */}
                         <div className="col-span-full">
                             <WhatsAppOptInRow contact={contact} />
+                        </div>
+                        {/* CONTACTS TOOLKIT (rebuilt): one-tap copy/call/email/
+                            WhatsApp actions for this contact. */}
+                        <div className="col-span-full">
+                            <QuickActionsRow contact={contact} />
                         </div>
                         <DetailItem label="Category" value={<span className="px-2 py-0.5 bg-slate-100 dark:bg-zinc-700 rounded text-xs font-semibold">{contact.category}</span>} />
                         <div className="col-span-full">

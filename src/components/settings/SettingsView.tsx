@@ -53,7 +53,8 @@ import TemplatesSettings, { TemplateSubTab, CategorySubTab } from './TemplatesSe
 // SIMPLIFY FIX: HelpView no longer embedded in Settings (it renders full-size
 // at the standalone 'help' view); the onboarding-recovery panel below replaces it.
 // import HelpView from '../HelpView';
-import { useOnboarding } from '../../contexts/OnboardingProvider';
+// TOUR RETIREMENT (owner brief 2026-12-23): the former tour-restart row
+// and its tour-context import are gone — the spotlight tour is fully retired.
 import { useAuth } from '../../contexts/AuthContext';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
@@ -513,7 +514,6 @@ const SidebarContents: React.FC<{
 // Wires the two onboarding-recovery actions that were stranded in the dead
 // HelpSettings component (which had zero imports anywhere).
 const HelpOnboardingPanel: React.FC = () => {
-    const { resetTour } = useOnboarding();
     const { addToast, navigateTo, setSettingsTargetId } = useUI();
     const { currentUser, bearerToken } = useAuth();
     const { isLegal, isProperty } = useProduct();
@@ -538,10 +538,8 @@ const HelpOnboardingPanel: React.FC = () => {
     // the moment the Convex query lands.
     const setChecklistDismissed = useMutation(api.myFunctions.setGettingStartedChecklistDismissed);
 
-    const handleRestartTour = () => {
-        resetTour();
-        addToast("App tour has been reset and will restart now.", { type: 'success' });
-    };
+    // TOUR RETIREMENT (owner brief 2026-12-23): the old tour-restart handler
+    // (tour-context reset + toast) is gone with the spotlight tour.
 
     // BLUEPRINT RE-ENTRY (Task 47): the Practice/Portfolio Blueprint was
     // previously reachable only from the first-run wizard or the checklist's
@@ -586,20 +584,10 @@ const HelpOnboardingPanel: React.FC = () => {
         <div className="space-y-6">
             <div>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Help & Onboarding</h3>
-                <p className="text-sm text-slate-500 dark:text-zinc-400">Re-run the app tour, restore the Getting Started checklist, or open the full Help Center.</p>
+                <p className="text-sm text-slate-500 dark:text-zinc-400">Restore the Getting Started checklist, re-open your blueprint, or open the full Help Center.</p>
             </div>
 
             <div className="bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-800 p-4 space-y-4">
-                <div className="flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-800 dark:text-zinc-200">Restart App Tour</p>
-                        <p className="text-xs text-slate-500 dark:text-zinc-400">Replay the guided tour of the main screens.</p>
-                    </div>
-                    <button onClick={handleRestartTour} className="flex-shrink-0 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-lg transition-colors">
-                        Restart
-                    </button>
-                </div>
-                <div className="border-t border-slate-100 dark:border-zinc-700" />
                 <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
                         <p className="text-sm font-bold text-slate-800 dark:text-zinc-200">Restore Setup Checklist</p>

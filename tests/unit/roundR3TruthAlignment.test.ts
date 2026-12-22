@@ -216,9 +216,11 @@ describe('R3.3 — marketing/onboarding copy matches the honest contract', () =>
         expect(src).toMatch(/unverifiable/i);
     });
 
-    it('the onboarding tour no longer promises Nigerian case-law search', () => {
-        const src = read('src/onboardingConfig.ts');
-        expect(src).not.toMatch(/find Nigerian case law/i);
-        expect(src).toMatch(/honest about which sources it has/i);
+    it('the onboarding tour config is retired — its copy claims are moot (owner brief 2026-12-23)', () => {
+        // TOUR RETIREMENT: src/onboardingConfig.ts (the spotlight-tour step
+        // copy) is DELETED together with the tour itself — no CSS hiding, no
+        // dormant auto-start. The honest-copy guarantees it used to pin live
+        // on in the AtriumAI/VegaWhyNigeria source pins above.
+        expect(existsSync(resolvePath(repoRoot, 'src/onboardingConfig.ts'))).toBe(false);
     });
 });

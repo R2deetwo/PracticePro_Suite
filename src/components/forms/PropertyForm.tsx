@@ -29,6 +29,10 @@ import {
     type UnitRentalInput,
 } from '../../utils/propertyPayload';
 import { useConfirm } from '../ui/ConfirmDialog';
+// Governed Nigerian location picker — structured state/LGA/locality captured
+// ALONGSIDE the free-text address (never rewrites it); suggestions go to the
+// pending review queue and are usable immediately by the submitter.
+import NigeriaLocationPicker, { type StructuredLocation } from '../location/NigeriaLocationPicker';
 // PHASE 3 (unsaved-change protection): reuses this form's own formTouched
 // ref + confirm() — the SAME single sources of truth — and registers the
 // guard so the hosting shell's Escape / backdrop / header close all run the
@@ -173,6 +177,11 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
     // Core Fields
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [address, setAddress] = useState(propertyToEdit?.address || '');
+    // Structured location (governed directory) — rides the save payload as the
+    // optional `location` arg (untyped location arg until convex codegen).
+    const [location, setLocation] = useState<StructuredLocation | null>(
+        () => (propertyToEdit as any)?.location ?? null
+    );
     const [category, setCategory] = useState<Property['category']>(propertyToEdit?.category || PropertyCategory.Tenanted);
     const [propertyType, setPropertyType] = useState<Property['propertyType']>(propertyToEdit?.propertyType || 'Residential');
     // Task 58: heal the legacy mangled description (old saves wrote
@@ -899,8 +908,10 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
             return;
         }
 
-        // Base Object
-        const propertyData: Partial<Property> = {
+        // Base Object. `location` rides the generic createItem/updateItem data
+        // payload (untyped location arg until convex codegen adds it to the
+        // properties save mutation's validator).
+        const propertyData: Partial<Property> & { location?: StructuredLocation } = {
             firmId,
             contactId: contact.id,
             matterId: linkedMatterId,
@@ -929,6 +940,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
             minimumVendEnabled,
             minimumVendAmount: Number(minimumVendAmount) || 0,
             minimumVendLabel: minimumVendLabel || 'Minimum Vend',
+            location: location ?? undefined,
         };
 
         // Rental Check
@@ -1461,6 +1473,16 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                     placeholder="Enter the full property address..."
                                     required
                                     error={errors.address}
+                                />
+                                {/* Structured Nigerian location — governed directory
+                                    search + State→Area→Locality + suggestion path.
+                                    Sits BESIDE the free-text address above; selecting
+                                    here never edits the address text. */}
+                                <NigeriaLocationPicker
+                                    value={location}
+                                    onChange={setLocation}
+                                    sessionToken={bearerToken || ''}
+                                    compact
                                 />
                             </div>
                             {!activeUnitId && (

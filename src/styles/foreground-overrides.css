@@ -57,6 +57,8 @@
 .dark\:hover\:text-white:hover:is(.dark *) { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
 .placeholder\:text-white\/40::placeholder { color: rgb(var(--color-fg-white) / .4); }
 .placeholder\:text-white\/40::-moz-placeholder { color: rgb(var(--color-fg-white) / .4); }
+/* file: variant — the ::file-selector-button chip of styled file inputs */
+.file\:text-white::file-selector-button { --tw-text-opacity: 1; color: rgb(var(--color-fg-white) / var(--tw-text-opacity, 1)); }
 
 /* ── The text face of "black": theme-flipped exactly like --color-black ── */
 .text-black { --tw-text-opacity: 1; color: rgb(var(--color-fg-black) / var(--tw-text-opacity, 1)); }

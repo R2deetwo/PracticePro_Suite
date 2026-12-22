@@ -228,6 +228,7 @@ const OVERRIDE_COVERED = new Set([
     'hover:text-white', 'focus:text-white', 'group-open:text-white', 'group-hover:text-white',
     'dark:text-white', 'dark:text-white/80', 'dark:hover:text-white',
     'placeholder:text-white/40',
+    'file:text-white',
 ]);
 
 function* walkFiles(dir: string): Generator<string> {

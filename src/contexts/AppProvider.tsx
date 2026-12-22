@@ -11,7 +11,9 @@ import { MatterProvider } from './MatterContext';
 import { FinanceProvider } from './FinanceContext';
 import { ExecutionProvider } from './ExecutionContext';
 import { DocumentProvider } from './DocumentContext';
-import { OnboardingProvider } from './OnboardingProvider';
+// TOUR RETIREMENT (owner brief 2026-12-23): the generic spotlight tour's
+// context provider is retired COMPLETELY — no dormant auto-start, no CSS
+// hiding. The stale tour storage keys are scrubbed one-shot in App.tsx.
 import { AloaProvider } from './AloaProvider';
 import { WorkspaceModeProvider } from '../workspace/WorkspaceModeContext';
 import { ProviderComposer } from '../utils/providerUtils';
@@ -34,7 +36,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         <FinanceProvider />,
         <ExecutionProvider />,
         <DocumentProvider />,
-        <OnboardingProvider />,
         <AloaProvider />,
         <WorkspaceModeProvider />
       ]}

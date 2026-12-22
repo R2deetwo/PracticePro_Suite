@@ -29,8 +29,12 @@ import {
     clearCachedSplashProduct,
 } from '../../src/utils/splashProductCache';
 import { SPLASH_TIMINGS } from '../../src/components/SplashScreen';
-import { getTourBackdropSegments } from '../../src/components/OnboardingTour';
+// TOUR RETIREMENT (owner brief 2026-12-23): the former getTourBackdropSegments
+// import (from the retired OnboardingTour component) is gone — the spotlight
+// tour is fully retired; the pins below now GUARD the retirement.
 import { REVEAL_TIMINGS } from '../../src/components/ProductReveal';
+
+import { existsSync } from 'fs';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -185,44 +189,34 @@ describe('Splash timings — the two-stage sequence stays within the brief', () 
     });
 });
 
-describe('Tour spotlight and startup splash lifecycle', () => {
-    it('leaves a padded cutout around the target while dimming the rest of the viewport', () => {
-        const segments = getTourBackdropSegments(
-            { top: 200, left: 100, right: 400, bottom: 350 },
-            1000,
-            800,
-        );
-
-        expect(segments).toEqual([
-            { top: 0, left: 0, width: 1000, height: 192 },
-            { top: 358, left: 0, width: 1000, height: 442 },
-            { top: 192, left: 0, width: 92, height: 166 },
-            { top: 192, left: 408, width: 592, height: 166 },
-        ]);
+describe('Startup splash lifecycle (spotlight tour retired 2026-12-23)', () => {
+    it('the three tour files are deleted — no CSS hiding, no dormant auto-start', () => {
+        expect(existsSync(join(ROOT, 'src/components/OnboardingTour.tsx'))).toBe(false);
+        expect(existsSync(join(ROOT, 'src/contexts/OnboardingProvider.tsx'))).toBe(false);
+        expect(existsSync(join(ROOT, 'src/onboardingConfig.ts'))).toBe(false);
     });
 
-    it('clips the spotlight cutout at viewport edges and supports body steps', () => {
-        expect(getTourBackdropSegments(
-            { top: -30, left: -20, right: 60, bottom: 40 },
-            100,
-            100,
-        )).toEqual([
-            { top: 48, left: 0, width: 100, height: 52 },
-            { top: 0, left: 68, width: 32, height: 48 },
-        ]);
-        expect(getTourBackdropSegments(null, 100, 80)).toEqual([
-            { top: 0, left: 0, width: 100, height: 80 },
-        ]);
-    });
-
-    it('tracks target layout changes and removes the viewport-wide blur from its bounds', () => {
-        const tour = read('src/components/OnboardingTour.tsx');
-        expect(tour).toContain("window.addEventListener('scroll', schedulePositionUpdate, true)");
-        expect(tour).toContain("window.removeEventListener('scroll', schedulePositionUpdate, true)");
-        expect(tour).toContain('new ResizeObserver(schedulePositionUpdate)');
-        expect(tour).toContain('new MutationObserver(schedulePositionUpdate)');
-        expect(tour).toContain('getTourBackdropSegments(');
-        expect(tour).not.toContain('shadow-[0_0_0_9999px');
+    it('no consumer still references the retired tour modules', () => {
+        for (const f of [
+            'src/components/App.tsx',
+            'src/components/settings/SettingsView.tsx',
+            'src/contexts/AppProvider.tsx',
+        ]) {
+            const src = read(f);
+            expect(src).not.toContain('OnboardingTour');
+            expect(src).not.toContain('OnboardingProvider');
+            expect(src).not.toContain('useOnboarding(');
+            expect(src).not.toContain('onboardingConfig');
+        }
+        // App.tsx carries no tour auto-start machinery (timers/refs/effects).
+        const app = read('src/components/App.tsx');
+        expect(app).not.toContain('startTour');
+        expect(app).not.toContain('autoTourTimerRef');
+        // The ONE-SHOT stale-key scrub survives (fragments assembled — the
+        // retired provider used 'practicepro_tour_completed' in localStorage
+        // and 'practicepro_tour_auto_dismissed' in sessionStorage).
+        expect(app).toContain("localStorage.removeItem('practicepro_' + 'tour_completed')");
+        expect(app).toContain("sessionStorage.removeItem('practicepro_' + 'tour_auto_dismissed')");
     });
 
     it('finishes and permanently dismisses the initial splash when the app shell is ready', () => {
