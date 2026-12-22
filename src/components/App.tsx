@@ -119,6 +119,12 @@ const DocumentDetailView = lazyWithReload(() => import('./details/DocumentDetail
 const InvoiceDetailView = lazyWithReload(() => import('./details/InvoiceDetailView').then(m => ({ default: m.InvoiceDetailView })));
 const ReceiptDetailView = lazyWithReload(() => import('./details/ReceiptDetailView').then(m => ({ default: m.ReceiptDetailView })));
 const AtriumPublicApplicationForm = lazyWithReload(() => import('./atrium/AtriumPublicApplicationForm').then(m => ({ default: m.AtriumPublicApplicationForm })));
+// ATRIUM SHORTLET (ADR-0008): onboarding + operator workspace + public surfaces.
+const ShortletOnboarding = lazyWithReload(() => import('./shortlet/ShortletOnboarding').then(m => ({ default: m.ShortletOnboarding })));
+const ShortletWorkspace = lazyWithReload(() => import('./shortlet/ShortletWorkspace').then(m => ({ default: m.ShortletWorkspace })));
+const ShortletHostedPage = lazyWithReload(() => import('./shortlet/public/PublicShortletSurfaces').then(m => ({ default: m.HostedPage })));
+const ShortletEmbed = lazyWithReload(() => import('./shortlet/public/PublicShortletSurfaces').then(m => ({ default: m.Embed })));
+const ShortletGuestPortal = lazyWithReload(() => import('./shortlet/public/PublicShortletSurfaces').then(m => ({ default: m.GuestPortal })));
 // R73: the always-mounted-but-closed overlays and the portal-only surfaces
 // also move to lazy chunks — the ALOA chat stack alone is ~360KB of source,
 // and marketing visitors never open any of it.
@@ -918,6 +924,17 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             case 'securityAccess': return product === 'vega'
                 ? <NotFoundView />
                 : <React.Suspense fallback={<GenericSkeleton />}><SecurityAccessView onBack={goBack} /></React.Suspense>;
+            // ATRIUM SHORTLET (ADR-0008 D1): the operator command centre.
+            // Rendered ONLY for shortlet-product firms — never for Atrium
+            // Estate, Vega or Komplete workspaces.
+            case 'shortlet':
+                return product === 'shortlet'
+                    ? <ViewWrapper>
+                        <React.Suspense fallback={<GenericSkeleton />}>
+                            <ShortletWorkspace />
+                        </React.Suspense>
+                    </ViewWrapper>
+                    : <NotFoundView />;
             default: return <NotFoundView />;
         }
     };
@@ -1288,7 +1305,8 @@ export const App: React.FC = () => {
             const publicPaths = ['/', '/vega', '/atrium', '/visitormanagement', '/komplet', '/privacy-policy', '/terms-of-service', '/data-processing-agreement', '/cookie-policy', '/usage-policy', '/portal-terms-of-use', '/resources', '/vega/resources', '/atrium/resources', '/portal/client/login', '/portal/tenant/login', '/portal/client', '/portal/tenant', '/setup-password', '/reset-password', '/gatehouse', '/sentry', '/apply'];
             // /apply/<propertyId> is a public route — the exact-match list only
             // contains the bare '/apply' prefix, so match the prefix here too.
-            if (!publicPaths.includes(pathname) && !pathname.startsWith('/apply/') && !pathname.startsWith('/gatehouse')) return;
+            if (!publicPaths.includes(pathname) && !pathname.startsWith('/apply/') && !pathname.startsWith('/gatehouse')
+                && !pathname.startsWith('/s/') && !pathname.startsWith('/embed/shortlet/') && !pathname.startsWith('/portal/guest/')) return;
             // Fire-and-forget — don't block on analytics
             fetch(`${convexUrlFromEnv()}/api/mutation`, {
                 method: 'POST',
@@ -1598,7 +1616,12 @@ export const App: React.FC = () => {
         const hasRememberedPortal = sessionStorage.getItem(portalTypeStorageKey()) || localStorage.getItem(portalTypeStorageKey());
         const isPublicPath = publicPaths.includes(location.pathname)
             || location.pathname.startsWith('/apply/')
-            || location.pathname.startsWith('/gatehouse');
+            || location.pathname.startsWith('/gatehouse')
+            // ATRIUM SHORTLET public surfaces (ADR-0008): hosted booking page,
+            // embed widget and the reservation-scoped guest portal.
+            || location.pathname.startsWith('/s/')
+            || location.pathname.startsWith('/embed/shortlet/')
+            || location.pathname.startsWith('/portal/guest/');
         if (!isLoadingSession && !currentUser && !isPublicPath) {
             // If user has a remembered portal but no currentUser, they might be in a
             // loading state — don't redirect them away from their portal
@@ -2207,6 +2230,43 @@ export const App: React.FC = () => {
           );
         }
 
+        // ATRIUM SHORTLET PUBLIC SURFACES (ADR-0008; brief §12–§13, §20):
+        //   /s/:slug              — hosted booking page
+        //   /embed/shortlet/:tok  — iframe widget surface
+        //   /portal/guest/:token  — reservation-scoped guest portal
+        const shortletHostedMatch = location.pathname.match(/^\/s\/([a-z0-9-]+)$/);
+        const shortletEmbedMatch = location.pathname.match(/^\/embed\/shortlet\/([A-Za-z0-9_-]+)$/);
+        const shortletPortalMatch = location.pathname.match(/^\/portal\/guest\/([A-Za-z0-9_-]+)$/);
+        if (shortletPortalMatch) {
+          return (
+            <div className="min-h-[100dvh] bg-slate-50 dark:bg-zinc-950">
+              <React.Suspense fallback={<GenericSkeleton />}>
+                <ShortletGuestPortal />
+              </React.Suspense>
+            </div>
+          );
+        }
+        if (shortletEmbedMatch) {
+          return (
+            <div className="min-h-[100dvh] bg-slate-50 dark:bg-zinc-950 flex items-center justify-center">
+              <div className="w-full max-w-2xl">
+                <React.Suspense fallback={<GenericSkeleton />}>
+                  <ShortletEmbed token={shortletEmbedMatch[1]} />
+                </React.Suspense>
+              </div>
+            </div>
+          );
+        }
+        if (shortletHostedMatch) {
+          return (
+            <div className="min-h-[100dvh] bg-slate-50 dark:bg-zinc-950">
+              <React.Suspense fallback={<GenericSkeleton />}>
+                <ShortletHostedPage slug={shortletHostedMatch[1]} />
+              </React.Suspense>
+            </div>
+          );
+        }
+
         if (location.pathname === '/gatehouse') {
           // Read firmId from URL query string so the gatekeeper can load
           // the correct property list. e.g. /gatehouse?firmId=abc123
@@ -2526,6 +2586,19 @@ export const App: React.FC = () => {
                 // The standalone journey ends at the standalone admin surface
                 // — never inside the Atrium workspace shell.
                 navigate('/sentry/admin', { replace: true });
+                window.dispatchEvent(new Event('practicepro:theme-sync'));
+                setFlowState('app');
+            }} /></React.Suspense>;
+        }
+        // ATRIUM SHORTLET ONBOARDING (ADR-0008; brief §7): a shortlet-product
+        // user without a firm completes the Shortlet journey — never the
+        // Vega/Atrium workspace wizard, and never a public signup funnel.
+        const isShortletUser = currentUser && !isPortalUserRole
+            && String((currentUser as any).product || '').toLowerCase() === 'shortlet';
+        if (isShortletUser && (!currentUser.firmId || wizardInProgress) && flowState !== 'splash') {
+            return <React.Suspense fallback={<SplashScreen isVisible={true} statusMessage="Preparing your workspace..." />}><ShortletOnboarding onComplete={() => {
+                try { sessionStorage.removeItem('practicepro_wizard_in_progress'); sessionStorage.removeItem('practicepro_wizard_in_progress_ts'); } catch { /* noop */ }
+                navigate('/shortlet', { replace: true });
                 window.dispatchEvent(new Event('practicepro:theme-sync'));
                 setFlowState('app');
             }} /></React.Suspense>;

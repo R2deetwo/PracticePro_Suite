@@ -260,9 +260,11 @@ export function computeQuote(
   let discountKobo = 0;
   if (discountRule && nights >= 7) {
     const weeks = Math.floor(nights / 7);
-    // Straight per-week discount: pct of one week's accommodation, per full week.
-    const weekAccommodation = Math.round(accommodationKobo / nights) * 7;
-    discountKobo = Math.floor((weekAccommodation * (discountRule.weeklyDiscountPct as number) * weeks) / 100);
+    // Weekly discount: the percentage applies to the accommodation cost of the
+    // FULL weeks only — computed proportionally on the exact accommodation
+    // kobo (no per-night rounding drift): pct × (weeks×7/nights).
+    const fullWeekNights = weeks * 7;
+    discountKobo = Math.floor((accommodationKobo * (discountRule.weeklyDiscountPct as number) * fullWeekNights) / (nights * 100));
     if (discountKobo > 0) {
       lines.push({
         kind: "discount",

@@ -59,14 +59,14 @@ const PRODUCT_ALIASES: Record<string, NormalizedProduct> = {
     // audit.md §12). Legacy rows that already store 'sentry' now resolve to
     // the real product and keep every property-capable entitlement they had
     // under the alias (isPropertyFirm below includes 'sentry' — the alias
-    // ATRIUM SHORTLET (ADR-0008 D1): resolves to ITSELF — the operator
-    // workspace is its own product surface, never an atrium alias.
-    shortlet: 'shortlet',
     // made them atrium-capable, and removing it must never strip a live
     // estate admin's surfaces).
     sentry: 'sentry',
     unified: 'unified',
     komplete: 'unified',
+    // ATRIUM SHORTLET (ADR-0008 D1): resolves to ITSELF — the operator
+    // workspace is its own product surface, never an atrium alias.
+    shortlet: 'shortlet',
 };
 
 export function normalizeProduct(raw?: string | null): NormalizedProduct {

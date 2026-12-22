@@ -41,7 +41,18 @@ describe('workspace app registry', () => {
     expect(ids({})).toContain('matters');
     expect(ids({})).toContain('properties');
     expect(ids({})).toContain('indexer');
-    expect(ids({}).length).toBe(WORKSPACE_APPS.length);
+    // ATRIUM SHORTLET (ADR-0008): the Shortlet app is visible ONLY to
+    // shortlet firms — a Komplete firm sees every OTHER app.
+    expect(ids({}).length).toBe(WORKSPACE_APPS.length - 1);
+    expect(ids({})).not.toContain('shortlet');
+  });
+
+  it('shows the shortlet workspace app only to shortlet firms', () => {
+    const shortletIds = ids({ isShortlet: true, isLegal: false, hasPropertyFeatures: false });
+    expect(shortletIds).toContain('shortlet');
+    expect(shortletIds).toContain('dashboard');
+    const noShortlet = ids({ isShortlet: false });
+    expect(noShortlet).not.toContain('shortlet');
   });
 
   it('hides legal apps for a pure Atrium firm', () => {
@@ -124,7 +135,18 @@ describe('workspace app registry', () => {
   it('hides ALOA-X unless the tier and the explicit opt-in both allow it', () => {
     expect(ids({ isHighTier: false })).not.toContain('indexer');
     expect(ids({ showAloaX: false })).not.toContain('indexer');
-    expect(ids({}).length).toBe(WORKSPACE_APPS.length);
+    // ATRIUM SHORTLET (ADR-0008): the Shortlet app is visible ONLY to
+    // shortlet firms — a Komplete firm sees every OTHER app.
+    expect(ids({}).length).toBe(WORKSPACE_APPS.length - 1);
+    expect(ids({})).not.toContain('shortlet');
+  });
+
+  it('shows the shortlet workspace app only to shortlet firms', () => {
+    const shortletIds = ids({ isShortlet: true, isLegal: false, hasPropertyFeatures: false });
+    expect(shortletIds).toContain('shortlet');
+    expect(shortletIds).toContain('dashboard');
+    const noShortlet = ids({ isShortlet: false });
+    expect(noShortlet).not.toContain('shortlet');
   });
 
   it('maps detail views to their parent app', () => {

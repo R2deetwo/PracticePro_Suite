@@ -35,8 +35,12 @@ interface ProductContextValue {
   isAtrium: boolean;
   /** True for a standalone Sentry Access organisation (product 'sentry'). */
   isSentry: boolean;
+  /** ATRIUM SHORTLET (ADR-0008 D1): shortlet-product workspace. */
+  isShortlet: boolean;
   /** True if firm has property-management features (Atrium OR Komplete). */
   hasPropertyFeatures: boolean;
+  /** ATRIUM SHORTLET: the Shortlet operator surfaces. */
+  hasShortletFeatures: boolean;
   /** True if firm has legal-practice features (Vega OR Komplete). */
   hasLegalFeatures: boolean;
   terminology: Terminology;
@@ -64,7 +68,9 @@ const ProductContext = createContext<ProductContextValue>({
   isVega: false,
   isAtrium: false,
   isSentry: false,
+  isShortlet: false,
   hasPropertyFeatures: true,
+  hasShortletFeatures: false,
   hasLegalFeatures: true,
   terminology: {
     matter: 'Matter',
@@ -263,7 +269,7 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
       };
     }
 
-    return { product, isLegal, isProperty, isUnified, isVega, isAtrium, isSentry, hasPropertyFeatures, hasLegalFeatures, terminology, signerContext, isProductResolved };
+    return { product, isLegal, isProperty, isUnified, isVega, isAtrium, isSentry, isShortlet, hasPropertyFeatures, hasShortletFeatures, hasLegalFeatures, terminology, signerContext, isProductResolved };
   }, [currentUser, isDataLoaded, appState?.firmDetails]);
 
   // R29: publish the resolved product for logout routing (see

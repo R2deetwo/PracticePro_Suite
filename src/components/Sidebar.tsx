@@ -156,7 +156,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
     const { executionState } = useExecutionState();
     const { coreState, isDataLoaded } = useCoreState();
     const { isSidebarRetracted, openModal } = useUI();
-    const { isLegal, isProperty, product, hasPropertyFeatures, terminology } = useProduct();
+    const { isLegal, isProperty, product, hasPropertyFeatures, hasShortletFeatures, terminology } = useProduct();
 
     // Fetch inbound resident messages for unified badge count.
     // UX-43: the Messages badge itself moved to useMessagesBadge — the ONE
@@ -311,6 +311,15 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     {hasPropertyFeatures && (
                         <NavItemLink
                             item={{ view: 'residents', text: 'Residents', icon: <UsersIcon /> }}
+                            setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
+                        />
+                    )}
+                    {/* ATRIUM SHORTLET (ADR-0008): the operator command centre.
+                        Shortlet-product firms only — never mixed into the
+                        Atrium Estate navigation. */}
+                    {hasShortletFeatures && (
+                        <NavItemLink
+                            item={{ view: 'shortlet', text: 'Shortlet Ops', icon: <OfficeBuildingIcon /> }}
                             setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                         />
                     )}

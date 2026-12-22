@@ -77,6 +77,7 @@ export type InstallVariant =
   | 'vega'
   | 'komplete'
   | 'sentry'
+  | 'shortlet'
   | 'resident-portal'
   | 'client-portal';
 
@@ -127,6 +128,15 @@ export const INSTALL_COPY: Record<InstallVariant, InstallCopy> = {
     manifestUrl: '/brand/sentry/manifest.webmanifest',
     markUrl: '/brand/sentry/apple-touch-icon.png',
     markAlt: 'Sentry mark',
+    installLabel: 'Install',
+  },
+  // ATRIUM SHORTLET (ADR-0008 D1): product-scoped installation identity.
+  shortlet: {
+    title: 'Add Atrium Shortlet to Home Screen',
+    subtitle: SUBTITLE,
+    manifestUrl: '/brand/shortlet/manifest.webmanifest',
+    markUrl: '/brand/shortlet/apple-touch-icon.png',
+    markAlt: 'Atrium Shortlet mark',
     installLabel: 'Install',
   },
   'resident-portal': {
@@ -187,6 +197,8 @@ export function resolveInstallVariant(
   // Sentry manifest (id /sentry-app), never a generic or wrong-product
   // install.
   if (p === 'sentry') return 'sentry';
+  // ATRIUM SHORTLET: shortlet-product firms install the Shortlet identity.
+  if (p === 'shortlet') return 'shortlet';
   return null;
 }
 
@@ -580,6 +592,7 @@ export function appleTitleFor(variant: InstallVariant): string {
     case 'resident-portal': return "Residents' Portal";
     case 'client-portal': return "Clients' Portal";
     case 'atrium': return 'Atrium';
+    case 'shortlet': return 'Atrium Shortlet';
     case 'vega': return 'Vega';
     case 'komplete': return 'Komplete';
     case 'sentry': return 'Sentry';

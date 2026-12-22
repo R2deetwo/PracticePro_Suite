@@ -110,15 +110,18 @@ describe('isInternalProduct', () => {
 
 describe('product display metadata', () => {
   it('covers every internal product (incl. the Phase 1 sentry product)', () => {
-    expect(Object.keys(PRODUCT_DISPLAY_NAMES).sort()).toEqual(['legal', 'property', 'sentry', 'unified']);
+    expect(Object.keys(PRODUCT_DISPLAY_NAMES).sort()).toEqual(['legal', 'property', 'sentry', 'shortlet', 'unified']);
     expect(PRODUCT_DISPLAY_NAMES.legal).toBe('Vega');
     expect(PRODUCT_DISPLAY_NAMES.property).toBe('Atrium');
     expect(PRODUCT_DISPLAY_NAMES.unified).toBe('Komplete');
     expect(PRODUCT_DISPLAY_NAMES.sentry).toBe('Sentry');
+    // ATRIUM SHORTLET (ADR-0008 D1): internal vocabulary only — no public
+    // chooser card until the launch gates pass.
+    expect(PRODUCT_DISPLAY_NAMES.shortlet).toBe('Atrium Shortlet');
   });
 
   it('defines an accent color per product (signup clarity chip)', () => {
-    for (const key of ['legal', 'property', 'unified', 'sentry'] as const) {
+    for (const key of ['legal', 'property', 'unified', 'sentry', 'shortlet'] as const) {
       expect(PRODUCT_ACCENT_COLORS[key]).toMatch(/^#[0-9A-Fa-f]{6}$/);
     }
     // the Gatehouse dark — Sentry's own register
