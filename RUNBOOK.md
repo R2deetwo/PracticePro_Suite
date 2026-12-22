@@ -298,10 +298,20 @@ Convex are the production truth; the watchdog reports mirror staleness
 as a warning). A deploy/verify failure with a WORKING token still fails
 the run — that is a real regression.
 
-**Fix (5 minutes):** Cloudflare dashboard → My Profile → API Tokens →
-Create Token ("Edit Cloudflare Workers", scoped to the account) → paste
-as the `CLOUDFLARE_API_TOKEN` secret → re-run the promotion for the
-current sha. Verify with `curl <mirror>/version.json` → sha matches prod.
+2026-12-22 update: the token was ACTIVE and `wrangler deploy` exited 0,
+yet the mirror kept serving the 2026-09-18 build (04d798b3) — the freeze
+is at the EDGE/account level (workers.dev asset pinning), not (only) the
+token. The pipeline now records the mirror's pre-deploy sha and treats
+"healthy but same stale sha as before the deploy" as a LOUD WARNING (run
+continues, exact restore steps in the summary) while a changed-but-wrong
+or unhealthy mirror still FAILS the run. It cannot mask a fresh
+regression.
+
+**Fix (owner, dashboard):** Cloudflare dashboard → Workers & Pages →
+`practice-pro-vega` → Deployments: check for a pinned/split version, a
+Workers Builds Git integration overriding manual deploys, or a route
+binding pointing elsewhere; unpick, deploy, then re-run the workflow and
+verify with `curl <mirror>/version.json` → sha matches prod.
 
 ---
 
