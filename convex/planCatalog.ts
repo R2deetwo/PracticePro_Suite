@@ -15,10 +15,12 @@
  *
  * SOURCES OF TRUTH — the prices below MIRROR the user-facing definitions in
  * `src/constants/tiers.ts` (Vega: Growth ₦45,000/mo ₦432,000/yr; Pro
- * ₦80,000/mo ₦768,000/yr — Atrium: Starter ₦49,000/mo ₦490,000/yr; Growth
- * ₦96,500/mo ₦965,000/yr; Pro ₦210,000/mo ₦2,100,000/yr — Komplete:
- * ₦2,500,000/yr annual-only). If marketing reprices, BOTH files change in
- * the same commit; the webhook enforces THIS file, not the frontend.
+ * ₦80,000/mo ₦768,000/yr — Atrium COMMERCIAL RESET 2026-12-22: Starter
+ * ₦29,000/mo ₦290,000/yr; Growth ₦78,000/mo ₦780,000/yr; Pro ₦195,000/mo
+ * ₦1,950,000/yr — Komplete: ₦2,500,000/yr annual-only). If marketing
+ * reprices, BOTH files change in the same commit; the webhook enforces THIS
+ * file, not the frontend. The parity is PINNED by
+ * tests/unit/atriumCommercialReset.test.ts — a drift fails CI, not a customer.
  *
  * MONEY UNITS: every figure is an exact integer in Naira. Comparison
  * against Paystack happens in KOBO (×100 — exact in float64 for these
@@ -43,9 +45,11 @@ const VEGA_PLANS: Record<string, PlanPrices> = {
 };
 
 const ATRIUM_PLANS: Record<string, PlanPrices> = {
-  Core: { monthly: 49000, annual: 490000 },
-  Growth: { monthly: 96500, annual: 965000 },
-  Pro: { monthly: 210000, annual: 2100000 },
+  // COMMERCIAL RESET 2026-12-22: annual upfront is the PRIMARY commercial
+  // model; monthly remains the deliberate alternative at annual ÷ 10.
+  Core: { monthly: 29000, annual: 290000 },
+  Growth: { monthly: 78000, annual: 780000 },
+  Pro: { monthly: 195000, annual: 1950000 },
 };
 
 // Komplete is a single flat-rate tier — ₦2.5M/yr, ANNUAL ONLY (tiers.ts:32).

@@ -52,7 +52,8 @@ vi.mock('convex/react', () => ({
 import PaymentGatewayModal from '../../src/components/modals/PaymentGatewayModal';
 
 const baseProps = {
-    amount: 2100000,
+    // Commercial reset 2026-12-22: Atrium Pro's annual catalogue price.
+    amount: 1950000,
     email: 'payer@example.com',
     title: 'Confirm Plan — Pro',
     description: 'Annual subscription — Ade & Partners',

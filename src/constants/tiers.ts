@@ -7,7 +7,10 @@
  *
  * PRICING RULES:
  *   VEGA   — Primary: Monthly. Annual optional (20% off).
- *   ATRIUM — Monthly or Annual (annual gets ~20% discount). PRICING AUDIT: was annual-only.
+ *   ATRIUM — COMMERCIAL RESET 2026-12-22: ANNUAL UPFRONT is the primary
+ *            public and commercial model (website, checkout and settings
+ *            default to annual). Monthly remains the deliberate flexibility
+ *            alternative at annual ÷ 10 (a 20% premium over annual/12).
  *            SCE (Service Charge Equivalent) is a framing device
  *            (annual ÷ 12 ÷ units), NOT a monthly payment option.
  *   KOMPLETE — Single tier, all features. ANNUAL ONLY (no monthly option;
@@ -20,10 +23,10 @@ export type ProductMode = 'vega' | 'atrium' | 'unified' | 'legal' | 'property';
 export type TierId = 'Core' | 'Growth' | 'Pro' | 'Enterprise';
 
 // Komplete is a SINGLE flat-rate tier — ₦2.5M/yr (ANNUAL ONLY, no monthly).
-// FIX: Repriced from ₦2.2M to ₦2.5M. The old price was 23% below the raw sum
-// of Vega Pro + Atrium Pro (₦768K + ₦2.1M = ₦2.868M). At ₦2.5M, Komplete is
-// still a genuine ~13% discount off the raw sum, but positioned as a clear
-// step above Atrium Pro alone (19% premium, not 5%).
+// FIX: Repriced from ₦2.2M to ₦2.5M. Commercial reset 2026-12-22 arithmetic:
+// the raw sum of Vega Pro + Atrium Pro is ₦768K + ₦1.95M = ₦2.718M, so ₦2.5M
+// is a genuine ~8% discount off the raw sum and a 28% step above Atrium Pro
+// alone — still correctly positioned above every standalone plan.
 // Unlimited seats. All add-ons included EXCEPT Sentry Pass (VMS) — the
 // owner rule (2026-11-22): Sentry Pass is ALWAYS a separately-purchased
 // add-on for ANY plan; it never ships with Komplete and is never mentioned
@@ -91,11 +94,10 @@ function calcSce(annualPrice: number, units: number): { scePer: string; scePer_a
  * SCE at the tier's base unit cap. The pricing page can show a live calculator
  * or a table demonstrating the decreasing cost per unit as portfolio grows.
  *
- * Worked example for Atrium Pro (₦2,100,000/yr, 100 included units, ₦1,600/unit/mo overage):
- *   At 100 units: (2,100,000 + 0 × 1,600 × 12) ÷ 12 ÷ 100 = ₦1,750/unit/mo
- *   At 200 units: (2,100,000 + 100 × 1,600 × 12) ÷ 12 ÷ 200 = ₦1,675/unit/mo
- *   At 300 units: (2,100,000 + 200 × 1,600 × 12) ÷ 12 ÷ 300 = ₦1,656/unit/mo
- *   At 400 units: (2,100,000 + 300 × 1,600 × 12) ÷ 12 ÷ 400 = ₦1,637.50/unit/mo
+ * Worked example for Atrium Pro (₦1,950,000/yr, 250 included units, ₦1,300/unit/mo overage):
+ *   At 250 units: (1,950,000 + 0 × 1,300 × 12) ÷ 12 ÷ 250 = ₦650/unit/mo
+ *   At 350 units: (1,950,000 + 100 × 1,300 × 12) ÷ 12 ÷ 350 = ₦607/unit/mo
+ *   At 500 units: (1,950,000 + 250 × 1,300 × 12) ÷ 12 ÷ 500 = ₦577.50/unit/mo
  */
 function calcScaleBasedSce(
   baseAnnualPrice: number,
@@ -236,107 +238,135 @@ export const VEGA_TIERS: Record<TierId, TierDef> = {
   },
 };
 
-// ─── ATRIUM (Property) — 2× baseline pricing, operational limits only ─────────
-// PRICING AUDIT: Added monthly billing (20% premium over annual/12)
-// PRICING AUDIT: Renamed 'Core' label to 'Starter' (id stays 'Core' for DB compat)
-// WHATSAPP (corrected 2026-12-18 — the old "100→250" note drifted from the
-// code): WhatsApp rent/demand notices are UNLIMITED on every Atrium plan;
-// `whatsappLimit: null` below feeds the backend's fair-use sentinel.
+// ─── ATRIUM (Property) — COMMERCIAL RESET 2026-12-22 ───────────────────────
+// OWNER BRIEF: "ATRIUM — Commercial Model, Pricing Architecture, Website &
+// Investor-Readiness Reset" (the pricing exercise, not a cosmetic update).
+//
+// WHY THESE NUMBERS (full rationale: docs/audits/2026-12-22-atrium-commercial-reset.md):
+//   • Starter ₦290K/20 units — the old ₦490K/10-unit entry tier priced its
+//     stated audience (individual landlords & micro-agents) at 3-13× the
+//     verified market entry point (Ledge free/₦5K/mo; EstateLedger Starter
+//     ₦25K/mo for 75 units; Gate Africa Basic ₦200K/yr for 200 residents).
+//     ₦290K/yr ≈ ₦24K/mo equivalent lands at the market's entry band while
+//     carrying Atrium's operational scope, and 2 users replaces the old
+//     single-seat rule (an operator plus an assistant is the real minimum).
+//   • Growth ₦780K/60 units — the professional estate-manager workhorse.
+//     Per-unit ₦1,083/unit/mo (was ₦3,217) — a real scale reward, and the
+//     absolute price keeps the deliberate premium over Gate Africa Standard
+//     (₦650K/yr, community scope only).
+//   • Pro ₦1.95M/250 units — per-unit ₦650/unit/mo, BELOW PropFizer's
+//     verified-by-owner ₦1.2M/100-unit (₦1,000/unit/mo) and ₦3.6M/400-unit
+//     (₦750/unit/mo) bands while holding the absolute premium.
+//   • Monthly = annual ÷ 10 (the established Atrium convention — a 20%
+//     premium over annual/12). ANNUAL UPFRONT IS THE PRIMARY COMMERCIAL
+//     MODEL: the website, checkout and subscription settings default to
+//     annual; monthly remains the deliberate flexibility alternative.
+//   • Capacity bands over complicated maths: 20 / 60 / 250 included with
+//     hard caps 35 / 120 / 500. The anti-punish rule is now exact at every
+//     unit count (tested): a portfolio NEVER pays more by staying on a
+//     lower tier than upgrading — Starter tops out at ₦650K/yr (< Growth
+//     ₦780K), Growth at ₦1.932M/yr (< Pro ₦1.95M).
+//   • Overage billing stays STAGE 2 (tracked, unbilled) until the Paystack
+//     invoicing paths ship (doc 05 §4 C-C) — the rates below are published
+//     for transparency and enforced only as the tracked ladder + caps.
+// WHATSAPP: rent/demand notices are UNLIMITED on every Atrium plan;
+// `whatsappLimit: null` feeds the backend's fair-use sentinel.
 export const ATRIUM_TIERS: Record<TierId, TierDef> = {
   Core: {
     id: 'Core',
-    label: 'Starter',                  // PRICING AUDIT: renamed from 'Core' to fix naming collision with Vega Free
-    monthlyPrice: 49000,               // PRICING AUDIT: N49,000/mo (20% premium over N490K/yr ÷ 12)
-    annualPrice: 490000,
-    monthlyPriceDisplay: fmt(49000),
-    annualPriceDisplay: fmt(490000),
+    label: 'Starter',                  // label is display-only; id 'Core' is the stored plan value
+    monthlyPrice: 29000,               // annual ÷ 10 (20% premium over annual/12)
+    annualPrice: 290000,
+    monthlyPriceDisplay: fmt(29000),
+    annualPriceDisplay: fmt(290000),
     // 2026-11-23: the no-repetition model (see VEGA_TIERS) — the base
     // tier lists its own features; every tier above carries it via baseLine.
     features: [
-      '1 user — the single operator',
-      'Up to 10 managed units across portfolio',
-      'Up to 15 total tenant capacity',
+      '2 users — the operator and one assistant',
+      'Up to 20 managed units across your portfolio',
+      'Up to 30 resident profiles',
       'Revenue Monitor — defaulter dashboard & ledger',
       'Lease tracking & maintenance log',
-      'Includes 10 units, then ₦2,700/unit/month',
+      'Includes 20 units, then ₦2,000/unit/month up to the 35-unit cap',
       'Automated rent & demand notices by email/portal — with one-tap WhatsApp share*',
     ],
-    maxUsers: 1,
-    maxUnits: 10,
-    maxManagedProperties: 10,
-    maxActiveTenants: 15,
-    whatsappLimit: null,              // FIX: Unlimited (backend keeps fair-use sentinel)
+    maxUsers: 2,
+    maxUnits: 20,
+    maxManagedProperties: 20,
+    maxActiveTenants: 30,
+    whatsappLimit: null,              // Unlimited (backend keeps fair-use sentinel)
     maxCaseFileStorageGb: null,
     maxActiveMatters: null,
-    // Overage pricing: ₦2,700/unit/month for units 11-25, forced upgrade at 25
-    overageRate: 2700,
-    overageStartUnit: 11,
-    forcedUpgradeCap: 25,
-    ...calcSce(490000, 10),
+    // Overage: ₦2,000/unit/month for units 21-35, upgrade required at 36.
+    // Anti-punish: Starter tops out at ₦650K/yr — always below Growth's ₦780K.
+    overageRate: 2000,
+    overageStartUnit: 21,
+    forcedUpgradeCap: 35,
+    ...calcSce(290000, 20),
   },
   Growth: {
     id: 'Growth',
     label: 'Growth',
-    monthlyPrice: 96500,               // PRICING AUDIT: N96,500/mo (20% premium)
-    annualPrice: 965000,
-    monthlyPriceDisplay: fmt(96500),
-    annualPriceDisplay: fmt(965000),
+    monthlyPrice: 78000,               // annual ÷ 10
+    annualPrice: 780000,
+    monthlyPriceDisplay: fmt(78000),
+    annualPriceDisplay: fmt(780000),
     baseLine: 'Everything in Starter, plus:',
     features: [
       'Up to 5 users',
-      'Up to 25 managed units & 40 tenants',
+      'Up to 60 managed units & 90 resident profiles',
       'Service charge tracking',
       'Rent demand notice templates',
       "Residents' Portal — SC/MV status, payment ledgers, automated receipts, maintenance tickets",
-      'Includes 25 units, then ₦2,100/unit/month (upgrade to Pro at 70 units)',
+      'Includes 60 units, then ₦1,600/unit/month up to the 120-unit cap (Pro takes over at 121+)',
       'Automated triggers (auto-receipts, service charge notices) by email/portal — with one-tap WhatsApp share*',
     ],
     maxUsers: 5,
-    maxUnits: 25,
-    maxManagedProperties: 25,
-    maxActiveTenants: 40,
-    whatsappLimit: null,              // FIX: Unlimited (backend keeps fair-use sentinel)
+    maxUnits: 60,
+    maxManagedProperties: 60,
+    maxActiveTenants: 90,
+    whatsappLimit: null,              // Unlimited (backend keeps fair-use sentinel)
     maxCaseFileStorageGb: null,
     maxActiveMatters: null,
-    // FIX: Lowered from 100 to 70. At 70+ units, Growth+overage costs
-    // more than Pro's flat rate (₦2,100,000/yr). The old cap of 100 meant
-    // firms at 85-100 units were silently overpaying by ₦277K-₦755K/yr.
-    overageRate: 2100,
-    overageStartUnit: 26,
-    forcedUpgradeCap: 70,
-    ...calcSce(965000, 25),
+    // Anti-punish: Growth tops out at ₦1,932,000/yr — always below Pro's
+    // ₦1,950,000 flat rate at every unit count up to the 120-unit cap.
+    overageRate: 1600,
+    overageStartUnit: 61,
+    forcedUpgradeCap: 120,
+    ...calcSce(780000, 60),
   },
   Pro: {
     id: 'Pro',
     label: 'Pro',
-    monthlyPrice: 210000,              // FIX: Corrected to match ×10 pattern (210,000×10=2,100,000). Starter and Growth both use monthly×10=annual.
-    annualPrice: 2100000,
-    monthlyPriceDisplay: fmt(210000),
-    annualPriceDisplay: fmt(2100000),
+    monthlyPrice: 195000,              // annual ÷ 10
+    annualPrice: 1950000,
+    monthlyPriceDisplay: fmt(195000),
+    annualPriceDisplay: fmt(1950000),
     baseLine: 'Everything in Growth, plus:',
     features: [
       'Unlimited users',
-      'Up to 100 managed units — unlimited properties & tenants',
+      'Up to 250 managed units — unlimited properties & resident profiles',
       'Estate administration document generation (notices & demands)',
       'Live defaulter dashboard',
       "Uncapped Residents' Portal (all features)",
       'Smart notification batching — digest delivery instead of scattered pings',
-      'Includes 100 units, then ₦1,600/unit/month',
+      'Includes 250 units, then ₦1,300/unit/month up to the 500-unit cap',
       'Unlimited WhatsApp — AI-personalized notices, live-triggered by defaulter dashboard events*',
     ],
     maxUsers: null,
-    maxUnits: 100,
+    maxUnits: 250,
     maxManagedProperties: null,
     maxActiveTenants: null,
     whatsappLimit: null,
     maxCaseFileStorageGb: null,
     maxActiveMatters: null,
-    // Overage pricing: ₦1,600/unit/month for units 101-400, forced upgrade at 400
-    overageRate: 1600,
-    overageStartUnit: 101,
-    forcedUpgradeCap: 400,
+    // Overage: ₦1,300/unit/month for units 251-500 (the scale ladder),
+    // custom-quoted Enterprise beyond 500.
+    overageRate: 1300,
+    overageStartUnit: 251,
+    forcedUpgradeCap: 500,
     recommended: true,
-    ...calcScaleBasedSce(2100000, 100, 1600),
+    ...calcScaleBasedSce(1950000, 250, 1300),
   },
   Enterprise: {
     id: 'Enterprise',
@@ -347,7 +377,7 @@ export const ATRIUM_TIERS: Record<TierId, TierDef> = {
     annualPriceDisplay: 'Custom',
     baseLine: 'Everything in Pro, plus:',
     features: [
-      'Unlimited units & properties — 400+ estates at custom scale',
+      'Unlimited units & properties — 500+ unit portfolios at custom scale',
       'Unlimited WhatsApp — custom automation flows via API*',
       'Dedicated onboarding, support & custom integrations',
     ],
@@ -364,6 +394,118 @@ export const ATRIUM_TIERS: Record<TierId, TierDef> = {
   },
 };
 
+// ─── ATRIUM QUOTE ENGINE — the ONE pricing calculation ─────────────────────
+// The website calculator, the subscription settings and any future checkout
+// estimate MUST call these pure functions instead of recomputing prices.
+// They read ONLY from ATRIUM_TIERS above (the matrix the server catalogue
+// mirrors — convex/planCatalog.ts is pinned to it by tests), so a website
+// estimate can never contradict the real subscription terms.
+
+export type AtriumBillingCycle = 'annual' | 'monthly';
+
+export interface AtriumQuoteTier {
+  tierId: TierId;
+  label: string;
+  /** The portfolio fits inside this tier's hard cap. */
+  fits: boolean;
+  /** units > forcedUpgradeCap — this tier cannot host the portfolio. */
+  upgradeRequired: boolean;
+  /** Base subscription price for the chosen cycle (null = custom-quoted). */
+  basePrice: number | null;
+  /** Units beyond the included allowance (0 within the allowance). */
+  overageUnits: number;
+  /** Estimated additional-unit cost per month (0 within the allowance). */
+  overageMonthly: number;
+  /** Estimated first-year total: base annual + overage × 12 (annual cycle;
+   *  monthly × 12 when monthly is chosen). null for custom/unfit tiers. */
+  estimatedAnnualTotal: number | null;
+  /** Annual subscription equivalent per month (total ÷ 12) — a framing
+   *  device, NOT a monthly payment option when the cycle is annual. */
+  monthlyEquivalent: number | null;
+  /** Effective cost per managed unit per month (total ÷ 12 ÷ units). */
+  perUnitMonthly: number | null;
+}
+
+export interface AtriumQuote {
+  units: number;
+  cycle: AtriumBillingCycle;
+  /** The tier a portfolio of this size should buy: the cheapest tier whose
+   *  hard cap hosts the units; Enterprise beyond the Pro cap. */
+  recommended: TierId | null;
+  tiers: AtriumQuoteTier[];
+}
+
+/**
+ * The canonical Atrium price estimate. Pure: no imports beyond this file,
+ * no DOM, no network — the same function powers the public calculator and
+ * any internal quote tool, so the published estimate and the charged amount
+ * come from one matrix.
+ */
+export function computeAtriumQuote(units: number, cycle: AtriumBillingCycle = 'annual'): AtriumQuote {
+  const u = Math.max(1, Math.floor(Number(units) || 1));
+  const order: TierId[] = ['Core', 'Growth', 'Pro', 'Enterprise'];
+
+  const tiers = order.map((id) => {
+    const t = ATRIUM_TIERS[id];
+    const included = t.maxUnits;                       // null = unlimited
+    const cap = t.forcedUpgradeCap ?? included;        // null = unlimited
+    const fits = cap === null || cap === undefined || u <= cap;
+    const upgradeRequired = !fits;
+
+    const overageUnits = !fits || included === null
+      ? 0
+      : Math.max(0, u - included);
+    const overageMonthly = overageUnits > 0 && t.overageRate
+      ? overageUnits * t.overageRate
+      : 0;
+
+    // Base price for the chosen cycle. Annual is the primary commercial
+    // model; monthly is the deliberate alternative at the matrix's own rate.
+    const baseAnnual = t.annualPrice;
+    const baseMonthly = t.monthlyPrice;
+    const basePrice = cycle === 'annual' ? baseAnnual : baseMonthly;
+
+    // Estimated annualised total. For the annual cycle the overage rides on
+    // the annual base; for monthly the base is already ×12-fold.
+    const estimatedAnnualTotal = basePrice === null
+      ? null
+      : cycle === 'annual'
+        ? basePrice + overageMonthly * 12
+        : basePrice * 12 + overageMonthly * 12;
+
+    const monthlyEquivalent = estimatedAnnualTotal === null
+      ? null
+      : Math.round(estimatedAnnualTotal / 12);
+    const perUnitMonthly = monthlyEquivalent === null
+      ? null
+      : Math.round(monthlyEquivalent / u);
+
+    return {
+      tierId: id,
+      label: t.label,
+      fits,
+      upgradeRequired,
+      basePrice,
+      overageUnits,
+      overageMonthly,
+      estimatedAnnualTotal,
+      monthlyEquivalent,
+      perUnitMonthly,
+    };
+  });
+
+  // Recommended = the cheapest FITTING tier by estimated annual total;
+  // Enterprise when nothing fits (or the portfolio is beyond the Pro cap).
+  const fitting = tiers.filter((t) => t.fits && t.estimatedAnnualTotal !== null);
+  const recommended = fitting.length > 0
+    ? fitting.reduce((best, t) =>
+        (t.estimatedAnnualTotal as number) < (best.estimatedAnnualTotal as number) ? t : best
+      ).tierId
+    : 'Enterprise';
+
+  return { units: u, cycle, recommended, tiers };
+}
+
 // ─── KOMPLETE (Unified) — single tier, all features ──────────────────────────
 // FIX: ₦2.5M/yr (up from ₦2.2M). Unlimited seats. Add-ons are sold
 // separately — Sentry Pass (VMS) is ALWAYS a separately-purchased add-on
@@ -372,7 +514,7 @@ export const ATRIUM_TIERS: Record<TierId, TierDef> = {
 // Position as "Everything. Everyone. One price."
 // Komplete is the TOP-TIER unified platform — its price MUST NEVER be
 // lower than individual standalone Pro/Enterprise plans.
-// (Atrium Pro = ₦2.1M/yr, so Komplete at ₦2.5M/yr is correctly positioned above.)
+// (Atrium Pro = ₦1.95M/yr, so Komplete at ₦2.5M/yr is correctly positioned above.)
 export const KOMPLETE_TIER: TierDef = {
   id: 'Core',                       // Uses Core as TierId for compatibility
   label: 'Komplete',
@@ -491,11 +633,16 @@ export function getTierLimits(tierId: TierId, product: ProductMode): {
   };
 }
 
-/** Map SubscriptionPlan enum string to tier limits for property firms */
+/** Map SubscriptionPlan enum string to tier limits for property firms.
+ *  COMMERCIAL RESET 2026-12-22: DERIVED from ATRIUM_TIERS — the old literal
+ *  row for Pro claimed unlimited units while the tier's own field said
+ *  100 (250 now); a copy that cannot drift beats a copy that already did.
+ *  null tier fields (unlimited) map to the 999999 sentinel this shape uses. */
+const sentinel = (v: number | null): number => v ?? 999999;
 export const ATRIUM_LIMITS_BY_PLAN: Record<string, { units: number; tenants: number; whatsapp: number }> = {
-  Core: { units: ATRIUM_TIERS.Core.maxUnits!, tenants: ATRIUM_TIERS.Core.maxActiveTenants!, whatsapp: ATRIUM_TIERS.Core.whatsappLimit! },
-  Growth: { units: ATRIUM_TIERS.Growth.maxUnits!, tenants: ATRIUM_TIERS.Growth.maxActiveTenants!, whatsapp: ATRIUM_TIERS.Growth.whatsappLimit! },
-  Pro: { units: 999999, tenants: 999999, whatsapp: 999999 },
+  Core: { units: sentinel(ATRIUM_TIERS.Core.maxUnits), tenants: sentinel(ATRIUM_TIERS.Core.maxActiveTenants), whatsapp: sentinel(ATRIUM_TIERS.Core.whatsappLimit) },
+  Growth: { units: sentinel(ATRIUM_TIERS.Growth.maxUnits), tenants: sentinel(ATRIUM_TIERS.Growth.maxActiveTenants), whatsapp: sentinel(ATRIUM_TIERS.Growth.whatsappLimit) },
+  Pro: { units: sentinel(ATRIUM_TIERS.Pro.maxUnits), tenants: sentinel(ATRIUM_TIERS.Pro.maxActiveTenants), whatsapp: sentinel(ATRIUM_TIERS.Pro.whatsappLimit) },
   Enterprise: { units: 999999, tenants: 999999, whatsapp: 999999 },
 };
 

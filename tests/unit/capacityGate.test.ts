@@ -4,10 +4,10 @@
  * Doc 05 §4 binding rules, now enforced:
  *   - the gate is on CREATION ONLY (existing records are never touched),
  *   - the 80% soft prompt comes BEFORE the wall (client, once per session),
- *   - the ATRIUM unit ladder: included 10/25/100 → overage TRACKED, unbilled
- *     → hard block at forcedUpgradeCap 25/70/400,
+ *   - the ATRIUM unit ladder: included 20/60/250 → overage TRACKED, unbilled
+ *     → hard block at forcedUpgradeCap 35/120/500 (commercial reset 2026-12-22),
  *   - VEGA seats 1/5/∞ and active matters 10-on-Core,
- *   - ATRIUM tenants 15/40/∞,
+ *   - ATRIUM tenants 30/90/∞,
  *   - trial awareness via the effective plan; trial expiry starts a 7-day
  *     grace window that SPEAKS (banner + gate copy) instead of the old
  *     silent revert; `trialExpiredAt` is a real schema field.
@@ -204,23 +204,33 @@ describe('C-B server gate — active matters (10 on Core)', () => {
   });
 });
 
-describe('C-B server gate — the ATRIUM unit ladder', () => {
-  it('blocks at the forcedUpgradeCap (25 on Core) — overage zone is allowed but tracked', async () => {
-    const properties = Array.from({ length: 25 }, (_, i) => standaloneUnitRow(i));
+describe('C-B server gate — the ATRIUM unit ladder (commercial reset 2026-12-22)', () => {
+  it('blocks at the forcedUpgradeCap (35 on Core) — overage zone is allowed but tracked', async () => {
+    const properties = Array.from({ length: 35 }, (_, i) => standaloneUnitRow(i));
     const ctx = makeCtx({ firms: [coreFirm({ product: 'property' })], users: [], matters: [], contacts: [], properties });
     await expectCapacity(
       () => assertCreationAllowed(ctx, 'firm1', 'properties', {}),
       'UNITS'
     );
 
-    // 12 units → creation allowed; counter recomputed to projected overage (13 - 10)
+    // 12 units → creation allowed; counter recomputed to projected overage (13 - 20 = 0 → no patch)
     const ctx2 = makeCtx({
       firms: [coreFirm({ product: 'property' })],
       users: [], matters: [], contacts: [],
       properties: Array.from({ length: 12 }, (_, i) => standaloneUnitRow(i)),
     });
     await expect(assertCreationAllowed(ctx2, 'firm1', 'properties', {})).resolves.toBeUndefined();
-    expect(ctx2.patches).toEqual([{ id: 'firm1', patch: { overageUnits: 3 } }]);
+    // Within the 20-unit allowance: no overage counter churn at all.
+    expect(ctx2.patches).toEqual([]);
+
+    // 28 units → creation allowed; counter recomputed to projected overage (29 - 20 = 9)
+    const ctx3 = makeCtx({
+      firms: [coreFirm({ product: 'property' })],
+      users: [], matters: [], contacts: [],
+      properties: Array.from({ length: 28 }, (_, i) => standaloneUnitRow(i)),
+    });
+    await expect(assertCreationAllowed(ctx3, 'firm1', 'properties', {})).resolves.toBeUndefined();
+    expect(ctx3.patches).toEqual([{ id: 'firm1', patch: { overageUnits: 9 } }]);
   });
 
   it('the unit-walk rule matches the tenancy backfill: standalone rows = 1, embedded = length', () => {
@@ -229,9 +239,11 @@ describe('C-B server gate — the ATRIUM unit ladder', () => {
       embeddedUnitRow(2, 4),
       { _id: 'p3', firmId: 'firm1', units: [] },
     ])).toBe(6); // 1 + 4 + 1 (empty array row is still a unit)
-    expect(unitLadderFor(coreFirm({ product: 'property' }))).toEqual({ included: 10, forcedCap: 25 });
+    expect(unitLadderFor(coreFirm({ product: 'property' }))).toEqual({ included: 20, forcedCap: 35 });
     expect(unitLadderFor(coreFirm({ product: 'property', subscriptionPlan: 'Growth' })))
-      .toEqual({ included: 25, forcedCap: 70 });
+      .toEqual({ included: 60, forcedCap: 120 });
+    expect(unitLadderFor(coreFirm({ product: 'property', subscriptionPlan: 'Pro' })))
+      .toEqual({ included: 250, forcedCap: 500 });
     expect(unitLadderFor(coreFirm({ product: 'property', subscriptionPlan: 'Enterprise' })))
       .toEqual({ included: null, forcedCap: null });
   });
@@ -246,9 +258,9 @@ describe('C-B server gate — the ATRIUM unit ladder', () => {
   });
 });
 
-describe('C-B server gate — tenants (15 on Core) + isolation of the dimension', () => {
-  it('blocks the 16th tenant contact on Core; non-tenant contacts are never gated', async () => {
-    const tenants = Array.from({ length: 15 }, (_, i) => tenantContact(i));
+describe('C-B server gate — tenants (30 on Core) + isolation of the dimension', () => {
+  it('blocks the 31st tenant contact on Core; non-tenant contacts are never gated', async () => {
+    const tenants = Array.from({ length: 30 }, (_, i) => tenantContact(i));
     const ctx = makeCtx({
       firms: [coreFirm({ product: 'property' })],
       users: [], matters: [],
@@ -309,19 +321,20 @@ describe('C-B client brain — statuses and the 80% rule', () => {
 
   it('units: 80% of the included ladder is soft; beyond it is overage (allowed, tracked); the cap blocks', () => {
     const pf: FirmPlanShape = { subscriptionPlan: 'Core', product: 'property' };
-    expect(unitCapacity(pf, 7).status).toBe('soft');   // 8 of 10
-    expect(unitCapacity(pf, 10).status).toBe('overage'); // 11th = overage zone
-    expect(unitCapacity(pf, 24).status).toBe('overage'); // 25th allowed (at cap boundary: 24 current)
-    expect(unitCapacity(pf, 25).status).toBe('blocked'); // cap reached
-    expect(unitCapacity(pf, 10).trigger).toContain('tracked');
+    expect(unitCapacity(pf, 14).status).toBe('ok');     // 15 of 20 = 75%
+    expect(unitCapacity(pf, 15).status).toBe('soft');   // 16 of 20 = 80% — the prompt before the wall
+    expect(unitCapacity(pf, 20).status).toBe('overage'); // 21st = overage zone
+    expect(unitCapacity(pf, 34).status).toBe('overage'); // 35th allowed (at cap boundary: 34 current)
+    expect(unitCapacity(pf, 35).status).toBe('blocked'); // cap reached
+    expect(unitCapacity(pf, 20).trigger).toContain('tracked');
   });
 
-  it('tenants: 12 of 15 is soft; 15 blocks; Growth (cap 40) blocks at 41 but not at 30', () => {
+  it('tenants: 24 of 30 is soft; 30 blocks; Growth (cap 90) blocks at 91 but not at 60', () => {
     const pf: FirmPlanShape = { subscriptionPlan: 'Core', product: 'property' };
-    expect(tenantCapacity(pf, 12).status).toBe('soft');
-    expect(tenantCapacity(pf, 15).status).toBe('blocked');
-    expect(tenantCapacity({ ...pf, subscriptionPlan: 'Growth' }, 30).status).toBe('ok');
-    expect(tenantCapacity({ ...pf, subscriptionPlan: 'Growth' }, 40).status).toBe('blocked');
+    expect(tenantCapacity(pf, 24).status).toBe('soft');
+    expect(tenantCapacity(pf, 30).status).toBe('blocked');
+    expect(tenantCapacity({ ...pf, subscriptionPlan: 'Growth' }, 60).status).toBe('ok');
+    expect(tenantCapacity({ ...pf, subscriptionPlan: 'Growth' }, 90).status).toBe('blocked');
   });
 });
 
@@ -331,13 +344,13 @@ describe('C-B client brain — plan resolution mirrors the server (K-3)', () => 
     expect(effectiveClientPlan(trialing)).toBe('Komplete');
     expect(resolveCapacityLimits(trialing).maxUnits).toBeNull();
     const expired: FirmPlanShape = { subscriptionPlan: 'Core', trialPlan: 'Komplete', trialEndsAt: NOW - DAY, product: 'unified' };
-    expect(resolveCapacityLimits(expired).maxUnits).toBe(10);
+    expect(resolveCapacityLimits(expired).maxUnits).toBe(20);
   });
 
   it('unified WITHOUT a Komplete plan gets plan-depth on both dimension sets (K-3)', () => {
     const limits = resolveCapacityLimits({ subscriptionPlan: 'Core', product: 'unified' });
     expect(limits.maxUsers).toBe(1);        // VEGA Core seats
-    expect(limits.maxUnits).toBe(10);       // ATRIUM Core units
+    expect(limits.maxUnits).toBe(20);       // ATRIUM Core units
     expect(limits.maxActiveMatters).toBe(10);
   });
 
@@ -355,10 +368,11 @@ describe('C-B client brain — upgrade targets use real tier prices', () => {
     expect(t?.featureUnlocked).toContain('5 seats');
   });
 
-  it('property Core → Growth unlocks 25 included units with the overage note', () => {
+  it('property Core → Growth unlocks 60 included units with the overage note', () => {
     const t = upgradeTargetFor({ subscriptionPlan: 'Core', product: 'property' }, 'UNITS');
     expect(t?.plan).toBe('Growth');
-    expect(t?.featureUnlocked).toContain('25 included units');
+    expect(t?.featureUnlocked).toContain('60 included units');
+    expect(t?.annualPrice).toBe(780000); // commercial reset 2026-12-22
   });
 
   it('unified without Komplete targets the Komplete tier (annual-only, no fabricated monthly)', () => {

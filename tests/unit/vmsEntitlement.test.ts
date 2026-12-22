@@ -166,8 +166,10 @@ describe('VMS / Sentry Pass entitlement gate (source-scanned contract)', () => {
     it('6. no marketing surface promises Sentry Pass "included" with any plan', () => {
         const faq = read('src/sites/atrium/sections/AtriumFAQ.tsx');
         expect(faq).not.toContain('included at no extra cost on Komplete');
-        // it is sold as an add-on available to every plan
-        expect(faq).toContain('₦7,500/month as an add-on');
+        // it is sold as an add-on available to every plan — the price comes
+        // from the canonical addonCatalog (2026-12-22), never a literal.
+        expect(faq).toContain("getAddonById('vms')");
+        expect(faq).toContain('/month as an add-on');
     });
 
     it('7. the Komplete tier definition never mentions Sentry Pass (owner: no need to mention it inside Komplete)', () => {

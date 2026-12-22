@@ -1648,17 +1648,24 @@ describe("Vega rebrand — the R56 light-enterprise page", () => {
     expect(vegaSuite).not.toContain("intake to judgment");
   });
 
-  it("pricing tiers are retired from the product pages (owner direction, R21)", () => {
-    // The rate-card sections are deleted outright.
+  it("pricing surfaces follow the 2026-12-22 commercial reset (supersedes R21 for Atrium)", () => {
+    // R21 (2026-10-12) retired the shared rate cards. The owner's commercial
+    // reset (2026-12-22) reinstated ATRIUM'S OWN pricing band — restored from
+    // the pre-R21 component and rebuilt on the canonical matrix — while
+    // Vega's R56 pricing band stays, the old SHARED PricingSection stays
+    // deleted, and the hub stays tier-free.
+    // The retired shared section stays retired everywhere.
     expect(surfaces).not.toContain("VegaPricingLedger");
-    expect(surfaces).not.toContain("AtriumPricing");
-    expect(surfaces).not.toContain("getDisplayTiersForProduct");
-    expect(surfaces).not.toContain('scrollTo(\'pricing\')');
-    expect(surfaces).not.toContain("id=\"pricing\"");
-    // No tier names leak anywhere on the marketing surface.
-    for (const tier of ["Most Popular", "Start Growth", "Start Pro Trial", "Save 20%"]) {
+    expect(surfaces).not.toContain("PricingSection");
+    // The hub and the company landing stay tier-free — pricing lives on the
+    // product pages only.
+    for (const tier of ["Most Popular", "Start Growth", "Start Pro Trial"]) {
       expect(hub).not.toContain(tier);
+      expect(landing).not.toContain(tier);
     }
+    // Atrium's pricing band: Atrium-owned file, matrix-fed, annual-first.
+    expect(atriumSite).toContain("AtriumPricing");
+    expect(atriumSite).toContain("from './sections/AtriumPricing'");
     // SIMPLIFY S1 (owner decision 2026-12-18): the Komplete cross-sell is
     // removed from the public Vega site; the bespoke-systems cross-sell
     // survives with its verbatim copy.
@@ -1817,10 +1824,11 @@ describe("Atrium rebrand Pass B — 'The Well-Kept Estate' page-specific section
       expect(hub).not.toContain(`<${s}`);
       expect(hub).not.toContain(`const ${s}`);
     }
-    // The atrium composition: 13 bands, this exact order (R21: the SCE
-    // pricing band was removed by owner direction — pricing is sales-led;
-    // 2026-11-23: the diaspora owner callout was promoted from the FAQ
-    // into its own band by owner direction).
+    // The atrium composition: 14 bands, this exact order (R21 removed the
+    // SCE pricing band; the 2026-12-22 commercial reset RESTORED it as the
+    // matrix-fed AtriumPricing band between the attestations and the
+    // diaspora callout; 2026-11-23: the diaspora owner callout was promoted
+    // from the FAQ into its own band by owner direction).
     // P0 split: the atrium render branch moved verbatim into its own file;
     // bound to the <main> element exactly as the vega pin above.
     const marker = atriumSite.indexOf("<AtriumHero");
@@ -1840,6 +1848,7 @@ describe("Atrium rebrand Pass B — 'The Well-Kept Estate' page-specific section
       "AtriumSentryPass",
       "AtriumHowItWorks",
       "AtriumWhyRunOn",
+      "AtriumPricing",
       "AtriumDiaspora",
       "AtriumFAQ",
       "AtriumFinalCTA",
@@ -1943,11 +1952,11 @@ describe("W3 — honest social proof (P8)", () => {
     expect(atriumStats).not.toContain("99.9");
     expect(atriumStats).not.toContain("Uptime");
     expect(atriumStats).not.toContain("∞");
-    // AUDIT REMEDIATION P0.5 (2026-12-18): "From 20 Managed Units" had no
-    // basis (the Starter tier manages up to 10 units). The replacement is the
-    // enforced plan ladder from tiers.ts — Starter caps at 10, Pro carries
-    // overage to the 400 forced-upgrade cap, Enterprise is custom beyond.
-    expect(atriumStats).toContain("{ value: '10-400', label: 'Units per Portfolio' }");
+    // AUDIT REMEDIATION P0.5 (2026-12-18), restated 2026-12-22: the stat is
+    // the ENFORCED plan ladder from tiers.ts — commercial reset: Starter
+    // includes 20 units (cap 35), Pro carries the additional-unit rate to
+    // the 500-unit cap, Enterprise is custom beyond.
+    expect(atriumStats).toContain("{ value: '20-500', label: 'Units per Portfolio' }");
     expect(atriumStats).toContain("{ value: 'Monitored', label: 'Around the Clock' }");
     expect(vegaFinalCTA).not.toContain("already switched");
     expect(atriumFinalCTA).not.toContain("already switched");
@@ -1982,21 +1991,24 @@ describe("W3 — honest social proof (P8)", () => {
     expect(hubShell).toContain("PracticePro Systems Limited, Lagos, Nigeria");
   });
 
-  it("2026-11-23 commercial copy: money-back surfaced at CTAs; Atrium anchored annual-only", () => {
+  it("2026-11-23 commercial copy, updated by the 2026-12-22 reset: money-back at CTAs; annual is the primary model", () => {
     // The guarantee no longer hides in the FAQ: it sits directly under
     // the paid plan CTAs. "Annual plans" matches ToS §12.3 (as-of-right
     // on annual; monthly is discretionary) — never "every paid plan".
     expect(vegaFAQ).toContain("30-day money-back guarantee on annual plans");
     expect(vegaFAQ).not.toContain("every paid plan includes a 30-day money-back");
-    expect(atriumFinalCTA).toContain("Portfolios start at ₦490,000/year (up to 10 units)");
+    // The starting-price anchor is DERIVED from the matrix (commercial
+    // reset 2026-12-22) — a price change updates this line automatically.
+    expect(atriumFinalCTA).toContain("Portfolios start at {ATRIUM_TIERS.Core.annualPriceDisplay}/year");
+    expect(atriumFinalCTA).toContain("(up to {ATRIUM_TIERS.Core.maxUnits} units)");
     expect(atriumFinalCTA).toContain("30-day money-back guarantee on annual plans");
-    // AUDIT REMEDIATION P0.5 (2026-12-18): monthly billing EXISTS for every
-    // Atrium tier in the pricing source of truth (tiers.ts — Starter ₦49,000/mo
-    // …) and the v2.4.0 release note announced it publicly, so the FAQ may no
-    // longer claim "billed annually" / "not a monthly billing option". The
-    // annual ₦490,000 Starter anchor stays (it is the real annual price).
-    expect(atriumFAQ).toContain("with monthly or annual billing");
-    expect(atriumFAQ).toContain("₦49,000/month or ₦490,000/year for up to 10 units");
+    // AUDIT REMEDIATION P0.5 (2026-12-18), restated 2026-12-22: monthly
+    // billing EXISTS for every Atrium tier (annual ÷ 10) and ANNUAL is the
+    // primary model — the FAQ must say exactly that, with matrix-derived
+    // figures (no literals that can drift).
+    expect(atriumFAQ).toContain("Annual upfront billing is the primary model");
+    expect(atriumFAQ).toContain("Monthly billing is available as a deliberate alternative");
+    expect(atriumFAQ).toContain("ATRIUM_TIERS");
     expect(atriumFAQ).not.toContain("billed annually");
     expect(atriumFAQ).not.toContain("not a monthly billing option");
   });

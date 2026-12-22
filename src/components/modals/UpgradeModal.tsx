@@ -41,7 +41,7 @@ const UpgradeModal: React.FC<UpgradeModalProps> = ({ featureName, onUpgrade, onC
         accentColor: "text-indigo-600"
       };
     } else {
-      // FIX: Use product-aware pricing — Atrium Pro is ₦210,000/mo, Vega Pro is ₦80,000/mo
+      // FIX: Use product-aware pricing — Atrium Pro is ₦195,000/mo, Vega Pro is ₦80,000/mo (commercial reset 2026-12-22)
       const proTier = isProperty ? ATRIUM_TIERS.Pro : VEGA_TIERS.Pro;
       return {
         title: "Pro Plan",

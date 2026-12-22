@@ -38,15 +38,17 @@ const VEGA_PLAN_ANNUAL_PRICE: Record<string, number> = {
   Enterprise: 0,
 };
 const ATRIUM_PLAN_MONTHLY_PRICE: Record<string, number> = {
-  Core: 49000,       // Starter
-  Growth: 96500,
-  Pro: 210000,
+  // COMMERCIAL RESET 2026-12-22 — mirrors src/constants/tiers.ts ATRIUM_TIERS
+  // (pinned by tests/unit/atriumCommercialReset.test.ts).
+  Core: 29000,       // Starter
+  Growth: 78000,
+  Pro: 195000,
   Enterprise: 0,
 };
 const ATRIUM_PLAN_ANNUAL_PRICE: Record<string, number> = {
-  Core: 490000,      // Starter
-  Growth: 965000,
-  Pro: 2100000,
+  Core: 290000,      // Starter
+  Growth: 780000,
+  Pro: 1950000,
   Enterprise: 0,
 };
 const KOMPLETE_ANNUAL_PRICE = 2500000;  // FIX: Repriced from 2.2M to 2.5M

@@ -18,6 +18,7 @@ import {
     getTiersForProduct,
     DISPLAY_TIER_IDS,
     VEGA_TIERS,
+    ATRIUM_TIERS,
     KOMPLETE_TIER,
     type ProductMode,
     type TierId,
@@ -839,17 +840,20 @@ const SubscriptionSettings: React.FC<SubscriptionSettingsProps> = ({ firmDetails
                                 You can downgrade to a single-product plan (Atrium Pro or Vega Pro) if you no longer need the unified Komplete experience. Your data is preserved.
                             </p>
                             <div className="flex flex-wrap gap-2">
+                                {/* COMMERCIAL RESET 2026-12-22: the downgrade prices read from the
+                                    tier matrix — the old literal ₦2.1M / ₦768K figures drifted silently
+                                    whenever a price changed. */}
                                 <button
-                                    onClick={() => processKompleteDowngrade('Pro' as any, 'property', 2100000)}
+                                    onClick={() => processKompleteDowngrade('Pro' as any, 'property', ATRIUM_TIERS.Pro.annualPrice ?? 0)}
                                     className="px-3 py-1.5 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 text-slate-700 dark:text-zinc-200 text-xs font-bold rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-700 transition-colors"
                                 >
-                                    Downgrade to Atrium Pro (₦2.1M/yr)
+                                    Downgrade to Atrium Pro ({formatNaira(ATRIUM_TIERS.Pro.annualPrice ?? 0)}/yr)
                                 </button>
                                 <button
-                                    onClick={() => processKompleteDowngrade('Pro' as any, 'legal', 768000)}
+                                    onClick={() => processKompleteDowngrade('Pro' as any, 'legal', VEGA_TIERS.Pro.annualPrice ?? 0)}
                                     className="px-3 py-1.5 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 text-slate-700 dark:text-zinc-200 text-xs font-bold rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-700 transition-colors"
                                 >
-                                    Downgrade to Vega Pro (₦768K/yr)
+                                    Downgrade to Vega Pro ({formatNaira(VEGA_TIERS.Pro.annualPrice ?? 0)}/yr)
                                 </button>
                             </div>
                         </div>

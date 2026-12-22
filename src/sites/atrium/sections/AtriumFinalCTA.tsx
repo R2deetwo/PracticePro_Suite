@@ -1,4 +1,5 @@
 import React from 'react';
+import { ATRIUM_TIERS } from '../../../constants/tiers';
 
 /**
  * AtriumFinalCTA — /atrium's own closing band ("The Well-Kept Estate").
@@ -52,12 +53,13 @@ export const AtriumFinalCTA: React.FC<{ onSignup: () => void; onContactSales: ()
                             Start free — no credit card. Starter and Growth plans include a 30-day trial.
                         </p>
                         {/* 2026-11-23 (owner direction): the starting-price anchor
-                            (annual-only — no monthly framing, no discounts) and the
+                            (annual-first — the primary commercial model) and the
                             money-back line surfaced next to the CTA instead of
-                            buried in the FAQ. Figure mirrors ATRIUM_TIERS.Core in
-                            src/constants/tiers.ts (₦490,000/yr, 10 included units). */}
+                            buried in the FAQ. Figure DERIVED from ATRIUM_TIERS.Core
+                            in src/constants/tiers.ts — a price change updates this
+                            line automatically (commercial reset 2026-12-22). */}
                         <p className="text-sm mt-1.5 text-slate-500">
-                            Portfolios start at ₦490,000/year (up to 10 units) · 30-day money-back guarantee on annual plans
+                            Portfolios start at {ATRIUM_TIERS.Core.annualPriceDisplay}/year (up to {ATRIUM_TIERS.Core.maxUnits} units) · 30-day money-back guarantee on annual plans
                         </p>
                     </div>
                 </div>

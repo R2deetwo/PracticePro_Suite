@@ -328,10 +328,11 @@ describe('S-ARCH-4 — capacity.assertCreationAllowed gains the Sentry codes (st
 
   it('Atrium / Vega / Komplete firms NEVER read the Sentry table — their ladders are untouched (no ESTATES / GATES / STAFF_ACCOUNTS / UNITS-as-Sentry codes)', async () => {
     const atrium = mk({
-      ...baseTables({ firms: [atriumFirm()], properties: Array.from({ length: 30 }, (_, i) => estate(i, 'firm_a1')) }),
+      ...baseTables({ firms: [atriumFirm()], properties: Array.from({ length: 35 }, (_, i) => estate(i, 'firm_a1')) }),
     });
     // the Atrium unit ladder still answers 'properties' with its own UNITS code
-    // (Core forced cap 25) — never the Sentry ESTATES code
+    // (commercial reset 2026-12-22: Core forced cap 35) — never the Sentry
+    // ESTATES code
     await expectCapacity(() => assertCreationAllowed(atrium, 'firm_a1', 'properties', {}), 'UNITS');
     await expect(assertCreationAllowed(atrium, 'firm_a1', 'properties', {})).rejects.toThrow(/unit hard cap on the Core plan/);
     // stations and roster tenancies carry no Sentry cap for an Atrium firm
@@ -339,8 +340,9 @@ describe('S-ARCH-4 — capacity.assertCreationAllowed gains the Sentry codes (st
     await expect(assertCreationAllowed(stations, 'firm_a1', 'gatehouse_accounts', {})).resolves.toBeUndefined();
     const units = mk({ ...baseTables({ firms: [atriumFirm()], tenancies: Array.from({ length: 400 }, (_, i) => rosterUnit(i, 'active', 'firm_a1')) }) });
     await expect(assertCreationAllowed(units, 'firm_a1', 'tenancies', {})).resolves.toBeUndefined();
-    // Atrium staff seats keep THEIR rule (Core 1 seat → SEATS, not STAFF_ACCOUNTS)
-    const seats = mk({ ...baseTables({ firms: [atriumFirm()], users: [staff(1, 'Admin', 'firm_a1')] }) });
+    // Atrium staff seats keep THEIR rule (Core 2 seats since 2026-12-22 →
+    // SEATS, not STAFF_ACCOUNTS)
+    const seats = mk({ ...baseTables({ firms: [atriumFirm()], users: [staff(1, 'Admin', 'firm_a1'), staff(2, 'Admin', 'firm_a1')] }) });
     await expectCapacity(() => assertCreationAllowed(seats, 'firm_a1', 'users', {}), 'SEATS');
   });
 

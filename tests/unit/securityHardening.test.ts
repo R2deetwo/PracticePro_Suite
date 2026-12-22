@@ -39,10 +39,13 @@ describe('planCatalog — the webhook can verify what a plan costs', () => {
         expect(resolveExpectedPlanKobo('legal', 'Core', 'annual')).toBe(0);
     });
 
-    it('prices Atrium plans exactly (mirrors src/constants/tiers.ts)', () => {
-        expect(resolveExpectedPlanKobo('property', 'Core', 'annual')).toBe(490000 * 100);
-        expect(resolveExpectedPlanKobo('property', 'Growth', 'annual')).toBe(965000 * 100);
-        expect(resolveExpectedPlanKobo('property', 'Pro', 'annual')).toBe(2100000 * 100);
+    it('prices Atrium plans exactly (mirrors src/constants/tiers.ts — commercial reset 2026-12-22)', () => {
+        expect(resolveExpectedPlanKobo('property', 'Core', 'annual')).toBe(290000 * 100);
+        expect(resolveExpectedPlanKobo('property', 'Growth', 'annual')).toBe(780000 * 100);
+        expect(resolveExpectedPlanKobo('property', 'Pro', 'annual')).toBe(1950000 * 100);
+        expect(resolveExpectedPlanKobo('property', 'Core', 'monthly')).toBe(29000 * 100);
+        expect(resolveExpectedPlanKobo('property', 'Growth', 'monthly')).toBe(78000 * 100);
+        expect(resolveExpectedPlanKobo('property', 'Pro', 'monthly')).toBe(195000 * 100);
     });
 
     it('prices Komplete annual-only at ₦2.5M and rejects monthly', () => {
@@ -82,12 +85,12 @@ describe('planCatalog — the webhook can verify what a plan costs', () => {
         // webhook enforce a stale price).
         expect(tiers).toContain('annualPrice: 432000');
         expect(tiers).toContain('annualPrice: 768000');
-        expect(tiers).toContain('annualPrice: 490000');
-        expect(tiers).toContain('annualPrice: 965000');
-        expect(tiers).toContain('annualPrice: 2100000');
+        expect(tiers).toContain('annualPrice: 290000');
+        expect(tiers).toContain('annualPrice: 780000');
+        expect(tiers).toContain('annualPrice: 1950000');
         expect(tiers).toContain('const KOMPLETE_ANNUAL = 2500000');
         const catalog = read('convex/planCatalog.ts');
-        for (const figure of ['432000', '768000', '490000', '965000', '2100000', '2500000']) {
+        for (const figure of ['432000', '768000', '290000', '780000', '1950000', '2500000']) {
             expect(catalog).toContain(figure);
         }
     });

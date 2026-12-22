@@ -19,15 +19,17 @@ import { AtriumReceipt } from './sections/AtriumReceipt';
 import { AtriumSentryPass } from './sections/AtriumSentryPass';
 import { AtriumHowItWorks } from './sections/AtriumHowItWorks';
 import { AtriumWhyRunOn } from './sections/AtriumWhyRunOn';
+import { AtriumPricing } from './sections/AtriumPricing';
 import { AtriumDiaspora } from './sections/AtriumDiaspora';
 import { AtriumFAQ } from './sections/AtriumFAQ';
 import { AtriumFinalCTA } from './sections/AtriumFinalCTA';
 
 /**
- * AtriumSite — /atrium, "The Well-Kept Estate" (P0 split). 13 bands, this
+ * AtriumSite — /atrium, "The Well-Kept Estate" (P0 split). 14 bands, this
  * exact order: photo hero → sage stat band → features grid → trust strip →
  * light AI band → estate occupancy grid → resident receipt → gatehouse
- * Sentry Pass → 3-step onboarding → capability attestations → diaspora
+ * Sentry Pass → 3-step onboarding → capability attestations → PRICING
+ * (restored from the pre-R21 band, commercial reset 2026-12-22) → diaspora
  * owner callout → light FAQ → sage close. Zero shared marketing sections
  * below the nav.
  * Behaviour-identical to the pre-split atrium branch (the diaspora callout
@@ -38,7 +40,7 @@ export const AtriumSite: React.FC = () => {
     const { openModal } = useUI();
     useSiteChrome('atrium');
     const { scrollRef, activeSection, scrollTo } = useSiteScroll(
-        ['home', 'features', 'howItWorks']
+        ['home', 'features', 'howItWorks', 'pricing']
     );
     const openSignup = useSignupOpener('atrium');
     const {
@@ -114,6 +116,10 @@ export const AtriumSite: React.FC = () => {
                 <AtriumSentryPass />
                 <AtriumHowItWorks />
                 <AtriumWhyRunOn />
+                <AtriumPricing
+                    onSignup={() => openSignup()}
+                    onContactSales={(source) => openContactSales(`Atrium Pricing · ${source}`)}
+                />
                 <AtriumDiaspora />
                 <AtriumFAQ />
                 <AtriumFinalCTA

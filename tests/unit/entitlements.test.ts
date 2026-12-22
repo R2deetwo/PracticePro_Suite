@@ -175,10 +175,11 @@ describe('3. Core-plan unified firms — the corrected behaviour', () => {
     it('server-side: a unified product alone NEVER grants unlimited limits (the revenue leak)', () => {
         // Before the fix, getTierLimitsForFirm treated ANY unified-product firm
         // as all-unlimited regardless of plan — the founderMetrics D5 leak.
+        // (2026-12-22 commercial reset: Core = 20 units / 30 tenants.)
         const limits = getTierLimitsForFirm('Core', 'unified');
         expect(limits.maxUsers).toBe(1);              // Vega Core seats
-        expect(limits.maxUnits).toBe(10);             // Atrium Core units
-        expect(limits.maxActiveTenants).toBe(15);     // Atrium Core tenants
+        expect(limits.maxUnits).toBe(20);             // Atrium Core units
+        expect(limits.maxActiveTenants).toBe(30);     // Atrium Core tenants
         expect(limits.maxActiveMatters).toBe(10);     // Vega Core matters
         expect(getMaxUsersForFirm('Core', 'unified')).toBe(1);
     });
@@ -186,11 +187,11 @@ describe('3. Core-plan unified firms — the corrected behaviour', () => {
     it('server-side: unified + Growth/Pro get that plan\u2019s depth on BOTH sides', () => {
         const growth = getTierLimitsForFirm('Growth', 'unified');
         expect(growth.maxUsers).toBe(5);              // Vega Growth seats
-        expect(growth.maxUnits).toBe(25);             // Atrium Growth units
+        expect(growth.maxUnits).toBe(60);             // Atrium Growth units
         expect(growth.maxActiveMatters).toBeNull();   // Vega Growth: unlimited matters
         const pro = getTierLimitsForFirm('Pro', 'unified');
         expect(pro.maxUsers).toBeNull();
-        expect(pro.maxUnits).toBe(100);
+        expect(pro.maxUnits).toBe(250);
     });
 
     it('server-side: only the Komplete/Enterprise plan is unlimited everything', () => {
@@ -282,7 +283,7 @@ describe('4. Trial activation, expiry and downgrade paths', () => {
             subscriptionPlan: 'Core', trialPlan: 'Komplete', trialEndsAt: TRIAL_EXPIRED, product: 'unified',
         } as any);
         expect(expired.maxUsers).toBe(1);
-        expect(expired.maxUnits).toBe(10);
+        expect(expired.maxUnits).toBe(20); // commercial reset 2026-12-22
     });
 });
 

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { ATRIUM_TIERS, annualSavingsPct } from '../../../constants/tiers';
+import { getAddonById } from '../../../constants/addons';
 
 /**
  * AtriumFAQ — /atrium's own FAQ band ("The Well-Kept Estate").
@@ -9,7 +11,31 @@ import React, { useState } from 'react';
  *
  * Extracted from the retired shared FAQSection (Pass B): atrium branch
  * only, now living in an Atrium-owned file.
+ *
+ * COMMERCIAL RESET 2026-12-22: the cost answer is BUILT from the tier
+ * matrix (ATRIUM_TIERS) — no hardcoded figure can drift from the pricing
+ * section, the calculator or the server-side payment catalogue again.
  */
+
+const fmtN = (n: number) => `₦${n.toLocaleString('en-NG')}`;
+
+// The Sentry Access add-on price reads the CANONICAL server-side catalogue
+// (convex/addonCatalog.ts via the frontend re-export) — never a literal.
+const SENTRY_ADDON = getAddonById('vms');
+const SENTRY_PRICE = SENTRY_ADDON ? SENTRY_ADDON.amount : 0;
+
+// The cost answer reads the matrix at module load — the day a price changes
+// in src/constants/tiers.ts, this answer changes with it.
+const STARTER = ATRIUM_TIERS.Core;
+const COST_ANSWER =
+    `Atrium is priced per portfolio, based on the number of units you manage. ` +
+    `Annual upfront billing is the primary model: Starter is ${STARTER.annualPriceDisplay}/year for up to ${STARTER.maxUnits} units ` +
+    `(about ${STARTER.scePer} per unit as an annual subscription equivalent); ` +
+    `Growth covers ${ATRIUM_TIERS.Growth.maxUnits} units at ${ATRIUM_TIERS.Growth.annualPriceDisplay}/year and Pro covers ${ATRIUM_TIERS.Pro.maxUnits} units at ${ATRIUM_TIERS.Pro.annualPriceDisplay}/year; ` +
+    `larger portfolios run on Pro's additional-unit rate, and Enterprise (500+ units) is custom-quoted. ` +
+    `Monthly billing is available as a deliberate alternative${annualSavingsPct(STARTER) ? ` — paying annually saves about ${annualSavingsPct(STARTER)}%` : ''}. ` +
+    `Use the pricing calculator on this page to see your exact plan and estimate, or talk to sales for a quote that fits your portfolio. ` +
+    `Annual plans carry a 30-day money-back guarantee.`;
 
 const SHARED_FAQS = [
     {
@@ -22,7 +48,7 @@ const SHARED_FAQS = [
     },
     {
         q: "Is there a free trial?",
-        a: "Yes. Start free — no credit card required. Starter and Growth plans include a 30-day trial, and annual plans carry a 30-day money-back guarantee. Sentry Pass also includes a 30-day free trial as an add-on.",
+        a: `Yes. Start free — no credit card required. Starter and Growth plans include a 30-day trial, and annual plans carry a 30-day money-back guarantee. Sentry Access also includes a 30-day free trial as an add-on (then ${fmtN(SENTRY_PRICE)}/month).`,
     },
     {
         q: "Do you offer support?",
@@ -30,7 +56,7 @@ const SHARED_FAQS = [
     },
     {
         q: "How much does Atrium cost?",
-        a: "Atrium is priced per portfolio, based on the number of units you manage, with monthly or annual billing. Starter starts at ₦49,000/month or ₦490,000/year for up to 10 units; Growth and Pro cover larger portfolios, and Enterprise is custom-quoted. Start free — Starter and Growth plans include a 30-day trial — or talk to sales for a quote that fits your portfolio. Annual plans carry a 30-day money-back guarantee.",
+        a: COST_ANSWER,
     },
 ];
 
@@ -44,8 +70,8 @@ const ATRIUM_FAQS = [
         a: "Yes. The Resident Portal is mobile-first. Residents can view payment status, download receipts, log maintenance tickets, and generate visitor passes — all from their phone, no app install required.",
     },
     {
-        q: "How does Sentry Pass (visitor management) work?",
-        a: "Residents generate 6-digit access codes (plus a pass ID that works at the gate) for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The terminal keeps an offline cache of the last 100 verifications — anything outside it fails safe until the connection returns. Includes a 30-day free trial, then ₦7,500/month as an add-on — available to every plan. Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote). Sentry is also available standalone — visit the Sentry page to run visitor management without Atrium.",
+        q: "How does Sentry Access (visitor management) work?",
+        a: `Residents generate 6-digit access codes (plus a pass ID that works at the gate) for their guests from the portal. Gatekeepers verify codes at a secure web terminal. The terminal keeps an offline cache of the last 100 verifications — anything outside it fails safe until the connection returns. Includes a 30-day free trial, then ${fmtN(SENTRY_PRICE)}/month as an add-on — available to every plan. Activation follows a brief setup review, and the add-on covers up to 50 units (larger estates: custom quote). Sentry is also available standalone — visit the Sentry page to run visitor management without Atrium.`,
     },
     {
         q: "What happens if a resident doesn't pay?",

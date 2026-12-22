@@ -169,18 +169,24 @@ describe('Audit remediation P0.3 — the approved trial register everywhere', ()
 });
 
 describe('Audit remediation P0.5 — commercial claims match the pricing source of truth', () => {
-    it('the Atrium FAQ states monthly or annual billing with the real Starter price', () => {
-        // Ground truth: ATRIUM_TIERS.Core (label Starter) — ₦49,000/mo or
-        // ₦490,000/yr, up to 10 units (src/constants/tiers.ts).
-        expect(atriumFaq).toContain('with monthly or annual billing');
-        expect(atriumFaq).toContain('₦49,000/month or ₦490,000/year for up to 10 units');
+    it('the Atrium FAQ states annual-first billing with matrix-derived figures (2026-12-22 reset)', () => {
+        // Ground truth: ATRIUM_TIERS (src/constants/tiers.ts) — the FAQ builds
+        // its figures from the matrix, so a price change updates the answer.
+        expect(atriumFaq).toContain('Annual upfront billing is the primary model');
+        expect(atriumFaq).toContain('Monthly billing is available as a deliberate alternative');
+        expect(atriumFaq).toContain('ATRIUM_TIERS');
+        expect(atriumFaq).toContain('STARTER.annualPriceDisplay');
         expect(atriumFaq).not.toContain('billed annually');
         expect(atriumFaq).not.toContain('not a monthly billing option');
+        // Old figures are gone everywhere in the FAQ.
+        expect(atriumFaq).not.toContain('₦49,000');
+        expect(atriumFaq).not.toContain('₦490,000');
     });
 
     it('the unit stat band reflects the enforced plan ladder, not an invented floor', () => {
-        expect(atriumStats).toContain("{ value: '10-400', label: 'Units per Portfolio' }");
-        expect(atriumStats).not.toContain('From 20');
+        // Commercial reset 2026-12-22: the enforced self-serve ladder spans
+        // Starter's 20 included units to Pro's 500-unit hard cap.
+        expect(atriumStats).toContain("{ value: '20-500', label: 'Units per Portfolio' }");
     });
 
     it('the hub states bank transfer as live and Paystack as activating', () => {
@@ -208,9 +214,11 @@ describe('Audit remediation P0.6 — SentryPass restrictions disclosed (D-S7)', 
             expect(src).toContain('up to 50 units');
         }
         // The economics are unchanged (owner rule 2026-11-22; test-pinned in
-        // vmsEntitlement.test.ts). The band renders the naira sign as an
-        // HTML entity, so pin on the amount.
-        expect(atriumFaq).toContain('₦7,500/month as an add-on');
+        // vmsEntitlement.test.ts). The FAQ now sources the add-on price from
+        // the canonical addonCatalog (2026-12-22) — pin the sourcing, not a
+        // literal that could drift from the catalogue.
+        expect(atriumFaq).toContain("getAddonById('vms')");
+        expect(atriumFaq).toContain('/month as an add-on');
         expect(atriumSentryPass).toContain('7,500/mo');
     });
 });
@@ -375,9 +383,10 @@ describe('Audit remediation Round 2 — SENTRY public product discovery', () => 
     it('the Atrium page presents both commercial paths and links the product page', () => {
         expect(sentryBand).toContain('Sentry is also available standalone');
         expect(sentryBand).toContain('href="/visitormanagement"');
-        // The Atrium FAQ's standalone sentence (with the price substring the
-        // vmsEntitlement pin guards).
+        // The Atrium FAQ's standalone sentence (with the catalogue-sourced
+        // add-on price the vmsEntitlement pin guards — 2026-12-22).
         expect(atriumFaq).toContain('Sentry is also available standalone');
-        expect(atriumFaq).toContain('₦7,500/month as an add-on');
+        expect(atriumFaq).toContain('/month as an add-on');
+        expect(atriumFaq).toContain("getAddonById('vms')");
     });
 });

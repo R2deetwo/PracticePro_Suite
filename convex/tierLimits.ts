@@ -4,9 +4,16 @@
  * This is the SINGLE SOURCE OF TRUTH for tier limits in the Convex backend.
  * The frontend has its own copy in src/constants/tiers.ts and the pure
  * entitlement decision in src/utils/entitlements.ts — all must stay in sync.
+ * (2026-12-22 commercial reset: parity is PINNED by tests —
+ * tests/unit/atriumCommercialReset.test.ts asserts this table equals
+ * ATRIUM_TIERS' ladder field-by-field.)
  *
  * Atrium property firm limits keyed by subscriptionPlan.
  * Both "Core" and "Starter" keys map to the same limits for backward compat.
+ * COMMERCIAL RESET 2026-12-22: included units 20/60/250, hard caps
+ * 35/120/500, overage ₦2,000/₦1,600/₦1,300 — the anti-punish rule is exact
+ * at every unit count (Starter tops out at ₦650K/yr < Growth ₦780K; Growth
+ * tops out at ₦1.932M/yr < Pro ₦1.95M).
  */
 
 // One-way import: this module reads the S-ARCH-2 catalogue; sentryTiers.ts
@@ -14,11 +21,10 @@
 import { SENTRY_TIERS, type SentryTierDef } from "./sentryTiers";
 
 export const ATRIUM_LIMITS: Record<string, { units: number; tenants: number; whatsapp: number; overageRate?: number; overageStartUnit?: number; forcedUpgradeCap?: number }> = {
-  // PRICING AUDIT: whatsapp increased from 100 to 250 for Starter/Core
-  Starter:    { units: 10,  tenants: 15,   whatsapp: 999999, overageRate: 2700, overageStartUnit: 11, forcedUpgradeCap: 25 },
-  Core:       { units: 10,  tenants: 15,   whatsapp: 999999, overageRate: 2700, overageStartUnit: 11, forcedUpgradeCap: 25 },
-  Growth:     { units: 25,  tenants: 40,   whatsapp: 999999, overageRate: 2100, overageStartUnit: 26, forcedUpgradeCap: 70 },
-  Pro:        { units: 100, tenants: 999999, whatsapp: 999999, overageRate: 1600, overageStartUnit: 101, forcedUpgradeCap: 400 },
+  Starter:    { units: 20,  tenants: 30,   whatsapp: 999999, overageRate: 2000, overageStartUnit: 21,  forcedUpgradeCap: 35 },
+  Core:       { units: 20,  tenants: 30,   whatsapp: 999999, overageRate: 2000, overageStartUnit: 21,  forcedUpgradeCap: 35 },
+  Growth:     { units: 60,  tenants: 90,   whatsapp: 999999, overageRate: 1600, overageStartUnit: 61,  forcedUpgradeCap: 120 },
+  Pro:        { units: 250, tenants: 999999, whatsapp: 999999, overageRate: 1300, overageStartUnit: 251, forcedUpgradeCap: 500 },
   Enterprise: { units: 999999, tenants: 999999, whatsapp: 999999 },
 };
 
@@ -296,11 +302,13 @@ export function getMaxUsersForFirm(plan: string | undefined | null, product: str
     return VEGA_LIMITS.Core.maxUsers;
   }
 
-  // Atrium (property) tiers — maxUsers is 1/5/null (same as Vega)
+  // Atrium (property) tiers — COMMERCIAL RESET 2026-12-22: 2 seats on
+  // Starter/Core (the operator plus one assistant), 5 on Growth, unlimited
+  // from Pro. Mirrors ATRIUM_TIERS.maxUsers — pinned by tests.
   if (isAtriumProduct(prod)) {
     if (p === 'Pro' || p === 'Enterprise') return null;
     if (p === 'Growth') return 5;
-    return 1; // Core / Starter / default
+    return 2; // Core / Starter / default
   }
 
   return 1;

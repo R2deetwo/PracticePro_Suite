@@ -27301,3 +27301,66 @@ Scope: audit §10 items 2–4 + §12 S-ARCH-4/5 under the S-DEC-3 "station-count
 - DOCS: CONVEX_TEMPORARY_SWITCH.md §6 production-cutover gate → EXECUTED record (dashboard env cleanup noted as the remaining optional owner action); RUNBOOK §1 + ENVIRONMENTS.md maps updated (continuation backend now also serves production traffic; gregarious-malamute-537 marked as no longer pointed at).
 - SESSION NOTE: the build-agent sandbox was recycled between rounds — the custody store at /home/z/my-project/config/convex-deploy-keys.env was NOT present this session. No Convex deploy was needed (the continuation backend was already serving); future backend deploys to grand-starfish-982 need the owner to re-provide the deploy key.
 - STILL OWNER-GATED (unchanged): CI staging secrets still name disabled shiny-echidna-432 (staging data plane stays dead until swapped); Vercel dashboard project env VITE_CONVEX_URL still names happy-otter-123 (harmless while every production build pins the override).
+
+---
+Task ID: atrium-commercial-reset (pricing architecture, calculator restoration, source-of-truth alignment)
+Agent: Super Z (main)
+Date: 2026-12-22
+
+Task: "ATRIUM — Commercial Model, Pricing Architecture, Website & Investor-Readiness
+Reset" — rebuild the pricing on the actual product and the verified Nigerian market,
+restore the old website calculator from git history, make annual upfront the primary
+commercial model, and align every pricing surface to ONE canonical source. Owner
+directive: complete the work, do not stall at recommendations.
+
+Work Log:
+- RECOVERY: the old pricing band (src/components/marketing/atrium/AtriumPricing.tsx)
+  was located at commit 48cb8294 and its deletion traced to 50114874 (R21,
+  "tier-free pages", 2026-10-12). Recovered (630 lines), documented, and REBUILT as
+  src/sites/atrium/sections/AtriumPricing.tsx on the current site architecture —
+  structure kept (slider calculator, SCE framing, best-fit highlighting, #pricing
+  anchor), three defects fixed en route (the hardcoded "Save 20%" badge lied for
+  Atrium's ÷10 convention — 16.7% real; the overage estimate ignored
+  forcedUpgradeCap; monthly-default toggle contradicted the annual-first direction).
+- PRICING ARCHITECTURE (docs/audits/2026-12-22-atrium-commercial-reset.md §5):
+  Starter ₦290K/yr · 20 units · cap 35 · overage ₦2,000 — the old ₦490K/10-unit
+  entry tier priced its stated audience 3-13× the verified market entry point
+  (Gate Africa ₦200K/yr, EstateLedger ₦25K/mo/75u, Ledge free/₦5K/mo — all fetched
+  2026-12-22). Growth ₦780K/60u · cap 120 · ₦1,600. Pro ₦1.95M/250u · cap 500 ·
+  ₦1,300 — per-unit ₦650 UNDERCUTS PropFizer's bands while holding the absolute
+  premium. Enterprise custom 500+. Monthly = annual ÷ 10 retained as the deliberate
+  alternative; ANNUAL is the default on the website, calculator and signup.
+  Anti-punish made exact: swept u∈[1,500] — Starter tops out ₦650K < Growth ₦780K;
+  Growth tops out ₦1.932M < Pro ₦1.95M (the OLD ladder violated this at Starter's
+  cap: 25u on Starter cost ₦976K > Growth ₦965K).
+- CANONICAL ENGINE: computeAtriumQuote() added to src/constants/tiers.ts — the ONE
+  pricing calculation (cheapest-fitting recommendation, boundary-exact overage,
+  monthly equivalent framing). The calculator consumes it; nothing recomputes.
+- SOURCE-OF-TRUTH ALIGNMENT: convex/planCatalog.ts (webhook money truth) and
+  convex/tierLimits.ts (enforced ladder) and convex/founderMetrics.ts (revenue
+  maths) re-mirrored; ATRIUM_LIMITS_BY_PLAN now DERIVED from the matrix (killed a
+  stale Pro=unlimited row); SubscriptionSettings Komplete-downgrade literals
+  ₦2.1M/₦768K replaced with matrix reads; FAQ cost answer, FinalCTA price anchor
+  and the stats unit-band all DERIVE from tiers.ts / addonCatalog now.
+- REVENUE CATALOGUE: onboarding (₦150K) and implementation (₦450K) bands published
+  as SALES-LED services (no checkout SKU until fulfilment exists); custom
+  integrations ₦250K stays the one self-serve one-time SKU; Sentry Access ₦7.5K/mo
+  untouched as the separate product; commissions/per-visitor charges explicitly
+  NOT activated; Collection Operations recorded as future, estate-side.
+- TESTS: NEW tests/unit/atriumCommercialReset.test.ts (parity tiers↔catalogue↔
+  limits↔founderMetrics; anti-punish sweep; engine boundaries 20/21/35/36/60/61/
+  120/121/250/251/500/501; ÷10 monthly; TRS-14 badge honesty; publication scans).
+  Updated — never weakened — securityHardening, capacityGate, entitlements,
+  sentryPhase2Capacity, vmsEntitlement, auditRemediation, websiteRepositioning
+  (the R21 no-pricing pin superseded by the 2026-12-22 owner reset, documented
+  in the test), tierSavingsBadge, paymentGatewayModalRender.
+- GATES: tsc root + convex clean; eslint clean on touched files (z-index ratchet
+  and rounded-xl ratchet respected); vitest 7,584 passed / 0 failed (1 pre-existing
+  skip); vite build green.
+- DOCS: docs/audits/2026-12-22-atrium-commercial-reset.md (recovery report, product
+  matrix, dated competitor table, rationale, revenue catalogue, deploy gates).
+  Owner handoff package (outside the repo): base-case 3-year model (xlsx, editable)
+  + investor-ready business-model document (docx).
+- PENDING (owner-triggered): Convex production deploy (targeted workflow) and Vercel
+  production deploy (targeted workflow) — the planCatalog/tierLimits changes are
+  inert until the backend deploys; the website matrix is already consistent.

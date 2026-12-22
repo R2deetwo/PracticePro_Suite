@@ -182,6 +182,19 @@ export const AtriumNavBar: React.FC<{
                 >
                     How It Works
                 </button>
+                {/* COMMERCIAL RESET 2026-12-22: the pricing band is back (restored
+                    from the pre-R21 page) — the nav keys on it again. */}
+                <button
+                    onClick={() => scrollTo('pricing')}
+                    data-nav-id="pricing"
+                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
+                        activeSection === 'pricing'
+                            ? navLinkActiveCls
+                            : navLinkCls
+                    }`}
+                >
+                    Pricing
+                </button>
                 <button
                     onClick={onResources}
                     className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${navLinkCls}`}
@@ -257,6 +270,7 @@ export const AtriumNavBar: React.FC<{
                     </div>
                     <button onClick={() => handleNavClick(() => scrollTo('features'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Features</button>
                     <button onClick={() => handleNavClick(() => scrollTo('howItWorks'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>How It Works</button>
+                    <button onClick={() => handleNavClick(() => scrollTo('pricing'))} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Pricing</button>
                     <button onClick={() => handleNavClick(onResources)} className={`w-full text-left px-4 py-3 rounded-lg text-sm font-semibold ${menuItemCls}`}>Resources</button>
                     <button onClick={() => handleNavClick(onContactSales)} className={`w-full text-left px-4 py-3 rounded-sm text-sm font-semibold ${menuItemCls}`}>Contact</button>
                     <div className="h-px my-3 bg-slate-200" />
@@ -301,6 +315,7 @@ export const AtriumFooter: React.FC<{
                     <p className="font-mono text-slate-400 text-xs font-medium uppercase tracking-widest mb-4">Product</p>
                     <div className="flex flex-col gap-2.5">
                         <button onClick={() => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Features</button>
+                        <button onClick={() => document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' })} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Pricing</button>
                         <button onClick={onResources} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Resources</button>
                         {/* ROUND 9: Changelog routes to the Resources page. */}
                         <button onClick={onResources} className="text-slate-500 hover:text-slate-300 text-sm text-left transition-colors">Changelog</button>

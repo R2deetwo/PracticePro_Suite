@@ -24,10 +24,11 @@ const ATRIUM_STATS = [
     // had no basis in the product (the Starter tier manages UP TO 10 units,
     // so the number quietly excluded the small landlord the page elsewhere
     // welcomes). Replaced with the enforced plan ladder from
-    // src/constants/tiers.ts: Starter caps at 10 units, Growth at 25, Pro at
-    // 100 with per-unit overage to the 400 forced-upgrade cap, Enterprise
-    // custom beyond. The audit's own proposed replacement, grounded in code.
-    { value: '10-400', label: 'Units per Portfolio' },
+    // src/constants/tiers.ts. COMMERCIAL RESET 2026-12-22: Starter includes
+    // 20 units (cap 35), Growth 60 (cap 120), Pro 250 (cap 500 with the
+    // additional-unit rate), Enterprise custom beyond — the enforced span a
+    // self-serve portfolio covers is 20-500. Grounded in code, not marketing.
+    { value: '20-500', label: 'Units per Portfolio' },
     { value: 'End-to-End', label: 'Rent Collection' },
     { value: 'Monitored', label: 'Around the Clock' },
     { value: 'NDPA 2023', label: 'Aligned Safeguards' },
