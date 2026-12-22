@@ -133,6 +133,7 @@ jobs:
           PY
 
       - name: List D1 databases (ids/names only)
+        continue-on-error: true  # token may lack D1 scope (error 7403) — artifacts still upload
         run: |
           curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database" \
@@ -147,6 +148,7 @@ jobs:
           PY
 
       - name: D1 schema (table names only, log-safe)
+        continue-on-error: true  # token may lack D1 scope (error 7403) — artifacts still upload
         run: |
           curl -s -m 30 -X POST -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database/$WOOSH_D1_ID/query" \
@@ -166,6 +168,7 @@ jobs:
           PY
 
       - name: D1 row counts per table (counts only, log-safe)
+        continue-on-error: true  # token may lack D1 scope (error 7403) — artifacts still upload
         run: |
           python3 - <<'PY'
           import json, subprocess, os
@@ -194,6 +197,7 @@ jobs:
           PY
 
       - name: D1 targeted recon — organizations + users (masked emails, artifact only)
+        continue-on-error: true  # token may lack D1 scope (error 7403) — artifacts still upload
         run: |
           python3 - <<'PY'
           import json, os, subprocess
