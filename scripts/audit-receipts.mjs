@@ -110,6 +110,8 @@ function convexRun(args, { timeoutMs = 180000 } = {}) {
     const start = out.search(/[{[]/);
     if (start < 0) {
         console.error("FATAL: convex run produced no JSON output to parse.");
+        if (out) console.error("STDOUT:", out.slice(0, 1000));
+        if (res.stderr) console.error("STDERR:", String(res.stderr).slice(0, 1000));
         process.exit(3);
     }
     const raw = out.slice(start);
@@ -204,7 +206,7 @@ const inlineQuery = [
     `  }`,
     `  return { firmId: FIRM, scannedProperties: properties.length, scannedMessages: messageRows.length, scannedNotifications: notificationRows.length, messageWindow: WINDOW, stamps, messages: messageRows, notifications: notificationRows };`,
     "})()",
-].join("\n");
+].join(" ");
 
 console.log(`Scanning firm ${FIRM_ID} for duplicate-receipt issues (READ-ONLY — no mutation is possible or attempted)…`);
 const data = convexRun(["--inline-query", inlineQuery], { timeoutMs: 300000 });
