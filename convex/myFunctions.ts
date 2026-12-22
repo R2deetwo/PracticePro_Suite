@@ -19,6 +19,14 @@ import { checkRateLimit } from "./securityHelpers";
 // not the table. firmActivity moved from a table post-filter onto the
 // existing by_firm index. No public function signature changed.
 import { numericCode, codeFromCharset, randomHex } from "./secureRandom";
+// R1.3: recovery codes are hashed at rest (see convex/recoveryCodes.ts).
+import {
+  normalizeResetCode,
+  recoveryCodeMatches,
+  recoveryCodeStoragePatch,
+  RECOVERY_CODE_TTL_MS,
+  MAX_RECOVERY_ATTEMPTS,
+} from "./recoveryCodes";
 // 2026-09-14 (reset-link round): one-click password-reset tokens are stored
 // hashed (sha256Hex runs in every Convex runtime — see convex/sha256.ts).
 import { sha256Hex } from "./sha256";
@@ -30,6 +38,9 @@ import { requireFirmUser, requireAdmin } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, requireFounderCaller, assertSameFirm, resolveCaller } from "./callerAuth";
 import { upsertCadenceDispatch } from "./estateOperations";
 import { loadVisibility, filterByMatter, filterByMatterRefs } from "./matterVisibility";
+// R2.2: storage-backed document files are verified against the REAL
+// uploaded content before they are attached to a row.
+import { verifyStoredUploadContent } from "./documentsIntegrity";
 // ALOA X round (2026-11-19): changeOwnPassword resolves the caller from
 // their session token and hashes the current token to protect it from the
 // revoke-other-sessions sweep (convex/sessions.ts).
@@ -1222,6 +1233,9 @@ export const getFirmMetadata = query({
 // (UIContext pollNetwork). Previously the monitor called a nonexistent
 // `getServerTime`, which — combined with a no-cors fetch — resolved even when
 // the backend returned 404, so the app always reported "online".
+// R1.3: recovery-code policy constants come from convex/recoveryCodes.ts
+// (imported above) — one source, pinned by tests.
+
 export const ping = query({
   args: {},
   handler: async () => ({ ok: true as const, serverTime: new Date().toISOString() }),
@@ -3516,10 +3530,10 @@ export const resetPassword = action({
     //   4. Brute-force guard: after 5 consecutive wrong attempts the
     //      stored code is wiped — guessing the remaining digits becomes
     //      pointless and the real user simply requests a fresh email.
-    const RECOVERY_CODE_TTL_MS = 60 * 60 * 1000; // 60 minutes
-    const MAX_RECOVERY_ATTEMPTS = 5;
-    const normalizeResetCode = (raw: unknown) =>
-      String(raw ?? "").trim().toUpperCase().replace(/\s+/g, "");
+    // R1.3 (2026-12-23): TTL, attempt cap and normalisation moved to
+    // convex/recoveryCodes.ts. The stored code is now a SHA-256 hash
+    // (recoveryCodeHash); the legacy plaintext column is accepted only for
+    // codes minted before that change.
 
     const submittedCode = normalizeResetCode(args.overrideCode);
     const activeCode = normalizeResetCode(user.recoveryCode);
@@ -3529,7 +3543,7 @@ export const resetPassword = action({
       return { success: false, message: "Enter the recovery code from your email." };
     }
 
-    const matchesRecovery = !!activeCode && submittedCode === activeCode;
+    const matchesRecovery = recoveryCodeMatches(submittedCode, user.recoveryCode, (user as any).recoveryCodeHash);
     const matchesOtp = !!otpCode && submittedCode === otpCode;
 
     // SECURITY HARDENING (OTP brute-force class): the OTP leg is now bound
@@ -3719,9 +3733,9 @@ export const requestPasswordReset = mutation({
     // code typing at all. Only the SHA-256 lands in the DB.
     const resetToken = randomHex(48);
     await ctx.db.patch(user._id, {
-      recoveryCode: code,
-      recoveryCodeIssuedAt: Date.now(),
-      recoveryFailedAttempts: 0,
+      // R1.3: hash-only at rest — the plaintext code lives only in the
+      // recovery email, never in the database.
+      ...recoveryCodeStoragePatch(code),
       resetTokenHash: sha256Hex(resetToken),
       resetTokenIssuedAt: Date.now(),
     });
@@ -3850,9 +3864,9 @@ export const sendFounderRecoveryCode = mutation({
     const wasDeactivated = !!user.deactivatedAt;
     await ctx.db.patch(user._id, {
       ...(wasDeactivated ? { deactivatedAt: null } : {}),
-      recoveryCode: code,
-      recoveryCodeIssuedAt: Date.now(),
-      recoveryFailedAttempts: 0,
+      // R1.3: hash-only at rest — the plaintext code lives only in the
+      // recovery email, never in the database.
+      ...recoveryCodeStoragePatch(code),
       resetTokenHash: sha256Hex(resetToken),
       resetTokenIssuedAt: Date.now(),
     });
@@ -3906,9 +3920,9 @@ export const requestPortalPasswordReset = mutation({
     // 2026-09-14 (reset-link round): one-click token — portal users too.
     const resetToken = randomHex(48);
     await ctx.db.patch(user._id, {
-      recoveryCode: code,
-      recoveryCodeIssuedAt: Date.now(),
-      recoveryFailedAttempts: 0,
+      // R1.3: hash-only at rest — the plaintext code lives only in the
+      // recovery email, never in the database.
+      ...recoveryCodeStoragePatch(code),
       resetTokenHash: sha256Hex(resetToken),
       resetTokenIssuedAt: Date.now(),
     });
@@ -5309,6 +5323,10 @@ export const createItem = mutation({
     // URL (the pre-V4 path persisted the whole file inline).
     if (table === "documents") {
       const fileResult = sanitizeDocumentFileForCreate(sanitizedData.file);
+      // R2.2: verify the declared file against the ACTUAL stored upload.
+      if (fileResult.file && typeof fileResult.file === "object" && (fileResult.file as any).storageId) {
+        await verifyStoredUploadContent(ctx, fileResult.file);
+      }
       if (fileResult.file === undefined) {
         delete sanitizedData.file;
       } else {
@@ -6872,6 +6890,11 @@ export const updateItem = mutation({
       if (merge.mode === "keep-stored" || merge.mode === "absent") {
         delete patchData.file;
       } else {
+        // R2.2: a fresh upload replacing the stored file is verified
+        // against the real bytes before the patch is written.
+        if (merge.file && typeof merge.file === "object" && (merge.file as any).storageId) {
+          await verifyStoredUploadContent(ctx, merge.file);
+        }
         patchData.file = merge.file;
       }
       if (patchData.versions !== undefined) {

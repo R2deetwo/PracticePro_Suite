@@ -8,6 +8,7 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { LeadPipelineEntry, LeadPipelineStage } from '../../types';
 import { formatLargeNumber } from '../../utils/formatting';
 import { usePropertyGroups, useUnitDropdownOptions } from '../../hooks/usePropertyGroups';
+import { Button, Input, Select, Textarea } from '../ui';
 
 // ── Icons ─────────────────────────────────────────────────────────────────
 const UserPlusIcon = ({ className = "w-4 h-4" }) => (
@@ -38,18 +39,23 @@ const PlusIcon = ({ className = "w-4 h-4" }) => (
 );
 
 // ── Constants ─────────────────────────────────────────────────────────────
-const STAGES: LeadPipelineStage[] = ['Inquiry', 'Vetted', 'Lease_Generated', 'Closed'];
+// R4.3 (2026-12-23): 'Lost' stage added; 'Closed' now REQUIRES a real
+// tenancy record created through the canonical allocateTenant flow
+// (convex/tenancyLifecycle.ts) — the old free "Closed" stage created no
+// lease/tenancy record at all.
+const STAGES: LeadPipelineStage[] = ['Inquiry', 'Vetted', 'Lease_Generated', 'Closed', 'Lost'];
 const STAGE_LABELS: Record<LeadPipelineStage, string> = {
-  Inquiry: 'Inquiry', Vetted: 'Vetted', Lease_Generated: 'Lease Generated', Closed: 'Closed',
+  Inquiry: 'Inquiry', Vetted: 'Vetted', Lease_Generated: 'Lease Generated', Closed: 'Closed', Lost: 'Lost',
 };
 const STAGE_COLORS: Record<LeadPipelineStage, string> = {
   Inquiry: 'bg-sky-900/40 border-sky-700 text-sky-400',
   Vetted: 'bg-amber-900/40 border-amber-700 text-amber-400',
   Lease_Generated: 'bg-violet-900/40 border-violet-700 text-violet-400',
   Closed: 'bg-emerald-900/40 border-emerald-700 text-emerald-400',
+  Lost: 'bg-red-900/40 border-red-800 text-red-300',
 };
 const STAGE_DOT: Record<LeadPipelineStage, string> = {
-  Inquiry: 'bg-sky-400', Vetted: 'bg-amber-400', Lease_Generated: 'bg-violet-400', Closed: 'bg-emerald-400',
+  Inquiry: 'bg-sky-400', Vetted: 'bg-amber-400', Lease_Generated: 'bg-violet-400', Closed: 'bg-emerald-400', Lost: 'bg-red-400',
 };
 const NEXT_STAGE: Partial<Record<LeadPipelineStage, LeadPipelineStage>> = {
   Inquiry: 'Vetted', Vetted: 'Lease_Generated', Lease_Generated: 'Closed',
@@ -143,7 +149,7 @@ const AddLeadModal: React.FC<{ firmId: string; onClose: () => void }> = ({ firmI
 };
 
 // ── Lead Card (Kanban) ────────────────────────────────────────────────────
-const LeadCard: React.FC<{ lead: LeadPipelineEntry; unitLabel: string; onAdvance: () => void; onScore: (s: number) => void }> = ({ lead, unitLabel, onAdvance, onScore }) => {
+const LeadCard: React.FC<{ lead: LeadPipelineEntry; unitLabel: string; onAdvance: () => void; onScore: (s: number) => void; onMarkLost: () => void }> = ({ lead, unitLabel, onAdvance, onScore, onMarkLost }) => {
   const [editScore, setEditScore] = useState(false);
   const [scoreInput, setScoreInput] = useState(String(lead.vettingScore ?? ''));
   const next = NEXT_STAGE[lead.stage];
@@ -163,7 +169,7 @@ const LeadCard: React.FC<{ lead: LeadPipelineEntry; unitLabel: string; onAdvance
         {editScore ? (
           <div className="flex gap-1">
             <input type="number" min="0" max="100" value={scoreInput} onChange={e => setScoreInput(e.target.value)} className="w-16 bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded px-2 py-1 text-xs text-slate-900 dark:text-zinc-100 focus:ring-1 focus:ring-emerald-500" />
-            <button onClick={() => { onScore(parseInt(scoreInput) || 0); setEditScore(false); }} className="px-2 py-1 bg-emerald-600 text-white text-xs rounded hover:bg-emerald-500">OK</button>
+            <Button variant="bare" onClick={() => { onScore(parseInt(scoreInput) || 0); setEditScore(false); }} className="px-2 py-1 bg-emerald-600 text-white text-xs rounded hover:bg-emerald-500">OK</Button>
           </div>
         ) : (
           <div className="cursor-pointer" onClick={() => setEditScore(true)}>
@@ -174,11 +180,23 @@ const LeadCard: React.FC<{ lead: LeadPipelineEntry; unitLabel: string; onAdvance
       {lead.notes && <p className="text-2xs text-slate-600 dark:text-zinc-400 italic truncate">"{lead.notes}"</p>}
       <div className="flex items-center justify-between pt-1">
         <span className="text-3xs text-slate-500 dark:text-zinc-400">{formatDate(lead.createdAt)}</span>
-        {next && (
-          <button onClick={onAdvance} className="flex items-center gap-1 text-2xs font-bold px-2 py-1 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors">
-            {STAGE_LABELS[next]} <ChevronRightIcon className="w-3 h-3" />
-          </button>
-        )}
+        <div className="flex items-center gap-1">
+          {next && lead.stage !== 'Closed' && (
+            <Button
+              variant="bare"
+              onClick={onMarkLost}
+              title="This applicant did not convert"
+              className="text-2xs font-bold px-2 py-1 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+            >
+              Lost
+            </Button>
+          )}
+          {next && (
+            <Button variant="bare" onClick={onAdvance} className="flex items-center gap-1 text-2xs font-bold px-2 py-1 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors">
+              {STAGE_LABELS[next]} <ChevronRightIcon className="w-3 h-3" />
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -202,6 +220,18 @@ const VacancyPipeline: React.FC = () => {
   const leads = (liveLeads ?? (coreState as any).leadsPipeline ?? []) as any[];
   const advanceStage = useMutation(api.sentry.advanceLeadStage);
   const [showAdd, setShowAdd] = useState(false);
+  // R4.3 (2026-12-23): convert-to-tenancy + mark-lost state. Declared with
+  // the other hooks BEFORE the loading early-return (React #310 contract).
+  const allocateTenant = useMutation(api.tenancyLifecycle.allocateTenant);
+  const [losingLead, setLosingLead] = useState<LeadPipelineEntry | null>(null);
+  const [lostReason, setLostReason] = useState('');
+  const [convertingLead, setConvertingLead] = useState<LeadPipelineEntry | null>(null);
+  const [leaseStart, setLeaseStart] = useState(() => new Date().toISOString().slice(0, 10));
+  const [leaseEnd, setLeaseEnd] = useState('');
+  const [rentAmount, setRentAmount] = useState('');
+  const [rentFrequency, setRentFrequency] = useState('Monthly');
+  const [convertError, setConvertError] = useState<string | null>(null);
+  const [isConverting, setIsConverting] = useState(false);
 
   const { unitById } = usePropertyGroups(coreState.properties || []);
 
@@ -216,14 +246,16 @@ const VacancyPipeline: React.FC = () => {
   // functions of `leads` (an empty array while loading), so they are safe
   // to compute during the spinner frame.
   const byStage = useMemo(() => {
-    const map: Record<LeadPipelineStage, LeadPipelineEntry[]> = { Inquiry: [], Vetted: [], Lease_Generated: [], Closed: [] };
+    const map: Record<LeadPipelineStage, LeadPipelineEntry[]> = { Inquiry: [], Vetted: [], Lease_Generated: [], Closed: [], Lost: [] };
     leads.forEach((l: any) => { if (map[l.stage as LeadPipelineStage]) map[l.stage as LeadPipelineStage].push(l); });
     return map;
   }, [leads]);
 
   const conversionRate = useMemo(() => {
     if (leads.length === 0) return 0;
-    return Math.round((leads.filter((l: any) => l.stage === 'Closed').length / leads.length) * 100);
+    // Conversion counts ONLY real tenancy conversions — a lost lead never
+    // was one.
+    return Math.round((leads.filter((l: any) => l.stage === 'Closed' && l.tenancyId).length / leads.length) * 100);
   }, [leads]);
 
   // UX-11 (Phase 1): a loading funnel is no longer indistinguishable from an
@@ -270,7 +302,61 @@ const VacancyPipeline: React.FC = () => {
   const handleAdvance = async (lead: LeadPipelineEntry) => {
     const next = NEXT_STAGE[lead.stage];
     if (!next) return;
+    // R4.3: closing a lead REQUIRES the canonical tenancy allocation — the
+    // conversion modal collects the real lease facts and calls
+    // tenancyLifecycle.allocateTenant before the stage is stamped.
+    if (next === 'Closed') {
+      setConvertingLead(lead);
+      return;
+    }
     await advanceStage({ leadId: lead._id as any, stage: next, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+  };
+
+  // R4.3: a Lost lead must say why it died (the server enforces this too).
+  // NOTE (React #310 contract): ALL hooks live ABOVE the loading
+  // early-return (see the byStage memo comment); the handlers below are
+  // plain functions and safe after the return.
+  const handleMarkLost = async (lead: LeadPipelineEntry, reason: string) => {
+    await advanceStage({ leadId: lead._id as any, stage: 'Lost', lostReason: reason, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+    setLosingLead(null);
+    setLostReason('');
+  };
+
+  // R4.3: convert-to-tenancy flow (state declared with the other hooks).
+  const handleConvert = async () => {
+    if (!convertingLead) return;
+    setIsConverting(true);
+    setConvertError(null);
+    try {
+      const res: any = await allocateTenant({
+        firmId,
+        unitId: convertingLead.unitId,
+        tenantName: convertingLead.applicantName,
+        tenantPhone: convertingLead.contactInfo?.match(/^[+\\d][\\d\\s-]{6,}$/)?.[0] || undefined,
+        tenantEmail: convertingLead.contactInfo?.includes('@') ? convertingLead.contactInfo : undefined,
+        leaseStart,
+        ...(leaseEnd ? { leaseEnd } : {}),
+        ...(rentAmount ? { rentAmount: Number(rentAmount.replace(/[^\\d.]/g, '')), rentFrequency } : {}),
+        notes: `Converted from the vacancy pipeline (lead ${convertingLead._id}).`,
+        sessionToken: bearerToken ?? undefined,
+        userEmail: currentUser?.email,
+      });
+      if (!res?.tenancyId) throw new Error('The tenancy could not be created — no record id was returned.');
+      await advanceStage({
+        leadId: convertingLead._id as any,
+        stage: 'Closed',
+        tenancyId: String(res.tenancyId),
+        userEmail: currentUser?.email,
+        sessionToken: (bearerToken ?? undefined),
+      });
+      setConvertingLead(null);
+    } catch (e: any) {
+      // The stage is NOT stamped when allocation fails — no misleading
+      // success state. The lead stays in Lease Generated for a corrected retry.
+      setConvertError(e?.message || 'The tenancy could not be created.');
+    } finally {
+      setIsConverting(false);
+    }
   };
 
   const handleScore = async (lead: LeadPipelineEntry, score: number) => {
@@ -283,7 +369,7 @@ const VacancyPipeline: React.FC = () => {
       <div className="flex-shrink-0 px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Vacancy Pipeline</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Inquiry → Closed conversion tracking</p>
+          <p className="text-xs text-slate-500 mt-0.5">Inquiry → tenancy conversion tracking</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
           {/* SIMPLIFY FIX: the old "Share Application Link" button was removed —
@@ -347,6 +433,7 @@ const VacancyPipeline: React.FC = () => {
                       unitLabel={getUnitLabel(lead.unitId)}
                       onAdvance={() => handleAdvance(lead)}
                       onScore={(s) => handleScore(lead, s)}
+                      onMarkLost={() => { setLosingLead(lead); setLostReason(''); }}
                     />
                   ))
                 )}
@@ -357,8 +444,149 @@ const VacancyPipeline: React.FC = () => {
       </div>
 
       {showAdd && <AddLeadModal firmId={firmId} onClose={() => setShowAdd(false)} />}
+      {convertingLead && (
+        <ConvertToTenancyModal
+          lead={convertingLead}
+          leaseStart={leaseStart}
+          leaseEnd={leaseEnd}
+          rentAmount={rentAmount}
+          rentFrequency={rentFrequency}
+          isConverting={isConverting}
+          error={convertError}
+          onLeaseStart={setLeaseStart}
+          onLeaseEnd={setLeaseEnd}
+          onRentAmount={setRentAmount}
+          onRentFrequency={setRentFrequency}
+          onConfirm={handleConvert}
+          onClose={() => setConvertingLead(null)}
+        />
+      )}
+      {losingLead && (
+        <div className={`fixed inset-0 flex items-center justify-center bg-black/50 p-4 ${Z_CLASS.modal}`}>
+          <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 p-5">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Mark &ldquo;{losingLead.applicantName}&rdquo; as lost</h3>
+            <p className="text-xs text-slate-500 mt-1">A lost reason is required — the pipeline shows why deals died.</p>
+            <Textarea
+              styleVariant="bare"
+              aria-label="Lost reason"
+              rows={3}
+              value={lostReason}
+              onChange={e => setLostReason(e.target.value)}
+              placeholder="e.g. Rented elsewhere · Budget too low · Unit withdrawn"
+              textareaClassName="mt-3 w-full p-2.5 text-sm border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800 text-slate-900 dark:text-white"
+            />
+            <div className="mt-3 flex justify-end gap-2">
+              <Button variant="bare" onClick={() => setLosingLead(null)} className="px-4 py-2 text-xs font-bold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300">Cancel</Button>
+              <Button
+                variant="bare"
+                disabled={lostReason.trim().length < 3}
+                onClick={() => handleMarkLost(losingLead, lostReason.trim())}
+                className="px-4 py-2 text-xs font-bold rounded-lg bg-red-600 text-white disabled:opacity-50"
+              >
+                Mark as lost
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 export default VacancyPipeline;
+
+// ─── R4.3: CONVERT-TO-TENANCY MODAL ────────────────────────────────────────
+// Collects the REAL lease facts and runs them through the canonical
+// tenancyLifecycle.allocateTenant mutation. Nothing is fabricated: rent is
+// only sent when the manager typed one (allocateTenant enforces that a
+// rent-managed unit MUST carry a figure), and the lead is only stamped
+// Closed after the tenancy row exists.
+const ConvertToTenancyModal: React.FC<{
+  lead: LeadPipelineEntry;
+  leaseStart: string;
+  leaseEnd: string;
+  rentAmount: string;
+  rentFrequency: string;
+  isConverting: boolean;
+  error: string | null;
+  onLeaseStart: (v: string) => void;
+  onLeaseEnd: (v: string) => void;
+  onRentAmount: (v: string) => void;
+  onRentFrequency: (v: string) => void;
+  onConfirm: () => void;
+  onClose: () => void;
+}> = ({ lead, leaseStart, leaseEnd, rentAmount, rentFrequency, isConverting, error, onLeaseStart, onLeaseEnd, onRentAmount, onRentFrequency, onConfirm, onClose }) => (
+  <div className={`fixed inset-0 flex items-center justify-center bg-black/50 p-4 ${Z_CLASS.modal}`}>
+    <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 p-5 max-h-[85vh] overflow-y-auto">
+      <h3 className="text-lg font-bold text-slate-900 dark:text-white">Convert &ldquo;{lead.applicantName}&rdquo; to a tenancy</h3>
+      <p className="text-xs text-slate-500 mt-1">
+        This creates the real tenancy record through the same allocation flow as the property view.
+        The lead only becomes Closed once the tenancy exists.
+      </p>
+      <div className="mt-3 space-y-3">
+        <label className="block text-xs font-bold text-slate-600 dark:text-zinc-300">
+          Lease start date <span className="text-red-500">*</span>
+          <Input
+            styleVariant="bare"
+            type="date"
+            aria-label="Lease start date"
+            value={leaseStart}
+            onChange={e => onLeaseStart(e.target.value)}
+            inputClassName="mt-1 w-full p-2.5 text-sm border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800 text-slate-900 dark:text-white"
+          />
+        </label>
+        <label className="block text-xs font-bold text-slate-600 dark:text-zinc-300">
+          Lease end date <span className="font-normal text-slate-400">(optional)</span>
+          <Input
+            styleVariant="bare"
+            type="date"
+            aria-label="Lease end date"
+            value={leaseEnd}
+            onChange={e => onLeaseEnd(e.target.value)}
+            inputClassName="mt-1 w-full p-2.5 text-sm border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800 text-slate-900 dark:text-white"
+          />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs font-bold text-slate-600 dark:text-zinc-300">
+            Rent <span className="font-normal text-slate-400">(if you collect it)</span>
+            <Input
+              styleVariant="bare"
+              inputMode="numeric"
+              aria-label="Rent amount"
+              value={rentAmount}
+              onChange={e => onRentAmount(e.target.value)}
+              placeholder="e.g. 2500000"
+              inputClassName="mt-1 w-full p-2.5 text-sm border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800 text-slate-900 dark:text-white"
+            />
+          </label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-zinc-300">
+            Frequency
+            <Select
+              styleVariant="bare"
+              aria-label="Rent frequency"
+              value={rentFrequency}
+              onChange={e => onRentFrequency(e.target.value)}
+              selectClassName="mt-1 w-full p-2.5 text-sm border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800 text-slate-900 dark:text-white"
+            >
+              {['Monthly', 'Annually', 'Quarterly'].map(f => <option key={f} value={f}>{f}</option>)}
+            </Select>
+          </label>
+        </div>
+        {error && (
+          <p className="text-xs font-bold text-red-600">{error}</p>
+        )}
+      </div>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="bare" onClick={onClose} className="px-4 py-2 text-xs font-bold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300">Cancel</Button>
+        <Button
+          variant="bare"
+          disabled={isConverting || !leaseStart}
+          onClick={onConfirm}
+          className="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white disabled:opacity-50"
+        >
+          {isConverting ? 'Creating tenancy…' : 'Create tenancy & close lead'}
+        </Button>
+      </div>
+    </div>
+  </div>
+);

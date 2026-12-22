@@ -25,6 +25,7 @@ import { stripAuthFields, AUTH_STRIP_FIELDS } from "../../convex/userResolution"
 
 const repoRoot = join(__dirname, "..", "..");
 const myFunctionsSrc = readFileSync(join(repoRoot, "convex", "myFunctions.ts"), "utf-8");
+const recoveryCodesSrc = readFileSync(join(repoRoot, "convex", "recoveryCodes.ts"), "utf-8");
 const loginSrc = readFileSync(join(repoRoot, "src", "components", "auth", "Login.tsx"), "utf-8");
 const adminLoginSrc = readFileSync(join(repoRoot, "src", "admin", "AdminLogin.tsx"), "utf-8");
 const tenantPortalSrc = readFileSync(join(repoRoot, "src", "components", "portal", "TenantPortalLogin.tsx"), "utf-8");
@@ -42,7 +43,8 @@ describe("resetPassword — validation hardening (the incident)", () => {
 
   it("normalizes the submitted code before comparing (paste artifacts)", () => {
     expect(src()).toContain("normalizeResetCode");
-    expect(src()).toContain('replace(/\\s+/g, "")');
+    // R1.3: the normaliser rule itself lives in the shared module.
+    expect(recoveryCodesSrc).toContain('replace(/\\s+/g, "")');
     // The OLD raw comparison must be gone:
     expect(src()).not.toContain("args.overrideCode !== user.recoveryCode");
   });
@@ -54,7 +56,8 @@ describe("resetPassword — validation hardening (the incident)", () => {
 
   it("enforces the 60-minute TTL on stamped codes", () => {
     expect(src()).toContain("RECOVERY_CODE_TTL_MS");
-    expect(src()).toContain("60 * 60 * 1000");
+    // R1.3: the policy constant (60 * 60 * 1000) lives in the shared module.
+    expect(recoveryCodesSrc).toContain("60 * 60 * 1000");
     expect(src()).toContain("recoveryCodeIssuedAt");
   });
 
@@ -76,10 +79,22 @@ describe("code-mint sites — TTL stamp + attempt-counter reset", () => {
     "requestPortalPasswordReset",
   ] as const;
 
-  it.each(mintSites)("%s stamps recoveryCodeIssuedAt and resets attempts", (name) => {
+  it.each(mintSites)("%s mints hash-only (R1.3) with the issued stamp + attempt reset", (name) => {
     const src = functionSrc(myFunctionsSrc, name);
-    expect(src).toContain("recoveryCodeIssuedAt: Date.now()");
-    expect(src).toContain("recoveryFailedAttempts: 0");
+    // R1.3 (2026-12-23): the plaintext value is hashed and the legacy
+    // column cleared by recoveryCodeStoragePatch — the literal fields
+    // (issued stamp, attempt reset) come from that shared patch.
+    expect(src).toContain("recoveryCodeStoragePatch(code)");
+    expect(src).not.toMatch(/recoveryCode:\s*code/);
+  });
+
+  it("the shared mint patch stores the hash, never the plaintext", () => {
+    // convex/recoveryCodes.ts is the single mint/verify source.
+    const module = recoveryCodesSrc;
+    expect(module).toContain("recoveryCodeHash: sha256Hex(normalized)");
+    expect(module).toContain("recoveryCode: null");
+    expect(module).toContain("recoveryCodeIssuedAt: Date.now()");
+    expect(module).toContain("recoveryFailedAttempts: 0");
   });
 });
 

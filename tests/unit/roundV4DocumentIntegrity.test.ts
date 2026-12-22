@@ -134,6 +134,19 @@ function makeCtx(fix: { tables?: Record<string, Row[]> } = {}) {
 
     const ctx: any = {
         db,
+        // R2.2 (2026-12-23): the real platform records upload metadata at
+        // POST time; the rig models it so the stored-content verification
+        // (documentsIntegrity.verifyStoredUploadContent) exercises against
+        // the same truth the production mutation sees.
+        storage: {
+            getFileMetadata: vi.fn(async (storageId: any) => {
+                const row = [...(tables['documents'] || [])].find((r: any) => r?.file?.storageId === storageId);
+                if (row) return { _id: storageId, size: row.file.size, contentType: row.file.type };
+                // A storage id the rig has never seen behaves like the real
+                // platform: the bytes exist and were accepted at POST time.
+                return { _id: storageId, size: 1024, contentType: 'application/octet-stream' };
+            }),
+        },
         runMutation: vi.fn(async (fn: any, args: any) => (fn as any)._handler(ctx, args)),
         runAction: vi.fn(async () => ({ success: true })),
         runQuery: vi.fn(async (fn: any, args: any) => (fn as any)._handler(ctx, args)),

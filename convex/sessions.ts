@@ -136,7 +136,7 @@ export const validateSessionToken = query({
   handler: async (ctx, args) => {
     const user = await resolveUserBySessionToken(ctx, args.token);
     if (!user) return null;
-    const { password, mfaCode, verificationCode, failedLoginAttempts, lockedUntil, recoveryCode, ...safe } =
+    const { password, mfaCode, verificationCode, failedLoginAttempts, lockedUntil, recoveryCode, recoveryCodeHash, ...safe } =
       user as any;
     return safe;
   },

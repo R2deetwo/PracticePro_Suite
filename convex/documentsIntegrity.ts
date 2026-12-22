@@ -185,3 +185,120 @@ export function sanitizeDocumentVersions(rawVersions: any): any[] {
   }
   return out;
 }
+
+// ─── R2.2 (2026-12-23): STORED-CONTENT VERIFICATION ───────────────────────
+// The create/update fences above validate the DECLARED file descriptor
+// (name/type/size bounds, extension allowlist, no inline base64). A client
+// can still declare an allowed descriptor and upload arbitrary bytes, or
+// declare a 2KB file and attach a 100MB one. Convex storage records the
+// TRUTH (size + content type) at upload time, so before a storage-backed
+// file is attached to a document the row is checked against the stored
+// metadata. Fail-closed: an unverifiable upload is an error, never a
+// silent accept.
+//
+// Tolerances: the declared size comes from the uploading client's File
+// object and should equal the stored size. A generous band (2x + 64KB)
+// absorbs progress-bar rounding in exotic browsers without giving an
+// attacker room to matter — the hard cap is enforced against the STORED
+// size, not the declared one.
+
+/** Content types Convex records when the browser omits one. */
+const GENERIC_CONTENT_TYPES = new Set(['application/octet-stream', 'application/x-octet-stream', '']);
+
+const SIZE_TOLERANCE_ABSOLUTE = 64 * 1024;
+const SIZE_TOLERANCE_FACTOR = 2;
+
+export interface StoredUploadCheck {
+  ok: boolean;
+  reason?: string;
+  storedSize?: number;
+  storedContentType?: string;
+}
+
+/** Pure size/MIME consistency rule (unit-tested without a Convex ctx). */
+export function checkUploadConsistency(
+  declared: { name?: unknown; type?: unknown; size?: unknown },
+  stored: { size?: unknown; contentType?: unknown } | null | undefined,
+): StoredUploadCheck {
+  if (!stored || typeof stored !== 'object') {
+    return { ok: false, reason: 'Upload metadata could not be read — the file reference is unverifiable.' };
+  }
+  const storedSize = typeof stored.size === 'number' ? Math.max(0, Math.floor(stored.size)) : NaN;
+  if (!Number.isFinite(storedSize)) {
+    return { ok: false, reason: 'Upload metadata has no readable size.' };
+  }
+  if (storedSize === 0) {
+    return { ok: false, reason: 'The uploaded file is empty (0 bytes).' };
+  }
+  if (storedSize > MAX_DOC_FILE_SIZE) {
+    return {
+      ok: false,
+      reason: `The uploaded file is ${Math.round(storedSize / (1024 * 1024))}MB — above the ${Math.round(MAX_DOC_FILE_SIZE / (1024 * 1024))}MB limit.`,
+      storedSize,
+    };
+  }
+  // Declared vs stored size: only enforced when the caller declared one.
+  if (typeof declared.size === 'number' && Number.isFinite(declared.size) && declared.size > 0) {
+    const declaredSize = Math.floor(declared.size);
+    const band = Math.max(SIZE_TOLERANCE_ABSOLUTE, Math.floor(declaredSize * (SIZE_TOLERANCE_FACTOR - 1)));
+    if (storedSize > declaredSize + band) {
+      return {
+        ok: false,
+        reason: `The uploaded content (${Math.round(storedSize / (1024 * 1024))}MB) is larger than the file the form declared (${Math.round(declaredSize / (1024 * 1024))}MB).`,
+        storedSize,
+      };
+    }
+  }
+  // Declared vs stored MIME: enforced only when BOTH sides are specific.
+  const storedType = typeof stored.contentType === 'string' ? stored.contentType.toLowerCase() : '';
+  const declaredType = typeof declared.type === 'string' ? declared.type.toLowerCase() : '';
+  if (
+    storedType && !GENERIC_CONTENT_TYPES.has(storedType) &&
+    declaredType && !GENERIC_CONTENT_TYPES.has(declaredType) &&
+    storedType !== declaredType
+  ) {
+    // Same-family exception: browsers may normalise a type (e.g. .heic →
+    // image/heic vs image/heic-sequence). A mismatch is only fatal when
+    // the stored content is NOT in any family the declared extension
+    // belongs to (application/* declaring itself as an image, and so on).
+    const familyOf = (t: string) => t.split('/')[0];
+    const sameFamily = familyOf(storedType) === familyOf(declaredType);
+    if (!sameFamily) {
+      return {
+        ok: false,
+        reason: `The file's declared type (${declaredType}) does not match the uploaded content (${storedType}).`,
+        storedSize,
+        storedContentType: storedType,
+      };
+    }
+  }
+  return { ok: true, storedSize, storedContentType: storedType || undefined };
+}
+
+/**
+ * Transaction-time verification for a storage-backed document file.
+ * Throws inside the caller's mutation so a rejected upload can never be
+ * treated as a valid document by downstream workflows.
+ */
+export async function verifyStoredUploadContent(
+  // Deliberately structural: the real GenericMutationCtx carries far more
+  // than storage; the tests pass the same shape the production ctx does.
+  ctx: { storage: { getFileMetadata: (id: any) => Promise<any> } } | { storage: any },
+  file: any,
+): Promise<StoredUploadCheck> {
+  const storageId = file && typeof file === 'object' ? file.storageId : undefined;
+  if (!storageId || typeof storageId !== 'string') {
+    return { ok: true };
+  }
+  let metadata: any = null;
+  try {
+    metadata = await ctx.storage.getFileMetadata(storageId as any);
+  } catch {
+    metadata = null;
+  }
+  const check = checkUploadConsistency(file, metadata);
+  if (!check.ok) {
+    throw new Error(`[upload-rejected] ${check.reason}`);
+  }
+  return check;
+}

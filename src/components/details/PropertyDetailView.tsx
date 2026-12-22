@@ -53,6 +53,8 @@ import { Table, TableHeader, TableBody, TableHead, TableCell } from '../ui/Table
 // import-cycle-free).
 import UnitsConsole from './units/UnitsConsole';
 import { getEvictionTracker, getNoticePeriodEndDate, type EvictionTracker, type EvictionEvent } from './units/evictionTracker';
+// R4.1: one canonical definition of archived / muted units (unitStatus.ts).
+import { isUnitArchived, isUnitHiddenFromOperations } from '../../utils/unitStatus';
 const DetailItem: React.FC<{ label: string; value: React.ReactNode; subText?: string }> = ({ label, value, subText }) => (
     <div className="w-full min-w-0 overflow-x-hidden break-words whitespace-normal text-left max-w-full" style={{ wordBreak: 'break-word', overflowWrap: 'break-word' }}>
         <p className="text-3xs sm:text-2xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-0.5 whitespace-normal">{label}</p>
@@ -306,8 +308,14 @@ const PropertyDetailViewContent: React.FC = () => {
                 // archiving but the units vanished with no way back.
                 // (status 'Deleted'/'Muted' are written dynamically — the
                 // static PropertyStatus union doesn't include them.)
-                archivedUnitsList = units.filter(u => (u as any).status === 'Deleted');
-                units = units.filter(u => (u as any).status !== 'Deleted' && (u as any).status !== 'Muted');
+                // R4.1 (2026-12-23): the archived/muted decision funnels
+                // through the canonical lifecycle model (src/utils/
+                // unitStatus.ts) instead of ad-hoc `(u as any).status`
+                // string compares. Both the legacy dynamic strings and the
+                // additive deletedAt/mutedAt markers resolve to the same
+                // flags, so every consumer shares one definition.
+                archivedUnitsList = units.filter(u => isUnitArchived(u as any));
+                units = units.filter(u => !isUnitHiddenFromOperations(u as any));
 
                 // SORT by unitName for stable ordering
                 units.sort((a, b) => {

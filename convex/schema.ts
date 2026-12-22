@@ -218,6 +218,11 @@ export default defineSchema({
     // next login attempt. Enforces the 10-minute TTL the email promises.
     mfaCodeIssuedAt: nullableNumber,
     recoveryCode: nullableString,
+    // R1.3 (2026-12-23): SHA-256 of the current recovery code. New mints
+    // store ONLY this hash and clear the legacy plaintext column above;
+    // verification accepts either shape so pending codes survive the
+    // deploy window. Plaintext codes never rest in the database again.
+    recoveryCodeHash: nullableString,
     // 2026-09-14: when the current recoveryCode was issued (epoch ms).
     // Absent on legacy records → still accepted (one-shot until used).
     // New mints stamp this; resetPassword enforces a 60-minute TTL.
@@ -2553,12 +2558,22 @@ export default defineSchema({
     unitId: v.string(),
     applicantName: v.string(),
     contactInfo: v.string(), 
+    // R4.3 (2026-12-23): widened with "Lost" — a pipeline without a Lost
+    // stage forces every dead lead through "Closed", which used to inflate
+    // the conversion rate. Pure widening: existing rows are untouched.
     stage: v.union(
       v.literal("Inquiry"),
       v.literal("Vetted"),
       v.literal("Lease_Generated"),
-      v.literal("Closed")
+      v.literal("Closed"),
+      v.literal("Lost")
     ),
+    // R4.3: the tenancy row created when the lead closed (canonical
+    // allocateTenant call). Set ⇒ the conversion already happened; a retry
+    // never books a second tenancy.
+    tenancyId: nullableString,
+    closedAt: nullableNumber,
+    lostReason: nullableString,
     vettingScore: v.optional(v.number()), 
     proposedRent: v.optional(v.number()),
     notes: v.optional(v.string()),

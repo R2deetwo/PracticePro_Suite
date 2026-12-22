@@ -917,12 +917,21 @@ export const advanceLeadStage = mutation({
   args: {
     sessionToken: v.optional(v.string()),
     leadId: v.id("leads_pipeline"),
-    stage: v.union(v.literal("Inquiry"), v.literal("Vetted"), v.literal("Lease_Generated"), v.literal("Closed")),
+    // R4.3 (2026-12-23): widened with "Lost" — the pipeline previously had
+    // no honest way to record a lead that did not convert.
+    stage: v.union(v.literal("Inquiry"), v.literal("Vetted"), v.literal("Lease_Generated"), v.literal("Closed"), v.literal("Lost")),
     vettingScore: v.optional(v.number()),
     notes: v.optional(v.string()),
     userEmail: v.optional(v.string()),
+    // R4.3: the tenancy id returned by the canonical allocateTenant call.
+    // Closing WITHOUT a tenancy id is rejected — "Closed" used to mean
+    // nothing more than a stage string, so a lost tenant looked like a
+    // conversion and no lease/tenancy record ever existed.
+    tenancyId: v.optional(v.string()),
+    // R4.3: required when the lead is lost (why the deal died).
+    lostReason: v.optional(v.string()),
   },
-  handler: async (ctx, { leadId, stage, vettingScore, notes, userEmail , sessionToken }) => {
+  handler: async (ctx, { leadId, stage, vettingScore, notes, userEmail , sessionToken, tenancyId, lostReason }) => {
     // SECURITY: verify caller owns this lead's firm
     const auth = await requireSentryAuth(ctx, userEmail, undefined, sessionToken);
     const lead = await ctx.db.get(leadId);
@@ -930,6 +939,35 @@ export const advanceLeadStage = mutation({
     if (lead.firmId !== auth.firmId) {
       throw new Error("Not authorized: lead belongs to a different firm.");
     }
+
+    if (stage === "Closed") {
+      // Idempotent conversion: a retry after a successful allocate returns
+      // success without booking anything new.
+      if ((lead as any).tenancyId || tenancyId) {
+        await ctx.db.patch(leadId, {
+          stage,
+          vettingScore,
+          notes,
+          tenancyId: String((lead as any).tenancyId || tenancyId),
+          closedAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        return { success: true as const, tenancyId: String((lead as any).tenancyId || tenancyId) };
+      }
+      throw new Error(
+        "Closing this lead requires a tenancy record. Use 'Convert to tenancy' so the lease details are captured through the canonical allocation flow — a Closed lead with no tenancy would inflate the conversion rate and leave no occupancy record."
+      );
+    }
+
+    if (stage === "Lost") {
+      const reason = String(lostReason ?? notes ?? "").trim();
+      if (!reason) {
+        throw new Error("A lost reason is required so the pipeline can show why deals died.");
+      }
+      await ctx.db.patch(leadId, { stage, vettingScore, notes: reason, lostReason: reason.slice(0, 300), closedAt: Date.now(), updatedAt: Date.now() });
+      return { success: true as const, lost: true as const };
+    }
+
     await ctx.db.patch(leadId, { stage, vettingScore, notes, updatedAt: Date.now() });
   },
 });

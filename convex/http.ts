@@ -1,5 +1,48 @@
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
+// ─── R2.1 (2026-12-23): deliberate rate limits on the remaining public ──────
+// routes. The AI proxy, landing chat, portal verification, gatehouse, Sentry
+// sync and shortlet booking were already fenced; three routes were not:
+//   • /api/agent/inspect  — secret-gated, but the secret check itself was
+//     brute-forceable at line rate (and it enumerates routes/schema).
+//   • /api/observability/drill — secret-gated, writes error rows; a loop
+//     would flood the watchdog the drill exists to test.
+//   • /unsubscribe — token-verified, but a replay loop hammers
+//     recordOptOut writes (rate-limit row churn).
+// Identity: the caller IP (x-forwarded-for, first hop) — the same trusted
+// signal the IP-block list uses. Enforcement failure fails CLOSED (these
+// routes are unauthenticated by design).
+async function clientIpOf(request: Request): Promise<string> {
+  const fwd = request.headers.get("x-forwarded-for") || "";
+  return fwd.split(",")[0].trim();
+}
+
+async function enforceHttpRateLimit(
+  ctx: any,
+  request: Request,
+  key: string,
+  maxRequests: number,
+  windowMs: number,
+): Promise<boolean> {
+  const ip = await clientIpOf(request);
+  const scopedKey = ip ? `${key}:${ip}` : key;
+  try {
+    return await ctx.runMutation(internal.securityHelpers.consumeRateLimit, {
+      key: scopedKey,
+      maxRequests,
+      windowMs,
+    });
+  } catch {
+    return false;
+  }
+}
+
+const HTTP_RATE = {
+  AGENT_INSPECT: { maxRequests: 30, windowMs: 60_000 },
+  OBSERVABILITY_DRILL: { maxRequests: 10, windowMs: 60_000 },
+  UNSUBSCRIBE: { maxRequests: 20, windowMs: 60_000 },
+} as const;
+
 import { internal } from "./_generated/api";
 import { handleChakraWebhook } from "./sentryWebhook";
 // SENTRY EXTERNAL SYNC (standalone plan Phase 1): the external PMS's
@@ -322,6 +365,17 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const url = new URL(request.url);
     const token = url.searchParams.get("t") || "";
+    // R2.1: replay/loop guard on the public opt-out write.
+    const unsubAllowed = await enforceHttpRateLimit(ctx, request, "http:unsubscribe", HTTP_RATE.UNSUBSCRIBE.maxRequests, HTTP_RATE.UNSUBSCRIBE.windowMs);
+    if (!unsubAllowed) {
+      return new Response(
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Too many requests — PracticePro</title></head>` +
+        `<body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;padding:40px 20px;max-width:480px;margin:0 auto;text-align:center;color:#0f172a;">` +
+        `<h2 style="margin-bottom:8px;">Too many requests</h2>` +
+        `<p style="color:#64748b;font-size:14px;">Please wait a minute and open the link again.</p></body></html>`,
+        { status: 429, headers: { "Content-Type": "text/html; charset=utf-8" } }
+      );
+    }
     try {
       const decoded = decodeUnsubscribeToken(token);
       if (!decoded) {
@@ -378,6 +432,16 @@ const handleAgentInspect = httpAction(async (ctx, request) => {
           "Access-Control-Allow-Methods": "GET, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, x-agent-inspect-key",
         },
+      });
+    }
+
+    // R2.1: per-IP rate limit BEFORE the secret comparison so the secret
+    // check itself cannot be brute-forced.
+    const inspectAllowed = await enforceHttpRateLimit(ctx, request, "http:agent-inspect", HTTP_RATE.AGENT_INSPECT.maxRequests, HTTP_RATE.AGENT_INSPECT.windowMs);
+    if (!inspectAllowed) {
+      return new Response(JSON.stringify({ error: "rate_limited" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
       });
     }
 
@@ -522,6 +586,15 @@ http.route({
   path: "/api/observability/drill",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
+    // R2.1: the drill writes error_events rows — a replay loop would flood
+    // the very watchdog this endpoint exists to test.
+    const drillAllowed = await enforceHttpRateLimit(ctx, request, "http:observability-drill", HTTP_RATE.OBSERVABILITY_DRILL.maxRequests, HTTP_RATE.OBSERVABILITY_DRILL.windowMs);
+    if (!drillAllowed) {
+      return new Response(JSON.stringify({ error: "rate_limited" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     const secret = process.env.AGENT_INSPECT_SECRET;
     if (secret) {
       const providedKey = request.headers.get("x-agent-inspect-key");

@@ -938,7 +938,9 @@ export type LedgerEntryType = string;
 export type LedgerEntryStatus = 'pending' | 'cleared' | 'defaulted';
 export type ServiceChargeCategory = string;
 export type ServiceChargeCycle = 'Monthly' | 'Quarterly' | 'Annually';
-export type LeadPipelineStage = 'Inquiry' | 'Vetted' | 'Lease_Generated' | 'Closed';
+// R4.3 (2026-12-23): 'Lost' added — a pipeline without a Lost stage forced
+// every dead lead through Closed and inflated the conversion rate.
+export type LeadPipelineStage = 'Inquiry' | 'Vetted' | 'Lease_Generated' | 'Closed' | 'Lost';
 // ROUND 49: court_reminder (automated 7/3/1-day hearing reminders) and
 // court_update (manual post-court / adjournment / filing / fee-milestone
 // client updates) — the legal WhatsApp pipeline message types.
@@ -1053,6 +1055,11 @@ export interface LeadPipelineEntry {
   contactInfo: string;
   stage: LeadPipelineStage;
   vettingScore?: number;
+  // R4.3: conversion audit — the tenancy created on close, when it closed,
+  // and why a lead was lost.
+  tenancyId?: string | null;
+  closedAt?: number | null;
+  lostReason?: string | null;
   proposedRent?: number;
   notes?: string;
   createdAt: number;

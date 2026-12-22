@@ -1739,10 +1739,11 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                         title={(unit as any).status === 'Muted' ? `Reactivate ${unit.unitName}` : `Mute ${unit.unitName} (hide from workspace)`}
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            const currentStatus = (unit as any).status;
-                                            updateUnit(index, 'status' as any,
-                                                currentStatus === 'Muted' ? 'Vacant' : 'Muted'
-                                            );
+                                            const muted = (unit as any).status !== 'Muted';
+                                            updateUnit(index, 'status' as any, muted ? 'Muted' : 'Vacant');
+                                            // R4.1: the muted timestamp is the canonical marker; the
+                                            // legacy status string stays in sync for older readers.
+                                            updateUnit(index, 'mutedAt' as any, muted ? Date.now() : undefined);
                                             formTouched.current = true;
                                         }}
                                         className={`px-2 py-1.5 rounded-r-lg text-xs font-bold transition-all shadow-sm border flex items-center ${
@@ -2597,10 +2598,10 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        const currentStatus = (unitsData[activeUnitIndex] as any).status;
-                                        updateUnit(activeUnitIndex, 'status' as any,
-                                            currentStatus === 'Muted' ? 'Vacant' : 'Muted'
-                                        );
+                                        const muted = (unitsData[activeUnitIndex] as any).status !== 'Muted';
+                                        updateUnit(activeUnitIndex, 'status' as any, muted ? 'Muted' : 'Vacant');
+                                        // R4.1: canonical mutedAt marker written alongside the legacy string.
+                                        updateUnit(activeUnitIndex, 'mutedAt' as any, muted ? Date.now() : undefined);
                                         formTouched.current = true;
                                     }}
                                     className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors ${

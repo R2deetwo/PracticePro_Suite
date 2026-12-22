@@ -62,6 +62,7 @@ export const AUTH_STRIP_FIELDS = [
   "failedLoginAttempts",
   "lockedUntil",
   "recoveryCode",
+  "recoveryCodeHash",
   "recoveryCodeIssuedAt",
   "recoveryFailedAttempts",
   "resetTokenHash",
