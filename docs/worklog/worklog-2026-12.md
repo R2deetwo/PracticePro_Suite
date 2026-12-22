@@ -1824,3 +1824,30 @@ Executed the full repository and GitHub state audit against `origin/main`
      remaining owner actions (`CONVEX_CONTINUATION_DEPLOY_KEY` secret, Vercel
      Git disconnect + `VITE_CONVEX_URL` env update, `CLOUDFLARE_API_TOKEN`
      rotation, and authorised dry-run/remediation sign-offs).
+
+## 2026-12-23 — Onboarding, Nigerian location directory, contacts & Founder review rebuild
+
+- **Round:** rebuild of the 2026-12-23 owner-brief implementation (Atrium
+  onboarding, governed Nigerian location directory, contacts toolkit,
+  Founder Location Intelligence & Directory Review) after the sandbox
+  recycle lost the uncommitted working tree. Re-implemented from the owner
+  brief + prior delivery report; generator `scripts/gen_nigeria_locations.py`
+  survived and re-produced `src/data/nigeriaLocations.ts` from a fresh
+  OCHA/HDX COD-AB download (37 admin1 / 774 admin2 units).
+- **Commit:** `cc8c5da` on `main` (on top of unpushed `b885ff2`; origin/main
+  at `47cbe3b`).
+- **Gates:** convex+root tsc 0 errors; eslint 0 errors (81 pre-existing
+  warnings); UI-primitives ratchet tightened 2118 → 2112 (baseline
+  committed); vitest 8009 passed / 1 skipped (new suites: nigeriaLocations
+  28, contactsImport 34, atriumOnboardingProfile, locationDirectoryGovernance
+  27 source-level security tests; foreground-overrides gained the
+  `file:text-white` shape + test-set entry); consumer PWA build green;
+  Founder admin build green.
+- **Delivery state:** `committed` — NOT pushed. Both the GitHub push
+  (no PAT in this environment; the custody-store copy was lost with the
+  recycled sandbox) and the Convex production deploy (no deploy key
+  configured here) are `blocked-by-owner-decision:credentials`. Per the
+  production-first policy, pushing `main` triggers the authoritative
+  pipeline (quality gate → Convex `grand-starfish-982` code deploy → Vercel
+  production frontend → live verification). A `git bundle` of the unpushed
+  range is archived outside the repo as a durability copy.
