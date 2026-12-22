@@ -112,6 +112,7 @@ to main without shipping production through the gate):
 | #269 (51060714153) | `b779ca83` | production deployed + verified; mirror verify red on the chronic freeze (pre-fix logic) | Vercel verified `b779ca83`/`grand-starfish-982` healthy 12:49Z; backend ping ok |
 | #270 (51062893074) | `d61919bb` (concurrent session's docs push — auto-triggered, no special action) | production deployed + verified; mirror verify red (pre-fix logic) | Vercel verified `d61919bb` healthy |
 | #271 (51063028559) | `6a4362cb` (mirror stale-vs-regression fix) | **FULLY GREEN**: gate → deploy → verify → mirror (loud stale warning, run continues) | Vercel verified `6a4362cb` healthy 13:07Z; ping ok; landing AI `source: ai` |
+| #273 (51105809864) | `a1266653` (Woosh→Brevo provider-migration audit + registry deliverability completion — auto-triggered on push, plus a redundant same-sha dispatch #274 cancelled by the operator) | production deployed + verified (frontend + mirror); backend step still skips on the absent `CONVEX_CONTINUATION_DEPLOY_KEY` (checked the secrets API 16:2xZ — absent) | gate success (7,764 tests); Vercel verified `a1266653`/`grand-starfish-982` healthy 16:15Z, homepage 200; mirror serves the frozen `04d798b3` edge build (chronic freeze, RUNBOOK §9); Tests #913, CodeQL #478, E2E #473, Health Watchdog #490, Staging #706, APK #1612 all green on the same sha |
 
 Live verification at close (13:08Z): production `version.json` → sha
 `6a4362cb`, `backend: grand-starfish-982`, `status: healthy`; direct
@@ -161,3 +162,22 @@ plus commit sha, deployment run id, verification evidence and the exact
 blocker where applicable. "Implemented" alone is never "complete": a
 workstream is complete when PRODUCTION serves it and the probes pass.
 Staging-verified ≠ production-verified; they are recorded separately.
+
+## 7. Woosh→Brevo provider-migration round (2026-12-22, brief: "BREVO PRODUCTION EMAIL PROVIDER MIGRATION")
+
+Register entries (conventions §6):
+
+| Workstream | State | Evidence |
+| --- | --- | --- |
+| Phase 1 audit — what `cf` is | `production-verified` (as DOCUMENTATION of the live platform) | `docs/audits/2026-12-22-woosh-brevo-provider-migration.md` §1: `cf` = the Woosh Workspaces per-domain Cloudflare outbound provider (`outboundProvider` enum, workspaces-v1 OpenAPI + console app); platform domain sends via Cloudflare today; DNS (MX/cf2024-1/brevo1/brevo2/DMARC/brevo-code) verified live |
+| PracticePro registry completion (this round's delta `a1266653`) | `production-verified` (frontend) / `blocked-by-owner-decision:CONVEX_CONTINUATION_DEPLOY_KEY` (backend half) | Run #273 deployed + verified the frontend (sha probe 16:15Z); backend pieces (`renderableAddress` call sites in `myFunctions.ts`/`legal/worker.ts`, plus the whole pending `5e512651` backend) ship with the next push once the owner adds the deploy-key secret |
+| SPF/DKIM/DMARC verdict | `production-verified` (DNS evidence) | §4 of the migration doc: no SPF change required — Brevo Return-Path on own domain, DKIM carries DMARC alignment; Cloudflare-only SPF preserved |
+| Woosh platform provider switch (cf→brevo on `woosh.dpdns.org`) | `blocked-by-owner-decision:brevo-api-key + platform-owner access` | The platform domain is `shared:true` (read-only for orgs; verified in the console app source); the switch + Brevo API key are owner-side actions — exact procedure in the migration doc §3/§8 |
+| Live delivery test (Phase 6) | `blocked-by-owner-decision` (same two inputs) | Console self-test + header checklist prepared in migration doc §6 |
+
+Note for the owner decision (§8.1 of the central-email audit): the
+registry's display fallback now renders the REAL operational mailboxes —
+`practicepro.ng` is NXDOMAIN (verified twice on 2026-12-22), so unprovisioned
+domain-defaults may never appear on a public surface. Provisioning the
+aliases + setting the `EMAIL_*`/`VITE_EMAIL_*` env overrides moves every
+surface off the legacy bridge with no code change.
