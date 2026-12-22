@@ -5,7 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { urlHash } from "./shared";
 import { embedTexts, embeddingConfigured, EMBEDDING_DIMS } from "./embed";
 import { PRIORITY } from "./schema";
-import { functionalAddress } from "../emailRegistry";
+import { renderableAddress } from "../emailRegistry";
 import {
   robotsUrlFor,
   robotsAllows,
@@ -64,10 +64,12 @@ import {
  */
 
 // ENGINE_UA (central email architecture 2026-12-22): the public crawler
-// contact is the registry's legal identity (env EMAIL_LEGAL_ADDRESS, else
-// legal@EMAIL_CONTACT_DOMAIN) — no personal mailbox in a public UA string.
+// contact is the registry's renderable legal identity (env
+// EMAIL_LEGAL_ADDRESS when configured; else the REAL operational mailbox —
+// practicepro.ng is NXDOMAIN, so no fictitious domain default may appear
+// in a public UA string).
 const ENGINE_UA = `PracticePro-LegalKB-Engine/1.0 (+autonomous in-app crawler; contact: ${
-  functionalAddress("legal", process.env).address
+  renderableAddress("legal", process.env)
 })`;
 const FETCH_TIMEOUT_MS = 15_000;
 const ROBOTS_TIMEOUT_MS = 8_000;

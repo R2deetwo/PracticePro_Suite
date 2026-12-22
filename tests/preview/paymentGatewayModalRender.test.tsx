@@ -110,11 +110,14 @@ describe('PaymentGatewayModal — founder payment account workstream', () => {
         const html = renderToStaticMarkup(React.createElement(PaymentGatewayModal, baseProps));
 
         expect(html).toContain('Payment account not configured');
-        // 2026-12-22 (central email architecture): the honest notice carries the
-        // registry billing contact (billing@<contact domain>) — never a personal
-        // mailbox hardcoded in the surface.
+        // 2026-12-22 (central email architecture): the honest notice carries
+        // the registry billing contact. The registry's DISPLAY rule (2026-12-22
+        // NXDOMAIN correction): a configured override wins; an unprovisioned
+        // role renders the REAL operational mailbox — a fictitious
+        // `*@practicepro.ng` domain default may NEVER appear on a payer-facing
+        // surface (the domain is unregistered; 2026-11-24 owner direction).
         expect(html).toContain(billingAddress());
-        expect(html).not.toContain('practiceprosystems@gmail.com');
+        expect(html).not.toContain('billing@practicepro.ng');
         expect(html).not.toContain('Configure receiving account');
         // No transfer card and no confirmation path — nothing fabricates a payment.
         expect(html).not.toContain('Transfer to this account');
@@ -136,7 +139,8 @@ describe('PaymentGatewayModal — founder payment account workstream', () => {
         expect(html).toContain('Billing notes');
         expect(html).toContain('Save receiving account');
         // The payer-facing email loop is not what the founder needs.
-        expect(html).not.toContain('practiceprosystems@gmail.com');
+        expect(html).not.toContain(billingAddress());
+        expect(html).not.toContain('billing@practicepro.ng');
     });
 
     it('paused account (null config) → payer never sees a fake account, currency chip, or notes', () => {

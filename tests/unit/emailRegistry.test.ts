@@ -31,6 +31,7 @@ import {
     senderIdentity,
     ownerNotifyAddress,
     replyToForRole,
+    renderableAddress,
     emailProvider,
     EMAIL_RETRY,
     isRetryableDeliveryStatus,
@@ -128,6 +129,22 @@ describe('emailRegistry — replyTo suppression', () => {
     });
 });
 
+describe('emailRegistry — renderableAddress (public surfaces never publish a fictitious address)', () => {
+    it('a configured override wins', () => {
+        expect(renderableAddress('legal', { EMAIL_LEGAL_ADDRESS: 'legal@practicepro.ng' })).toBe('legal@practicepro.ng');
+    });
+
+    it('unconfigured roles render the REAL operational mailbox — practicepro.ng is NXDOMAIN', () => {
+        // 2026-11-24 owner direction bans fictitious practicepro.ng addresses
+        // on contact surfaces; the domain is unregistered (verified 2026-12-22).
+        expect(renderableAddress('support', {})).toBe('practiceprosystems@gmail.com');
+        expect(renderableAddress('billing', {})).toBe('practiceprosystems@gmail.com');
+        expect(renderableAddress('legal', {})).toBe('practiceprosystems@gmail.com');
+        expect(renderableAddress('security', {})).toBe('practiceprosystems@gmail.com');
+        expect(renderableAddress('dpo', {})).toBe('practiceproindex@gmail.com');
+    });
+});
+
 describe('emailRegistry — retry policy (pure, shared by every call path)', () => {
     it('is bounded at 3 attempts with two backoff steps', () => {
         expect(EMAIL_RETRY.maxAttempts).toBe(3);
@@ -210,10 +227,19 @@ describe('emailRegistry — SERVER ↔ CLIENT registry drift pin', () => {
         );
     });
 
-    it('client display helpers resolve to the same domain default the server resolves', () => {
-        expect(supportAddress()).toBe(functionalAddress('support', {}).address);
-        expect(billingAddress()).toBe(functionalAddress('billing', {}).address);
-        expect(dpoAddress()).toBe(functionalAddress('dpo', {}).address);
+    it('client display helpers resolve to the RENDERABLE address the server renders', () => {
+        // 2026-12-22 NXDOMAIN correction: practicepro.ng is UNREGISTERED, so
+        // an unprovisioned role renders the REAL operational mailbox (the
+        // flagged legacy bridge) on both sides — never a fictitious
+        // domain default on a public surface (2026-11-24 owner direction).
+        expect(supportAddress()).toBe(renderableAddress('support', {}));
+        expect(billingAddress()).toBe(renderableAddress('billing', {}));
+        expect(dpoAddress()).toBe(renderableAddress('dpo', {}));
+        expect(supportAddress()).toBe('practiceprosystems@gmail.com');
+        expect(dpoAddress()).toBe('practiceproindex@gmail.com');
+        for (const role of ['support', 'billing', 'legal', 'security', 'noreply'] as const) {
+            expect(functionalContact(role, {}).address).not.toContain('@practicepro.ng');
+        }
     });
 
     it('client build-time overrides behave like server env overrides', () => {

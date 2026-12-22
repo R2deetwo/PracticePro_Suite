@@ -183,6 +183,23 @@ export function replyToForRole(role: FunctionalEmailRole, env?: EnvLike): string
   return resolved.configured ? resolved.address : null;
 }
 
+/**
+ * The RENDERABLE address for a role — what may appear on a PUBLIC surface
+ * (email footers, breach notices, the crawler User-Agent). Same semantics
+ * as the client mirror's display fallback: a CONFIGURED override wins; an
+ * unprovisioned role falls back to the REAL operational mailbox (the
+ * flagged legacy bridge), because `practicepro.ng` is UNREGISTERED
+ * (NXDOMAIN, verified 2026-12-22) and the 2026-11-24 owner direction bans
+ * fictitious addresses on contact surfaces. Domain-defaults stay visible
+ * ONLY in the founder diagnostics panel (resolveEmailRegistry), where they
+ * carry their configuration warnings.
+ */
+export function renderableAddress(role: FunctionalEmailRole, env?: EnvLike): string {
+  const resolved = functionalAddress(role, envOf(env));
+  if (resolved.configured) return resolved.address;
+  return role === "dpo" ? LEGACY_DPO_ADDRESS : LEGACY_SENDER_ADDRESS;
+}
+
 export type EmailProvider = "brevo" | "woosh";
 
 /**

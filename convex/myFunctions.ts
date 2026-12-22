@@ -45,7 +45,7 @@ import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
 // sender identity and the internal owner-notify recipient resolve from
 // convex/emailRegistry.ts — no personal mailbox is hardcoded as a contact
 // or a sender in this module any more.
-import { functionalAddress, ownerNotifyAddress, senderIdentity } from "./emailRegistry";
+import { renderableAddress, ownerNotifyAddress, senderIdentity } from "./emailRegistry";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
 // ROUND 53 (owner spec 2026-12-06): per-user reminder delivery channels —
 // default-true { inApp, email, whatsapp } preferences, E.164 user numbers.
@@ -8503,10 +8503,11 @@ function brandedEmailWrapper(opts: {
   const pColor = opts.productColor || BRAND_GREEN;
   const tagline = opts.tagline || 'PracticePro';
   const productBadge = pName ? `<span style="color: ${pColor}; font-weight: 800;"> ${pName}</span>` : '';
-  // CENTRAL REGISTRY: the footer contact is the configured support identity
-  // (env EMAIL_SUPPORT_ADDRESS, else support@EMAIL_CONTACT_DOMAIN) — never a
-  // hardcoded personal mailbox.
-  const supportEmail = functionalAddress("support", process.env).address;
+  // CENTRAL REGISTRY: the footer contact is the renderable support identity
+  // (env EMAIL_SUPPORT_ADDRESS when configured; else the REAL operational
+  // mailbox — practicepro.ng is NXDOMAIN, so a domain default may never be
+  // published: 2026-11-24 owner direction, honoured by renderableAddress).
+  const supportEmail = renderableAddress("support", process.env);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -8900,8 +8901,9 @@ export const sendBreachNotification = internalAction({
   },
   handler: async (ctx, args) => {
     // CENTRAL REGISTRY: the breach notice's public privacy contact is the
-    // configured dpo identity (env EMAIL_DPO_ADDRESS, else dpo@<domain>).
-    const dpoEmail = functionalAddress("dpo", process.env).address;
+    // renderable dpo identity (env EMAIL_DPO_ADDRESS when configured; else
+    // the REAL legacy privacy inbox — never a fictitious domain default).
+    const dpoEmail = renderableAddress("dpo", process.env);
     const html = `
       <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
         

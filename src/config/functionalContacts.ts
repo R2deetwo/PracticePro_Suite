@@ -81,6 +81,28 @@ export function contactDomain(env?: Record<string, string | undefined>): string 
   return raw.replace(/^@+/, "") || DEFAULT_CONTACT_DOMAIN;
 }
 
+/**
+ * DISPLAY fallback per role — the REAL operational mailbox for a role whose
+ * alias is not yet provisioned. The production reality (verified 2026-12-22):
+ * `practicepro.ng` is UNREGISTERED (NXDOMAIN), so a domain-default address
+ * like `support@practicepro.ng` is undeliverable — and the 2026-11-24 owner
+ * direction explicitly bans fictitious addresses on contact surfaces ("the
+ * practicepro.ng addresses were fictitious — every contact surface now
+ * carries the real inboxes"). An unprovisioned identity therefore renders
+ * the flagged legacy bridge (the owner's real inboxes), exactly as the
+ * SERVER registry keeps unconfigured deployments DELIVERING via the same
+ * bridge. Provision the alias + set the VITE_EMAIL_*_ADDRESS override and
+ * the surface moves off the bridge with no code change.
+ */
+const LEGACY_DISPLAY_FALLBACK: Record<FunctionalEmailRole, string> = {
+  support: LEGACY_SENDER_ADDRESS,
+  billing: LEGACY_SENDER_ADDRESS,
+  legal: LEGACY_SENDER_ADDRESS,
+  dpo: LEGACY_DPO_ADDRESS,
+  security: LEGACY_SENDER_ADDRESS,
+  noreply: LEGACY_SENDER_ADDRESS,
+};
+
 export interface FunctionalContact {
   role: FunctionalEmailRole;
   label: string;
@@ -90,7 +112,7 @@ export interface FunctionalContact {
   configured: boolean;
 }
 
-/** Resolve one functional identity for display. */
+/** Resolve one functional identity for display (never renders a fictitious address). */
 export function functionalContact(
   role: FunctionalEmailRole,
   env?: Record<string, string | undefined>,
@@ -105,7 +127,7 @@ export function functionalContact(
     role,
     label: spec.label,
     purpose: spec.purpose,
-    address: `${spec.local}@${contactDomain(e)}`,
+    address: LEGACY_DISPLAY_FALLBACK[spec.role],
     configured: false,
   };
 }

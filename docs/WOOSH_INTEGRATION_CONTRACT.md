@@ -1,8 +1,40 @@
 # Woosh Workspaces ↔ PracticePro email integration contract
 
-Status: **boundary prepared, outbound contract pending** — nothing here
-claims a completed integration (owner brief §4/§12: "Do not fabricate
-successful delivery or production integration").
+Status: **outbound contract v1 has LANDED (2026-12-22) — boundary ready,
+PracticePro send-path switch NOT planned** (PracticePro keeps delivering
+via Brevo directly; see the 2026-12-22 update section below).
+
+## 2026-12-22 UPDATE — Woosh Workspaces API v1 (the outbound contract exists)
+
+The Woosh platform now publishes a versioned, org-scoped API ("Woosh
+Workspaces API v1") that provides every outbound item this document
+requested. Contract of record: `https://woosh.dpdns.org/openapi-workspaces-v1.json`
+(OpenAPI 3.1; auth `X-API-Key: wsk_<keyId>_<secret>`, scopes
+read|send|write|admin|*). The eight requested items map to:
+
+| Requested item | v1 provision |
+| --- | --- |
+| Send endpoint | `POST /api/v1/send` (from = owned identity on a verified/platform domain; spoofing rejected; `Idempotency-Key` header replays the first result) |
+| Delivery status | `GET /api/v1/outbound` / `GET /api/v1/outbound/{id}` → status `queued\|sent\|failed\|bounced\|rejected` + `providerMessageId` |
+| Bounce & failure events | `GET /api/v1/deliveries` event feed (direction inbound\|outbound\|webhook) + signed webhooks |
+| Inbound email processing | identities (`mailbox`/`shared_inbox`/`alias`/`forward`/`system`/`catch-all`) + `GET /api/v1/messages` + signed webhooks |
+| Domain & sender verification | `POST /api/v1/domains` → `_woosh-verification` TXT → `POST /api/v1/domains/{id}/verify` (DoH checks TXT/SPF/MX/DMARC) |
+| Usage information | `GET /api/v1/usage` (daily UTC counters vs plan limits) |
+| Credential revocation | `POST/DELETE /api/v1/credentials` (org keys), SMTP submission credentials, instant revocation |
+| Webhook signing scheme | `X-Woosh-Signature: t=<ms>,v1=HMAC-SHA256("<t>.<body>", secret)`, reject >5 min old, 3 attempts then dead-letter + replay |
+
+Per-domain outbound provider model: `outboundProvider` ∈ `none|cf|brevo|resend`
+(`PATCH /api/v1/domains/{id}` + `outboundConfig.apiKey`, stored server-side,
+never returned). The shared platform domain `woosh.dpdns.org` sends via
+Cloudflare (`cf`) and is read-only for organisations — its provider switch
+is a platform-owner action.
+
+**PracticePro decision (2026-12-22):** the provider seam stays `brevo`.
+Routing PracticePro email THROUGH Woosh would add one indirection with no
+capability gain; the adapter (`convex/wooshMailAdapter.ts`) therefore
+remains the honest boundary — `EMAIL_PROVIDER=woosh` stays available if
+the owner ever wants centralised sending/auditing inside Woosh (requires a
+`wsk_` org key + configured provider on the chosen domain).
 
 ## What exists today (live, in production use)
 
