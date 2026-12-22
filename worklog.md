@@ -27405,3 +27405,26 @@ auth-sensitive tables, per-table approvals. NOT done by design: no
 production import, no migrations-module deploy, no production records
 touched; branch `feat/legacy-migration-import-executor` (merge = owner's
 call).
+
+## 2026-12-22 — "push to production" executed: migration engine LIVE on grand-starfish-982 (data import still §29-gated)
+
+Owner directive received after the engine commit. Executed the faithful
+production push: (1) `feat/legacy-migration-import-executor` fast-forwarded
+into local main (57959c38 on top of origin/main 237f7042); (2) the Convex
+backend deployed to the production-serving deployment via the established
+cutover pattern (`npx convex dev --once --env-file .env.local`) — typecheck +
+push 31.7 s; `legacy_migration_refs` table + by_source/by_migration/by_target
+indexes created, the nine `migrations:legacy*` INTERNAL functions deployed;
+(3) verified immediately: public `myFunctions:ping` → {"ok":true};
+authenticated `migrations:legacyImportProbe` → {ok:true, ledgerTable:true,
+ledgerRowsSampled:0} — the import executor's convex-adapter pre-flight now
+PASSES against 982; frontend untouched (still serves a0fcf2fc, healthy, no
+src/ changes existed); zero existing records touched; the ledger is empty.
+CLI regen noise (_generated, AGENTS.md/CLAUDE.md) not committed. NOT done by
+design: the DATA import did not run — §29 requires the signed manifest
+(exact checksum, cohort, per-table approvals) and the six owner decisions
+(13 Rule-B firms, 7 unmapped users, auth tables, cohort-rule text) are
+recorded as UNRESOLVED in the readiness report §14. STILL PENDING owner-side:
+the GitHub push of 57959c38 (sandbox has no push credentials — supply
+GITHUB_PAT via the custody file, or push from an authenticated machine);
+staging CONVEX_STAGING_* secrets still name the disabled shiny-echidna-432.

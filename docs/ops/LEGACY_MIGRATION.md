@@ -204,14 +204,21 @@ None of it is invented; none of it is decided by engineering:
 
 - Everything read-only: dry runs, readiness reports, checksum verification,
   the full test suite.
-- The schema addition (`legacy_migration_refs`) and the `migrations:legacy*`
-  internal functions SHIP with the next approved deploy — until they are
-  deployed to a target, `--target-adapter convex` fails closed at the
-  pre-flight probe (this is by design: an approved import run needs the
-  ledger to exist).
-- A production import: ONLY with the signed manifest passing every gate. The
-  tool will refuse anything less — proven against the real export
+- **DEPLOYED 2026-12-22 (owner directive "push to production"):** the
+  `legacy_migration_refs` table + indexes and the `migrations:legacy*`
+  internal functions are LIVE on `grand-starfish-982`
+  (`npx convex dev --once --env-file .env.local`, the cutover pattern;
+  typecheck + push 31.7 s). Verified immediately after: public
+  `myFunctions:ping` → `{"ok":true}`; authenticated
+  `migrations:legacyImportProbe` → `{ok:true, ledgerTable:true,
+  ledgerRowsSampled:0}`. The target is therefore EXECUTION-READY — the
+  convex-adapter pre-flight passes. Nothing else changed: the frontend was
+  not redeployed (no src/ changes; production still serves `a0fcf2fc`), no
+  existing record was touched, the ledger is empty.
+- A production DATA import: ONLY with the signed manifest passing every gate.
+  The tool will refuse anything less — proven against the real export
   (checksum-mismatch demo: `FAIL source-checksum → GATE FAILURE, exit 3`).
+  The six owner decisions in §7 remain the gate.
 
 ## 9. Separate defect fix — `tests/e2e/staging-auth.spec.ts:77`
 
