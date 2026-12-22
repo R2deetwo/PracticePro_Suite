@@ -27436,3 +27436,60 @@ Work Log:
   scripts/custody.sh set-convex-legacy for the legacy export; 4) then the
   migration sequence in the executor's STOP message (export → dry-run → owner
   map → target backup → approved import).
+
+## 2026-12-22 — WOOSH PRODUCTION FIXES DEPLOYED AND VERIFIED (recovered source + surgical patch)
+
+- CREDENTIALS BACK IN CUSTODY: owner re-entered GitHub + Cloudflare tokens and
+  the Woosh API key; custody store rebuilt at config/ (0600, git-ignored,
+  masked in all outputs). Repo secrets CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID
+  set via sealed box; 19 CI secrets confirmed surviving server-side.
+- PUSHED: ops/woosh-recovery → origin (migration executor + probe fixes +
+  worklog). Probe dispatched (run 50963867261 — failed at the D1-list step:
+  the CF token lacks D1 scope, error 7403; fixed this round with
+  continue-on-error so artifacts upload regardless).
+- WORKSPACE_SECRET VERIFIED PRESENT AND FUNCTIONAL: binding metadata (names
+  only) shows secret_text WORKSPACE_SECRET on the deployed worker; version
+  history confirms the owner's dashboard sequence (v19 variable → v20 deleted
+  → v21 secret). Registration under the deployed fail-closed pepper succeeded
+  end-to-end — the secret is not merely bound, it is READ and USED.
+- DEPLOYED SOURCE RECOVERED: GET script → 314,653-byte bundle saved as
+  download/woosh-recovery/recovered-worker.js (+ worker-bundle.js extracted).
+  The bundle CONFIRMED both audited defects verbatim: (1) pepperOf() =
+  WORKSPACE_SECRET || API_KEY || "woosh-pepper" (fail-open chain);
+  (2) both audit endpoints calling listAudit(env, …) instead of listAudit(DB).
+- SURGICAL PATCH (4 edits, no refactor): pepperOf fail-closed on missing
+  WORKSPACE_SECRET (no API_KEY/static fallback); bounded legacy-pepper
+  transparent upgrade at login (hashes created under the removed chain verify
+  against API_KEY/static then RE-HASH to the primary pepper immediately —
+  existing accounts keep working); listAudit(env.DB) on both audit endpoints.
+  node --check clean; deployed bundle re-downloaded and marker-checked.
+- DEPLOY: wrangler 4 with a reconstructed config — assets config recovered
+  from version metadata (not_found_handling single-page-application,
+  serve_directly, run_worker_first /api/*), 21 static assets spidered
+  byte-exact (20/21 asset hashes matched the existing manifest — only
+  robots.txt differed by a trailing byte), cron 17 * * * * preserved, D1/DB,
+  send_email EMAIL, vars MAIL_DOMAIN wired, SECRETS NOT TOUCHED (never in
+  config; wrangler preserves them). New version f1e70b3a deployed; workers.dev
+  + custom domain routing unchanged.
+- LIVE VERIFICATION (all green): /api/health 200; / /console /app.js serve
+  (assets intact); invalid master key 401; registration 201 under new pepper;
+  login/session/logout/re-login 200; wrong password 401; PLATFORM audit
+  endpoint (X-API-Key master) returns REAL EVENTS (was 500); ORG audit
+  endpoint returns events after session org-select (was 500); admin overview
+  reconciles the platform (4 orgs / 5 users / 4 identities / 2 mailboxes /
+  1 verified domain / 31 legacy inboxes / 2 credentials / 1 webhook).
+- KEY SEMANTICS ESTABLISHED: the platform master key is X-API-Key compared to
+  env.API_KEY (masterPrincipal) — the owner-pasted "woosh api key" IS the
+  platform master key; org-scoped keys are wsk_… lookup-by-hash; admin
+  bootstrap = POST /api/admin/bootstrap with X-API-Key + owner email/password.
+- QA RECONCILIATION (no deletions, per instruction): pre-existing QA orgs
+  e2e-7c8691 (acf63202…), qa2-rot-a-35fe24 (89b478ad…), qa2-rot-b-35fe24
+  (73e860b3…) + their users remain untouched. This round added a verification
+  user deploy-verify-1222@woosh-verify.test (408df01f…) and org
+  deploy-verify-qa-1222 (b06787b2…) — both flagged for owner-approved
+  cleanup. A CF token WITH D1 scope is still needed for direct D1 recon
+  (row-level QA data beyond the audit stream).
+- REMAINING OWNER ACTIONS: 1) run the bootstrap command locally (password
+  stays off chat): POST /api/admin/bootstrap with X-API-Key + owner
+  email/password; 2) approve QA cleanup list; 3) optionally mint a D1-scoped
+  CF token so the probe's D1 recon runs end-to-end.
