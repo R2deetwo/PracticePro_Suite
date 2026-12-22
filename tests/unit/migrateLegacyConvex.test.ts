@@ -21,7 +21,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -33,6 +33,10 @@ import {
   reconcileLegacyAgainstSchema,
   buildDryRunReport,
   classifyRecord,
+  orderApprovedTables,
+  transformRecord,
+  runControlledImport,
+  importCredentialVar,
   main,
   type TableMap,
   type CurrentTable,
@@ -334,8 +338,11 @@ describe('reconciliation dry run (synthetic fixture)', () => {
     const md = buildDryRunReport(report);
     expect(md).toContain('DRY RUN');
     expect(md).toContain('Blocks and open questions');
-    expect(md).toContain('old-to-new ID map');
-    expect(md).toContain('legacy_migration_refs');
+    // 2026-12-22 ID policy (controlled import executor): source IDs are
+    // PRESERVED so references survive the move; the verification pass then
+    // reports every reference whose target was not imported in the same run.
+    expect(md).toContain('PRESERVES source IDs');
+    expect(md).toContain('Reference integrity policy');
   });
 });
 
@@ -364,17 +371,275 @@ describe('CLI: dry-run writes only the report; import gate exits with STOP', () 
     expect(readFileSync(reportPath, 'utf8')).toBe('existing');
   }, 20000);
 
-  it('--import exits 3 (STOP gate) and no import executor exists', async () => {
+  it('--import with NO other preconditions exits 3 (STOP gate: approvals + deployment + credential required)', async () => {
     const dir = join(work, 'export');
     writeFixtureExport(dir);
     const code = await main(['--export', dir, '--import']);
     expect(code).toBe(3);
   }, 20000);
 
-  it('--approve-table (any table) also hits the STOP gate', async () => {
+  it('--approve-table (any table) without --import/--deployment/credential also hits the STOP gate', async () => {
     const dir = join(work, 'export');
     writeFixtureExport(dir);
     const code = await main(['--export', dir, '--approve-table', 'users']);
     expect(code).toBe(3);
   }, 20000);
+
+  it('full approval EXCEPT the credential exits 3 (fail-closed)', async () => {
+    const dir = join(work, 'export');
+    writeFixtureExport(dir);
+    const mapPath = join(work, 'map.json');
+    writeFileSync(mapPath, JSON.stringify({ users: { status: 'safe', target: 'users' } }));
+    const saved = process.env.CONVEX_OVERRIDE_ACCESS_TOKEN;
+    delete process.env.CONVEX_OVERRIDE_ACCESS_TOKEN;
+    delete process.env.CONVEX_DEPLOY_KEY;
+    try {
+      const code = await main(['--export', dir, '--map', mapPath, '--import', '--approve-table', 'users', '--deployment', 'any-deployment', '--run-dir', join(work, 'run-neg')]);
+      expect(code).toBe(3);
+      expect(existsSync(join(work, 'run-neg'))).toBe(false); // nothing was even set up
+    } finally {
+      if (saved !== undefined) process.env.CONVEX_OVERRIDE_ACCESS_TOKEN = saved;
+    }
+  }, 20000);
+
+  it('credential + approvals + deployment + --no-execute runs the executor and exits 0 (journal-only rehearsal)', async () => {
+    const dir = join(work, 'export');
+    writeFixtureExport(dir);
+    const mapPath = join(work, 'map.json');
+    writeFileSync(mapPath, JSON.stringify({
+      firms: { status: 'safe', target: 'firms' },
+      users: { status: 'safe', target: 'users' },
+    }));
+    const saved = process.env.CONVEX_OVERRIDE_ACCESS_TOKEN;
+    process.env.CONVEX_OVERRIDE_ACCESS_TOKEN = 'test-only-not-a-real-token';
+    try {
+      const code = await main(['--export', dir, '--map', mapPath, '--import', '--approve-table', 'firms', '--approve-table', 'users', '--deployment', 'test-deployment', '--run-dir', join(work, 'run-rehearsal'), '--batch-size', '2', '--no-execute']);
+      expect(code).toBe(0);
+      const journal = JSON.parse(readFileSync(join(work, 'run-rehearsal', 'journal.json'), 'utf8'));
+      expect(journal.deployment).toBe('test-deployment');
+      for (const t of Object.values<any>(journal.tables)) {
+        for (const b of t.batches) expect(b.status).toBe('pending'); // NOTHING executed
+      }
+      const verification = readFileSync(join(work, 'run-rehearsal', 'verification-report.md'), 'utf8');
+      expect(verification).toContain('NO-EXECUTE REHEARSAL');
+    } finally {
+      if (saved !== undefined) process.env.CONVEX_OVERRIDE_ACCESS_TOKEN = saved;
+      else delete process.env.CONVEX_OVERRIDE_ACCESS_TOKEN;
+    }
+  }, 20000);
+});
+
+// ─── Controlled import executor (2026-12-22) ─────────────────────────────────
+
+/** Extended fixture: adds contacts (nullableString refs) and sessions (REAL
+ *  v.id('users') + required fields) so reference integrity + quarantine paths
+ *  run against the same table shapes the production deployment uses. */
+function writeExecutorFixtureExport(dir: string): void {
+  writeFixtureExport(dir);
+  mkdirSync(join(dir, 'contacts'), { recursive: true });
+  writeFileSync(join(dir, 'contacts', 'documents.jsonl'), [
+    JSON.stringify({ _id: 'c1', _creationTime: 1700000003000, name: 'Chi Client', email: 'chi@client.example', firmId: 'f1', userId: 'u1' }),
+    JSON.stringify({ _id: 'c2', _creationTime: 1700000004000, name: 'Dan Client', firmId: 'f1', userId: 'u9' }),
+  ].join('\n'));
+  mkdirSync(join(dir, 'sessions'), { recursive: true });
+  writeFileSync(join(dir, 'sessions', 'documents.jsonl'), [
+    JSON.stringify({ _id: 's1', _creationTime: 1700000005000, tokenHash: 'a'.repeat(64), userId: 'u1', userEmail: 'counsel@firm.example', createdAt: 1700000005000, lastSeenAt: 1700000005000, expiresAt: 1900000000000 }),
+    JSON.stringify({ _id: 's2', _creationTime: 1700000006000, tokenHash: 'b'.repeat(64), userId: 'uX', userEmail: 'ghost@firm.example', createdAt: 1700000006000, lastSeenAt: 1700000006000, expiresAt: 1900000000000 }),
+    // s3 is MISSING required tokenHash/userEmail → must be QUARANTINED, never batched.
+    JSON.stringify({ _id: 's3', _creationTime: 1700000007000, userId: 'u1', createdAt: 1700000007000, lastSeenAt: 1700000007000, expiresAt: 1900000000000 }),
+  ].join('\n'));
+  writeFileSync(join(dir, 'generated_schema.jsonl'), JSON.stringify({ tables: ['users', 'firms', 'old_onboarding_wizard', 'contacts', 'sessions'] }));
+}
+
+function executorMap(): TableMap {
+  return {
+    firms: { status: 'safe', target: 'firms' },
+    users: { status: 'safe', target: 'users' },
+    contacts: { status: 'safe', target: 'contacts' },
+    sessions: { status: 'safe', target: 'sessions' },
+  };
+}
+
+const SCHEMA = join(REPO_ROOT, 'convex/schema.ts');
+const okImport = () => ({ ok: true, output: 'imported' });
+
+describe('orderApprovedTables (parents-first by v.id() dependency)', () => {
+  it('imports users before sessions (sessions.userId → users)', () => {
+    const current = parseCurrentSchema(SCHEMA);
+    const { order, cycleNote } = orderApprovedTables(['sessions', 'users', 'firms'], executorMap(), current);
+    expect(order.indexOf('users')).toBeLessThan(order.indexOf('sessions'));
+    expect(cycleNote).toBeNull();
+  });
+
+  it('falls back to name order with a note on a reference cycle', () => {
+    const synthetic: CurrentTable[] = [
+      { name: 'a', external: false, fields: [{ name: 'bRef', required: false, validator: 'v.id("b")', refTable: 'b' }] },
+      { name: 'b', external: false, fields: [{ name: 'aRef', required: false, validator: 'v.id("a")', refTable: 'a' }] },
+    ];
+    const map: TableMap = { a: { status: 'safe', target: 'a' }, b: { status: 'safe', target: 'b' } };
+    const { cycleNote } = orderApprovedTables(['a', 'b'], map, synthetic);
+    expect(cycleNote).toContain('cycle');
+  });
+});
+
+describe('transformRecord (map renames + dropFields + unknown-field strip)', () => {
+  const target: CurrentTable = {
+    name: 'users',
+    external: false,
+    fields: [
+      { name: 'name', required: false, validator: 'v.string()' },
+      { name: 'email', required: false, validator: 'v.string()' },
+      { name: 'phoneNumber', required: false, validator: 'v.string()' },
+    ],
+  };
+  const mapEntry: TableMap['users'] = { status: 'transform', target: 'users', renames: { phone: 'phoneNumber' }, dropFields: ['internalScore'] };
+
+  it('renames, drops and strips unknown fields; preserves system fields', () => {
+    const rec = { _id: 'u1', _creationTime: 123, name: 'Ada', email: 'a@b.c', phone: '080…', internalScore: 9, notInSchema: true };
+    const { record, changed } = transformRecord(rec, target, mapEntry);
+    expect(changed).toBe(true);
+    expect(record).toEqual({ _id: 'u1', _creationTime: 123, name: 'Ada', email: 'a@b.c', phoneNumber: '080…' });
+  });
+
+  it('reports changed=false for an already-clean record', () => {
+    const { changed } = transformRecord({ _id: 'u2', name: 'Ben' }, target, mapEntry);
+    expect(changed).toBe(false);
+  });
+});
+
+describe('runControlledImport — NO-EXECUTE rehearsal (nothing written to any deployment)', () => {
+  it('builds journal + batch files + quarantine + verification WITHOUT contacting anything', async () => {
+    const dir = join(work, 'export');
+    writeExecutorFixtureExport(dir);
+    const runDir = join(work, 'run');
+    const res = await runControlledImport({
+      exportPath: dir, schemaPath: SCHEMA, map: executorMap(),
+      approvedLegacyTables: ['firms', 'users', 'contacts', 'sessions'],
+      deployment: 'test-deployment', runDir, batchSize: 2, noExecute: true,
+    });
+    // s3 (missing required) is quarantined, everything else validated.
+    const st = res.journal.tables;
+    expect(st['sessions'].sourceCount).toBe(3);
+    expect(st['sessions'].passedValidation).toBe(2);
+    expect(st['sessions'].quarantined).toBe(1);
+    expect(st['users'].transformApplied).toBe(1); // u3 legacyBadgeNumber stripped
+    // ALL batches pending — the executor never called the CLI.
+    for (const t of Object.values(st)) for (const b of t.batches) expect(b.status).toBe('pending');
+    // Quarantine file exists with machine-readable reasons; batch files exist.
+    expect(existsSync(join(runDir, 'quarantine', 'sessions.jsonl'))).toBe(true);
+    const q = readFileSync(join(runDir, 'quarantine', 'sessions.jsonl'), 'utf8').trim().split('\n');
+    expect(JSON.parse(q[0])._quarantine.legacyId).toBe('s3');
+    expect(existsSync(st['users'].batches[0].file)).toBe(true);
+    // Verification is honest: zero documents imported, rehearsal note present.
+    expect(res.verification.rows.every((r) => r.documentsReportedImported === 0)).toBe(true);
+    expect(res.reportMd).toContain('NO-EXECUTE REHEARSAL');
+  }, 20000);
+});
+
+describe('runControlledImport — approved execution (injected import fn, no real deployment)', () => {
+  it('imports every batch, records parsed counts, and flags the dangling session reference', async () => {
+    const dir = join(work, 'export');
+    writeExecutorFixtureExport(dir);
+    const res = await runControlledImport({
+      exportPath: dir, schemaPath: SCHEMA, map: executorMap(),
+      approvedLegacyTables: ['firms', 'users', 'contacts', 'sessions'],
+      deployment: 'test-deployment', runDir: join(work, 'run'), batchSize: 2,
+      runImportFn: okImport,
+    });
+    const st = res.journal.tables;
+    expect(st['users'].batches.every((b) => b.status === 'imported')).toBe(true);
+    expect(st['sessions'].batches.every((b) => b.status === 'imported')).toBe(true);
+    expect(st['sessions'].batches[0].ids).toEqual(['s1', 's2']); // s3 was quarantined, not batched
+    expect(res.verification.completed).toBe(true);
+    const idsTotal = res.verification.rows.reduce((a, r) => a + r.idsImported, 0);
+    expect(idsTotal).toBe(1 + 3 + 2 + 2); // firms + users + contacts + sessions
+    // s2 → uX: uX was NOT imported in this run → UNRESOLVED, never silently accepted.
+    expect(res.verification.unresolvedReferences).toEqual([
+      { table: 'sessions', field: 'userId', fromId: 's2', toId: 'uX', toTable: 'users' },
+    ]);
+    expect(res.reportMd).toContain('Unresolved references (1)');
+  }, 20000);
+
+  it('fail-closed: a failed batch stops the WHOLE run — later tables never import', async () => {
+    const dir = join(work, 'export');
+    writeExecutorFixtureExport(dir);
+    const res = await runControlledImport({
+      exportPath: dir, schemaPath: SCHEMA, map: executorMap(),
+      approvedLegacyTables: ['firms', 'users', 'contacts', 'sessions'],
+      deployment: 'test-deployment', runDir: join(work, 'run'), batchSize: 2,
+      runImportFn: ({ table }) => (table === 'firms' ? { ok: false, output: 'simulated deploy failure' } : okImport()),
+    });
+    expect(res.journal.tables['firms'].batches[0].status).toBe('failed');
+    expect(res.journal.tables['firms'].batches[0].error).toContain('simulated deploy failure');
+    // contacts is first in name order and imported; everything after firms is UNTOUCHED.
+    expect(res.journal.tables['contacts'].batches[0].status).toBe('imported');
+    for (const lt of ['users', 'sessions']) {
+      expect(res.journal.tables[lt].batches.every((b) => b.status === 'pending')).toBe(true);
+    }
+    expect(res.verification.completed).toBe(false);
+    expect(res.verification.unresolvedReferences.length).toBe(0); // nothing after the failure imported
+  }, 20000);
+
+  it('resume with the SAME journal never re-imports or blind-retries; foreign deployment is refused', async () => {
+    const dir = join(work, 'export');
+    writeExecutorFixtureExport(dir);
+    const runDir = join(work, 'run');
+    const first = await runControlledImport({
+      exportPath: dir, schemaPath: SCHEMA, map: executorMap(),
+      approvedLegacyTables: ['firms', 'users', 'contacts', 'sessions'],
+      deployment: 'test-deployment', runDir, batchSize: 2,
+      runImportFn: ({ table }) => (table === 'sessions' ? { ok: false, output: 'boom' } : okImport()),
+    });
+    expect(first.journal.tables['sessions'].batches[0].status).toBe('failed');
+
+    let calls = 0;
+    const second = await runControlledImport({
+      exportPath: dir, schemaPath: SCHEMA, map: executorMap(),
+      approvedLegacyTables: ['firms', 'users', 'contacts', 'sessions'],
+      deployment: 'test-deployment', runDir, batchSize: 2,
+      runImportFn: () => { calls++; return okImport(); },
+    });
+    expect(calls).toBe(0); // imported batches skipped; failed batches are NEVER blind-retried
+    expect(second.journal.tables['users'].batches[0].status).toBe('imported');
+    expect(second.journal.tables['sessions'].batches[0].status).toBe('failed');
+    expect(second.verification.completed).toBe(false);
+
+    await expect(runControlledImport({
+      exportPath: dir, schemaPath: SCHEMA, map: executorMap(),
+      approvedLegacyTables: ['firms'], deployment: 'OTHER-deployment', runDir, batchSize: 2,
+      runImportFn: okImport,
+    })).rejects.toThrow(/journal belongs to deployment/);
+  }, 20000);
+
+  it('refuses to import a table whose map status is not safe/transform', async () => {
+    const dir = join(work, 'export');
+    writeExecutorFixtureExport(dir);
+    const map = executorMap();
+    map.users = { status: 'manual', target: 'users' };
+    await expect(runControlledImport({
+      exportPath: dir, schemaPath: SCHEMA, map,
+      approvedLegacyTables: ['users'], deployment: 'test-deployment',
+      runDir: join(work, 'run'), runImportFn: okImport,
+    })).rejects.toThrow(/only 'safe' or 'transform'/);
+  }, 20000);
+});
+
+describe('importCredentialVar (custody discipline: credential from the environment only)', () => {
+  it('detects whichever deployment credential is present, never a hardcoded one', () => {
+    const savedToken = process.env.CONVEX_OVERRIDE_ACCESS_TOKEN;
+    const savedKey = process.env.CONVEX_DEPLOY_KEY;
+    try {
+      delete process.env.CONVEX_OVERRIDE_ACCESS_TOKEN;
+      delete process.env.CONVEX_DEPLOY_KEY;
+      expect(importCredentialVar()).toBeNull();
+      process.env.CONVEX_DEPLOY_KEY = 'x';
+      expect(importCredentialVar()).toBe('CONVEX_DEPLOY_KEY');
+      delete process.env.CONVEX_DEPLOY_KEY;
+      process.env.CONVEX_OVERRIDE_ACCESS_TOKEN = 'x';
+      expect(importCredentialVar()).toBe('CONVEX_OVERRIDE_ACCESS_TOKEN');
+    } finally {
+      if (savedToken !== undefined) process.env.CONVEX_OVERRIDE_ACCESS_TOKEN = savedToken; else delete process.env.CONVEX_OVERRIDE_ACCESS_TOKEN;
+      if (savedKey !== undefined) process.env.CONVEX_DEPLOY_KEY = savedKey; else delete process.env.CONVEX_DEPLOY_KEY;
+    }
+  });
 });

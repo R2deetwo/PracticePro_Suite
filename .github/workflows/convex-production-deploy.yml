@@ -17,6 +17,14 @@ name: Deploy Convex production backend (targeted)
 # SAME deploy + key-rotation + live-probe steps. It never touches the web
 # frontends (Vercel / Cloudflare) — those still go through the promote.
 #
+# 2026-12-22 CUTOVER UPDATE: production is the continuation deployment
+# `grand-starfish-982` (see docs/ops/CONVEX_TEMPORARY_SWITCH.md §6). The
+# probe URL, the dashboard references and the summary below are pinned to
+# it. NOTE: the CONVEX_DEPLOY_KEY repo secret must be a deploy key FOR THAT
+# deployment — the key minted 2026-11-16 predates the cutover and (being
+# bound to its original deployment) will fail the deploy step rather than
+# silently targeting the wrong backend; swap the secret once, owner-side.
+#
 # Once staging is provisioned, prefer the full promote workflow and retire
 # this one.
 
@@ -171,7 +179,7 @@ jobs:
           if npx convex env set GEMINI_DEMO_KEY "$DEMO_KEY"; then
             echo "✓ GEMINI_DEMO_KEY rotated onto production."
           else
-            echo "::warning::Could not set GEMINI_DEMO_KEY (the deploy key may lack env permissions). Set it once in the Convex dashboard (gregarious-malamute-537 → Settings → Environment Variables)."
+            echo "::warning::Could not set GEMINI_DEMO_KEY (the deploy key may lack env permissions). Set it once in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
           fi
 
       - name: Ensure GEMINI_API_KEY is set (platform AI surfaces)
@@ -186,7 +194,7 @@ jobs:
           if npx convex env set GEMINI_API_KEY "$PLATFORM_KEY"; then
             echo "✓ GEMINI_API_KEY rotated onto production (Quick Capture, ALOA, transcription, landing chat)."
           else
-            echo "::warning::Could not set GEMINI_API_KEY (the deploy key may lack env permissions). Set it once in the Convex dashboard (gregarious-malamute-537 → Settings → Environment Variables)."
+            echo "::warning::Could not set GEMINI_API_KEY (the deploy key may lack env permissions). Set it once in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
           fi
 
       - name: Ensure META_WA_* are set (direct-Meta WhatsApp gateway)
@@ -209,7 +217,7 @@ jobs:
           if npx convex env set META_WA_PHONE_NUMBER_ID "$META_WA_PHONE"; then
             echo "✓ META_WA_PHONE_NUMBER_ID set on production."
           else
-            echo "::warning::Could not set META_WA_PHONE_NUMBER_ID (the deploy key may lack env permissions). Set it in the Convex dashboard (gregarious-malamute-537 → Settings → Environment Variables)."
+            echo "::warning::Could not set META_WA_PHONE_NUMBER_ID (the deploy key may lack env permissions). Set it in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
             exit 0
           fi
           if [ -z "$META_WA_TOKEN" ]; then
@@ -237,7 +245,7 @@ jobs:
         run: |
           # V1-B (SEC-16): the probe uses the public myFunctions:ping
           # liveness query (no environment detail is exposed).
-          PROBE=$(curl -s -X POST "https://gregarious-malamute-537.convex.cloud/api/query" \
+          PROBE=$(curl -s -X POST "https://grand-starfish-982.convex.cloud/api/query" \
             -H "Content-Type: application/json" \
             -d '{"path":"myFunctions:ping","args":{}}')
           echo "Convex probe response (truncated): $(echo "$PROBE" | head -c 400)"
@@ -255,7 +263,7 @@ jobs:
             echo "## Convex production backend deploy (targeted)"
             echo ""
             echo "- Commit: \`${PROMOTED_SHA}\`"
-            echo "- Backend: https://gregarious-malamute-537.convex.cloud"
+            echo "- Backend: https://grand-starfish-982.convex.cloud"
             echo "- Live probe: myFunctions:ping"
             echo ""
             echo "Frontends (Vercel / Cloudflare) are NOT touched by this workflow —"

@@ -6,12 +6,16 @@
  * THE APPROVAL BOUNDARY (owner instruction §13, restated so nobody forgets):
  *   • This script NEVER writes to any Convex deployment in dry-run mode
  *     (the default). `--import` is an explicit second flag AND a per-table
- *     `--approve-table` list — and even then the import executor is NOT
- *     IMPLEMENTED in this delivery. It exits with a STOP message. The owner
- *     reviews the dry-run report and the migration plan FIRST.
+ *     `--approve-table` list AND `--deployment` AND an environment credential
+ *     — the controlled import executor runs ONLY then: batches through
+ *     `npx convex import`, journal + resume, quarantine for anything not
+ *     provably attributable, and a verification report that never mistakes
+ *     script success for data recovery.
  *   • Legacy `_id` values are NEVER assumed valid in the current deployment.
- *     Every reference gets remapped through an explicit old-to-new ID map
- *     (documented in the report; built during an APPROVED import).
+ *     The approved-import strategy PRESERVES source IDs (so relationships
+ *     stay intact) and then VERIFIES every reference: anything pointing at
+ *     a record that was not part of the run is reported as unresolved for
+ *     human review — never silently accepted.
  *   • Table/field name matches are PROPOSALS, not decisions. Semantic
  *     equivalence cannot be inferred from names (owner instruction §11).
  *
@@ -32,7 +36,8 @@
  * Runs on Node ≥ 22.6 (native TypeScript type stripping; erasable syntax only).
  */
 
-import { readFileSync, writeFileSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, mkdirSync, renameSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { resolve, dirname, basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -636,8 +641,9 @@ export function buildDryRunReport(r: DryRunReport): string {
   lines.push('> DRY RUN — nothing was written to any Convex deployment. All table/field');
   lines.push('> matches are PROPOSALS. No record is importable without (1) an explicit');
   lines.push('> owner-approved map with status "safe"/"transform", (2) a transformation');
-  lines.push('> pass, (3) the old-to-new ID remap, and (4) the approval gate in the');
-  lines.push('> import workflow (NOT implemented in this delivery).');
+  lines.push('> pass, (3) the ID preservation/remap policy, and (4) the approval gate in');
+  lines.push('> the controlled import executor (--import + --approve-table + --deployment');
+  lines.push('> + a deployment credential in the environment).');
   lines.push('');
 
   lines.push('## Summary');
@@ -664,12 +670,13 @@ export function buildDryRunReport(r: DryRunReport): string {
     }
   }
 
-  lines.push('## Reference remapping required');
+  lines.push('## Reference integrity policy');
   lines.push('');
-  lines.push('Every reference below points at a legacy `_id`; those values are NOT valid');
-  lines.push('in the current deployment. An approved import must build an explicit');
-  lines.push('old-to-new ID map (two-pass: parents first, then rewrite children) and record');
-  lines.push('it in a `legacy_migration_refs` mapping table for idempotency.');
+  lines.push('Every reference below points at a legacy `_id`. The approved import');
+  lines.push('PRESERVES source IDs so references survive the move, and the verification');
+  lines.push('pass then reports every reference whose target was NOT imported in the');
+  lines.push('same run — those need human confirmation (the record may already exist at');
+  lines.push('the deployment, or it may be genuinely dangling).');
   lines.push('');
   const refTables = r.tables.filter((t) => t.references.length);
   if (!refTables.length) lines.push('(none in the proposed mappings)');
@@ -702,23 +709,534 @@ export function buildDryRunReport(r: DryRunReport): string {
   return lines.join('\n');
 }
 
+// ─── Controlled import executor (2026-12-22) ────────────────────────────────
+//
+// Implements the guarded execution phase the dry-run report always deferred
+// to an owner-approved future pass. The approval boundary is now ENFORCED IN
+// CODE rather than assumed absent:
+//
+//   • Dry-run stays the default; NOTHING writes unless --import is passed
+//     WITH at least one --approve-table AND --deployment AND a deployment
+//     credential in the environment. Any shortfall exits 3 with a STOP.
+//   • Only tables whose map entry is status 'safe' or 'transform' and whose
+//     approved name matches the map can run. 'manual'/'exclude' never import.
+//   • Records classified 'manual' (missing required, type mismatch, bad
+//     reference, or still-invalid after transform) go to QUARANTINE, never to
+//     the deployment (owner instruction: unknown-attribution records migrate
+//     to quarantine, they do not get guessed in).
+//   • Legacy `_id` values are PRESERVED (strategy: keep original source IDs
+//     and relationships so references stay valid at the destination; Convex
+//     re-import of an existing _id fails loudly rather than duplicating).
+//   • A run journal (one JSON file, updated atomically after every batch)
+//     makes runs resumable and idempotent: completed batches are skipped on
+//     resume; no batch is ever silently re-run.
+//   • The import mechanism is `npx convex import --table <target>` per batch
+//     (transactional per call: a failed call writes nothing). The executor
+//     never deletes or overwrites existing production records; replacement
+//     mode is not offered.
+//   • A verification report records what was checked and what still needs a
+//     human/dashboard look. Script success is NEVER reported as data
+//     recovery success — the report distinguishes the two explicitly.
+
+export interface ImportBatch {
+  file: string;
+  legacyTable: string;
+  target: string;
+  from: number;
+  to: number;
+  count: number;
+  ids: string[];
+  status: 'pending' | 'imported' | 'failed';
+  error?: string;
+  parsedImportCount?: number;
+}
+
+export interface ImportTableState {
+  legacyTable: string;
+  target: string;
+  sourceCount: number;
+  passedValidation: number;
+  quarantined: number;
+  transformApplied: number;
+  batches: ImportBatch[];
+}
+
+export interface ImportJournal {
+  runId: string;
+  deployment: string;
+  exportPath: string;
+  startedAt: string;
+  updatedAt: string;
+  batchSize: number;
+  tables: Record<string, ImportTableState>;
+}
+
+export interface QuarantinedRecord {
+  record: LegacyRecord;
+  reasons: RecordIssue[];
+}
+
+export interface VerificationRow {
+  legacyTable: string;
+  target: string;
+  sourceCount: number;
+  passedValidation: number;
+  quarantined: number;
+  batches: number;
+  batchesImported: number;
+  batchesFailed: number;
+  documentsReportedImported: number;
+  idsImported: number;
+}
+
+export interface VerificationReport {
+  deployment: string;
+  runId: string;
+  rows: VerificationRow[];
+  unresolvedReferences: { table: string; field: string; fromId: string; toId: string; toTable: string }[];
+  quarantinedTotal: number;
+  completed: boolean;
+  notes: string[];
+}
+
+export interface ImportRunResult {
+  journal: ImportJournal;
+  verification: VerificationReport;
+  reportMd: string;
+}
+
+const IMPORT_CREDENTIAL_VARS = ['CONVEX_DEPLOY_KEY', 'CONVEX_OVERRIDE_ACCESS_TOKEN'];
+
+export function importCredentialVar(): string | null {
+  for (const v of IMPORT_CREDENTIAL_VARS) {
+    if (typeof process.env[v] === 'string' && (process.env[v] as string).length > 0) return v;
+  }
+  return null;
+}
+
+/**
+ * Order approved tables parents-first: if table A carries a v.id() field
+ * referencing table B (both approved), B imports before A so a child's
+ * reference points at an already-imported parent. Cycles fall back to name
+ * order with a note (Convex does not enforce FK existence, so a cycle is a
+ * report-ordering concern, not a correctness one).
+ */
+export function orderApprovedTables(approvedLegacy: string[], map: TableMap, currentTables: CurrentTable[]): { order: string[]; cycleNote: string | null } {
+  const currentByName = new Map(currentTables.map((t) => [t.name, t]));
+  const targetByLegacy = new Map(approvedLegacy.map((lt) => [lt, map[lt]?.target ?? null]));
+  const legacyByTarget = new Map<string, string>();
+  for (const [lt, tgt] of targetByLegacy) if (tgt) legacyByTarget.set(tgt, lt);
+
+  const edges = new Map<string, Set<string>>(); // legacyTable -> set of legacyTables it depends on
+  for (const lt of approvedLegacy) {
+    const tgt = targetByLegacy.get(lt);
+    const deps = new Set<string>();
+    const cur = tgt ? currentByName.get(tgt) : undefined;
+    if (cur && !cur.external) {
+      for (const f of cur.fields) {
+        if (f.refTable && legacyByTarget.has(f.refTable)) deps.add(legacyByTarget.get(f.refTable)!);
+      }
+    }
+    edges.set(lt, deps);
+  }
+  const order: string[] = [];
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  let cycle: string | null = null;
+  const visit = (lt: string) => {
+    if (visited.has(lt)) return;
+    if (visiting.has(lt)) { cycle = lt; return; }
+    visiting.add(lt);
+    for (const d of edges.get(lt) ?? []) visit(d);
+    visiting.delete(lt);
+    visited.add(lt);
+    order.push(lt);
+  };
+  for (const lt of [...approvedLegacy].sort()) visit(lt);
+  return { order, cycleNote: cycle ? `Reference cycle detected at "${cycle}" — import order fell back to name order.` : null };
+}
+
+/**
+ * Apply the map's renames and dropFields and strip every field the current
+ * schema does not know (the transform layer). Returns the transformed record
+ * and whether anything changed, so the caller can re-classify after
+ * transformation.
+ */
+export function transformRecord(record: LegacyRecord, target: CurrentTable, mapEntry?: TableMapEntry): { record: LegacyRecord; changed: boolean } {
+  const renames = mapEntry?.renames ?? {};
+  const dropFields = new Set(mapEntry?.dropFields ?? []);
+  const known = new Set(target.fields.map((f) => f.name));
+  for (const src of Object.keys(renames)) known.add(src);
+  const out: LegacyRecord = { _id: record._id };
+  if (record._creationTime !== undefined) out._creationTime = record._creationTime;
+  let changed = false;
+  for (const [k, v] of Object.entries(record)) {
+    if (k === '_id' || k === '_creationTime') continue;
+    if (dropFields.has(k)) { changed = true; continue; }
+    if (renames[k]) { out[renames[k]] = v; changed = true; continue; }
+    if (!known.has(k)) { changed = true; continue; } // strip unknown fields
+    out[k] = v;
+  }
+  return { record: out, changed };
+}
+
+function writeJsonAtomic(path: string, value: unknown): void {
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2));
+  renameSync(tmp, path);
+}
+
+/** Read a small text file (journal re-load, batch re-parse for verification). */
+function rf(path: string, encoding: BufferEncoding): string {
+  return readFileSync(path, encoding);
+}
+
+/** Write a text file (quarantine JSONL, batch JSONL, verification report). */
+function wf(path: string, data: string): void {
+  writeFileSync(path, data);
+}
+
+/** Default live import: `npx convex import --table <t> --deployment <d> <file>`. */
+export function defaultRunImport(args: { file: string; table: string; deployment: string }): { ok: boolean; output: string; parsedCount?: number } {
+  try {
+    const out = execFileSync('npx', ['convex', 'import', '--table', args.table, '--deployment', args.deployment, args.file], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 64 * 1024 * 1024,
+      shell: process.platform === 'win32',
+    });
+    const m = out.match(/([0-9][0-9,]*)\s+documents?/i);
+    return { ok: true, output: out.slice(-2000), parsedCount: m ? Number(m[1].replace(/,/g, '')) : undefined };
+  } catch (err: unknown) {
+    const e = err as { stdout?: string; stderr?: string; message?: string };
+    return { ok: false, output: `${e.stdout ?? ''}\n${e.stderr ?? ''}\n${e.message ?? ''}`.slice(-4000) };
+  }
+}
+
+export interface ImportOptions {
+  exportPath: string;
+  schemaPath: string;
+  map: TableMap;
+  approvedLegacyTables: string[];
+  deployment: string;
+  runDir: string;
+  batchSize?: number;
+  /** Build batches + journal + quarantine but never call the CLI (extra safety tier). */
+  noExecute?: boolean;
+  runImportFn?: (args: { file: string; table: string; deployment: string }) => { ok: boolean; output: string; parsedCount?: number };
+  now?: () => string;
+}
+
+export async function runControlledImport(opts: ImportOptions): Promise<ImportRunResult> {
+  const runImport = opts.runImportFn ?? defaultRunImport;
+  const now = opts.now ?? (() => new Date().toISOString());
+  const batchSize = Math.max(1, opts.batchSize ?? 200);
+
+  // ── Approval validation (fail closed) ──
+  const currentTables = parseCurrentSchema(opts.schemaPath);
+  const currentByName = new Map(currentTables.map((t) => [t.name, t]));
+  const currentTableNames = new Set(currentTables.map((t) => t.name));
+  const approved = [...new Set(opts.approvedLegacyTables)];
+  if (!approved.length) throw new Error('no tables approved — pass --approve-table at least once');
+  for (const lt of approved) {
+    const entry = opts.map[lt];
+    if (!entry) throw new Error(`approved table "${lt}" has no mapping entry`);
+    if (entry.status !== 'safe' && entry.status !== 'transform') {
+      throw new Error(`approved table "${lt}" has status "${entry.status}" — only 'safe' or 'transform' tables can import`);
+    }
+    if (!entry.target || !currentByName.has(entry.target)) {
+      throw new Error(`approved table "${lt}" maps to "${entry.target ?? '—'}" which does not exist in the current schema`);
+    }
+  }
+
+  const loaded = await loadLegacyExport(opts.exportPath);
+  const byName = new Map(loaded.tables.map((t) => [t.name, t]));
+  const { order, cycleNote } = orderApprovedTables(approved, opts.map, currentTables);
+
+  mkdirSync(opts.runDir, { recursive: true });
+  mkdirSync(join(opts.runDir, 'quarantine'), { recursive: true });
+  mkdirSync(join(opts.runDir, 'batches'), { recursive: true });
+
+  const journalPath = join(opts.runDir, 'journal.json');
+  const journal: ImportJournal = {
+    runId: (opts.runDir.split(/[\\/]/).filter(Boolean).pop() ?? 'run'),
+    deployment: opts.deployment,
+    exportPath: opts.exportPath,
+    startedAt: now(),
+    updatedAt: now(),
+    batchSize,
+    tables: {},
+  };
+  if (existsSync(journalPath)) {
+    // Resume: load the existing journal, keep completed batches.
+    const prior = JSON.parse(rf(journalPath, 'utf8')) as ImportJournal;
+    if (prior.deployment !== opts.deployment) {
+      throw new Error(`journal belongs to deployment "${prior.deployment}", refusing to resume against "${opts.deployment}"`);
+    }
+    journal.startedAt = prior.startedAt;
+    journal.tables = prior.tables;
+  }
+
+  const quarantinedTotal = { n: 0 };
+  const importedIdsByTarget = new Map<string, Set<string>>();
+  let runStopped = false; // fail-closed: once a batch fails, later tables must not import
+
+  for (const lt of order) {
+    const entry = opts.map[lt];
+    const target = currentByName.get(entry.target!)!;
+    const legacy = byName.get(lt);
+    const state: ImportTableState = journal.tables[lt] ?? {
+      legacyTable: lt,
+      target: entry.target!,
+      sourceCount: legacy?.records.length ?? 0,
+      passedValidation: 0,
+      quarantined: 0,
+      transformApplied: 0,
+      batches: [],
+    };
+
+    if (!legacy) {
+      state.batches = state.batches ?? [];
+      journal.tables[lt] = state;
+      continue;
+    }
+
+    if (!journal.tables[lt]) journal.tables[lt] = state;
+    const alreadyClassified = state.passedValidation + state.quarantined > 0 || state.batches.length > 0;
+
+    if (!alreadyClassified) {
+      // ── Classify → transform → quarantine / batch files ──
+      const cleanRecords: LegacyRecord[] = [];
+      const quarantine: QuarantinedRecord[] = [];
+      for (const rec of legacy.records) {
+        const first = classifyRecord(rec, target, entry, currentTableNames);
+        if (first.cls === 'manual') { quarantine.push({ record: rec, reasons: first.issues }); continue; }
+        let candidate = rec;
+        if (first.cls === 'transform' || (entry.renames && Object.keys(entry.renames).length) || (entry.dropFields && entry.dropFields.length)) {
+          const tr = transformRecord(rec, target, entry);
+          candidate = tr.record;
+          if (tr.changed) state.transformApplied++;
+        }
+        const second = classifyRecord(candidate, target, entry, currentTableNames);
+        if (second.cls === 'manual') { quarantine.push({ record: candidate, reasons: second.issues }); continue; }
+        cleanRecords.push(candidate);
+      }
+      state.passedValidation = cleanRecords.length;
+      state.quarantined = quarantine.length;
+      quarantinedTotal.n += quarantine.length;
+      if (quarantine.length) {
+        const qPath = join(opts.runDir, 'quarantine', `${lt}.jsonl`);
+        wf(qPath, quarantine.map((q) => JSON.stringify({ _quarantine: { legacyId: q.record._id, reasons: q.reasons }, record: q.record })).join('\n') + '\n');
+      }
+      for (let i = 0; i < cleanRecords.length; i += batchSize) {
+        const slice = cleanRecords.slice(i, i + batchSize);
+        const file = join(opts.runDir, 'batches', `${lt}__${String(i).padStart(6, '0')}.jsonl`);
+        wf(file, slice.map((r) => JSON.stringify(r)).join('\n') + '\n');
+        state.batches.push({
+          file,
+          legacyTable: lt,
+          target: entry.target!,
+          from: i,
+          to: i + slice.length,
+          count: slice.length,
+          ids: slice.map((r) => r._id),
+          status: 'pending',
+        });
+      }
+      journal.updatedAt = now();
+      writeJsonAtomic(journalPath, journal);
+    }
+
+    // ── Execute pending batches (resume skips imported/failed ones) ──
+    if (runStopped) continue; // journal keeps earlier tables' state; nothing after the failure runs
+    for (const batch of state.batches) {
+      if (batch.status === 'imported') {
+        const set = importedIdsByTarget.get(batch.target) ?? new Set<string>();
+        for (const id of batch.ids) set.add(id);
+        importedIdsByTarget.set(batch.target, set);
+        continue;
+      }
+      if (batch.status === 'failed') continue; // a failed batch is re-run only on an explicit fresh journal reset — never blind-retried
+      if (opts.noExecute) { journal.updatedAt = now(); writeJsonAtomic(journalPath, journal); continue; }
+      const res = runImport({ file: batch.file, table: batch.target, deployment: opts.deployment });
+      if (res.ok) {
+        batch.status = 'imported';
+        batch.parsedImportCount = res.parsedCount ?? batch.count;
+      } else {
+        batch.status = 'failed';
+        batch.error = res.output;
+      }
+      journal.updatedAt = now();
+      writeJsonAtomic(journalPath, journal);
+      if (res.ok) {
+        const set = importedIdsByTarget.get(batch.target) ?? new Set<string>();
+        for (const id of batch.ids) set.add(id);
+        importedIdsByTarget.set(batch.target, set);
+      } else {
+        // Fail-closed: stop the WHOLE run on the first failed batch — later
+        // tables (children in reference order) must not import on top of a
+        // failed parent. Nothing destructive happened (import calls are
+        // transactional); the journal records exactly where to resume after
+        // the owner inspects the error.
+        journal.updatedAt = now();
+        writeJsonAtomic(journalPath, journal);
+        runStopped = true;
+        break;
+      }
+    }
+  }
+
+  // ── Verification ──
+  const rows: VerificationRow[] = [];
+  for (const lt of order) {
+    const st = journal.tables[lt];
+    if (!st) continue;
+    const imported = st.batches.filter((b) => b.status === 'imported');
+    const failed = st.batches.filter((b) => b.status === 'failed');
+    rows.push({
+      legacyTable: lt,
+      target: st.target,
+      sourceCount: st.sourceCount,
+      passedValidation: st.passedValidation,
+      quarantined: st.quarantined,
+      batches: st.batches.length,
+      batchesImported: imported.length,
+      batchesFailed: failed.length,
+      documentsReportedImported: imported.reduce((a, b) => a + (b.parsedImportCount ?? b.count), 0),
+      idsImported: imported.reduce((a, b) => a + b.ids.length, 0),
+    });
+  }
+
+  // Reference integrity: for every imported record's v.id() fields (where the
+  // referenced table is also an approved target), the referenced _id must
+  // have been imported in this run. Anything else is reported as UNRESOLVED
+  // for human review — the target may legitimately hold the record already.
+  const unresolvedReferences: VerificationReport['unresolvedReferences'] = [];
+  const currentByName2 = new Map(currentTables.map((t) => [t.name, t]));
+  for (const lt of order) {
+    const entry = opts.map[lt];
+    const target = currentByName2.get(entry.target!);
+    if (!target || target.external) continue;
+    const refFields = target.fields.filter((f) => f.refTable);
+    if (!refFields.length) continue;
+    const st = journal.tables[lt];
+    if (!st) continue;
+    const importedIdsByLegacy = new Set(st.batches.filter((b) => b.status === 'imported').flatMap((b) => b.ids));
+    for (const batch of st.batches.filter((b) => b.status === 'imported')) {
+      const text = rf(batch.file, 'utf8');
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        const rec = JSON.parse(line) as LegacyRecord;
+        for (const f of refFields) {
+          const val = rec[f.name];
+          if (typeof val !== 'string' || !val) continue;
+          const refTargetLegacy = approved.find((a) => opts.map[a]?.target === f.refTable);
+          const knownIds = refTargetLegacy ? importedIdsByTarget.get(f.refTable!) : undefined;
+          if (!refTargetLegacy || !knownIds) {
+            unresolvedReferences.push({ table: st.target, field: f.name, fromId: rec._id, toId: val, toTable: f.refTable! });
+          } else if (!knownIds.has(val) && !importedIdsByLegacy.has(val)) {
+            unresolvedReferences.push({ table: st.target, field: f.name, fromId: rec._id, toId: val, toTable: f.refTable! });
+          }
+        }
+      }
+    }
+  }
+
+  const completed = rows.every((r) => r.batchesFailed === 0);
+  const notes: string[] = [
+    'Source/target comparison uses the run journal: source counts from the export, imported counts from the import CLI output (parsedCount when the CLI printed one, batch count otherwise).',
+    'A dashboard spot-check of one imported record per table is still the owner\u2019s confirmation step — script success is not data recovery.',
+    'Unresolved references point at IDs that were NOT imported in this run; they may pre-exist at the deployment or be genuinely dangling — review before sign-off.',
+    cycleNote ?? 'Import order was parents-first by v.id() dependency.',
+  ];
+  if (opts.noExecute) {
+    notes.unshift('NO-EXECUTE REHEARSAL — batches, journal and quarantine were built but NOTHING was written to any deployment. "Completed: yes" here means "no failed batches", not "data recovered".');
+  }
+  const verification: VerificationReport = {
+    deployment: opts.deployment,
+    runId: journal.runId,
+    rows,
+    unresolvedReferences,
+    quarantinedTotal: quarantinedTotal.n,
+    completed,
+    notes,
+  };
+
+  const md = buildVerificationReportMd(verification);
+  wf(join(opts.runDir, 'verification-report.md'), md);
+  writeJsonAtomic(journalPath, journal);
+  return { journal, verification, reportMd: md };
+}
+
+export function buildVerificationReportMd(v: VerificationReport): string {
+  const lines: string[] = [];
+  lines.push('# Controlled import — verification report');
+  lines.push('');
+  lines.push(`Run: \`${v.runId}\` · Deployment: \`${v.deployment}\` · Completed: **${v.completed ? 'yes' : 'NO — failed batches present'}**`);
+  lines.push('');
+  lines.push('| Legacy table | Target | Source | Validated | Quarantined | Batches | Imported batches | Failed | Docs imported | IDs imported |');
+  lines.push('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+  for (const r of v.rows) {
+    lines.push(`| ${r.legacyTable} | ${r.target} | ${r.sourceCount} | ${r.passedValidation} | ${r.quarantined} | ${r.batches} | ${r.batchesImported} | ${r.batchesFailed} | ${r.documentsReportedImported} | ${r.idsImported} |`);
+  }
+  lines.push('');
+  lines.push(`Quarantined records total: **${v.quarantinedTotal}** (per-table JSONL under \`quarantine/\` with machine-readable reasons).`);
+  lines.push('');
+  if (v.unresolvedReferences.length) {
+    lines.push(`## Unresolved references (${v.unresolvedReferences.length}) — review before sign-off`);
+    lines.push('');
+    for (const u of v.unresolvedReferences.slice(0, 50)) {
+      lines.push(`- ${u.table}.${u.field}: \`${u.fromId}\` → \`${u.toId}\` (target table \`${u.toTable}\`)`);
+    }
+    if (v.unresolvedReferences.length > 50) lines.push(`- …and ${v.unresolvedReferences.length - 50} more`);
+    lines.push('');
+  } else {
+    lines.push('## Unresolved references');
+    lines.push('');
+    lines.push('(none among imported records with cross-table references)');
+    lines.push('');
+  }
+  lines.push('## Notes');
+  lines.push('');
+  for (const n of v.notes) lines.push(`- ${n}`);
+  lines.push('');
+  return lines.join('\n');
+}
+
 // ─── CLI ─────────────────────────────────────────────────────────────────────
 
 const STOP_MESSAGE = `
 ────────────────────────────────────────────────────────────────────────
 STOP — approval boundary reached.
 
-Actual imports are NOT implemented in this delivery, by instruction
-(§13: "Do not execute an actual import during this assignment").
+An import can only start when ALL of these are true:
+  • --import is passed (explicit second-flag approval), AND
+  • --approve-table names every table you approve (map entries must be
+    status 'safe' or 'transform' — 'manual'/'exclude' never import), AND
+  • --deployment names the TARGET deployment (confirmed identity, not
+    assumed), AND
+  • a deployment credential is present in the environment
+    (CONVEX_DEPLOY_KEY or CONVEX_OVERRIDE_ACCESS_TOKEN — from the custody
+    store, never pasted into chat, code, or tracked files).
 
-Next steps, in order:
-  1. Review the dry-run report (every match is a proposal).
-  2. Edit/emit the table map: set status 'safe' | 'transform' per table,
-     define matchKeys for idempotency and renames/dropFields per table.
-  3. Approve the migration plan (transformation layer, two-pass ID
-     remap, legacy_migration_refs mapping table, rollback strategy).
-  4. Only then is the guarded import executor implemented — per-table
-     approvals, dry-run verification first, backup + rollback plan.
+Recommended sequence (owner):
+  1. node scripts/legacy-convex-export.mjs --deployment gregarious-malamute-537
+     (the legacy source; a Convex access token from the practicepro-s-projects
+     team must be in CONVEX_OVERRIDE_ACCESS_TOKEN)
+  2. node scripts/migrate-legacy-convex.ts --export ./tmp/legacy-export.zip
+     --report ./tmp/legacy-reconciliation.md   (dry-run review)
+  3. Edit the map (status safe/transform, matchKeys, renames, dropFields)
+  4. Reconcile the target backup/snapshot FIRST (dashboard export of the
+     target deployment) — no import without a fresh target backup
+  5. node scripts/migrate-legacy-convex.ts --export <export> --map <map.json>
+     --import --approve-table <t1> --approve-table <t2> --deployment grand-starfish-982
+     --run-dir ./tmp/migration-runs/<run-id> --batch-size 200
+     (add --no-execute for a journal/dry rehearsal of the exact batches)
+  6. Resume after any interruption with the SAME command — completed
+     batches are skipped via the journal. Failed batches stop the run and
+     wait for human inspection; nothing is deleted or overwritten.
+
+Exit codes: 0 ok · 2 usage/IO · 3 approval gate · 5 import batch failed
 ────────────────────────────────────────────────────────────────────────
 `;
 
@@ -726,6 +1244,7 @@ export async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   if (args.help || !args.export) {
     console.log('Usage: node scripts/migrate-legacy-convex.ts --export <dir|zip> [--schema convex/schema.ts] [--map <json>] [--emit-map-proposal <file>] [--report <md>] [--dry-run (default)] [--verbose]');
+    console.log('      Controlled import (owner-approved only): --import --approve-table <t>... --deployment <deployment> --run-dir <dir> [--batch-size N] [--no-execute]');
     return args.help ? 0 : 2;
   }
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -763,23 +1282,79 @@ export async function main(argv: string[]): Promise<number> {
   }
   console.log(md);
 
-  if (args.import || args['approve-table']) {
+  const approvedTables = ((): string[] => {
+    const v = args['approve-table'];
+    if (v === undefined) return [];
+    if (Array.isArray(v)) return v.map(String);
+    return [String(v)];
+  })();
+  const wantsImport = Boolean(args.import) || approvedTables.length > 0;
+  const credentialVar = importCredentialVar();
+
+  // The approval boundary: import requires --import AND >=1 --approve-table
+  // AND --deployment AND an environment credential. Any shortfall -> STOP.
+  if (wantsImport && (!args.import || !approvedTables.length || !args.deployment || !credentialVar)) {
+    if (args.import && !credentialVar) {
+      console.error('[migrate-legacy] STOP: no deployment credential in the environment (CONVEX_DEPLOY_KEY or CONVEX_OVERRIDE_ACCESS_TOKEN).');
+    }
     console.error(STOP_MESSAGE);
     return 3;
   }
+
+  if (wantsImport) {
+    if (!args.map) {
+      console.error('[migrate-legacy] STOP: --import requires an explicit --map with statuses you personally set (safe/transform). Never import on a generated name-match proposal.');
+      return 3;
+    }
+    try {
+      const runDirArg = String(args['run-dir'] ?? join('./tmp', `migration-run-${nowStamp()}`));
+      const result = await runControlledImport({
+        exportPath: String(args.export),
+        schemaPath,
+        map: JSON.parse(readFileSync(resolve(String(args.map)), 'utf8')) as TableMap,
+        approvedLegacyTables: approvedTables,
+        deployment: String(args.deployment),
+        runDir: resolve(runDirArg),
+        batchSize: args['batch-size'] ? Number(args['batch-size']) : undefined,
+        noExecute: Boolean(args['no-execute']),
+      });
+      console.log(result.reportMd);
+      console.error(`[migrate-legacy] run journal: ${resolve(runDirArg, 'journal.json')}`);
+      if (!result.verification.completed) {
+        console.error('[migrate-legacy] RUN NOT COMPLETE — failed batches present; inspect journal.json + verification-report.md. Nothing was deleted or overwritten. Resume with the same command after resolving the cause.');
+        return 5;
+      }
+      console.error('[migrate-legacy] all approved batches imported; dashboard spot-check one record per table before declaring the data recovered.');
+      return 0;
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error(`[migrate-legacy] import refused: ${msg}`);
+      return 2;
+    }
+  }
+
   return 0;
 }
 
-function parseArgs(argv: string[]): Record<string, string | boolean> {
-  const out: Record<string, string | boolean> = {};
+function nowStamp(): string {
+  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
+
+function parseArgs(argv: string[]): Record<string, string | boolean | string[]> {
+  const out: Record<string, string | boolean | string[]> = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--dry-run' || a === '--verbose' || a === '--import' || a === '--help') out[a.slice(2)] = true;
+    if (a === '--dry-run' || a === '--verbose' || a === '--import' || a === '--no-execute' || a === '--help') out[a.slice(2)] = true;
     else if (a.startsWith('--')) {
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith('--')) { out[key] = next; i++; }
-      else out[key] = true;
+      if (next !== undefined && !next.startsWith('--')) {
+        const prev = out[key];
+        if (Array.isArray(prev)) prev.push(next);
+        else if (prev !== undefined) out[key] = [String(prev), next];
+        else out[key] = next;
+        i++;
+      } else out[key] = true;
     }
   }
   return out;
