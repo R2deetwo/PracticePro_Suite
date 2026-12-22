@@ -16,6 +16,8 @@ Branch: `feature/atrium-shortlet-stage1` · Basis: PP-DS-2026-012 v1.0 · ADR: `
 | Tests | `tests/unit/shortlet*.test.ts` (pricing, tiers, entitlements, guards contracts, reservation flow, tenant isolation) |
 | Load harness (G4, EXECUTED 2026-12-22 — PASS) | `scripts/load-tests/shortletHoldConcurrency.mjs` (repo-external harness copies under `scripts/g4`) |
 | Slice 2 record | `docs/shortlet/STAFF-CONSOLE-SLICE.md` |
+| Slice 2 release record (integration + production deployment) | `docs/shortlet/RELEASE-SLICE2.md` |
+| Next slice (proposed) | `docs/shortlet/SLICE3-BRIEF.md` |
 | Gate register | `docs/shortlet/GATES.md` |
 
 ## Implementation status (Stage 1 + Stage 2/2A/3/4 backend, flags OFF)
