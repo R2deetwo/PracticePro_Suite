@@ -145,7 +145,8 @@
         ".": "14.0.9",
         "minimatch": "11.0.10"
       }
-    }
+    },
+    "plist": "^5.0.1"
   },
   "allowScripts": {
     "esbuild@0.21.5": true,
