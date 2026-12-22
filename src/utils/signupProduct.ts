@@ -34,7 +34,10 @@
 // onboarding) and admin surface. Vega/Atrium/Komplete behaviour is
 // unchanged; legacy rows that already store 'sentry' now resolve to the
 // real product instead of being silently re-branded Atrium.
-export type InternalProduct = 'legal' | 'property' | 'unified' | 'sentry';
+export type InternalProduct = 'legal' | 'property' | 'unified' | 'sentry'
+    // ATRIUM SHORTLET (ADR-0008 D1): internal vocabulary. Public signup stays
+    // disabled until launch gates — no chooser card is added.
+    | 'shortlet';
 
 /**
  * Marketing-facing names for UI copy (chips, toasts, confirmation text).
@@ -46,6 +49,7 @@ export const PRODUCT_DISPLAY_NAMES: Record<InternalProduct, string> = {
   property: 'Atrium',
   unified: 'Komplete',
   sentry: 'Sentry',
+  shortlet: 'Atrium Shortlet',
 };
 
 /**
@@ -58,6 +62,7 @@ export const PRODUCT_ACCENT_COLORS: Record<InternalProduct, string> = {
   property: '#059669', // emerald — Atrium's registered identity (R27; was mis-registered as blue)
   unified: '#4F46E5', // indigo-600 — Komplete
   sentry: '#0B1220', // gatehouse dark — Sentry's own register (the portal chrome ground)
+  shortlet: '#2F6F66', // shortlet teal — the operator workspace register (ADR-0008)
 };
 
 // Accepted vocabularies, mapped to internal ids. Both the landing-page
@@ -76,6 +81,7 @@ const PRODUCT_ALIASES: Record<string, InternalProduct> = {
   // landing's own funnel redesign is Phase 4; until then its enquiry CTAs
   // are unchanged).
   sentry: 'sentry',
+  shortlet: 'shortlet',
 };
 
 /**
@@ -104,5 +110,5 @@ export function normalizeSignupProduct(value: unknown): InternalProduct | null {
  * already be normalized.
  */
 export function isInternalProduct(value: unknown): value is InternalProduct {
-  return value === 'legal' || value === 'property' || value === 'unified' || value === 'sentry';
+  return value === 'legal' || value === 'property' || value === 'unified' || value === 'sentry' || value === 'shortlet';
 }

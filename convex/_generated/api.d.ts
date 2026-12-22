@@ -133,6 +133,19 @@ import type * as sentryRequests from "../sentryRequests.js";
 import type * as sentryWebhook from "../sentryWebhook.js";
 import type * as serviceChargePlans from "../serviceChargePlans.js";
 import type * as sessions from "../sessions.js";
+import type * as shortletHolds from "../shortletHolds.js";
+import type * as shortletListings from "../shortletListings.js";
+import type * as shortletAvailability from "../shortletAvailability.js";
+import type * as shortletReservations from "../shortletReservations.js";
+import type * as shortletGuests from "../shortletGuests.js";
+import type * as shortletPortal from "../shortletPortal.js";
+import type * as shortletPublicBooking from "../shortletPublicBooking.js";
+import type * as shortletPayments from "../shortletPayments.js";
+import type * as shortletServices from "../shortletServices.js";
+import type * as shortletOps from "../shortletOps.js";
+import type * as shortletStatements from "../shortletStatements.js";
+import type * as shortletReports from "../shortletReports.js";
+import type * as shortletEvents from "../shortletEvents.js";
 import type * as sha256 from "../sha256.js";
 import type * as skillDirectory from "../skillDirectory.js";
 import type * as taxCompliance from "../taxCompliance.js";
@@ -292,6 +305,19 @@ declare const fullApi: ApiFromModules<{
   sentryWebhook: typeof sentryWebhook;
   sessions: typeof sessions;
   sha256: typeof sha256;
+  shortletHolds: typeof shortletHolds,
+  shortletListings: typeof shortletListings,
+  shortletAvailability: typeof shortletAvailability,
+  shortletReservations: typeof shortletReservations,
+  shortletGuests: typeof shortletGuests,
+  shortletPortal: typeof shortletPortal,
+  shortletPublicBooking: typeof shortletPublicBooking,
+  shortletPayments: typeof shortletPayments,
+  shortletServices: typeof shortletServices,
+  shortletOps: typeof shortletOps,
+  shortletStatements: typeof shortletStatements,
+  shortletReports: typeof shortletReports,
+  shortletEvents: typeof shortletEvents
   skillDirectory: typeof skillDirectory;
   taxCompliance: typeof taxCompliance;
   taxComplianceEngine: typeof taxComplianceEngine;

@@ -314,7 +314,7 @@ export function useProductBranding(
  * the URL (APP_UI_SEPARATION.md guardrail #4). Rendered only for
  * signed-in, non-portal users; portals keep the company identity.
  */
-export function useAppProductIdentity(product: 'vega' | 'atrium' | 'unified' | 'legal' | 'property' | 'sentry', active: boolean) {
+export function useAppProductIdentity(product: 'vega' | 'atrium' | 'unified' | 'legal' | 'property' | 'sentry' | 'shortlet', active: boolean) {
     useEffect(() => {
         if (!active) return;
         // ProductContext canonicalizes to 'vega' | 'atrium' | 'unified' |

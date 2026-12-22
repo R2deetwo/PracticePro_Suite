@@ -175,7 +175,9 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
       property: 'atrium',
       legal: 'vega',
       komplete: 'unified',
-    };
+      // ATRIUM SHORTLET (ADR-0008 D1): resolves to itself.
+      shortlet: 'shortlet',
+    } as Record<string, ProductType>;
     const product = (aliases[rawProduct] ?? rawProduct) as ProductType;
 
     // ROUND 15: did the product decision come from real data, or the
@@ -198,10 +200,14 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
     // nor Komplete: the standalone journey (Sentry onboarding → /sentry/admin)
     // is its home, and the standalone admin surface reads this flag.
     const isSentry = product === "sentry";
+    // ATRIUM SHORTLET: its own resolved product. NOT property-capable in the
+    // Atrium-Estate sense — the Shortlet workspace is the home surface.
+    const isShortlet = (product as string) === "shortlet";
     // FEATURE FLAGS — which product features are available.
     // Komplete (unified) has BOTH legal and property features.
     const isLegal = isVega || isUnified;
     const hasPropertyFeatures = isAtrium || isUnified || isSentry;
+    const hasShortletFeatures = isShortlet;
     const hasLegalFeatures = isVega || isUnified;
 
     // ASSISTANT NAME FLAG — which AI assistant name to use by default.

@@ -1,3 +1,5 @@
+import { resolveShortletExpectedKobo } from "./shortletTiers";
+
 /**
  * SERVER-SIDE PLAN PRICE CATALOGUE — the single money-truth for card payments.
  *
@@ -53,10 +55,23 @@ const KOMPLETE_PLANS: Record<string, PlanPrices> = {
   Komplete: { monthly: null, annual: 2500000 },
 };
 
-export type ProductHint = 'legal' | 'property' | 'unified' | 'komplete' | null | undefined;
+export type ProductHint = 'legal' | 'property' | 'unified' | 'komplete' | 'shortlet' | null | undefined;
+
+// ATRIUM SHORTLET (ADR-0008 D5/D6): the figures mirror convex/shortletTiers.ts
+// (the single home) and are DRAFT — pricing is not approved. resolveShortlet-
+// ExpectedKobo returns null while SHORTLET_PRICING_APPROVED is unset, so the
+// self-serve card path fail-closes for Shortlet plans. These constants exist so
+// the catalogue shape is complete; they are NOT sellable.
+const SHORTLET_PLANS: Record<string, PlanPrices> = {
+  Starter: { monthly: 45000, annual: 450000 },
+  Growth: { monthly: 95000, annual: 950000 },
+  Portfolio: { monthly: 190000, annual: 1900000 },
+  Enterprise: { monthly: null, annual: null },
+};
 
 function matrixFor(product: ProductHint, plan: string): Record<string, PlanPrices> {
   if (plan === 'Komplete') return KOMPLETE_PLANS;
+  if (product === 'shortlet') return SHORTLET_PLANS;
   if (product === 'property') return ATRIUM_PLANS;
   if (product === 'unified' || product === 'komplete') return KOMPLETE_PLANS;
   return VEGA_PLANS;
@@ -75,6 +90,11 @@ export function resolveExpectedPlanKobo(
   plan: string,
   billingInterval: string | null | undefined
 ): number | null {
+  // SHORTLET PRICING GATE: while pricing is unapproved there is NO verifiable
+  // Shortlet price — reject rather than trust any amount (fail-closed).
+  if (product === 'shortlet') {
+    return resolveShortletExpectedKobo(plan, billingInterval);
+  }
   const matrix = matrixFor(product, String(plan || ''));
   const prices = matrix[String(plan || '')];
   if (!prices) return null;

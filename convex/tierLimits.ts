@@ -240,6 +240,9 @@ export function canUseRetainerAutoBilling(
 ): boolean {
   // Same normalization as the client: accepted spellings, unknown → unified.
   const raw = (product || '').toLowerCase().trim();
+  // shortlet is its own product: NOT property-capable in the Atrium-Estate
+  // sense (its surfaces are the Shortlet workspace), so it is legal-only=false
+  // but property=false. Entitlements computes its own branch.
   const isPropertyOnly = raw === 'atrium' || raw === 'property' || raw === 'sentry';
   const legalCapable = !isPropertyOnly;
   return legalCapable && RETAINER_ENTITLED_PLANS.has((plan || '').trim());
@@ -458,7 +461,7 @@ export function resolveTierLimitsForFirm(firm: {
  * resolveProductSurfaceAccess in sessions.ts, which applies that default
  * explicitly rather than silently).
  */
-export type ServerNormalizedProduct = 'vega' | 'atrium' | 'unified' | 'sentry';
+export type ServerNormalizedProduct = 'vega' | 'atrium' | 'unified' | 'sentry' | 'shortlet';
 
 const SERVER_PRODUCT_ALIASES: Record<string, ServerNormalizedProduct> = {
   vega: 'vega',
@@ -468,6 +471,8 @@ const SERVER_PRODUCT_ALIASES: Record<string, ServerNormalizedProduct> = {
   unified: 'unified',
   komplete: 'unified',
   sentry: 'sentry',
+  // ATRIUM SHORTLET (ADR-0008 D1): a first-class product, never an atrium alias.
+  shortlet: 'shortlet',
 };
 
 export function normalizeServerProduct(raw?: string | null): ServerNormalizedProduct | null {

@@ -175,6 +175,10 @@ export default defineSchema({
     whatsappOptInAt: nullableString,
     lastInboundWhatsAppAt: nullableString,
     defaultViewModes: v.optional(v.any()),
+    // ATRIUM SHORTLET (ADR-0008 D6): per-user Shortlet operating role
+    // ('property_manager' | 'reservation_manager' | 'finance' | 'housekeeping'
+    // | 'maintenance'). Absent = staff default (property_manager capabilities).
+    shortletRole: v.optional(v.string()),
     // OPERATIONAL LENS (2026-12-15, PM/FM cadence brief; extended 2026-12-17
     // by the estate-ops audit §7.4): the signed-in user's default role lens
     // in the Operations workspace — 'pm' | 'fm' | 'cso' | 'estate_admin' |
@@ -533,6 +537,8 @@ export default defineSchema({
     priority: nullableString,
     checklist: v.optional(v.any()),
     isSystem: nullableBoolean,
+    // ATRIUM SHORTLET: optional reservation link for turnover/housekeeping tasks.
+    shortletReservationId: v.optional(v.string()),
     id: nullableString, // Legacy field — frontend copy of _id (used by_custom_id index)
     // P11: Idempotency key for dedup on double-submit (mobile retries, double-tap)
     idempotencyKey: v.optional(v.string()),
@@ -753,6 +759,8 @@ export default defineSchema({
     // time by src/utils/invoiceOrigin.ts (evidence-based, never guessed) —
     // no backfill required.
     product: v.optional(v.string()),       // 'legal' | 'property' (absent = classify at read time)
+    // ATRIUM SHORTLET: optional reservation link for guest-extra invoices.
+    shortletReservationId: v.optional(v.string()),
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"]).index("by_provider_reference", ["providerReference"]).index("by_record_status", ["recordStatus"]).index("by_matter", ["matterId"]).index("by_product", ["product"]),
 
   events: defineTable({
@@ -2142,6 +2150,8 @@ export default defineSchema({
     unitName: v.optional(v.string()),
     // 'SC' | 'MV' — the billing rail this receipt documents.
     chargeType: v.string(),
+    // ATRIUM SHORTLET: optional reservation link for guest receipts.
+    shortletReservationId: v.optional(v.string()),
     chargeTypeLabel: v.string(),             // "Service Charge" | "Minimum Vend"
     billingPeriod: v.string(),               // "January 2026" (display)
     /** Billing-period indexes covered (advance receipts cover N indexes). */
@@ -2758,6 +2768,8 @@ export default defineSchema({
     // Admin-configured type (from service_request_types). Falls back to
     // category for backward compat with tickets created before this field.
     requestTypeKey: v.optional(v.string()),
+    // ATRIUM SHORTLET: optional reservation link for guest maintenance requests.
+    shortletReservationId: v.optional(v.string()),
     requestTypeLabel: v.optional(v.string()),
     status: v.union(v.literal("open"), v.literal("in_progress"), v.literal("resolved"), v.literal("closed"), v.literal("cancelled")),
     priority: v.optional(v.union(v.literal("low"), v.literal("medium"), v.literal("high"), v.literal("urgent"))),
@@ -5474,4 +5486,368 @@ export default defineSchema({
   })
     .index("by_dedup_key", ["dedupKey"])
     .index("by_firm", ["firmId"]),
+
+  // ════════════════════════════════════════════════════════════════════════
+  // ATRIUM SHORTLET (Stage 1 foundation — branch feature/atrium-shortlet-stage1)
+  // ADR-0008 + docs/shortlet/README.md. ALL ADDITIVE; no existing table changes
+  // beyond optional `shortletReservationId` reference fields on tasks,
+  // maintenance_tickets, invoices and receipts.
+  //
+  // NIGHT INVENTORY RULES:
+  //   • shortlet_availability_nights is the authoritative availability record.
+  //   • Convex has NO unique indexes: uniqueness of a night is enforced with a
+  //     per-listing shortlet_inventory_anchors row. Every hold/reserve/release/
+  //     expire mutation reads AND patches the anchor inside the same
+  //     transaction; Convex OCC serialises the conflicting writers, the loser
+  //     retries and then sees the winner's rows → structured conflict error.
+  //     The (listingId, nightDate) index is a LOOKUP index, not a constraint.
+  //   • Money is integer KOBO. Nights are local dates "YYYY-MM-DD"
+  //     (property timezone, default Africa/Lagos). A stay occupies check-in
+  //     night through the night BEFORE checkout.
+  // ════════════════════════════════════════════════════════════════════════
+
+  shortlet_listings: defineTable({
+    firmId: v.string(),
+    propertyId: v.optional(v.string()),
+    unitRef: v.optional(v.string()),
+    title: v.string(),
+    slug: v.string(),
+    description: v.optional(v.string()),
+    accommodationType: v.optional(v.string()),
+    maxGuests: v.optional(v.number()),
+    bedrooms: v.optional(v.number()),
+    bathrooms: v.optional(v.number()),
+    amenities: v.optional(v.array(v.string())),
+    locationNote: v.optional(v.string()),
+    directions: v.optional(v.string()),
+    photos: v.optional(v.array(v.object({
+      storageId: v.optional(v.string()),
+      url: v.optional(v.string()),
+      caption: v.optional(v.string()),
+      order: v.optional(v.number()),
+    }))),
+    checkInTime: v.optional(v.string()),
+    checkOutTime: v.optional(v.string()),
+    houseRules: v.optional(v.array(v.string())),
+    baseNightlyKobo: v.optional(v.number()),
+    weekendNightlyKobo: v.optional(v.number()),
+    cleaningFeeKobo: v.optional(v.number()),
+    extraGuestFeeKobo: v.optional(v.number()),
+    extraGuestThreshold: v.optional(v.number()),
+    refundableDepositKobo: v.optional(v.number()),
+    minStayNights: v.optional(v.number()),
+    maxStayNights: v.optional(v.number()),
+    status: v.string(), // draft | published | blocked | suspended
+    ownerId: v.optional(v.string()),
+    timezone: v.optional(v.string()),
+    wifiNote: v.optional(v.string()),
+    accessNote: v.optional(v.string()),
+    emergencyContact: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    createdBy: v.optional(v.string()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_slug", ["firmId", "slug"])
+    .index("by_property", ["propertyId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  shortlet_pricing_rules: defineTable({
+    firmId: v.string(),
+    listingId: v.id("shortlet_listings"),
+    label: v.optional(v.string()),
+    startDate: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+    nightlyKobo: v.optional(v.number()),
+    weekendNightlyKobo: v.optional(v.number()),
+    weeklyDiscountPct: v.optional(v.number()),
+    minStayNights: v.optional(v.number()),
+    maxStayNights: v.optional(v.number()),
+    extraGuestFeeKobo: v.optional(v.number()),
+    cleaningFeeKobo: v.optional(v.number()),
+    closedToArrival: v.optional(v.boolean()),
+    closedToDeparture: v.optional(v.boolean()),
+    priority: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_listing", ["listingId"])
+    .index("by_firm", ["firmId"]),
+
+  shortlet_availability_nights: defineTable({
+    firmId: v.string(),
+    listingId: v.id("shortlet_listings"),
+    nightDate: v.string(),
+    state: v.string(), // held | reserved | confirmed | blocked | maintenance
+    holdId: v.optional(v.string()),
+    reservationId: v.optional(v.string()),
+    blockedReason: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_listing_night", ["listingId", "nightDate"])
+    .index("by_reservation", ["reservationId"])
+    .index("by_hold", ["holdId"])
+    .index("by_firm_state", ["firmId", "state"]),
+
+  shortlet_inventory_anchors: defineTable({
+    firmId: v.string(),
+    listingId: v.id("shortlet_listings"),
+    version: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_listing", ["listingId"]),
+
+  shortlet_holds: defineTable({
+    firmId: v.string(),
+    listingId: v.id("shortlet_listings"),
+    checkIn: v.string(),
+    checkOut: v.string(),
+    status: v.string(), // active | converted | expired | released
+    expiresAt: v.number(),
+    quote: v.optional(v.any()),
+    guestEmail: v.optional(v.string()),
+    source: v.optional(v.string()), // hosted | widget | staff | api
+    idempotencyKey: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_listing", ["listingId"])
+    .index("by_status_expiry", ["status", "expiresAt"])
+    .index("by_idempotency", ["idempotencyKey"])
+    .index("by_firm", ["firmId"]),
+
+  shortlet_reservations: defineTable({
+    firmId: v.string(),
+    listingId: v.id("shortlet_listings"),
+    guestId: v.optional(v.string()),
+    status: v.string(), // enquiry|held|reserved|confirmed|checked_in|checked_out|closed|cancelled|no_show|expired
+    checkIn: v.string(),
+    checkOut: v.string(),
+    nights: v.number(),
+    adults: v.optional(v.number()),
+    children: v.optional(v.number()),
+    source: v.optional(v.string()),
+    externalRef: v.optional(v.string()),
+    quoteSnapshot: v.optional(v.any()),
+    accommodationKobo: v.optional(v.number()),
+    extrasKobo: v.optional(v.number()),
+    cleaningKobo: v.optional(v.number()),
+    depositKobo: v.optional(v.number()),
+    totalKobo: v.optional(v.number()),
+    paymentState: v.optional(v.string()), // unpaid|partial|paid|refund_pending|refunded|failed|chargeback
+    holdId: v.optional(v.string()),
+    cancellationPolicySnapshot: v.optional(v.any()),
+    notes: v.optional(v.string()),
+    confirmedBy: v.optional(v.string()),
+    confirmationMethod: v.optional(v.string()), // provider_verified | operator_manual
+    cancelledReason: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+    createdBy: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_listing", ["listingId"])
+    .index("by_guest", ["guestId"])
+    .index("by_firm_checkin", ["firmId", "checkIn"])
+    .index("by_firm_checkout", ["firmId", "checkOut"])
+    .index("by_idempotency", ["idempotencyKey"])
+    .index("by_hold", ["holdId"]),
+
+  shortlet_guests: defineTable({
+    firmId: v.string(),
+    name: v.optional(v.string()),
+    email: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    consentAt: v.optional(v.number()),
+    notes: v.optional(v.string()),
+    deletedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_email", ["firmId", "email"])
+    .index("by_firm_phone", ["firmId", "phone"]),
+
+  shortlet_portal_tokens: defineTable({
+    firmId: v.string(),
+    reservationId: v.id("shortlet_reservations"),
+    tokenHash: v.string(),
+    tokenPrefix: v.optional(v.string()),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    lastSeenAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_reservation", ["reservationId"])
+    .index("by_expiry", ["expiresAt"]),
+
+  shortlet_payments: defineTable({
+    firmId: v.string(),
+    reservationId: v.id("shortlet_reservations"),
+    purpose: v.string(), // accommodation | deposit | extra | refund
+    quoteAmountKobo: v.optional(v.number()),
+    amountKobo: v.number(),
+    currency: v.optional(v.string()),
+    provider: v.optional(v.string()), // paystack | manual
+    providerReference: v.optional(v.string()),
+    status: v.string(), // unpaid|partial|paid|refund_pending|refunded|failed|chargeback
+    verificationMethod: v.optional(v.string()), // provider_verified | operator_manual | provider_refund
+    amountReceivedKobo: v.optional(v.number()),
+    outstandingKobo: v.optional(v.number()),
+    paidAt: v.optional(v.number()),
+    refundedAt: v.optional(v.number()),
+    refundReference: v.optional(v.string()),
+    recordedBy: v.optional(v.string()),
+    evidenceNote: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_reservation", ["reservationId"])
+    .index("by_firm", ["firmId"])
+    .index("by_provider_reference", ["providerReference"])
+    .index("by_idempotency", ["idempotencyKey"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  shortlet_service_items: defineTable({
+    firmId: v.string(),
+    listingId: v.optional(v.id("shortlet_listings")),
+    name: v.string(),
+    description: v.optional(v.string()),
+    priceKobo: v.number(),
+    isActive: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_listing", ["listingId"]),
+
+  shortlet_service_requests: defineTable({
+    firmId: v.string(),
+    reservationId: v.id("shortlet_reservations"),
+    serviceItemId: v.id("shortlet_service_items"),
+    serviceName: v.optional(v.string()),
+    requestedAt: v.number(),
+    requestedBy: v.optional(v.string()),
+    requestedPriceKobo: v.optional(v.number()),
+    approvedPriceKobo: v.optional(v.number()),
+    status: v.string(), // requested | approved | rejected | fulfilled | charged | cancelled
+    approvedBy: v.optional(v.string()),
+    fulfilledAt: v.optional(v.number()),
+    notes: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_reservation", ["reservationId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  shortlet_owner_contracts: defineTable({
+    firmId: v.string(),
+    ownerContactId: v.optional(v.string()),
+    ownerName: v.optional(v.string()),
+    propertyId: v.optional(v.string()),
+    managementFeePct: v.number(),
+    expenseRules: v.optional(v.string()),
+    settlementFrequency: v.optional(v.string()),
+    effectiveFrom: v.string(),
+    effectiveTo: v.optional(v.string()),
+    status: v.string(), // active | superseded | ended
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_owner", ["ownerContactId"])
+    .index("by_property", ["propertyId"]),
+
+  shortlet_owner_statements: defineTable({
+    firmId: v.string(),
+    ownerContactId: v.optional(v.string()),
+    ownerName: v.optional(v.string()),
+    periodStart: v.string(),
+    periodEnd: v.string(),
+    lines: v.optional(v.array(v.object({
+      kind: v.string(), // reservation | refund | expense | fee | correction
+      reservationId: v.optional(v.string()),
+      label: v.string(),
+      amountKobo: v.number(),
+    }))),
+    grossAccommodationKobo: v.number(),
+    refundsKobo: v.number(),
+    expensesKobo: v.number(),
+    managementFeeKobo: v.number(),
+    netPayableKobo: v.number(),
+    depositsHeldKobo: v.number(),
+    status: v.string(), // draft | issued | paid
+    paidRef: v.optional(v.string()),
+    paidAt: v.optional(v.number()),
+    corrections: v.optional(v.array(v.object({
+      at: v.string(),
+      by: v.string(),
+      note: v.string(),
+      adjustmentKobo: v.number(),
+    }))),
+    issuedAt: v.optional(v.number()),
+    issuedBy: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_owner", ["ownerContactId"])
+    .index("by_firm_period", ["firmId", "periodStart"])
+    .index("by_status", ["firmId", "status"]),
+
+  shortlet_embed_configs: defineTable({
+    firmId: v.string(),
+    // kind: 'widget' (iframe snippet) | 'hosted' (the operator's booking page).
+    // Hosted pages are addressed by slug; widgets by the embed token.
+    kind: v.optional(v.union(v.literal("widget"), v.literal("hosted"))),
+    slug: v.optional(v.string()),
+    name: v.optional(v.string()),
+    listingIds: v.array(v.id("shortlet_listings")),
+    allowedOrigins: v.array(v.string()),
+    tokenHash: v.string(),
+    tokenPrefix: v.string(),
+    brandAccent: v.optional(v.string()),
+    status: v.string(), // active | revoked
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_firm", ["firmId"])
+    .index("by_slug", ["slug"]),
+
+  shortlet_events: defineTable({
+    firmId: v.string(),
+    reservationId: v.optional(v.string()),
+    eventType: v.string(),
+    actor: v.optional(v.string()),
+    payload: v.optional(v.any()),
+    idempotencyKey: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_reservation", ["reservationId"])
+    .index("by_firm_type", ["firmId", "eventType"])
+    .index("by_idempotency", ["idempotencyKey"])
+    .index("by_created", ["createdAt"]),
+
+  shortlet_id_documents: defineTable({
+    firmId: v.string(),
+    guestId: v.id("shortlet_guests"),
+    reservationId: v.optional(v.string()),
+    documentType: v.optional(v.string()),
+    storageRef: v.optional(v.string()),
+    verifiedBy: v.optional(v.string()),
+    uploadedAt: v.optional(v.number()),
+    deleteAt: v.optional(v.number()),
+    legalHoldReason: v.optional(v.string()),
+    // FEATURE DISABLED until gate G5 (NDPA 2023 counsel review). Nothing in the
+    // product writes to this table while the flag is off.
+    createdAt: v.number(),
+  })
+    .index("by_guest", ["guestId"])
+    .index("by_delete_at", ["deleteAt"]),
+
 }, { schemaValidation: false });

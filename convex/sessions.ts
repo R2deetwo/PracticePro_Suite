@@ -341,7 +341,7 @@ export interface ProductSurfaceAccessVerdict {
   firmId: string | null;
   firmName: string | null;
   product: string | null;
-  productNormalized: 'vega' | 'atrium' | 'unified' | 'sentry' | null;
+  productNormalized: 'vega' | 'atrium' | 'unified' | 'sentry' | 'shortlet' | null;
   billingPlan: string;
   plan: string;
   isOnTrial: boolean;
