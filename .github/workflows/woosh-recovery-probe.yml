@@ -58,15 +58,15 @@ jobs:
         run: |
           curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts" \
-            | python3 -c "
-import json, sys
-d = json.load(sys.stdin)
-if not d.get('success'):
-    print('LIST FAILED:', d.get('errors'))
-    sys.exit(1)
-for s in d['result']:
-    print('script:', s.get('id'), '| modified:', s.get('modified_on', s.get('created_on')))
-"
+            | python3 - <<'PY'
+          import json, sys
+          d = json.load(sys.stdin)
+          if not d.get('success'):
+              print('LIST FAILED:', d.get('errors'))
+              sys.exit(1)
+          for s in d['result']:
+              print('script:', s.get('id'), '| modified:', s.get('modified_on', s.get('created_on')))
+          PY
 
       - name: Download deployed woosh-temp-mail script content (artifact)
         run: |
@@ -90,161 +90,162 @@ for s in d['result']:
           # plain-text vars would carry values — redact every text-ish value
           # before the file lands in an artifact on a public repo.
           python3 - <<'PY'
-import json
-d = json.load(open('worker-settings-raw.json'))
-res = d.get('result') or {}
-out = {}
-for k in ('id', 'compatibility_date', 'observability', 'main_module', 'usage_model'):
-    if k in res:
-        out[k] = res[k]
-bindings = []
-for b in res.get('bindings', []):
-    entry = {'type': b.get('type'), 'name': b.get('name')}
-    if b.get('type') in ('d1', 'kv_namespace', 'r2_bucket', 'queue', 'analytics_engine'):
-        for kk in ('id', 'namespace_id', 'bucket_name', 'queue_name'):
-            if b.get(kk): entry[kk] = b[kk]
-    bindings.append(entry)
-out['bindings'] = bindings
-json.dump({'success': d.get('success'), 'errors': d.get('errors'), 'result': out},
-          open('worker-settings.json', 'w'), indent=2)
-print('bindings (names/types only):')
-for b in out['bindings']:
-    print('  -', b.get('type'), b.get('name'), b.get('id') or b.get('namespace_id') or '')
-PY
+          import json
+          d = json.load(open('worker-settings-raw.json'))
+          res = d.get('result') or {}
+          out = {}
+          for k in ('id', 'compatibility_date', 'observability', 'main_module', 'usage_model'):
+              if k in res:
+                  out[k] = res[k]
+          bindings = []
+          for b in res.get('bindings', []):
+              entry = {'type': b.get('type'), 'name': b.get('name')}
+              if b.get('type') in ('d1', 'kv_namespace', 'r2_bucket', 'queue', 'analytics_engine'):
+                  for kk in ('id', 'namespace_id', 'bucket_name', 'queue_name'):
+                      if b.get(kk): entry[kk] = b[kk]
+              bindings.append(entry)
+          out['bindings'] = bindings
+          json.dump({'success': d.get('success'), 'errors': d.get('errors'), 'result': out},
+                    open('worker-settings.json', 'w'), indent=2)
+          print('bindings (names/types only):')
+          for b in out['bindings']:
+              print('  -', b.get('type'), b.get('name'), b.get('id') or b.get('namespace_id') or '')
+          PY
 
       - name: Worker custom domains
         run: |
           curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
-            | python3 -c "
-import json, sys
-d = json.load(sys.stdin)
-if d.get('success'):
-    for dm in d.get('result', []):
-        svc = dm.get('service') or dm.get('worker', {}).get('id')
-        print('domain:', dm.get('hostname'), '->', svc, '| env:', dm.get('environment'))
-else:
-    print('DOMAINS LIST FAILED (token may lack zone read):', d.get('errors'))
-"
+            | python3 - <<'PY'
+          import json, sys
+          d = json.load(sys.stdin)
+          if d.get('success'):
+              for dm in d.get('result', []):
+                  svc = dm.get('service') or dm.get('worker', {}).get('id')
+                  print('domain:', dm.get('hostname'), '->', svc, '| env:', dm.get('environment'))
+          else:
+              print('DOMAINS LIST FAILED (token may lack zone read):', d.get('errors'))
+          PY
 
       - name: List D1 databases (ids/names only)
         run: |
           curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database" \
-            | python3 -c "
-import json, sys
-d = json.load(sys.stdin)
-if not d.get('success'):
-    print('D1 LIST FAILED:', d.get('errors')); sys.exit(1)
-for db in d['result']:
-    print('db:', db.get('uuid'), '|', db.get('name'), '| tables:', db.get('num_tables'), '| size:', db.get('file_size'))
-"
+            | python3 - <<'PY'
+          import json, sys
+          d = json.load(sys.stdin)
+          if not d.get('success'):
+              print('D1 LIST FAILED:', d.get('errors')); sys.exit(1)
+          for db in d['result']:
+              print('db:', db.get('uuid'), '|', db.get('name'), '| tables:', db.get('num_tables'), '| size:', db.get('file_size'))
+          PY
 
       - name: D1 schema (table names only, log-safe)
-        id: schema
         run: |
           curl -s -m 30 -X POST -H "Authorization: Bearer $CF_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database/$WOOSH_D1_ID/query" \
             --data '{"sql":"SELECT name FROM sqlite_master WHERE type=\"table\" AND name NOT LIKE \"sqlite_%\" ORDER BY name"}' \
             > d1-schema-raw.json
           python3 - <<'PY'
-import json
-d = json.load(open('d1-schema-raw.json'))
-tables = []
-if d.get('success'):
-    rows = (d.get('result') or [{}])[0].get('results', [])
-    tables = [r['name'] for r in rows]
-    print('tables:', tables)
-else:
-    print('SCHEMA QUERY FAILED:', d.get('errors'))
-open('tables.json', 'w').write(json.dumps(tables))
-PY
+          import json
+          d = json.load(open('d1-schema-raw.json'))
+          tables = []
+          if d.get('success'):
+              rows = (d.get('result') or [{}])[0].get('results', [])
+              tables = [r['name'] for r in rows]
+              print('tables:', tables)
+          else:
+              print('SCHEMA QUERY FAILED:', d.get('errors'))
+          open('tables.json', 'w').write(json.dumps(tables))
+          PY
 
       - name: D1 row counts per table (counts only, log-safe)
         run: |
           python3 - <<'PY'
-import json, subprocess
-tables = json.load(open('tables.json'))
-counts = {}
-for t in tables:
-    sql = json.dumps({"sql": f'SELECT COUNT(*) AS n FROM "{t}"'})
-    r = subprocess.run(['curl', '-s', '-m', '30', '-X', 'POST',
-        '-H', f'Authorization: Bearer {__import__("os").environ["CF_TOKEN"]}',
-        '-H', 'Content-Type: application/json',
-        f'https://api.cloudflare.com/client/v4/accounts/{__import__("os").environ["CF_ACCOUNT"]}/d1/database/{__import__("os").environ["WOOSH_D1_ID"]}/query',
-        '--data', sql], capture_output=True, text=True)
-    try:
-        d = json.loads(r.stdout)
-        n = (d.get('result') or [{}])[0].get('results', [{}])[0].get('n')
-        counts[t] = n
-    except Exception:
-        counts[t] = 'ERROR'
-print('row counts:')
-for t, n in counts.items():
-    print(f'  {t}: {n}')
-json.dump(counts, open('d1-counts.json', 'w'), indent=2)
-PY
+          import json, subprocess, os
+          CF_TOKEN = os.environ['CF_TOKEN']
+          CF_ACCOUNT = os.environ['CF_ACCOUNT']
+          WOOSH_D1_ID = os.environ['WOOSH_D1_ID']
+          tables = json.load(open('tables.json'))
+          counts = {}
+          for t in tables:
+              sql = json.dumps({"sql": f'SELECT COUNT(*) AS n FROM "{t}"'})
+              r = subprocess.run(['curl', '-s', '-m', '30', '-X', 'POST',
+                  '-H', f'Authorization: Bearer {CF_TOKEN}',
+                  '-H', 'Content-Type: application/json',
+                  f'https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/d1/database/{WOOSH_D1_ID}/query',
+                  '--data', sql], capture_output=True, text=True)
+              try:
+                  d = json.loads(r.stdout)
+                  n = (d.get('result') or [{}])[0].get('results', [{}])[0].get('n')
+                  counts[t] = n
+              except Exception:
+                  counts[t] = 'ERROR'
+          print('row counts:')
+          for t, n in counts.items():
+              print(f'  {t}: {n}')
+          json.dump(counts, open('d1-counts.json', 'w'), indent=2)
+          PY
 
       - name: D1 targeted recon — organizations + users (masked emails, artifact only)
         run: |
           python3 - <<'PY'
-import json, os, subprocess
+          import json, os, subprocess
+          CF_TOKEN = os.environ['CF_TOKEN']
+          CF_ACCOUNT = os.environ['CF_ACCOUNT']
+          WOOSH_D1_ID = os.environ['WOOSH_D1_ID']
 
-def query(sql):
-    r = subprocess.run(['curl', '-s', '-m', '30', '-X', 'POST',
-        '-H', f'Authorization: Bearer {os.environ["CF_TOKEN"]}',
-        '-H', 'Content-Type: application/json',
-        f'https://api.cloudflare.com/client/v4/accounts/{os.environ["CF_ACCOUNT"]}/d1/database/{os.environ["WOOSH_D1_ID"]}/query',
-        '--data', json.dumps({"sql": sql})], capture_output=True, text=True)
-    try:
-        d = json.loads(r.stdout)
-        return (d.get('result') or [{}])[0].get('results', [])
-    except Exception:
-        return [{'_error': r.stdout[:200]}]
+          def query(sql):
+              r = subprocess.run(['curl', '-s', '-m', '30', '-X', 'POST',
+                  '-H', f'Authorization: Bearer {CF_TOKEN}',
+                  '-H', 'Content-Type: application/json',
+                  f'https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/d1/database/{WOOSH_D1_ID}/query',
+                  '--data', json.dumps({"sql": sql})], capture_output=True, text=True)
+              try:
+                  d = json.loads(r.stdout)
+                  return (d.get('result') or [{}])[0].get('results', [])
+              except Exception:
+                  return [{'_error': r.stdout[:200]}]
 
-tables = json.load(open('tables.json'))
-report = {'tables': tables, 'queries': {}}
+          tables = json.load(open('tables.json'))
+          report = {'tables': tables, 'queries': {}}
 
-# Which id/name-ish columns exist on the core tenant tables?
-for t in ('organizations', 'users', 'orgs', 'tenants', 'memberships'):
-    if t in tables:
-        cols = query(f'PRAGMA table_info("{t}")')
-        report['queries'][f'{t}__columns'] = [
-            {'name': c.get('name'), 'type': c.get('type')} for c in cols]
+          for t in ('organizations', 'users', 'orgs', 'tenants', 'memberships'):
+              if t in tables:
+                  cols = query(f'PRAGMA table_info("{t}")')
+                  report['queries'][f'{t}__columns'] = [
+                      {'name': c.get('name'), 'type': c.get('type')} for c in cols]
 
-# Generic identifier probe: for every table, pull at most the identity-ish
-# columns with emails masked — enough to attribute QA records without
-# exposing personal data in a public artifact.
-def mask(v):
-    if not isinstance(v, str) or '@' not in v:
-        return v
-    local, _, dom = v.partition('@')
-    return (local[:3] + '***@' + dom) if local else '***@' + dom
+          def mask(v):
+              if not isinstance(v, str) or '@' not in v:
+                  return v
+              local, _, dom = v.partition('@')
+              return (local[:3] + '***@' + dom) if local else '***@' + dom
 
-for t in tables:
-    cols = query(f'PRAGMA table_info("{t}")')
-    colnames = [c['name'] for c in cols if isinstance(c, dict) and 'name' in c]
-    if not colnames:
-        continue
-    sel = []
-    for c in colnames:
-        lc = c.lower()
-        if 'email' in lc or 'address' in lc:
-            sel.append(f'"{c}" AS "__raw_{c}"')
-        elif lc in ('id', 'name', 'created_at', 'domain', 'master_key_hash', 'plan') or lc.endswith('_id') or lc.endswith('_at'):
-            sel.append(f'"{c}"')
-    if not sel:
-        sel = [f'"{colnames[0]}"']
-    rows = query(f'SELECT {", ".join(sel[:12])} FROM "{t}" LIMIT 500')
-    cleaned = []
-    for row in rows:
-        cleaned.append({k: (mask(v) if k.startswith('__raw_') else v) for k, v in row.items()})
-    report['queries'][t] = cleaned
+          for t in tables:
+              cols = query(f'PRAGMA table_info("{t}")')
+              colnames = [c['name'] for c in cols if isinstance(c, dict) and 'name' in c]
+              if not colnames:
+                  continue
+              sel = []
+              for c in colnames:
+                  lc = c.lower()
+                  if 'email' in lc or 'address' in lc:
+                      sel.append(f'"{c}" AS "__raw_{c}"')
+                  elif lc in ('id', 'name', 'created_at', 'domain', 'plan') or lc.endswith('_id') or lc.endswith('_at'):
+                      sel.append(f'"{c}"')
+              if not sel:
+                  sel = [f'"{colnames[0]}"']
+              rows = query(f'SELECT {", ".join(sel[:12])} FROM "{t}" LIMIT 500')
+              cleaned = []
+              for row in rows:
+                  cleaned.append({k: (mask(v) if k.startswith('__raw_') else v) for k, v in row.items()})
+              report['queries'][t] = cleaned
 
-json.dump(report, open('d1-recon.json', 'w'), indent=2, default=str)
-print('targeted recon written (artifact d1-recon.json); orgs/users tables:',
-      [t for t in tables if t in ('organizations', 'users', 'orgs', 'tenants', 'memberships')])
-PY
+          json.dump(report, open('d1-recon.json', 'w'), indent=2, default=str)
+          print('targeted recon written (artifact d1-recon.json); core tables:',
+                [t for t in tables if t in ('organizations', 'users', 'orgs', 'tenants', 'memberships')])
+          PY
 
       - name: Upload recovery artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -264,8 +265,8 @@ PY
           {
             echo "## Woosh recovery probe"
             echo ""
-            echo "- Recovered worker source: \`recovered-worker.js\` (artifact)"
-            echo "- Binding metadata (names only): \`worker-settings.json\` (artifact)"
-            echo "- Row counts: \`d1-counts.json\` (artifact)"
-            echo "- Targeted recon, emails masked: \`d1-recon.json\` (artifact)"
+            echo "- Recovered worker source: recovered-worker.js (artifact)"
+            echo "- Binding metadata (names only): worker-settings.json (artifact)"
+            echo "- Row counts: d1-counts.json (artifact)"
+            echo "- Targeted recon, emails masked: d1-recon.json (artifact)"
           } >> "$GITHUB_STEP_SUMMARY"
