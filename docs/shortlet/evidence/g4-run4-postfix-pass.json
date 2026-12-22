@@ -1,0 +1,15 @@
+G4 harness: 1000 concurrent holds over 20 listings, nights 2031-01-10..2031-01-13
+{
+  "attempts": 1000,
+  "listings": 20,
+  "winners": 20,
+  "newWinners": 20,
+  "replayWinners": 0,
+  "losers": 980,
+  "losersWithUnexpectedErrors": 0,
+  "doubleBooked": [],
+  "listingsMissingHeldNights": 0,
+  "verdict": "PASS",
+  "runAt": "2026-12-22T04:51:48.240Z",
+  "deployment": "http://127.0.0.1:3210"
+}

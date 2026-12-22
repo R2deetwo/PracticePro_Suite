@@ -77,10 +77,81 @@ ledger, any Atrium Estate redesign/repricing.
 
 ## Next steps for the builder
 
-1. Run `npx convex dev` against the DEV deployment to apply the additive schema, set
-   `SHORTLET_BOOKING_PUBLIC`-style firm flags only in test, and execute the G4 harness:
-   `CONVEX_URL=… SESSION_TOKEN=… node scripts/load-tests/shortletHoldConcurrency.mjs`.
-   Record raw output in `docs/shortlet/GATES.md` before changing G4's status.
+1. ~~Run `npx convex dev` against the DEV deployment to apply the additive schema, set
+   `SHORTLET_BOOKING_PUBLIC`-style firm flags only in test, and execute the G4 harness.~~
+   **DONE 2026-12-22 — see "Schema applied to development + G4 executed" below.**
 2. Business gates G1/G2/G5/G6 run in parallel (owner/counsel), per the brief.
 3. Stage 2/3 frontend polish (photos upload, SEO metadata, widget fallback UX) follows
    the same acceptance criteria; nothing public ships until the gates pass.
+
+## Schema applied to development + G4 executed (2026-12-22)
+
+**Deployment.** No suitable dedicated development deployment existed: the documented
+dev deployment `keen-jaguar-204` is retired with no key anywhere, staging
+`shiny-echidna-432` and legacy `gregarious-malamute-537` are plan-disabled, and
+`grand-starfish-982` now serves the production frontend. Per the standing instruction
+("establish one through the existing authorised Convex workflow; do not substitute
+production"), a **dedicated local development deployment was established**:
+self-hosted Convex backend `atrium-shortlet-dev` (`convex-local-backend` binary,
+release `precompiled-2026-12-21-26984c6`, bound to 127.0.0.1:3210, SQLite persistence,
+beacon disabled). Schema + functions were pushed with the standard dev command:
+`npx convex dev --once` selecting the deployment via
+`CONVEX_SELF_HOSTED_URL`/`CONVEX_SELF_HOSTED_ADMIN_KEY` (custody store outside the
+repo). None of the three forbidden deployments was touched; no cloud login was used.
+
+**Schema application.** The additive diff was reviewed before pushing: 175 → 191
+tables (16 new `shortlet_*` tables), zero deletions, the five existing-table touches
+are optional reference fields only (`shortletRole` on users, `shortletReservationId`
+on tasks/invoices/receipts/maintenance_tickets), `schemaValidation: false` is
+pre-existing on main, no index changed on any existing table. Push accepted by the
+backend on the first run; second run confirmed idempotent; `tsc` clean in the push.
+
+**Verification.** 199 tables present (191 app + system); all 16 shortlet tables and
+their indexes registered; all shortlet modules + `shortletExpireHolds` cron in the
+function spec; `myFunctions:ping` (existing Atrium functionality) `{"ok":true}` on the
+same deployment; full unit suite green.
+
+**G4 execution.** Test firm (product `shortlet`) + staff session seeded via `convex
+import`; 20 listings created AND published through the real
+`shortletListings:createListing`/`setListingStatus` functions (inventory anchors
+created with them). Harness executed 1,000 concurrent `publicHold` attempts across
+the 20 listings on the same 3-night window:
+
+| Metric | Run 1 (pre-fix) | Run 2 (pre-fix) | Run 3 (post-fix) | Run 4 (post-fix) |
+| --- | --- | --- | --- | --- |
+| Winners | 20 | 40 | 20 | 20 |
+| Double-booked listings | 0 | 20 (replayed dead holds) | 0 | 0 |
+| Unexpected loser errors | 0 | 0 | 0 | 0 |
+| Verdict | PASS | FAIL | PASS | PASS |
+
+**Defects found and fixed (this branch).**
+
+1. **Cross-firm hold injection** — `shortletHolds.createHold` did not verify the
+   listing belonged to the caller's firm. A Shortlet staff member could hold nights
+   on ANOTHER firm's published listing (listing IDs are public); the hold row carried
+   the attacker's firmId so the victim firm could not even release it. Fixed: firm
+   binding with the repo's standard rejection. Regression test added
+   (`shortletReservationFlow.test.ts`). Found by integrity probe P3b.
+2. **Dead-hold idempotency replay** — `publicHold`/`createHold` replayed ANY hold row
+   with the caller's idempotency key, including released/expired/converted ones, so a
+   retry received a dead hold presented as usable (`replay: true`) and the harness
+   counted it as a new winner. Fixed: only LIVE (active, unexpired) holds replay; a
+   dead key creates a fresh hold. Regression test added. Found by harness run 2.
+
+**Post-fix integrity probes (8/8).** Sequential + 6-way concurrent same-key
+idempotency; hold alone creates no reservation/payment; reservation via public path
+stays `reserved`/`unpaid`/unconfirmed; cross-firm listing visibility, hold creation
+and hold release all rejected; per-email reserve rate limit enforced; nights recover
+after release and can be re-held. Logs: `docs/shortlet/evidence/` (raw harness + probe outputs).
+
+**Known caveats (recorded honestly).** This self-hosted backend build registers the
+cron (`Crons Added` includes `shortletExpireHolds`) but its cron executor never fires
+jobs and persisted deployment env vars are not injected into function `process.env`;
+cron-driven expiry therefore remains unit-proven + cloud-proven, and the 15-minute
+hold default governs locally. Expiry semantics were additionally verified end-to-end:
+a hold past `expiresAt` is rejected by `publicReserve` (HOLD_EXPIRED path) and
+`releaseHold` restores availability immediately (probe P4).
+
+**Branch hygiene.** All changes remain on `feature/atrium-shortlet-stage1`: no merge
+to main, no production deploy, no payments activation, no public signup, no public
+Shortlet access. The development deployment is local-only (127.0.0.1).

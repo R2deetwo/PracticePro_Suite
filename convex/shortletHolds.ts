@@ -143,13 +143,31 @@ export const createHold = mutation({
       capability: "manage_bookings",
     });
     if (args.idempotencyKey) {
-      const existing = await ctx.db
+      // G4 fix (2026-12-22): replay ONLY a hold that is still LIVE — released,
+      // expired or converted keys fall through and a fresh hold is created.
+      // The previous `.first()` replay returned dead holds as usable.
+      const existingRows = await ctx.db
         .query("shortlet_holds")
         .withIndex("by_idempotency", (q: any) => q.eq("idempotencyKey", args.idempotencyKey))
-        .first();
-      if (existing && (existing as any).firmId === staff.firmId) {
-        return { holdId: existing._id, expiresAt: (existing as any).expiresAt, quote: (existing as any).quote, replay: true };
+        .collect();
+      const nowMs = Date.now();
+      const live = (existingRows as any[]).find(
+        (r) => r.firmId === staff.firmId && r.status === "active" && (r.expiresAt as number) > nowMs
+      );
+      if (live) {
+        return { holdId: live._id, expiresAt: (live as any).expiresAt, quote: (live as any).quote, replay: true };
       }
+    }
+    // FIRM BINDING (G4 fix, 2026-12-22): the listing MUST belong to the
+    // caller's own firm. Without this check a Shortlet staff member could
+    // hold nights on ANOTHER firm's listing (listing IDs are exposed on
+    // public surfaces), blocking the victim firm's inventory — the hold row
+    // would carry the attacker's firmId, so the victim could not release it
+    // either. Same convention and message as createManualReservation,
+    // blockNights and getAvailability.
+    const listingOwned: any = await ctx.db.get(args.listingId as any);
+    if (!listingOwned || (listingOwned as any).firmId !== staff.firmId) {
+      throw new Error("Listing not found in your workspace.");
     }
     const { listing, quote } = await validateHoldRequest(
       ctx, args.listingId, args.checkIn, args.checkOut, args.guests

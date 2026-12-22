@@ -247,12 +247,24 @@ export const publicHold = mutation({
     if (!allowed) throw new Error("RATE_LIMITED: too many attempts — please wait a moment and try again.");
 
     if (args.idempotencyKey) {
-      const existing = await ctx.db
+      // G4 fix (2026-12-22): replay ONLY a hold that is still LIVE. The old
+      // code replayed ANY row carrying the key — including released/expired
+      // holds — telling the client "here is your hold" about a hold that
+      // cannot be used (publicReserve would reject it) and letting the G4
+      // harness count dead holds as new winners. A dead key now falls
+      // through and a fresh hold is created; concurrent same-key callers
+      // still converge on one live hold because the anchor OCC serialises
+      // the create path and the retry re-runs this check first.
+      const existingRows = await ctx.db
         .query("shortlet_holds")
         .withIndex("by_idempotency", (q: any) => q.eq("idempotencyKey", args.idempotencyKey))
-        .first();
-      if (existing && (existing as any).firmId === firmId) {
-        return { holdId: existing._id, expiresAt: (existing as any).expiresAt, quote: (existing as any).quote, replay: true };
+        .collect();
+      const nowMs = Date.now();
+      const live = (existingRows as any[]).find(
+        (r) => r.firmId === firmId && r.status === "active" && (r.expiresAt as number) > nowMs
+      );
+      if (live) {
+        return { holdId: live._id, expiresAt: (live as any).expiresAt, quote: (live as any).quote, replay: true };
       }
     }
     const { quote } = await validateHoldRequest(ctx, args.listingId, args.checkIn, args.checkOut, args.guests);

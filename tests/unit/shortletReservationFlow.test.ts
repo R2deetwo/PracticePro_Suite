@@ -444,4 +444,56 @@ describe('Shortlet reservation lifecycle (Stage 1)', () => {
       sessionToken: SESSION.token, holdId: hold.holdId,
     })).rejects.toThrow(/not found in your workspace|Hold not found/);
   });
+
+  it('G4 REGRESSION: staff of another firm CANNOT hold nights on this firm\'s listing (cross-firm injection)', async () => {
+    // Found by the executed G4 harness round (2026-12-22): createHold accepted
+    // a foreign listingId, letting one firm block another firm's inventory.
+    // The hold row carried the ATTACKER's firmId, so the victim firm could not
+    // even release it — inventory was hostage until hold expiry.
+    const { ctx, tables } = makeCtx({ user: STAFF, firm: FIRM });
+    await seedListing(ctx);
+    const OTHER = { ...STAFF, _id: 'u-other', email: 'other@shortlet.test', firmId: 'firm-other', tokenIdentifier: 'other@shortlet.test' };
+    const { ctx: ctx2 } = makeCtx({ user: OTHER, firm: { ...FIRM, _id: 'firm-other', product: 'shortlet' } });
+    await expect((createHold as any)._handler(ctx2, {
+      sessionToken: SESSION.token, listingId: 'shortlet_listings_l1',
+      checkIn: '2027-10-01', checkOut: '2027-10-04', guests: 2, source: 'staff',
+    })).rejects.toThrow(/Listing not found in your workspace/);
+    // Nothing was written anywhere: no hold, no night rows, no anchor bump.
+    expect(tables.shortlet_holds.filter((h) => h.firmId === 'firm-other').length).toBe(0);
+    expect(tables.shortlet_availability_nights.filter((n) => n.listingId === 'shortlet_listings_l1').length).toBe(0);
+  });
+
+  it('G4 REGRESSION: a released hold\'s idempotency key must NOT replay as a usable hold — a fresh hold is created', async () => {
+    // Found by the executed G4 harness (2026-12-22): replaying the key of a
+    // RELEASED hold returned the dead hold as if usable ("replay: true"),
+    // so client retries believed a hold existed while none did, and the
+    // harness counted dead rows as new winners.
+    const { ctx, tables } = makeCtx({ user: STAFF, firm: FIRM });
+    await seedListing(ctx);
+    const key = 'g4-regression-key';
+    const first = await (createHold as any)._handler(ctx, {
+      ...STAFF_ARGS, listingId: 'shortlet_listings_l1', checkIn: '2027-11-01', checkOut: '2027-11-04', guests: 2,
+      idempotencyKey: key,
+    });
+    expect(first.replay).toBe(false);
+    await (releaseHold as any)._handler(ctx, { ...STAFF_ARGS, holdId: first.holdId });
+
+    const second = await (createHold as any)._handler(ctx, {
+      ...STAFF_ARGS, listingId: 'shortlet_listings_l1', checkIn: '2027-11-01', checkOut: '2027-11-04', guests: 2,
+      idempotencyKey: key,
+    });
+    expect(second.replay).toBe(false); // a NEW hold, not a replay of the dead one
+    expect(String(second.holdId)).not.toBe(String(first.holdId));
+
+    // While the new hold is LIVE, the same key replays IT (idempotency intact).
+    const third = await (createHold as any)._handler(ctx, {
+      ...STAFF_ARGS, listingId: 'shortlet_listings_l1', checkIn: '2027-11-01', checkOut: '2027-11-04', guests: 2,
+      idempotencyKey: key,
+    });
+    expect(third.replay).toBe(true);
+    expect(String(third.holdId)).toBe(String(second.holdId));
+    // Exactly ONE live hold owns the window's nights.
+    expect(tables.shortlet_holds.filter((h) => h.status === 'active' && h.idempotencyKey === key).length).toBe(1);
+    expect(tables.shortlet_availability_nights.filter((n) => n.state === 'held' && n.nightDate === '2027-11-01').length).toBe(1);
+  });
 });

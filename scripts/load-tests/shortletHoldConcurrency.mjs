@@ -65,6 +65,12 @@ async function resolveListings() {
 
 async function main() {
   const listingIds = await resolveListings();
+  // Run-unique idempotency keys: a rerun must never collide with dead holds
+  // from a previous round (G4 round 2026-12-22: fixed keys made reruns count
+  // replayed RELEASED holds as winners — that product defect is now fixed in
+  // the backend too, but the harness keys stay run-unique by design).
+  const RUN_STAMP = Date.now();
+  const keyFor = (i) => `g4-${RUN_STAMP}-${i}`;
   console.log(`G4 harness: ${ATTEMPTS} concurrent holds over ${listingIds.length} listings, nights ${CHECK_IN}..${CHECK_OUT}`);
 
   const jobs = [];
@@ -78,30 +84,47 @@ async function main() {
           checkOut: CHECK_OUT,
           guests: 2,
           guestEmail: `load${i}@g4.test`,
-          idempotencyKey: `g4-${i}`,
-          clientKey: `g4-${i % 64}`,
+          idempotencyKey: keyFor(i),
+          clientKey: `g4-${RUN_STAMP}-${i % 64}`,
         })
-        .then((r) => ({ ok: true, listingId, holdId: r.holdId }))
+        .then((r) => ({ ok: true, listingId, holdId: r.holdId, replay: r.replay === true }))
         .catch((e) => ({ ok: false, listingId, message: String(e?.message ?? e) }))
     );
   }
 
   const results = await Promise.all(jobs);
   const winners = results.filter((r) => r.ok);
+  const newWinners = winners.filter((r) => !r.replay);
+  const replayWinners = winners.filter((r) => r.replay);
   const losers = results.filter((r) => !r.ok);
   const badLosers = losers.filter((r) => !/NIGHT_UNAVAILABLE|RATE_LIMITED/.test(r.message));
   const winnersByListing = new Map();
-  for (const w of winners) winnersByListing.set(w.listingId, (winnersByListing.get(w.listingId) ?? 0) + 1);
+  for (const w of newWinners) winnersByListing.set(String(w.listingId), (winnersByListing.get(String(w.listingId)) ?? 0) + 1);
   const doubleBooked = [...winnersByListing.entries()].filter(([, n]) => n > 1);
+
+  // Night-ownership verification: every listing with a new winner must show
+  // the contested nights as HELD (occupied inventory), before any release.
+  const nightChecks = [];
+  for (const listingId of listingIds) {
+    const nights = await client.query('shortletPublicBooking:getPublicAvailability', {
+      listingId, from: CHECK_IN, to: CHECK_OUT,
+    });
+    const states = nights.map((n) => n.state).join(',');
+    const expected = Array.from({ length: nights.length }, () => 'held').join(',');
+    nightChecks.push({ listingId: String(listingId), states, ok: states === expected });
+  }
 
   const summary = {
     attempts: ATTEMPTS,
     listings: listingIds.length,
     winners: winners.length,
+    newWinners: newWinners.length,
+    replayWinners: replayWinners.length,
     losers: losers.length,
     losersWithUnexpectedErrors: badLosers.length,
     doubleBooked,
-    verdict: doubleBooked.length === 0 && badLosers.length === 0 ? 'PASS' : 'FAIL',
+    listingsMissingHeldNights: nightChecks.filter((c) => !c.ok).length,
+    verdict: doubleBooked.length === 0 && badLosers.length === 0 && replayWinners.length === 0 && nightChecks.filter((c) => !c.ok).length === 0 && newWinners.length === winnersByListing.size ? 'PASS' : 'FAIL',
     runAt: new Date().toISOString(),
     deployment: CONVEX_URL,
   };
