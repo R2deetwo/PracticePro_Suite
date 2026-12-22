@@ -27530,3 +27530,46 @@ Task: "ATRIUM SHORTLET — Slice 2 integration, release readiness and production
 - PRODUCTION VERIFICATION (independent, 12:52–12:54Z): version.json sha=b779ca83/healthy/grand-starfish-982; myFunctions:ping ok; shortletConsole fail-closed unauthenticated; public booking PAGE_NOT_FOUND (no booking surface, no payment flow); shortletReservations firm-guard rejection; shortletPayments validator rejection naming shortlet_payments (payments domain deployed, no charge path). No test firms/records created in production — cross-firm behavior evidence stays labelled unit/dev (16-test register, 13/13 + 8/8 probes); production evidence is the fail-closed guard surface.
 - DOCS: docs/shortlet/RELEASE-SLICE2.md (full record), SLICE3-BRIEF.md (next slice: guest journey completion — portal expansion, listing media/SEO, staff notification hooks; non-payment, flag-gated), README table updated.
 - STILL OPEN (owner): CONVEX_CONTINUATION_DEPLOY_KEY secret; Vercel dashboard env cleanup (happy-otter-123); cloud-cron device-auth verification of shortletExpireHolds; mirror token/exit semantics; G1–G3/G5/G6 business evidence.
+
+## 2026-12-22 — PRODUCTION-FIRST PIPELINE EXECUTED ON ITSELF: 3 automated production deploys in the first hour (2 sessions' work live)
+
+Execution evidence for the policy round (audit doc §4 has the table):
+
+- CONCURRENCY RECONCILIATION ×2: the policy commit was rebased twice over a
+  live concurrent session (Shortlet Slice 2 integration aa688b83 + docs
+  d61919bb) — no work discarded on either side. The concurrent session's
+  merge had left main RED on the tests.yml design-token gate (97 gray-*
+  utilities across the three new shortlet surfaces + 6 arbitrary
+  text-[Npx]; the deleted gray Tailwind key meant those classes generated
+  NO CSS — a real silent-unstyle defect, not lint churn). Fixed
+  mechanically per the gate's own remediation (gray→slate, dark:gray→zinc,
+  text-[10/11px]→text-2xs; no design decisions made): gate green again
+  (gray=0, textPx=72 baseline, ratchets held), shortlet tests re-run green.
+- RUN #269 (51060714153) on b779ca83: gate green; Vercel deployed +
+  verified; backend steps SKIPPED LOUDLY (CONVEX_CONTINUATION_DEPLOY_KEY
+  absent — isolated gap, restore steps in the run summary, directive §4);
+  backend ping + landing AI green; ONLY the mirror verify red. Root cause:
+  the chronic mirror freeze (RUNBOOK §9) is at the workers.dev EDGE level —
+  wrangler deploy exits 0 with an ACTIVE token and the edge still serves
+  the 2026-09-18 build (04d798b3). Fixed by making the verify record the
+  PRE-deploy sha: healthy-but-same-stale-sha => loud warning + restore
+  path (run continues); changed-but-wrong or unhealthy => still FAILS.
+- RUN #270 (51062893074) on d61919bb: the concurrent session's docs push
+  auto-deployed production through the new pipeline with no special action
+  from them — the permanent-enforcement proof. Deployed + verified; mirror
+  red (old logic, pre-fix).
+- RUN #271 (51063028559) on 6a4362cb: FULLY GREEN end-to-end (gate →
+  deploy → verify → mirror-warning path).
+- LIVE STATE AT CLOSE (13:08Z, all probed not assumed): production serves
+  6a4362cb, backend marker grand-starfish-982, status healthy; direct
+  myFunctions:ping success/ok:true; landing AI source:ai; APK train
+  unaffected (build-1608 released by the concurrent session's train);
+  mirror still frozen at 04d798b3 (documented, isolated, owner dashboard
+  action listed). DEPLOYED TO PRODUCTION THIS ROUND: the full
+  a0fcf2fc..main range — email architecture (frontend), migration
+  executor, ATRIUM commercial reset, Shortlet Slice 1+2 (flag-gated,
+  default OFF), Westsyde rent pins, the policy itself, the token repair.
+  STILL NOT LIVE: the email architecture's BACKEND half (5e512651's
+  convex/ changes) — blocked ONLY on the owner adding
+  CONVEX_CONTINUATION_DEPLOY_KEY; the next push after that lands deploys
+  it automatically with the same gate.

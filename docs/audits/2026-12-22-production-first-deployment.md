@@ -102,13 +102,32 @@ Money-integrity re-verification before deploy (read-only, in-memory):
 
 ## 4. Execution record (this round)
 
-- Policy implementation commit: see `worklog.md` entry
-  "Production-first deployment policy implemented" (workflow rewrite +
-  retirements + docs) — pushed to `main`, which triggered the new pipeline
-  on itself (dogfooding proof).
-- Pipeline run: recorded in the worklog entry with the run URL, the served
-  sha and probe results.
-- Frontend deploy of `a0fcf2fc..main`: executed by the triggered run.
+Three automated production deployments ran on push within the first hour of
+the policy being live — including one triggered purely by ANOTHER
+session's docs push, which is the enforcement proof (no session can merge
+to main without shipping production through the gate):
+
+| Run | Trigger sha | Result | Evidence |
+| --- | --- | --- | --- |
+| #269 (51060714153) | `b779ca83` | production deployed + verified; mirror verify red on the chronic freeze (pre-fix logic) | Vercel verified `b779ca83`/`grand-starfish-982` healthy 12:49Z; backend ping ok |
+| #270 (51062893074) | `d61919bb` (concurrent session's docs push — auto-triggered, no special action) | production deployed + verified; mirror verify red (pre-fix logic) | Vercel verified `d61919bb` healthy |
+| #271 (51063028559) | `6a4362cb` (mirror stale-vs-regression fix) | **FULLY GREEN**: gate → deploy → verify → mirror (loud stale warning, run continues) | Vercel verified `6a4362cb` healthy 13:07Z; ping ok; landing AI `source: ai` |
+
+Live verification at close (13:08Z): production `version.json` → sha
+`6a4362cb`, `backend: grand-starfish-982`, `status: healthy`; direct
+`myFunctions:ping` → success/ok; landing-AI probe → `source: ai`;
+mirror still serves the frozen 2026-09-18 build (04d798b3) — documented
+chronic edge freeze (RUNBOOK §9), isolated from production truth, restore
+path recorded for the owner.
+
+Deployed to production in this round (frontend + mirror targets): the full
+`a0fcf2fc..main` range — central email architecture (frontend), legacy
+migration executor, ATRIUM commercial reset, **ATRIUM Shortlet Slice 1+2**
+(integrated by the concurrent session, flag-gated, flags default OFF),
+Westsyde rent-integrity test pins, the production-first policy itself, and
+the design-token ratchet repair (97 gray-* → slate/zinc + 6 text-[Npx] →
+text-2xs) that cleared the red gate the shortlet merge left on main.
+
 - Backend deploy of the `5e512651` email architecture: **pending the
   `CONVEX_CONTINUATION_DEPLOY_KEY` secret** — the pipeline skips it loudly,
   ships the rest, and the next push deploys the backend automatically.
