@@ -148,9 +148,11 @@ describe('R2·S2 — resolveProvider: server-managed firm keys', () => {
 // ─── S2: the chat pre-flight accepts a server-managed firm key ─────────────
 describe('R2·S2 — validateAPIKey: firm-key mode passes without local material', () => {
     it('valid when the firm key is stored server-side', () => {
-        expect(validateAPIKey(undefined, { firmKeySet: true })).toEqual({ valid: true });
+        // 2026-12-23: the result also names the resolving SOURCE — the proxy
+        // route resolves to the firm key even with no local material.
+        expect(validateAPIKey(undefined, { firmKeySet: true })).toEqual({ valid: true, source: 'firm' });
         // Even when a (redacted, empty) firm key string is passed:
-        expect(validateAPIKey('', { firmKeySet: true })).toEqual({ valid: true });
+        expect(validateAPIKey('', { firmKeySet: true })).toEqual({ valid: true, source: 'firm' });
     });
 
     it('still demands a key when no firm key is set and none is personal', () => {

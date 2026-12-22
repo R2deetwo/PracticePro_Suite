@@ -393,8 +393,16 @@ export const MessageThread: React.FC<MessageThreadProps> = ({
         setMenu({ msgId: msg.id });
     }, []);
 
+    // Deterministic chronological order (master repair 2026-12-23): sentAt
+    // ascending, with an id tie-breaker so equal-timestamp messages (same-ms
+    // optimistic user+placeholder pairs, batched server inserts) can NEVER
+    // reorder between renders — a plain `.sort(a.sentAt - b.sentAt)` returns
+    // implementation-order for ties, which flickered threads when the merge
+    // layer appended rows in a different order than the previous render.
     const sorted = React.useMemo(
-        () => [...messages].sort((a, b) => a.sentAt - b.sentAt),
+        () => [...messages].sort((a, b) =>
+            (a.sentAt - b.sentAt)
+            || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
         [messages],
     );
 

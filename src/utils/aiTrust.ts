@@ -245,3 +245,57 @@ export function buildAiAuditPayload(input: AiAuditInput): AiAuditPayload {
         preview: stripPII(text).slice(0, 400).replace(/\s+/g, ' ').trim(),
     };
 }
+
+// ─── Trust presentation policy (2026-12-23, proportionate safeguards) ──────
+// The red Review Required BANNER on every ordinary reply pushed useful
+// answers below the fold and read as a stream of system warnings. The trust
+// CONTRACT is unchanged — AI output still requires professional review —
+// but the presentation is now proportionate to the output:
+//
+//   'full'    → formal legal documents, court processes, filings, legal
+//               opinions AND interactive tool forms (the user is about to
+//               ACT on the output): keep the prominent Review Required
+//               header + confidence chip. Vega drafting and Atrium
+//               operational actions both land here.
+//   'compact' → ordinary conversational answers: one quiet metadata row —
+//               AI attribution, "review required" wording, heuristic
+//               confidence chip, served-by model. Detail stays reachable
+//               via tooltips; nothing is removed, only de-escalated.
+//   'none'    → error cards (the card itself explains what happened —
+//               stacking a generic warning banner above it is noise) and
+//               anything that isn't a model bubble.
+export type TrustPresentation = 'full' | 'compact' | 'none';
+
+export function trustPresentationFor(raw: any): TrustPresentation {
+    if (!raw || String(raw.role) !== 'model') return 'none';
+    // Error cards explain themselves — never stack a generic banner above.
+    if (raw.isError) return 'none';
+    const hasContent = typeof raw.content === 'string' && raw.content.trim().length > 0;
+    if (!hasContent && !raw.interactiveForm) return 'none';
+    // Interactive tool forms propose ACTIONS (create task, draft document,
+    // send message) — the prominent warning stays at the point of action.
+    if (raw.interactiveForm) return 'full';
+    if (typeof raw.content === 'string' && isFormalLegalDocumentText(raw.content)) return 'full';
+    return 'compact';
+}
+
+/**
+ * Lightweight formal-document detector for trust presentation ONLY (the
+ * DraftPro pipeline keeps its own richer detector in formalDocumentDetector).
+ * A response is formal when it is structured as a court process / filing /
+ * instrument: title-case headings like "IN THE HIGH COURT", origin motions,
+ * affidavit/judgment/instrument keywords, or signature-and-witness blocks.
+ */
+export function isFormalLegalDocumentText(text: string): boolean {
+    if (!text) return false;
+    const head = text.slice(0, 1200);
+    const patterns: RegExp[] = [
+        /\bIN\s+THE\s+(HIGH\s+COURT|COURT\s+OF\s+APPEAL|SUPREME\s+COURT|FEDERAL\s+HIGH\s+COURT|MAGISTRATES?\s+COURT|CUSTOMARY\s+COURT|SHARIA[A-Z\s]*COURT|INDUSTRIAL\s+COURT|NATIONAL\s+INDUSTRIAL\s+COURT)\b/i,
+        /\b(GENERAL|SPECIAL|ALTERNATIVE)\s+FORM\s+OF\s+(CLAIM|SUMMONS|APPLICATION|MOTION)\b/i,
+        /\b(ORIGINATING\s+(SUMMONS|PROCESS|MOTION)|WRIT\s+OF\s+SUMMONS|STATEMENT\s+OF\s+(CLAIM|DEFENCE)|MOTION\s+ON\s+NOTICE|EX\s+PARTE|AFFIDAVIT\s+IN\s+SUPPORT|FURTHER\s+AFFIDAVIT)\b/i,
+        /\b(DEED|LEASE|TENANCY\s+AGREEMENT|POWER\s+OF\s+ATTORNEY|ASSIGNMENT|MORTGAGE|LEGAL\s+OPINION|MEMORANDUM\s+OF\s+UNDERSTANDING|NON[-\s]?DISCLOSURE\s+AGREEMENT|SERVICE\s+CHARGE\s+NOTICE|NOTICE\s+TO\s+QUIT)\b/i,
+        /\bBETWEEN\b.{0,120}\bAND\b.{0,200}\b(OF\s+THE\s+OTHER\s+PART|hereinafter)/i,
+        /\bSIGNED\b.{0,60}\b(UNSIGNED|WITNESS|BEFORE\s+ME|IN\s+THE\s+PRESENCE\s+OF)\b/is,
+    ];
+    return patterns.some(p => p.test(head) || p.test(text.slice(-600)));
+}

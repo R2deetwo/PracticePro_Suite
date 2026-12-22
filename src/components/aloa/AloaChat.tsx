@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { hasWorkspaceTabHost } from '../../workspace/workspaceTabHost';
 import { useAloa } from '../../contexts/AloaProvider';
 import { useConvex, useMutation, useAction, useQuery } from 'convex/react';
@@ -37,6 +37,8 @@ import {
     findUnverifiedCitationNumbers,
     markUnverifiedCitationsInHtml,
     buildAiAuditPayload,
+    trustPresentationFor,
+    REVIEW_REQUIRED_HINT,
 } from '../../utils/aiTrust';
 import { ReviewRequiredHeader, ConfidenceChip, AiDisclaimerBanner, UnverifiedCitationLegend } from './TrustSignals';
 import { AI_CONFIG, stripPII } from '../../utils/aiUtils';
@@ -47,6 +49,13 @@ import { setPendingDraft } from '../../utils/draftContentStore';
 import { openDraftInTab, isDraftTabOpen } from '../../utils/draftTabs';
 import { saveAloaSession } from '../../utils/aloaSession';
 import { mergeAloaHistory, stripMergeInternals, STALE_TURN_MS } from '../../utils/aloaMessageMerge';
+import {
+    isFollowingLatest as isFollowingLatestSnapshot,
+    shouldShowJumpToStart,
+    pinnedScrollTop,
+    anchorAfterPrepend,
+    type ScrollMode,
+} from '../../utils/aloaScrollPolicy';
 import { shouldBlockToolCall } from '../../utils/intentGate';
 import { buildAttentionFeed, topAttentionItems } from '../../utils/attentionCentre';
 import { isFirmWideRole } from '../../utils/workloadScope';
@@ -434,8 +443,19 @@ export const AloaChat: React.FC<{
     const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const chatScrollRef = useRef<HTMLElement>(null);
-    const [showScrollButtons, setShowScrollButtons] = useState(false);
-    const [isAtBottom, setIsAtBottom] = useState(true);
+    // ─── AUTHORITATIVE SCROLL CONTROLLER (2026-12-23 repair) ────────────
+    // ONE scroll owner: <main> (flex-1 min-h-0 overflow-y-auto). MessageThread
+    // runs EMBEDDED and deliberately owns no scrolling (its contract — the
+    // parent owns the viewport). Policy lives in aloaScrollPolicy (pure,
+    // unit-tested): pinned within ~80px of the bottom = "following" — new
+    // messages and content growth re-pin IMMEDIATELY (never a smooth
+    // animation per streamed token); scrolled upward = "reading" — the
+    // position is preserved; the down chevron returns to the latest message
+    // and re-enables following.
+    const isFollowingLatestRef = useRef(true);
+    const [isFollowingLatest, setIsFollowingLatestState] = useState(true);
+    const [showUpChevron, setShowUpChevron] = useState(false);
+    const contentWrapperRef = useRef<HTMLDivElement | null>(null);
 
     // ─── Reasoning Timer ─────────────────────────────────────────────────
     // Shows how long the current AI request has been running. Started when
@@ -775,27 +795,77 @@ export const AloaChat: React.FC<{
         openEditorRef.current = openEditor;
     }, [openModal, navigateTo, openEditor, onClosePanel]);
 
-    // ─── Scroll-to-top and scroll-to-bottom ──────────────────────────────
-    // Track scroll position to show/hide the floating buttons. When the
-    // user is at the top, show "scroll to bottom". When at the bottom,
-    // show "scroll to top". When in the middle, show both.
-    const handleChatScroll = () => {
+    // ─── AUTHORITATIVE SCROLL CONTROLLER — handlers ─────────────────────
+    // All scrolling targets the CONTAINER (chatScrollRef.scrollTo) — never
+    // scrollIntoView, which climbs the ancestor chain and scrolls the app
+    // shell behind the drawer (the desync/jump defect).
+    const scrollSyncRafRef = useRef<number | null>(null);
+    const resizeRafRef = useRef<number | null>(null);
+
+    const syncViewportState = useCallback(() => {
         const el = chatScrollRef.current;
         if (!el) return;
-        const { scrollTop, scrollHeight, clientHeight } = el;
-        const distanceFromTop = scrollTop;
-        const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
-        setIsAtBottom(distanceFromBottom < 50);
-        setShowScrollButtons(distanceFromTop > 200 || distanceFromBottom > 200);
-    };
+        const snap = { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+        const following = isFollowingLatestSnapshot(snap);
+        isFollowingLatestRef.current = following;
+        setIsFollowingLatestState(following);
+        setShowUpChevron(shouldShowJumpToStart(snap));
+    }, []);
 
-    const scrollToTop = () => {
-        chatScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-    };
+    const handleChatScroll = useCallback(() => {
+        // rAF-coalesced: one layout read + state commit per frame for bursty
+        // scroll events and streaming re-render storms.
+        if (scrollSyncRafRef.current !== null) return;
+        scrollSyncRafRef.current = requestAnimationFrame(() => {
+            scrollSyncRafRef.current = null;
+            syncViewportState();
+        });
+    }, [syncViewportState]);
 
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    };
+    /** Jump to the latest message. `immediate` while streaming/following (no
+     *  animation pile-up); `smooth` for deliberate navigation. */
+    const pinToBottom = useCallback((mode: ScrollMode = 'immediate') => {
+        const el = chatScrollRef.current;
+        if (!el) return;
+        isFollowingLatestRef.current = true;
+        setIsFollowingLatestState(true);
+        el.scrollTo({
+            top: pinnedScrollTop({ scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }),
+            behavior: mode === 'smooth' ? 'smooth' : 'auto',
+        });
+    }, []);
+
+    const scrollToTop = useCallback(() => {
+        const el = chatScrollRef.current;
+        if (!el) return;
+        // Deliberate navigation to the beginning: reading mode, not following.
+        isFollowingLatestRef.current = false;
+        setIsFollowingLatestState(false);
+        setShowUpChevron(false);
+        el.scrollTo({ top: 0, behavior: 'smooth' });
+    }, []);
+
+    const scrollToBottom = useCallback(() => {
+        // Down chevron: return to the latest message AND re-enable following.
+        pinToBottom('smooth');
+    }, [pinToBottom]);
+
+    // "Load earlier messages" PREPENDS rows ABOVE the viewport — without
+    // compensation the reading position drifts by exactly the inserted
+    // height. Capture the anchor before, restore it after the rows commit.
+    const handleLoadEarlier = useCallback(() => {
+        const el = chatScrollRef.current;
+        const before = el
+            ? { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight }
+            : null;
+        setHistoryLimit(l => Math.min(500, l + 120));
+        // Double rAF: first frame commits the React update, second lets the
+        // browser lay out the new rows before we compensate scrollTop.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (!el || !before) return;
+            el.scrollTop = anchorAfterPrepend(before, { scrollHeight: el.scrollHeight });
+        }));
+    }, []);
 
     // ─── PHASE R: REACTIVE SERVER HISTORY (replaces the one-shot load effect)
     // The old effect fetched history once per conversation switch with
@@ -857,14 +927,80 @@ export const AloaChat: React.FC<{
         entries.map(e => ({ ...(e as any), __convId: convId })),
     []);
 
-    // §2.2 (Round 24): with an EMPTY thread there is nothing to pin to —
-    // keep the empty state anchored at its greeting instead of letting
-    // this scroll cut the top off on tall layouts. (PHASE R: fires on the
-    // merged view, so server-side completions also scroll into view.)
+    // ─── FOLLOW-AWARE AUTO-SCROLL (replaces the forced scrollIntoView) ────
+    // The old effect scrolled to the bottom on EVERY displayMessages/isLoading
+    // identity change — per streamed token — ignoring whether the user had
+    // scrolled up to read (the "always scroll to the bottom" defect). The new
+    // policy keys on the PRIMITIVE last-message id (pure re-renders never
+    // re-run it), jumps on the user's own send, stays pinned ONLY while
+    // following, and preserves the reading position otherwise. Conversation
+    // switches and first hydration land on the latest message.
+    const lastDisplayId = displayMessages.length > 0 ? String(displayMessages[displayMessages.length - 1]?.id ?? '') : '';
+    const prevLastIdRef = useRef<string | null>(null);
+    useLayoutEffect(() => {
+        if (!lastDisplayId) return;
+        const firstSight = prevLastIdRef.current === null;
+        const isNew = lastDisplayId !== prevLastIdRef.current;
+        prevLastIdRef.current = lastDisplayId;
+        if (!firstSight && !isNew) return;
+        if (firstSight || isFollowingLatestRef.current) {
+            pinToBottom('immediate');
+        }
+        // Not following: the user is reading history — preserve position.
+    }, [lastDisplayId, pinToBottom]);
+
+    // Conversation switch (or new-chat reset): land on the SELECTED
+    // conversation's latest position with following re-enabled.
+    const prevConvRef = useRef<string | null | undefined>(undefined);
+    useLayoutEffect(() => {
+        if (prevConvRef.current === activeConversationId) return;
+        prevConvRef.current = activeConversationId;
+        isFollowingLatestRef.current = true;
+        setIsFollowingLatestState(true);
+        prevLastIdRef.current = null; // next rows arrive = first sight → jump
+        requestAnimationFrame(() => pinToBottom('immediate'));
+    }, [activeConversationId, pinToBottom]);
+
+    // ─── CONTENT-GROWTH RE-PIN (ResizeObserver on the content wrapper) ────
+    // Content height changes when markdown, citations, tool output,
+    // attachments, error cards, draft previews or expandable panels finish
+    // rendering — none of which change the messages array. While following,
+    // maintain the bottom (immediate, rAF-coalesced — never one smooth
+    // animation per change, and never an observer feedback loop: setting
+    // scrollTop changes neither the wrapper's nor the container's box size).
+    // While reading, leave scrollTop untouched — preserveReadingPosition.
     useEffect(() => {
-        if (displayMessages.length === 0) return;
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [displayMessages, isLoading]);
+        const el = chatScrollRef.current;
+        const wrap = contentWrapperRef.current;
+        if (!el || !wrap || typeof ResizeObserver === 'undefined') return;
+        const onGrowth = () => {
+            if (resizeRafRef.current !== null) return;
+            resizeRafRef.current = requestAnimationFrame(() => {
+                resizeRafRef.current = null;
+                if (isFollowingLatestRef.current) {
+                    el.scrollTop = el.scrollHeight; // clamps to the exact bottom
+                }
+            });
+        };
+        const roContent = new ResizeObserver(onGrowth);
+        roContent.observe(wrap);
+        // The composer/viewport lives OUTSIDE the wrapper: observing the
+        // container itself catches clientHeight changes (composer growth,
+        // drawer resize, mobile keyboard) the wrapper cannot see.
+        const roViewport = new ResizeObserver(onGrowth);
+        roViewport.observe(el);
+        const onWindowResize = () => onGrowth();
+        window.addEventListener('resize', onWindowResize);
+        return () => {
+            roContent.disconnect();
+            roViewport.disconnect();
+            window.removeEventListener('resize', onWindowResize);
+            if (scrollSyncRafRef.current !== null) { cancelAnimationFrame(scrollSyncRafRef.current); scrollSyncRafRef.current = null; }
+            if (resizeRafRef.current !== null) { cancelAnimationFrame(resizeRafRef.current); resizeRafRef.current = null; }
+        };
+        // Refs are stable for the lifetime of the component.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // ─── DRAFT RESTORE ON CONVERSATION SWITCH ─────────────────────────────
     // When the user switches to a different conversation (or starts a new chat),
@@ -2216,6 +2352,7 @@ export const AloaChat: React.FC<{
                         id: uuidv4(),
                         role: 'model',
                         content: feedbackMessage,
+                        createdAt: Date.now(),
                         toolAction: actionData,
                         // PHASE R scoping: a tool/progress bubble belongs to the
                         // conversation whose turn produced it — without the tag
@@ -2379,14 +2516,26 @@ export const AloaChat: React.FC<{
             // routes through the platform proxy and no local key is needed.
             const keyCheck = validateAPIKey(aiSettings?.firmGeminiApiKey, { firmKeySet: !!aiSettings?.firmGeminiKeySet });
             if (!keyCheck.valid) {
+                // 2026-12-23: message the ACTUAL key condition — "API Key
+                // Required" only when NO key resolves anywhere; a present-but-
+                // malformed key (or a redacted/masked firm value shadowing a
+                // healthy personal key) gets its own honest copy. Ordering:
+                // every optimistic message carries createdAt (sort contract).
+                const preflightTitle = keyCheck.reason === 'malformed'
+                    ? '**Saved Gemini key looks incomplete**'
+                    : '**API Key Required**';
+                const preflightBody = keyCheck.reason === 'malformed'
+                    ? `The ${keyCheck.source === 'firm' ? 'workspace AI key' : 'saved key on this device'} is too short to be a real Gemini key (${String(keyCheck.error ?? '')}).\n\n**Fix:** open **Settings → AI Settings → API Key Configuration**, re-save the full key (or remove the broken one so your personal key is used).\n\n> If you already saved a valid key and see this, your key may not have finished syncing — sign out and back in once.`
+                    : `To use AI features, you need a Google Gemini API key. It's free and takes 30 seconds:\n\n**1. Get your free key** → [Google AI Studio](https://aistudio.google.com/app/apikey)\n\n**2. Paste it** in **Settings → AI Settings → API Key Configuration**\n\n> The key syncs to your PracticePro account — it survives app updates and follows you to new devices.\n\nClick the button below to go straight to your AI Settings →`;
                 setMessages(prev => [...prev, {
                     id: uuidv4(),
                     role: 'user',
                     content: content,
+                    createdAt: Date.now(),
                 }, {
                     id: uuidv4(),
                     role: 'model',
-                    content: `**API Key Required**\n\nTo use AI features, you need a Google Gemini API key. It's free and takes 30 seconds:\n\n**1. Get your free key** → [Google AI Studio](https://aistudio.google.com/app/apikey)\n\n**2. Paste it** in **Settings → AI Settings → API Key Configuration**\n\n> The key syncs to your PracticePro account — it survives app updates and follows you to new devices.\n\nClick the button below to go straight to your AI Settings →`,
+                    content: `${preflightTitle}\n\n${preflightBody}`,
                     isError: true,
                     toolAction: {
                         type: 'navigate',
@@ -2414,6 +2563,7 @@ export const AloaChat: React.FC<{
             setMessages(prev => [...prev, {
                 id: uuidv4(),
                 role: 'model',
+                createdAt: Date.now(),
                 content: `**Demo Limit Reached.** You've used all 5 demo messages. To continue exploring ${getAssistantName(isProperty)}'s capabilities and ${isProperty ? 'automate your property operations' : 'automate your legal practice'}, please create your account.`,
                 toolAction: {
                     type: 'modal',
@@ -2441,6 +2591,11 @@ export const AloaChat: React.FC<{
         const newUserMsg: AloaMessage = {
             id: uuidv4(),
             role: 'user',
+            // ORDERING CONTRACT (2026-12-23): optimistic rows MUST carry
+            // createdAt — normalizeAloaMessage maps it to sentAt and the
+            // thread sorts oldest-first. Without it sentAt resolves to 0 and
+            // the new turn sorts ABOVE the entire history until reload.
+            createdAt: Date.now(),
             content: content.trim() || '(attachment)',
             attachments: pendingAttachments.length > 0 ? pendingAttachments.map(a => a.storageId) : undefined,
             attachmentNames: pendingAttachments.length > 0 ? pendingAttachments.map(a => a.name) : undefined,
@@ -2462,13 +2617,13 @@ export const AloaChat: React.FC<{
             // they were sent in (existing entries keep their own tags) — the
             // reactive merge keeps other conversations' turns out of this view
             // while an in-flight turn survives a switch.
-            setMessages(prev => [...prev, ...tagOptimistic([newUserMsg, { id: streamMsgId, role: 'model', content: '', turnId } as any], activeConversationId)] as any);
+            setMessages(prev => [...prev, ...tagOptimistic([newUserMsg, { id: streamMsgId, role: 'model', content: '', turnId, createdAt: Date.now() } as any], activeConversationId)] as any);
         } else {
             // Retry: replace the failed card IN PLACE with a fresh placeholder
             // (same id → same server row; the merge overlay keeps it visible).
             const retryConv = activeConversationId;
             setMessages(prev => prev.map(m => m.id === streamMsgId
-                ? { ...(m as any), role: 'model', content: '', isError: undefined, errorDetails: undefined, status: 'streaming', statusUpdatedAt: Date.now(), turnId: (m as any).turnId || turnId, __convId: retryConv }
+                ? { ...(m as any), role: 'model', content: '', isError: undefined, errorDetails: undefined, status: 'streaming', statusUpdatedAt: Date.now(), turnId: (m as any).turnId || turnId, createdAt: (m as any).createdAt ?? Date.now(), __convId: retryConv }
                 : m) as any);
         }
         if (!overrideContent) {
@@ -3206,6 +3361,10 @@ export const AloaChat: React.FC<{
                                 const modelMsg: AloaMessage = {
                                     id: streamMsgId,
                                     role: 'model',
+                                    // ORDERING CONTRACT: finalized replacement of
+                                    // the streaming placeholder keeps a real
+                                    // createdAt so the reply never re-sorts.
+                                    createdAt: Date.now(),
                                     content: parsedForm ? '' : validatedText,
                                     interactiveForm: parsedForm ?? undefined,
                                     modelUsed: streamed.modelUsed,
@@ -3461,6 +3620,8 @@ export const AloaChat: React.FC<{
                         });
                         const trustUnverified = findUnverifiedCitationNumbers(displayText, trustVerified);
                         const modelMsg: AloaMessage = {
+                                    // ORDERING CONTRACT: finalized replacement of the streaming placeholder keeps a real createdAt so the reply never re-sorts.
+                                    createdAt: Date.now(),
                             id: streamMsgId,
                             role: 'model',
                             content: parsedForm ? '' : displayText,
@@ -3537,6 +3698,8 @@ export const AloaChat: React.FC<{
                         // empty response through (e.g. tool loop exhausted).
                         console.warn('[ALOA] Turn ended with empty text — rendering visible failure card instead of dropping silently.');
                         const emptyMsg: AloaMessage = {
+                            // ORDERING CONTRACT: real createdAt (see newUserMsg).
+                            createdAt: Date.now(),
                             id: streamMsgId,
                             role: 'model',
                             content: `**I wasn't able to complete that response** — the model returned an empty answer.\n\nTap **Retry** and I'll answer it again.`,
@@ -3615,6 +3778,26 @@ export const AloaChat: React.FC<{
                         errorMessage = "Request Timed Out";
                         helpText = "The AI took too long to respond. This is common on slow mobile connections. Please try again.";
                     }
+                    else if (error.message.toLowerCase().includes('location is not supported')
+                        || error.message.toLowerCase().includes('user location')
+                        || error.message.toLowerCase().includes('service_disabled')) {
+                        // 2026-12-23: a 403 that Google scopes to REGION is not a
+                        // key problem — never tell the user to re-enter a valid key.
+                        errorMessage = "Gemini is unavailable from this network location.";
+                        helpText = "Your key can be fine and still be blocked by Google for this region (common on some Nigerian ISPs and VPNs). Try a different network, or ask your workspace admin about the platform AI proxy. Nothing is wrong with your saved key.";
+                    }
+                    else if (error.message.includes('503') || error.message.toLowerCase().includes('overloaded')
+                        || error.message.includes('500') || error.message.toLowerCase().includes('internal error')
+                        || error.message.toLowerCase().includes('provider unavailable')) {
+                        errorMessage = "AI provider temporarily unavailable.";
+                        helpText = "Google's service is struggling right now (overloaded or a temporary outage). Your message and key are fine — try again in a few minutes.";
+                    }
+                    else if (error.message.toLowerCase().includes('proxy') && !error.message.toLowerCase().includes('api key')) {
+                        // Platform-proxy failures resolve per workspace — a
+                        // workspace/account configuration mismatch, not a key.
+                        errorMessage = "AI configuration could not be resolved for this workspace.";
+                        helpText = "The workspace AI settings (provider or proxy) rejected this request. Check Settings → AI Settings, or contact your workspace admin. Your message was preserved — Retry is available.";
+                    }
                     else if (error.message.includes('API key') || error.message.includes('403')) {
                         errorMessage = "Authentication Error: API Key is invalid or missing.";
                         isAuthError = true;
@@ -3654,6 +3837,8 @@ export const AloaChat: React.FC<{
                 const errorMsgObj: AloaMessage = {
                     id: errorId,
                     role: 'model',
+                    // ORDERING CONTRACT: real createdAt (see newUserMsg).
+                    createdAt: Date.now(),
                     content: `**${errorMessage}**\n\n${isAuthError ? "Please check your AI Settings." : "Please try again later."}`,
                     isError: true,
                     errorDetails: JSON.stringify(error.message || error, null, 2),
@@ -4703,8 +4888,13 @@ export const AloaChat: React.FC<{
                             }
                         }
                     }}
-                    className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-6 space-y-6 custom-scrollbar bg-white dark:bg-zinc-950 transition-all min-w-0`}
+                    className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-6 custom-scrollbar bg-white dark:bg-zinc-950 transition-all min-w-0`}
                 >
+                    {/* SCROLL CONTENT WRAPPER — observed by the ResizeObserver
+                        (content growth = markdown/cards/streaming/attachments
+                        finishing render, not just appended messages). Owns the
+                        inter-block spacing that used to sit on <main>. */}
+                    <div ref={contentWrapperRef} className="space-y-6">
                     {/* PHASE R: while the reactive history query is fetching,
                         show a quiet loading line instead of flashing the
                         greeting, then swapping it out for content. */}
@@ -4717,7 +4907,7 @@ export const AloaChat: React.FC<{
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => setHistoryLimit(l => Math.min(500, l + 120))}
+                                onClick={handleLoadEarlier}
                                 aria-label="Load earlier messages"
                             >
                                 Load earlier messages
@@ -4731,7 +4921,7 @@ export const AloaChat: React.FC<{
                         </div>
                     )}
                     {displayMessages.length === 0 && !(activeConversationId && serverHistory === undefined) && (
-                        <div className="flex flex-col items-center justify-center h-full text-left p-5 sm:p-6 w-full max-w-[380px] mx-auto">
+                        <div className="flex flex-col items-center justify-center min-h-[50vh] text-left p-5 sm:p-6 w-full max-w-[380px] mx-auto">
                             {/* §2.2 (Round 24): the empty state is a greeting +
                                 one-sentence capability line — the stacked icon,
                                 name and subtitle are gone (the panel top row
@@ -4908,12 +5098,24 @@ export const AloaChat: React.FC<{
                                     return 'px-1 py-2 text-sm leading-relaxed break-words bg-transparent';
                                 }}
                                 renderAboveBubble={(m) => {
-                                    // ── AI TRUST SIGNALS (Item 3) ──
-                                    // Model bubbles carry a NON-DISMISSIBLE red
-                                    // "Review Required" header + a confidence
-                                    // chip. User messages keep the PII shield.
+                                    // ── AI TRUST SIGNALS (Item 3, 2026-12-23
+                                    // proportionate presentation) ── the trust
+                                    // CONTRACT is unchanged (every AI output is
+                                    // review-required; confidence is a labelled
+                                    // heuristic; unverified citations stay
+                                    // marked at the citation). What changed is
+                                    // PROPORTION: formal legal documents, court
+                                    // processes and interactive tool forms keep
+                                    // the prominent Review Required header;
+                                    // ordinary conversational answers carry one
+                                    // quiet metadata row instead of a red
+                                    // banner on every reply; error cards render
+                                    // nothing here (the card explains itself —
+                                    // never stack a generic warning above it).
+                                    // User messages keep the PII shield.
                                     const raw = m.raw as any;
-                                    if (!m.isMe && raw?.role === 'model' && (raw?.content || raw?.interactiveForm)) {
+                                    const presentation = m.isMe ? 'none' : trustPresentationFor(raw);
+                                    if (presentation !== 'none') {
                                         const { confidence } = trustForMessage(raw);
                                         // ── ROUND 55 (mode-routing diagnostics): the
                                         // reply discloses the model that actually
@@ -4932,26 +5134,52 @@ export const AloaChat: React.FC<{
                                         const fellBack = Boolean(usedModel) && requestedTier
                                             && !usedModel.toLowerCase().includes(primary.toLowerCase())
                                             && !usedModel.toLowerCase().includes('auto');
-                                        return (
-                                            <div className="flex flex-col gap-1 mb-1.5 max-w-full">
-                                                <ReviewRequiredHeader />
-                                                <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <ConfidenceChip assessment={confidence} />
-                                                    {usedModel && (
-                                                        <span
-                                                            className={`text-2xs font-bold px-1.5 py-0.5 rounded-full border ${
-                                                                fellBack
-                                                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40'
-                                                                    : 'bg-slate-500/10 text-slate-500 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
-                                                            }`}
-                                                            title={fellBack
-                                                                ? `${requestedTier} requested, but the provider served ${usedModel} — the tier's model was unavailable and the ladder retried with a lighter model.`
-                                                                : `Served by ${usedModel}`}
-                                                        >
-                                                            {fellBack ? '⚠ fallback · ' : 'via '}{usedModel.replace(/ \(Proxy\)$/, '')}
-                                                        </span>
-                                                    )}
+                                        const modelChip = usedModel ? (
+                                            <span
+                                                className={`text-2xs font-bold px-1.5 py-0.5 rounded-full border ${
+                                                    fellBack
+                                                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40'
+                                                        : 'bg-slate-500/10 text-slate-500 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
+                                                }`}
+                                                title={fellBack
+                                                    ? `${requestedTier} requested, but the provider served ${usedModel} — the tier's model was unavailable and the ladder retried with a lighter model.`
+                                                    : `Served by ${usedModel}`}
+                                            >
+                                                {fellBack ? '⚠ fallback · ' : 'via '}{usedModel.replace(/ \(Proxy\)$/, '')}
+                                            </span>
+                                        ) : null;
+                                        if (presentation === 'full') {
+                                            return (
+                                                <div className="flex flex-col gap-1 mb-1.5 max-w-full">
+                                                    <ReviewRequiredHeader />
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <ConfidenceChip assessment={confidence} />
+                                                        {modelChip}
+                                                    </div>
                                                 </div>
+                                            );
+                                        }
+                                        // 'compact' — ordinary answers: one quiet
+                                        // metadata row; the full explanation lives
+                                        // in the tooltips (detail on demand, no
+                                        // full-width warning above every reply).
+                                        return (
+                                            <div
+                                                className="flex items-center gap-1.5 flex-wrap mb-1 max-w-full"
+                                                role="note"
+                                                aria-label={`AI-generated output — review required before relying on it. Confidence ${confidence.level} (heuristic, not a verification).`}
+                                            >
+                                                <span
+                                                    className="inline-flex items-center gap-1 text-3xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500 whitespace-nowrap"
+                                                    title={REVIEW_REQUIRED_HINT}
+                                                >
+                                                    <svg className="w-2.5 h-2.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9.303 3.376c.866 1.5-.217 3.374-1.948 3.374H3.645c-1.73 0-2.813-1.874-1.948-3.374L10.05 3.378c.866-1.5 3.032-1.5 3.898 0l7.355 13.248zM12 15.75h.007v.008H12v-.008z" />
+                                                    </svg>
+                                                    AI · review required
+                                                </span>
+                                                <ConfidenceChip assessment={confidence} />
+                                                {modelChip}
                                             </div>
                                         );
                                     }
@@ -5412,6 +5640,7 @@ export const AloaChat: React.FC<{
                         </div>
                     )}
                     <div ref={messagesEndRef} />
+                    </div>
                 </main>
 
                 {/* ─── Insight Detail Panel ────────────────────────────────
@@ -5570,26 +5799,32 @@ export const AloaChat: React.FC<{
                     Like Z.ai — a "scroll to top" button when the user has
                     scrolled down, and a "scroll to bottom" button when
                     they've scrolled up. Both show when in the middle. */}
-                {showScrollButtons && (
+                {(showUpChevron || !isFollowingLatest) && (
                     <div className="absolute bottom-24 right-4 flex flex-col gap-2 z-30">
-                        {/* Scroll to top */}
-                        <button
-                            onClick={scrollToTop}
-                            className="w-9 h-9 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-full shadow-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 hover:text-slate-900 dark:hover:text-white transition-all duration-150 active:scale-[0.98] flex items-center justify-center"
-                            title="Scroll to top"
-                            aria-label="Scroll to top"
-                        >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
-                            </svg>
-                        </button>
-                        {/* Scroll to bottom — only show when not at bottom */}
-                        {!isAtBottom && (
+                        {/* Up chevron — jump to the beginning. Hidden at the top
+                            (no meaningful destination). Keyboard accessible. */}
+                        {showUpChevron && (
+                            <button
+                                onClick={scrollToTop}
+                                className="w-9 h-9 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 rounded-full shadow-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 hover:text-slate-900 dark:hover:text-white transition-all duration-150 active:scale-[0.98] flex items-center justify-center"
+                                title="Scroll to the beginning of the conversation"
+                                aria-label="Scroll to the beginning of the conversation"
+                            >
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+                                </svg>
+                            </button>
+                        )}
+                        {/* Down chevron — visible ONLY while the user is NOT
+                            following the latest message (>80px from bottom).
+                            Returns to the latest message and re-enables
+                            following. Keyboard accessible. */}
+                        {!isFollowingLatest && (
                             <button
                                 onClick={scrollToBottom}
                                 className="w-9 h-9 bg-primary-600 text-white rounded-full shadow-lg hover:bg-primary-700 transition-all duration-150 active:scale-[0.98] flex items-center justify-center"
-                                title="Scroll to bottom"
-                                aria-label="Scroll to bottom"
+                                title="Jump to the latest message"
+                                aria-label="Jump to the latest message"
                             >
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />

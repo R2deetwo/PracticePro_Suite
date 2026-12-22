@@ -234,20 +234,56 @@ import { CANCELLED_TEXT } from '../assistant/core/activity';
  * will return a 403 if the key is actually invalid, and that error is
  * already handled gracefully by the onError handler.
  */
-export const validateAPIKey = (firmKey?: string, opts?: { firmKeySet?: boolean }): { valid: boolean; error?: string } => {
+/** Key-resolution reason — the UI uses this to phrase the RIGHT message
+ *  (never "API Key Required" when a key exists but looks malformed, and
+ *  never a re-enter-your-key instruction when the real problem is quota,
+ *  network or provider availability). */
+export type ApiKeyPreFlightReason = 'missing' | 'malformed';
+
+export interface ApiKeyPreFlightResult {
+    valid: boolean;
+    error?: string;
+    reason?: ApiKeyPreFlightReason;
+    /** Which key source resolved (or would have resolved) — diagnostics for
+     *  the Settings-says-active-but-chat-says-required discrepancy. */
+    source?: 'firm' | 'personal';
+}
+
+/**
+ * A REDACTED/masked placeholder (••••, dots, asterisks) is NOT a key.
+ * The settings screen shows masks in input fields; when a masked value
+ * leaks into a saved firm setting (or a redacted server read is passed
+ * here), treating it as a real key made chat reject requests with
+ * "API Key Required" while the SAME user's personal key probed healthy
+ * ("Key active") in Settings — the exact discrepancy this module fixes.
+ */
+export const isMaskedKeyMaterial = (value?: string | null): boolean => {
+    if (!value) return false;
+    const t = value.trim();
+    if (!t) return false;
+    return /^[•●*·.\u2022\u25CF\s]+$/.test(t);
+};
+
+export const validateAPIKey = (firmKey?: string, opts?: { firmKeySet?: boolean }): ApiKeyPreFlightResult => {
     // S2 (security spine): a firm key stored SERVER-SIDE (redacted from
     // client reads — the `firmGeminiKeySet` flag) means AI calls route
     // through the authenticated platform proxy. No local key material is
     // required, so the pre-flight passes.
     if (opts?.firmKeySet) {
-        return { valid: true };
+        return { valid: true, source: 'firm' };
     }
     const personalKey = getGeminiApiKey();
-    const key = firmKey || personalKey;
+    // A masked firm value must NEVER shadow a healthy personal key — fall
+    // through to the personal key as if the firm setting were absent.
+    const firmKeyEffective = isMaskedKeyMaterial(firmKey) ? undefined : (firmKey || undefined);
+    const key = firmKeyEffective || personalKey;
+    const source: 'firm' | 'personal' = firmKeyEffective ? 'firm' : 'personal';
 
     if (!key) {
         return {
             valid: false,
+            reason: 'missing',
+            source,
             error: 'No Gemini API key configured. Get a free key at https://aistudio.google.com/app/apikey and paste it in Settings → AI Settings → API Key Configuration.',
         };
     }
@@ -257,9 +293,11 @@ export const validateAPIKey = (firmKey?: string, opts?: { firmKeySet?: boolean }
     if (key.trim().length < 20) {
         return {
             valid: false,
-            error: 'Your Gemini API key appears to be too short. Please re-check the key in Settings → AI Settings → API Key Configuration.',
+            reason: 'malformed',
+            source,
+            error: `The ${source === 'firm' ? 'workspace AI key' : 'saved Gemini key'} looks incomplete (${key.trim().length} characters). Re-save it in Settings → AI Settings → API Key Configuration, or remove it so your personal key is used.`,
         };
     }
 
-    return { valid: true };
+    return { valid: true, source };
 };

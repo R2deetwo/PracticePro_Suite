@@ -9,7 +9,7 @@ import { identifyUser, resetUser as resetAnalyticsUser, initPostHog, markAnalyti
 // to the signed-in staff session (same identity/bearer every query uses).
 import { configureUsageTelemetry, clearUsageTelemetry } from '../utils/usageTelemetry';
 import { removeAllBeforeUnloadGuards } from '../utils/tabNavigation';
-import { setInMemoryApiKey } from '../utils/aiUtils';
+import { setInMemoryApiKey, peekInMemoryApiKey, inMemoryKeyRecentlyExplicit } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
 import { purgeAllLocalData } from '../services/offline/localDatabase';
 import { getActiveAppProduct, productLandingPath } from '../utils/appProductSignal';
@@ -448,12 +448,27 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
     React.useEffect(() => {
         if (serverApiKey && typeof serverApiKey === 'string' && serverApiKey.length > 0) {
+            // STALE-EMISSION GUARD (2026-12-23): the reactive key query
+            // re-emits on every Convex cache transition. In the seconds
+            // after a Settings save, a re-emission can still carry the
+            // PREVIOUS key — applying it would silently downgrade the
+            // freshly-saved key and chat would keep using the OLD one
+            // ("Settings says Key active, chat says API Key Required").
+            // When the in-memory key was explicitly saved/cleared within
+            // the settle window and the emission DIFFERS from it, skip:
+            // the mutation's own re-emission (the saved value) lands
+            // shortly and is applied normally. Identical emissions always
+            // apply (harmless), and once the window expires hydration
+            // behaves exactly as before.
+            if (serverApiKey !== peekInMemoryApiKey() && inMemoryKeyRecentlyExplicit()) {
+                return; // stale server emission — do not downgrade the explicit save
+            }
             // Set the in-memory key — aiUtils.getGeminiApiKey() will read this.
             // Do NOT write to localStorage.
-            setInMemoryApiKey(serverApiKey);
+            setInMemoryApiKey(serverApiKey, 'hydration');
         } else if (!sessionToken) {
             // Session ended — clear the in-memory key.
-            setInMemoryApiKey(null);
+            setInMemoryApiKey(null, 'clear');
         }
     }, [serverApiKey, sessionToken]);
 
@@ -1104,7 +1119,7 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
         // B2 FIX: Clear the in-memory Gemini API key on logout so the next
         // user (if any) doesn't inherit the previous user's key.
-        setInMemoryApiKey(null);
+        setInMemoryApiKey(null, 'clear');
 
         // Clear in-memory React state AFTER clearing storage but BEFORE navigation.
         // This ensures the UI immediately stops rendering as authenticated.

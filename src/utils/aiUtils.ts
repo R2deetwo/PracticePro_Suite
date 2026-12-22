@@ -20,14 +20,44 @@ const STORAGE_KEY_API_KEY = 'practicepro_custom_gemini_key';
 
 // Module-level in-memory API key (set by AuthContext, read by getGeminiApiKey)
 let inMemoryApiKey: string | null = null;
+// WHO set the in-memory key last, and when. The AuthContext hydration query
+// re-emits on Convex cache transitions; right after a Settings save the
+// server value can lag a beat and RE-EMIT THE PREVIOUS key — without source
+// tracking, that stale emission silently overwrote the freshly-saved key and
+// chat kept using the OLD key ("Settings says Key active, chat says API Key
+// Required"). The guard lives here so the memory cannot be downgraded by a
+// late server emission within the settle window.
+let inMemoryKeyMeta: { source: 'hydration' | 'settings' | 'clear'; at: number } | null = null;
+
+/** How long a fresh Settings save may not be downgraded by a stale server emission. */
+export const IN_MEMORY_KEY_SETTLE_MS = 10_000;
 
 /**
- * Set the in-memory API key. Called by AuthContext when the server returns
- * the user's stored key. Do NOT call this from anywhere else.
+ * Set the in-memory API key. Called by AuthContext (hydration) and by the
+ * AI Settings save/clear flows. `source` records who spoke last so a stale
+ * server emission can never silently override a newer explicit save.
+ * Do NOT call this from anywhere else.
  */
-export const setInMemoryApiKey = (key: string | null): void => {
+export const setInMemoryApiKey = (key: string | null, source: 'hydration' | 'settings' | 'clear' = 'hydration'): void => {
     inMemoryApiKey = key;
+    inMemoryKeyMeta = { source, at: Date.now() };
 };
+
+/**
+ * True when the in-memory key was explicitly saved (Settings) or cleared
+ * within `windowMs` — i.e. a hydration emission that DIFFERS from it is
+ * stale and must not overwrite it. The server query re-emits the saved
+ * value when the mutation lands; the window only has to cover the lag.
+ */
+export const inMemoryKeyRecentlyExplicit = (windowMs: number = IN_MEMORY_KEY_SETTLE_MS): boolean => {
+    if (!inMemoryKeyMeta) return false;
+    if (inMemoryKeyMeta.source === 'hydration') return false;
+    return (Date.now() - inMemoryKeyMeta.at) < windowMs;
+};
+
+/** Read the current in-memory key WITHOUT mutating anything (guard checks
+ *  and diagnostics only — request paths use getGeminiApiKey()). */
+export const peekInMemoryApiKey = (): string | null => inMemoryApiKey;
 
 export const AI_CONFIG = {
     gemini: {

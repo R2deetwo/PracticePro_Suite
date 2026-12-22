@@ -323,6 +323,12 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 const followUp: AloaMessage = {
                     id: Math.random().toString(36).substr(2, 9),
                     role: 'model',
+                    // 2026-12-23 ordering contract: EVERY optimistic message
+                    // carries createdAt — normalizeAloaMessage maps it to
+                    // sentAt and MessageThread sorts oldest-first; without
+                    // it sentAt=0 and the follow-up sorts ABOVE the entire
+                    // history until reload.
+                    createdAt: Date.now(),
                     content: isPropertyFirm
                         ? `Success! **${result.title}** has been initialized in your workspace. <br/><br/> Shall we begin drafting the **tenancy agreement** or any other required property documents?`
                         : `Success! **${result.title}** has been initialized in your workspace. <br/><br/> Shall we begin drafting the **originating process** (Writ of Summons) or any other required documents?`,

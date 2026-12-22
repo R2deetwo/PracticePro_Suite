@@ -169,11 +169,13 @@ describe("D. Celebration suppression (P1)", () => {
 
 describe("E. AI key surfaces stay in sync (P1)", () => {
   it("saving a key syncs the in-memory copy immediately", () => {
-    expect(agentSettings).toMatch(/setInMemoryApiKey\(cleanKey\)/);
+    // 2026-12-23: the save also tags the SOURCE ('settings') so a stale
+    // server emission cannot downgrade the fresh key within the settle window.
+    expect(agentSettings).toMatch(/setInMemoryApiKey\(cleanKey, 'settings'\)/);
   });
 
   it("clearing a key drops the in-memory copy (no zombie key until logout)", () => {
-    expect(agentSettings).toMatch(/setInMemoryApiKey\(null\)/);
+    expect(agentSettings).toMatch(/setInMemoryApiKey\(null, 'settings'\)/);
   });
 
   it("the reveal falls back to the server copy when the device copy is empty", () => {

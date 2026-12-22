@@ -326,7 +326,7 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
             // prefers the in-memory copy (B2 fix) — without this, AI calls
             // kept using the OLD key until the reactive getUserApiKey query
             // re-emitted (or forever, if that mutation errored non-fatally).
-            setInMemoryApiKey(cleanKey);
+            setInMemoryApiKey(cleanKey, 'settings');
             setHasKey(true);
             // Also save to server so it syncs across devices and survives
             // localStorage clearing (refresh, APK reinstall, new device)
@@ -357,7 +357,7 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
         // P1 (2026-09-15): also drop the in-memory copy — the AuthContext
         // hydration only clears it when the SESSION ends, so a removed key
         // would otherwise keep working (and keep billing) until logout.
-        setInMemoryApiKey(null);
+        setInMemoryApiKey(null, 'settings');
         setHasKey(false);
         setCustomKey('');
         setKeyHealth(null);
