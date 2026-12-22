@@ -42,13 +42,13 @@ function todayISO(): string {
 }
 
 const Card: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
-  <div className={`rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#12141a] p-4 ${className}`}>{children}</div>
+  <div className={`rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12141a] p-4 ${className}`}>{children}</div>
 );
 
 const Stat: React.FC<{ label: string; value: React.ReactNode; accent?: boolean }> = ({ label, value, accent }) => (
-  <div className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#12141a] p-4">
-    <div className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</div>
-    <div className={`mt-1 text-xl font-semibold ${accent ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-900 dark:text-gray-100'}`}>{value}</div>
+  <div className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12141a] p-4">
+    <div className="text-2xs uppercase tracking-wide text-slate-500 dark:text-zinc-400">{label}</div>
+    <div className={`mt-1 text-xl font-semibold ${accent ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-zinc-100'}`}>{value}</div>
   </div>
 );
 
@@ -62,23 +62,23 @@ const ConsoleToday: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
   const act = async (fn: () => Promise<any>, ok: string) => {
     try { await fn(); addToast(ok, { type: 'success' }); onChanged(); } catch (e: any) { addToast(e?.message ?? 'Action failed', { type: 'error' }); }
   };
-  if (!board) return <Card><div className="text-sm text-gray-500">Loading today board…</div></Card>;
+  if (!board) return <Card><div className="text-sm text-slate-500">Loading today board…</div></Card>;
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <Card>
           <div className="text-sm font-semibold mb-2">Arrivals today ({board.arrivals.length})</div>
           {board.arrivals.length === 0 ? (
-            <div className="text-sm text-gray-500">No arrivals today.</div>
+            <div className="text-sm text-slate-500">No arrivals today.</div>
           ) : (
             <ul className="space-y-2">
               {board.arrivals.map((a: any) => (
                 <li key={String(a.reservationId)} className="flex items-center justify-between gap-2 text-sm">
-                  <div><span className="font-medium">{a.guestName ?? 'Guest'}</span><span className="text-gray-500"> · {a.listingTitle}</span></div>
+                  <div><span className="font-medium">{a.guestName ?? 'Guest'}</span><span className="text-slate-500"> · {a.listingTitle}</span></div>
                   {a.status === 'confirmed' ? (
                     <Button size="sm" variant="outline" onClick={() => act(() => checkIn({ sessionToken: bearerToken ?? undefined, reservationId: a.reservationId }), 'Guest checked in.')}>Check in</Button>
                   ) : (
-                    <span className="text-xs uppercase text-gray-400">{a.status} · {a.paymentState}</span>
+                    <span className="text-xs uppercase text-slate-400">{a.status} · {a.paymentState}</span>
                   )}
                 </li>
               ))}
@@ -88,16 +88,16 @@ const ConsoleToday: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
         <Card>
           <div className="text-sm font-semibold mb-2">Departures today ({board.departures.length})</div>
           {board.departures.length === 0 ? (
-            <div className="text-sm text-gray-500">No departures today.</div>
+            <div className="text-sm text-slate-500">No departures today.</div>
           ) : (
             <ul className="space-y-2">
               {board.departures.map((d: any) => (
                 <li key={String(d.reservationId)} className="flex items-center justify-between gap-2 text-sm">
-                  <div><span className="font-medium">{d.guestName ?? 'Guest'}</span><span className="text-gray-500"> · {d.listingTitle}</span></div>
+                  <div><span className="font-medium">{d.guestName ?? 'Guest'}</span><span className="text-slate-500"> · {d.listingTitle}</span></div>
                   {d.status === 'checked_in' ? (
                     <Button size="sm" variant="outline" onClick={() => act(() => checkOut({ sessionToken: bearerToken ?? undefined, reservationId: d.reservationId }), 'Checked out — turnover task created.')}>Check out</Button>
                   ) : (
-                    <span className="text-xs uppercase text-gray-400">{d.status}</span>
+                    <span className="text-xs uppercase text-slate-400">{d.status}</span>
                   )}
                 </li>
               ))}
@@ -105,7 +105,7 @@ const ConsoleToday: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
           )}
         </Card>
       </div>
-      <div className="text-xs text-gray-500">In-house now: {board.inHouse.length} · open turnover tasks: {board.queues.openTurnoverTasks} · open maintenance tickets: {board.queues.openMaintenanceTickets}</div>
+      <div className="text-xs text-slate-500">In-house now: {board.inHouse.length} · open turnover tasks: {board.queues.openTurnoverTasks} · open maintenance tickets: {board.queues.openMaintenanceTickets}</div>
     </div>
   );
 };
@@ -118,7 +118,7 @@ const ConsoleGate: React.FC<{ role: string; onToggled: () => void }> = ({ role, 
   return (
     <Card className="!border-amber-300 dark:!border-amber-500/40">
       <div className="text-sm font-medium">Staff operations console is disabled for this workspace.</div>
-      <div className="mt-1 text-xs text-gray-500">The console adds the today board, the housekeeping and maintenance queues and booking details. It is a per-workspace feature flag, off by default. Payments are not part of the console.</div>
+      <div className="mt-1 text-xs text-slate-500">The console adds the today board, the housekeeping and maintenance queues and booking details. It is a per-workspace feature flag, off by default. Payments are not part of the console.</div>
       {canToggle && (
         <div className="mt-2">
           <Button size="sm" variant="success" onClick={async () => { try { await toggle({ sessionToken: bearerToken ?? undefined, enabled: true }); addToast('Console enabled for this workspace.', { type: 'success' }); onToggled(); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }}>Enable console</Button>
@@ -132,7 +132,7 @@ const ConsoleGate: React.FC<{ role: string; onToggled: () => void }> = ({ role, 
 const OverviewTab: React.FC<{ consoleEnabled: boolean; consoleRole: string; onChanged: () => void }> = ({ consoleEnabled, consoleRole, onChanged }) => {
   const { bearerToken } = useAuth();
   const overview = useQuery(api.shortletReports.getShortletOverview, bearerToken ? { sessionToken: bearerToken } : 'skip');
-  if (!overview) return <div className="p-6 text-sm text-gray-500">Loading overview…</div>;
+  if (!overview) return <div className="p-6 text-sm text-slate-500">Loading overview…</div>;
   return (
     <div className="space-y-4">
       {consoleEnabled
@@ -148,7 +148,7 @@ const OverviewTab: React.FC<{ consoleEnabled: boolean; consoleRole: string; onCh
       </div>
       <Card>
         <div className="text-sm font-semibold mb-2">Published listings</div>
-        <div className="text-sm text-gray-600 dark:text-gray-300">{overview.listings.published} of {overview.listings.total} listings are published for direct booking.</div>
+        <div className="text-sm text-slate-600 dark:text-zinc-300">{overview.listings.published} of {overview.listings.total} listings are published for direct booking.</div>
       </Card>
     </div>
   );
@@ -188,7 +188,7 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div className="text-sm text-gray-500">{listings ? `${listings.length} listing(s)` : 'Loading…'}</div>
+        <div className="text-sm text-slate-500">{listings ? `${listings.length} listing(s)` : 'Loading…'}</div>
         <Button variant="success" icon={PlusIcon} onClick={() => setShowForm((v) => !v)}>New listing</Button>
       </div>
       {showForm && (
@@ -214,7 +214,7 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
             <div className="flex items-start justify-between">
               <div>
                 <div className="font-medium">{l.title}</div>
-                <div className="text-xs text-gray-500">/s/{l.slug} · {l.status}</div>
+                <div className="text-xs text-slate-500">/s/{l.slug} · {l.status}</div>
               </div>
               {l.status !== 'published' && (
                 <Button variant="outline" size="sm" onClick={async () => { try { await publish({ sessionToken: bearerToken ?? undefined, listingId: l._id, status: 'published' }); onCreated(); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }}>Publish</Button>
@@ -223,7 +223,7 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
                 <Button variant="outline" size="sm" onClick={async () => { try { await publish({ sessionToken: bearerToken ?? undefined, listingId: l._id, status: 'blocked' }); onCreated(); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }}>Unpublish</Button>
               )}
             </div>
-            <div className="mt-2 text-sm text-gray-600 dark:text-gray-300">Base {naira(l.baseNightlyKobo)} / night · max {l.maxGuests ?? '—'} guests</div>
+            <div className="mt-2 text-sm text-slate-600 dark:text-zinc-300">Base {naira(l.baseNightlyKobo)} / night · max {l.maxGuests ?? '—'} guests</div>
           </Card>
         ))}
       </div>
@@ -235,7 +235,7 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
 const ReservationDetailPanel: React.FC<{ reservationId: string; onClose: () => void }> = ({ reservationId, onClose }) => {
   const { bearerToken } = useAuth();
   const detail = useQuery(api.shortletConsole.getReservationDetail, bearerToken ? { sessionToken: bearerToken, reservationId: reservationId as any } : 'skip');
-  if (!detail) return <Card><div className="text-sm text-gray-500">Loading reservation…</div></Card>;
+  if (!detail) return <Card><div className="text-sm text-slate-500">Loading reservation…</div></Card>;
   const r = detail.reservation as any;
   return (
     <Card>
@@ -243,7 +243,7 @@ const ReservationDetailPanel: React.FC<{ reservationId: string; onClose: () => v
         <div className="text-sm font-semibold">Reservation detail</div>
         <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
       </div>
-      <div className="mt-1 text-xs uppercase tracking-wide text-gray-500">{String(r.status)} · {String(r.confirmationMethod ?? 'unconfirmed')} · {detail.listing?.title ?? ''}</div>
+      <div className="mt-1 text-xs uppercase tracking-wide text-slate-500">{String(r.status)} · {String(r.confirmationMethod ?? 'unconfirmed')} · {detail.listing?.title ?? ''}</div>
       <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat label="Guest" value={detail.guest?.name ?? '—'} />
         <Stat label="Stay" value={`${r.checkIn} → ${r.checkOut}`} />
@@ -252,25 +252,25 @@ const ReservationDetailPanel: React.FC<{ reservationId: string; onClose: () => v
       </div>
       <div className="mt-3 grid md:grid-cols-2 gap-3">
         <div>
-          <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Nights</div>
+          <div className="text-xs uppercase tracking-wide text-slate-500 mb-1">Nights</div>
           <div className="flex flex-wrap gap-1">
             {detail.nights.map((n: any) => (
-              <span key={n.nightDate} className="rounded bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 text-[10px]">{n.nightDate.slice(5)} · {n.state}</span>
+              <span key={n.nightDate} className="rounded bg-slate-100 dark:bg-white/10 px-1.5 py-0.5 text-2xs">{n.nightDate.slice(5)} · {n.state}</span>
             ))}
-            {detail.nights.length === 0 && <span className="text-xs text-gray-500">Released — no occupying nights.</span>}
+            {detail.nights.length === 0 && <span className="text-xs text-slate-500">Released — no occupying nights.</span>}
           </div>
         </div>
         <div>
-          <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Audit timeline</div>
+          <div className="text-xs uppercase tracking-wide text-slate-500 mb-1">Audit timeline</div>
           <ul className="text-xs space-y-0.5">
             {detail.timeline.slice(-6).map((e: any, i: number) => (
-              <li key={i} className="text-gray-600 dark:text-gray-300">{String(e.at).slice(0, 16).replace('T', ' ')}Z · {e.eventType}</li>
+              <li key={i} className="text-slate-600 dark:text-zinc-300">{String(e.at).slice(0, 16).replace('T', ' ')}Z · {e.eventType}</li>
             ))}
-            {detail.timeline.length === 0 && <li className="text-gray-500">No events recorded.</li>}
+            {detail.timeline.length === 0 && <li className="text-slate-500">No events recorded.</li>}
           </ul>
         </div>
       </div>
-      <div className="mt-3 text-xs text-gray-500">Money is read-only here: settlement truth is server-derived; recording a payment stays on the manual, operator-labelled path (online guest payment remains disabled — gate G3).</div>
+      <div className="mt-3 text-xs text-slate-500">Money is read-only here: settlement truth is server-derived; recording a payment stays on the manual, operator-labelled path (online guest payment remains disabled — gate G3).</div>
     </Card>
   );
 };
@@ -334,7 +334,7 @@ const BookingsTab: React.FC<{ onChanged: () => void; consoleEnabled: boolean }> 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div className="text-sm text-gray-500">{reservations ? `${reservations.length} reservation(s)` : 'Loading…'}</div>
+        <div className="text-sm text-slate-500">{reservations ? `${reservations.length} reservation(s)` : 'Loading…'}</div>
         <Button variant="success" icon={PlusIcon} onClick={() => setShowForm((v) => !v)}>Manual booking</Button>
       </div>
       {showForm && (
@@ -365,8 +365,8 @@ const BookingsTab: React.FC<{ onChanged: () => void; consoleEnabled: boolean }> 
           <Card key={r._id}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-sm font-medium">{r.checkIn} → {r.checkOut} · {r.nights} night(s) · <span className="uppercase text-xs">{r.status}</span> {r.confirmationMethod ? <span className="ml-1 rounded bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 text-[10px]">{r.confirmationMethod}</span> : null}</div>
-                <div className="text-xs text-gray-500">{naira(r.totalKobo)} · payment: {r.paymentState}</div>
+                <div className="text-sm font-medium">{r.checkIn} → {r.checkOut} · {r.nights} night(s) · <span className="uppercase text-xs">{r.status}</span> {r.confirmationMethod ? <span className="ml-1 rounded bg-slate-100 dark:bg-white/10 px-1.5 py-0.5 text-2xs">{r.confirmationMethod}</span> : null}</div>
+                <div className="text-xs text-slate-500">{naira(r.totalKobo)} · payment: {r.paymentState}</div>
               </div>
               <div className="flex flex-wrap gap-1 text-xs">
                 {consoleEnabled && (
@@ -408,13 +408,13 @@ const CalendarTab: React.FC = () => {
     : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300';
   return (
     <div className="space-y-3">
-      <div className="text-xs text-gray-500">{from} → {to} (30 nights · Africa/Lagos). Nights are the inventory truth; a blocked night is never bookable.</div>
+      <div className="text-xs text-slate-500">{from} → {to} (30 nights · Africa/Lagos). Nights are the inventory truth; a blocked night is never bookable.</div>
       {(calendar ?? []).map((row: any) => (
         <Card key={row.listingId}>
-          <div className="text-sm font-medium mb-2">{row.title} <span className="text-xs text-gray-400">({row.status})</span></div>
+          <div className="text-sm font-medium mb-2">{row.title} <span className="text-xs text-slate-400">({row.status})</span></div>
           <div className="grid grid-cols-10 md:grid-cols-15 gap-1">
             {row.nights.map((n: any) => (
-              <div key={n.nightDate} title={`${n.nightDate}: ${n.state}`} className={`rounded-md px-1 py-1 text-[10px] text-center ${colorFor(n.state)}`}>
+              <div key={n.nightDate} title={`${n.nightDate}: ${n.state}`} className={`rounded-md px-1 py-1 text-2xs text-center ${colorFor(n.state)}`}>
                 {n.nightDate.slice(8)}
               </div>
             ))}
@@ -464,14 +464,14 @@ const OperationsTab: React.FC<{ consoleEnabled: boolean }> = ({ consoleEnabled }
       <div className="space-y-4">
         <Card className="!border-amber-300 dark:!border-amber-500/40">
           <div className="text-sm font-medium">Operations queues live in the staff operations console, which is disabled for this workspace.</div>
-          <div className="mt-1 text-xs text-gray-500">Enable the console from the Overview tab. The unit board below stays available to everyone.</div>
+          <div className="mt-1 text-xs text-slate-500">Enable the console from the Overview tab. The unit board below stays available to everyone.</div>
         </Card>
         <div className="grid md:grid-cols-3 gap-3">
           {(board ?? []).map((b: any) => (
             <Card key={b.listingId}>
               <div className="text-sm font-medium">{b.title}</div>
-              <div className="mt-1 text-xs uppercase tracking-wide text-gray-500">{b.state}</div>
-              <div className="mt-2 text-xs text-gray-500">{b.openTasks} open turnover task(s)</div>
+              <div className="mt-1 text-xs uppercase tracking-wide text-slate-500">{b.state}</div>
+              <div className="mt-2 text-xs text-slate-500">{b.openTasks} open turnover task(s)</div>
             </Card>
           ))}
         </div>
@@ -485,42 +485,42 @@ const OperationsTab: React.FC<{ consoleEnabled: boolean }> = ({ consoleEnabled }
         {(board ?? []).map((b: any) => (
           <Card key={b.listingId}>
             <div className="text-sm font-medium">{b.title}</div>
-            <div className="mt-1 text-xs uppercase tracking-wide text-gray-500">{b.state}</div>
-            <div className="mt-2 text-xs text-gray-500">{b.openTasks} open turnover task(s)</div>
+            <div className="mt-1 text-xs uppercase tracking-wide text-slate-500">{b.state}</div>
+            <div className="mt-2 text-xs text-slate-500">{b.openTasks} open turnover task(s)</div>
           </Card>
         ))}
       </div>
       <Card>
         <div className="text-sm font-semibold mb-2">Housekeeping queue (turnover tasks)</div>
         {(turnover ?? []).length === 0 ? (
-          <div className="text-sm text-gray-500">No open turnover tasks.</div>
+          <div className="text-sm text-slate-500">No open turnover tasks.</div>
         ) : (
           <ul className="space-y-2">
             {(turnover ?? []).map((t: any) => (
-              <li key={String(t.taskId)} className="flex flex-wrap items-center justify-between gap-2 text-sm border-b border-gray-100 dark:border-white/5 pb-2">
+              <li key={String(t.taskId)} className="flex flex-wrap items-center justify-between gap-2 text-sm border-b border-slate-100 dark:border-white/5 pb-2">
                 <div>
                   <div className="font-medium">{t.title}</div>
-                  <div className="text-xs text-gray-500">{t.listingTitle} · stay {t.checkIn} → {t.checkOut} · priority {t.priority}</div>
+                  <div className="text-xs text-slate-500">{t.listingTitle} · stay {t.checkIn} → {t.checkOut} · priority {t.priority}</div>
                 </div>
                 <Button size="sm" variant="success" onClick={async () => { try { await completeTask({ sessionToken: bearerToken ?? undefined, taskId: t.taskId }); addToast('Turnover completed — unit ready.', { type: 'success' }); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }}>Complete</Button>
               </li>
             ))}
           </ul>
         )}
-        <div className="mt-2 text-xs text-gray-500">Completing a turnover marks the task done. Log damage during inspection: completion records the notes on the task and routes damage to a maintenance ticket.</div>
+        <div className="mt-2 text-xs text-slate-500">Completing a turnover marks the task done. Log damage during inspection: completion records the notes on the task and routes damage to a maintenance ticket.</div>
       </Card>
       <Card>
         <div className="text-sm font-semibold mb-2">Maintenance queue (tickets)</div>
         {(tickets ?? []).length === 0 ? (
-          <div className="text-sm text-gray-500">No open maintenance tickets.</div>
+          <div className="text-sm text-slate-500">No open maintenance tickets.</div>
         ) : (
           <ul className="space-y-2">
             {(tickets ?? []).map((t: any) => (
-              <li key={String(t.ticketId)} className="border-b border-gray-100 dark:border-white/5 pb-2">
+              <li key={String(t.ticketId)} className="border-b border-slate-100 dark:border-white/5 pb-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <div>
                     <div className="font-medium">{t.subject}</div>
-                    <div className="text-xs text-gray-500">{t.category} · priority {t.priority ?? 'normal'}</div>
+                    <div className="text-xs text-slate-500">{t.category} · priority {t.priority ?? 'normal'}</div>
                   </div>
                   <div className="flex items-center gap-1">
                     <Input value={resolutions[String(t.ticketId)] ?? ''} onChange={(e) => setResolutions({ ...resolutions, [String(t.ticketId)]: e.target.value })} placeholder="What was done?" containerClassName="w-56" />
@@ -534,7 +534,7 @@ const OperationsTab: React.FC<{ consoleEnabled: boolean }> = ({ consoleEnabled }
       </Card>
       <Card>
         <div className="text-sm font-semibold mb-2">Release blocked nights</div>
-        <div className="text-xs text-gray-500 mb-2">After maintenance or owner use finishes, release the affected nights back to the bookable calendar. Live holds and reservations are never touched.</div>
+        <div className="text-xs text-slate-500 mb-2">After maintenance or owner use finishes, release the affected nights back to the bookable calendar. Live holds and reservations are never touched.</div>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
           <div className="col-span-2">
             <Select label="Listing" value={unblockForm.listingId} onChange={(e) => setUnblockForm({ ...unblockForm, listingId: e.target.value })} placeholder="Select…" options={(listings ?? []).map((l: any) => ({ value: String(l._id), label: l.title }))} />
@@ -557,10 +557,10 @@ const ReportsTab: React.FC = () => {
   const from = todayISO().slice(0, 8) + '01';
   const to = todayISO();
   const report = useQuery(api.shortletReports.getPeriodReport, bearerToken ? { sessionToken: bearerToken, from, to } : 'skip');
-  if (!report) return <div className="p-6 text-sm text-gray-500">Loading report…</div>;
+  if (!report) return <div className="p-6 text-sm text-slate-500">Loading report…</div>;
   return (
     <div className="space-y-4">
-      <div className="text-xs text-gray-500">Period {from} → {to}. Server-derived from reservations and payments; deposits are liabilities, never revenue.</div>
+      <div className="text-xs text-slate-500">Period {from} → {to}. Server-derived from reservations and payments; deposits are liabilities, never revenue.</div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat label="Occupancy" value={`${report.occupancyPct}%`} />
         <Stat label="Booked nights" value={report.bookedNights} />
@@ -612,12 +612,12 @@ const SettingsTab: React.FC = () => {
     <div className="space-y-4">
       <Card>
         <div className="text-sm font-semibold mb-2">Website & booking settings</div>
-        <div className="text-xs text-gray-500 mb-3">Select the listings to publish, then create a hosted booking page and/or an embeddable widget. Origins are allowlisted server-side.</div>
+        <div className="text-xs text-slate-500 mb-3">Select the listings to publish, then create a hosted booking page and/or an embeddable widget. Origins are allowlisted server-side.</div>
         <div className="space-y-1 mb-3">
           {(listings ?? []).map((l: any) => (
             <label key={l._id} className="flex items-center gap-2 text-sm">
               <ToggleSwitch checked={!!selected[String(l._id)]} onChange={(v) => setSelected({ ...selected, [String(l._id)]: v })} label={`Publish ${l.title}`} />
-              {l.title} <span className="text-xs text-gray-400">({l.status})</span>
+              {l.title} <span className="text-xs text-slate-400">({l.status})</span>
             </label>
           ))}
         </div>
@@ -628,7 +628,7 @@ const SettingsTab: React.FC = () => {
         </div>
         {hostedUrl && <div className="mt-3 text-sm">Booking page: <span className="font-mono text-xs">{hostedUrl}</span></div>}
         {snippet && <Textarea readOnly label="Widget snippet" value={snippet} className="h-24 font-mono text-xs" />}
-        <div className="mt-4 text-xs text-gray-500">Online guest payment is DISABLED until the Paystack arrangement (gate G3) is approved. Guests can request a booking; operators confirm manually.</div>
+        <div className="mt-4 text-xs text-slate-500">Online guest payment is DISABLED until the Paystack arrangement (gate G3) is approved. Guests can request a booking; operators confirm manually.</div>
       </Card>
     </div>
   );
@@ -644,12 +644,12 @@ export const ShortletWorkspace: React.FC = () => {
   const access = useQuery(api.shortletConsole.getConsoleAccess, bearerToken ? { sessionToken: bearerToken } : 'skip');
   const consoleEnabled = access?.enabled === true;
   return (
-    <div className="h-full flex flex-col bg-gray-50 dark:bg-[#0e0f13] text-gray-900 dark:text-gray-100">
-      <div className="px-4 md:px-6 pt-4 pb-2 border-b border-gray-200 dark:border-white/10">
+    <div className="h-full flex flex-col bg-slate-50 dark:bg-[#0e0f13] text-slate-900 dark:text-zinc-100">
+      <div className="px-4 md:px-6 pt-4 pb-2 border-b border-slate-200 dark:border-white/10">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-lg font-semibold">Shortlet Operations</h1>
-            <p className="text-xs text-gray-500">{currentUser?.email ?? ''} · workspace data is firm-scoped{consoleEnabled ? ' · console on' : ''}</p>
+            <p className="text-xs text-slate-500">{currentUser?.email ?? ''} · workspace data is firm-scoped{consoleEnabled ? ' · console on' : ''}</p>
           </div>
         </div>
         <nav className="mt-3 flex gap-1 overflow-x-auto">

@@ -100,11 +100,11 @@ export const ShortletOnboarding: React.FC<{ onComplete: () => void }> = ({ onCom
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-[#0e0f13] p-4">
-      <div className="w-full max-w-xl rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#12141a] p-6 shadow-sm">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0e0f13] p-4">
+      <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12141a] p-6 shadow-sm">
         <div className="text-xs uppercase tracking-wide text-emerald-600">Atrium Shortlet</div>
         <h1 className="mt-1 text-xl font-semibold">{step === 'workspace' ? 'Create your Shortlet workspace' : 'Tell us about your portfolio'}</h1>
-        <p className="mt-1 text-sm text-gray-500">
+        <p className="mt-1 text-sm text-slate-500">
           {step === 'workspace'
             ? 'One workspace per shortlet operation. You can add properties and listings right after this.'
             : 'This shapes your operations board and reporting. No rent or tenancy data is collected here.'}

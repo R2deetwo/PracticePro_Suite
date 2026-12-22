@@ -107,7 +107,7 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
       <div className="p-6 text-center space-y-2">
         <div className="text-2xl">✅</div>
         <div className="text-lg font-semibold">Reservation request received</div>
-        <p className="text-sm text-gray-500 max-w-md mx-auto">
+        <p className="text-sm text-slate-500 max-w-md mx-auto">
           Reference <span className="font-mono">{confirmed.reservationId.slice(-8)}</span>. The operator will confirm your
           booking and send payment instructions. You will receive a secure guest link by email.
         </p>
@@ -134,24 +134,24 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
             <Button key={l.listingId} variant={String(l.listingId) === listingId ? 'primary' : 'outline'} onClick={() => setListingId(String(l.listingId))}
               className="!justify-start text-left p-3">
               <div className="font-medium text-sm">{l.title}</div>
-              <div className="text-xs text-gray-500">{l.bedrooms ?? '—'} bed · {l.bathrooms ?? '—'} bath · max {l.maxGuests ?? '—'} guests</div>
+              <div className="text-xs text-slate-500">{l.bedrooms ?? '—'} bed · {l.bathrooms ?? '—'} bath · max {l.maxGuests ?? '—'} guests</div>
             </Button>
           ))}
         </div>
       )}
 
       {listing && (
-        <div className="rounded-lg border border-gray-200 dark:border-white/10 p-4">
+        <div className="rounded-lg border border-slate-200 dark:border-white/10 p-4">
           <div className="font-medium">{listing.title}</div>
-          {listing.description && <p className="mt-1 text-sm text-gray-500">{listing.description}</p>}
+          {listing.description && <p className="mt-1 text-sm text-slate-500">{listing.description}</p>}
           {listing.houseRules?.length ? (
-            <div className="mt-2 text-xs text-gray-500">House rules: {listing.houseRules.join(' · ')}</div>
+            <div className="mt-2 text-xs text-slate-500">House rules: {listing.houseRules.join(' · ')}</div>
           ) : null}
-          <div className="mt-2 text-xs text-gray-500">Check-in {listing.checkInTime ?? '14:00'} · Check-out {listing.checkOutTime ?? '11:00'}</div>
+          <div className="mt-2 text-xs text-slate-500">Check-in {listing.checkInTime ?? '14:00'} · Check-out {listing.checkOutTime ?? '11:00'}</div>
         </div>
       )}
 
-      <div className="rounded-lg border border-gray-200 dark:border-white/10 p-4 space-y-3">
+      <div className="rounded-lg border border-slate-200 dark:border-white/10 p-4 space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
           <Input label="Check-in" type="date" value={checkIn} onChange={(e) => { const v = e.target.value; setCheckIn(v); if (v >= checkOut) setCheckOut(addDaysISO(v, 1)); }} />
           <Input label="Check-out" type="date" min={addDaysISO(checkIn, 1)} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} />
@@ -163,14 +163,14 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
         {quote?.quote && (
           <div className="text-sm">
             <div className="font-medium">Quote (server-computed)</div>
-            <ul className="mt-1 space-y-0.5 text-gray-600 dark:text-gray-300">
+            <ul className="mt-1 space-y-0.5 text-slate-600 dark:text-zinc-300">
               {quote.quote.lines.map((line: any, i: number) => (
                 <li key={i} className="flex justify-between"><span>{line.label}</span><span>{naira(line.amountKobo)}</span></li>
               ))}
             </ul>
             <div className="mt-1 flex justify-between font-semibold"><span>Total due</span><span>{naira(quote.quote.totalKobo)}</span></div>
             {quote.quote.refundableDepositKobo > 0 && (
-              <div className="text-xs text-gray-500">Refundable security deposit {naira(quote.quote.refundableDepositKobo)} — held separately, not included in the total.</div>
+              <div className="text-xs text-slate-500">Refundable security deposit {naira(quote.quote.refundableDepositKobo)} — held separately, not included in the total.</div>
             )}
           </div>
         )}
@@ -193,7 +193,7 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
             </Button>
           </div>
         )}
-        <div className="text-[11px] text-gray-400">
+        <div className="text-2xs text-slate-400">
           Payment is taken only after the operator confirms your booking. This page never stores card details.
         </div>
       </div>
@@ -204,7 +204,7 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
 export const HostedPage: React.FC<{ slug?: string }> = ({ slug: slugProp }) => {
   const slug = slugProp ?? (() => { try { return window.location.pathname.split('/')[2] ?? undefined; } catch { return undefined; } })();
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0e0f13] text-gray-900 dark:text-gray-100 py-10 px-4">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0e0f13] text-slate-900 dark:text-zinc-100 py-10 px-4">
       <BookingFlow slug={slug} />
     </div>
   );
@@ -213,7 +213,7 @@ export const HostedPage: React.FC<{ slug?: string }> = ({ slug: slugProp }) => {
 export const Embed: React.FC<{ token?: string }> = ({ token: tokenProp }) => {
   const token = tokenProp ?? (() => { try { return window.location.pathname.split('/').pop() ?? undefined; } catch { return undefined; } })();
   return (
-    <div className="bg-white dark:bg-[#12141a] text-gray-900 dark:text-gray-100 p-3">
+    <div className="bg-white dark:bg-[#12141a] text-slate-900 dark:text-zinc-100 p-3">
       <BookingFlow embedToken={token} compact />
     </div>
   );
@@ -225,34 +225,34 @@ export const GuestPortal: React.FC = () => {
   const reveal = useMutation(api.shortletPortal.revealAccessInfo);
   const [revealed, setRevealed] = React.useState<any>(null);
   const [error, setError] = React.useState<string | null>(null);
-  if (!token) return <div className="p-6 text-sm text-gray-500">Missing portal link.</div>;
+  if (!token) return <div className="p-6 text-sm text-slate-500">Missing portal link.</div>;
   if (error) return <div className="p-6 text-sm text-red-600">{error}</div>;
-  if (!data) return <div className="p-6 text-sm text-gray-500">Loading your reservation…</div>;
+  if (!data) return <div className="p-6 text-sm text-slate-500">Loading your reservation…</div>;
   const n = (k?: number) => naira(k);
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0e0f13] text-gray-900 dark:text-gray-100 py-8 px-4">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0e0f13] text-slate-900 dark:text-zinc-100 py-8 px-4">
       <div className="mx-auto max-w-2xl space-y-4">
         <div className="text-center">
           <div className="text-xs uppercase tracking-wide text-emerald-600">{data.listing.title}</div>
           <h1 className="text-xl font-semibold">Your stay · {data.checkIn} → {data.checkOut}</h1>
-          <div className="text-xs text-gray-500">{data.nights} night(s) · status {data.status} · payment {data.amounts.paymentState}</div>
+          <div className="text-xs text-slate-500">{data.nights} night(s) · status {data.status} · payment {data.amounts.paymentState}</div>
         </div>
         <div className="rounded-lg border p-4 text-sm space-y-1">
           <div className="flex justify-between"><span>Total due</span><span>{n(data.amounts.totalKobo)}</span></div>
           <div className="flex justify-between"><span>Paid</span><span>{n(data.amounts.paidKobo)}</span></div>
           <div className="flex justify-between"><span>Outstanding</span><span className="font-medium">{n(data.amounts.outstandingKobo)}</span></div>
-          {data.amounts.depositKobo > 0 && <div className="flex justify-between text-gray-500"><span>Refundable deposit (held separately)</span><span>{n(data.amounts.depositKobo)}</span></div>}
+          {data.amounts.depositKobo > 0 && <div className="flex justify-between text-slate-500"><span>Refundable deposit (held separately)</span><span>{n(data.amounts.depositKobo)}</span></div>}
         </div>
         <div className="rounded-lg border p-4 text-sm space-y-1">
           <div className="font-medium">Arrival</div>
-          <div className="text-gray-600 dark:text-gray-300">Check-in from {data.listing.checkInTime ?? '14:00'} · check-out by {data.listing.checkOutTime ?? '11:00'}</div>
-          {data.listing.directions && <div className="text-gray-600 dark:text-gray-300">{data.listing.directions}</div>}
-          {data.listing.locationNote && <div className="text-gray-500 text-xs">{data.listing.locationNote}</div>}
+          <div className="text-slate-600 dark:text-zinc-300">Check-in from {data.listing.checkInTime ?? '14:00'} · check-out by {data.listing.checkOutTime ?? '11:00'}</div>
+          {data.listing.directions && <div className="text-slate-600 dark:text-zinc-300">{data.listing.directions}</div>}
+          {data.listing.locationNote && <div className="text-slate-500 text-xs">{data.listing.locationNote}</div>}
         </div>
         {data.listing.houseRules?.length ? (
           <div className="rounded-lg border p-4 text-sm">
             <div className="font-medium">House rules</div>
-            <ul className="list-disc ml-5 text-gray-600 dark:text-gray-300">{data.listing.houseRules.map((h: string, i: number) => <li key={i}>{h}</li>)}</ul>
+            <ul className="list-disc ml-5 text-slate-600 dark:text-zinc-300">{data.listing.houseRules.map((h: string, i: number) => <li key={i}>{h}</li>)}</ul>
           </div>
         ) : null}
         {data.duringStay.visible && (
@@ -262,15 +262,15 @@ export const GuestPortal: React.FC = () => {
               Reveal Wi-Fi / access details
             </Button>
             {revealed && (
-              <div className="text-xs text-gray-600 dark:text-gray-300">
+              <div className="text-xs text-slate-600 dark:text-zinc-300">
                 {revealed.wifi && <div>Wi-Fi: {revealed.wifi}</div>}
                 {revealed.access && <div>Access: {revealed.access}</div>}
               </div>
             )}
-            {data.duringStay.emergencyContact && <div className="text-xs text-gray-500">Emergency: {data.duringStay.emergencyContact}</div>}
+            {data.duringStay.emergencyContact && <div className="text-xs text-slate-500">Emergency: {data.duringStay.emergencyContact}</div>}
           </div>
         )}
-        <div className="text-center text-[11px] text-gray-400">This link opens only your reservation. Access expires after checkout.</div>
+        <div className="text-center text-2xs text-slate-400">This link opens only your reservation. Access expires after checkout.</div>
       </div>
     </div>
   );
