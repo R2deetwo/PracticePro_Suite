@@ -155,3 +155,38 @@ a hold past `expiresAt` is rejected by `publicReserve` (HOLD_EXPIRED path) and
 **Branch hygiene.** All changes remain on `feature/atrium-shortlet-stage1`: no merge
 to main, no production deploy, no payments activation, no public signup, no public
 Shortlet access. The development deployment is local-only (127.0.0.1).
+
+## Slice 2 — Staff Operations Console (2026-12-22)
+
+Non-payment, feature-flagged engineering slice delivered on this branch: the
+`shortletConsole` module (today board, reservation detail, turnover/maintenance
+queues, `unblockNights`, `resolveMaintenanceTicket`, `setConsoleFlag` behind the
+firm flag `shortletStaffConsole` (fail-closed), wired into the workspace UI, plus
+four defects found and fixed (D1 cross-firm portal revoke, D2 turnover-board
+attribution, D3 guestId-as-name leak, D4 stranded blocked nights) and the full
+tenant-isolation register (every staff query/mutation, cross-firm, 16 tests).
+Full record: `docs/shortlet/STAFF-CONSOLE-SLICE.md`. Verification: tsc clean,
+7,593 unit tests green, UI ratchet held (2118), live console probes 13/13 and
+G4 integrity re-run 8/8 on `atrium-shortlet-dev` (evidence in
+`docs/shortlet/evidence/`). Public booking flag and payments domain untouched
+(OFF; gate G3 still NOT MET).
+
+### Cloud-cron online verification — READY, awaiting one owner action
+
+`shortletExpireHolds` is registered on the self-hosted dev deployment but that
+build's cron executor never fires (recorded G4 caveat). To verify the cron
+ ONLINE, a CLOUD dev deployment is required. Everything is prepared; no local
+work is blocked on it:
+
+1. Owner runs `npx convex dev` once against a new cloud dev deployment and
+   completes the one-click device authorisation in the browser (the CLI prints
+   the URL; nothing is entered manually beyond clicking "Authorize").
+2. Apply the same additive schema/functions push (this branch, unchanged
+   command); the branch carries no deployment secrets.
+3. Re-seed the two test firms/sessions from `scripts/g4/*.jsonl` via
+   `convex import`, then observe `shortletExpireHolds` firing every minute in
+   the dashboard cron panel and confirm held nights disappear at the 15-minute
+   mark (probes P4 semantics online).
+4. Environment variables (`SHORTLET_HOLD_MINUTES` etc.) persist via
+   `npx convex env set` on the cloud dev deployment; production
+   `grand-starfish-982` remains untouched throughout.

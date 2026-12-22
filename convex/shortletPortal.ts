@@ -90,6 +90,15 @@ export const revokePortalToken = mutation({
       sessionToken: args.sessionToken,
       capability: "manage_bookings",
     });
+    // SLICE-2 FIX (D1, 2026-12-22): the firm check was MISSING here — any
+    // Shortlet staff member could revoke ANOTHER firm's guest portal tokens
+    // given a reservationId (IDs are exposed on public surfaces), cutting a
+    // victim firm's guests off from their portal. issuePortalToken already
+    // verified ownership; revoke does too now, same convention and message.
+    const reservation: any = await ctx.db.get(args.reservationId);
+    if (!reservation || reservation.firmId !== staff.firmId) {
+      throw new Error("Reservation not found in your workspace.");
+    }
     const rows = await ctx.db
       .query("shortlet_portal_tokens")
       .withIndex("by_reservation", (q: any) => q.eq("reservationId", args.reservationId))

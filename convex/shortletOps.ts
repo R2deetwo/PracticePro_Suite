@@ -41,6 +41,28 @@ export const getTurnoverBoard = query({
       .withIndex("by_firm", (q: any) => q.eq("firmId", staff.firmId))
       .collect();
     const turnoverTasks = (tasks as any[]).filter((t) => t.shortletReservationId);
+    // SLICE-2 FIX (D2, 2026-12-22): attribute each turnover task to its OWN
+    // listing through the reservation (task.shortletReservationId →
+    // reservation.listingId). The pre-fix board showed the firm-wide pending
+    // count on EVERY listing card, which misdirected the housekeeping queue.
+    const reservationIds = new Set(turnoverTasks.map((t) => String(t.shortletReservationId)));
+    const reservations = await ctx.db
+      .query("shortlet_reservations")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", staff.firmId))
+      .collect();
+    const listingOfReservation = new Map<string, string>();
+    for (const r of reservations as any[]) {
+      if (reservationIds.has(String(r._id))) {
+        listingOfReservation.set(String(r._id), String(r.listingId));
+      }
+    }
+    const openTasksByListing = new Map<string, number>();
+    for (const t of turnoverTasks) {
+      if (t.status !== "pending") continue;
+      const listingId = listingOfReservation.get(String(t.shortletReservationId));
+      if (!listingId) continue;
+      openTasksByListing.set(listingId, (openTasksByListing.get(listingId) ?? 0) + 1);
+    }
     return (listings as any[]).map((l) => {
       const rows = (byListing.get(String(l._id)) ?? []).filter((r) => r.nightDate === today);
       const states = rows.map((r) => String(r.state));
@@ -56,7 +78,7 @@ export const getTurnoverBoard = query({
         title: l.title,
         state,
         today,
-        openTasks: turnoverTasks.filter((t) => t.status === "pending").length,
+        openTasks: openTasksByListing.get(String(l._id)) ?? 0,
       };
     });
   },

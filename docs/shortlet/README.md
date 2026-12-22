@@ -8,13 +8,14 @@ Branch: `feature/atrium-shortlet-stage1` · Basis: PP-DS-2026-012 v1.0 · ADR: `
 | --- | --- |
 | Plan catalogue + limits (single source) | `convex/shortletTiers.ts` |
 | Pure domain helpers | `convex/shortlet/{nights,pricing,guards}.ts` |
-| Backend functions (repo convention: top-level prefixed modules) | `convex/shortlet{Listings,Holds,Availability,Reservations,Guests,Portal,PublicBooking,Payments,Services,Ops,Statements,Reports,Events}.ts` |
+| Backend functions (repo convention: top-level prefixed modules) | `convex/shortlet{Listings,Holds,Availability,Reservations,Guests,Portal,PublicBooking,Payments,Services,Ops,Statements,Reports,Events,Console}.ts` |
 | Workspace UI | `src/components/shortlet/ShortletWorkspace.tsx` (view `shortlet`, route `/shortlet`) |
 | Onboarding | `src/components/shortlet/ShortletOnboarding.tsx` |
 | Public surfaces | `src/components/shortlet/public/PublicShortletSurfaces.tsx` — `/s/:slug`, `/embed/shortlet/:token`, `/portal/guest/:token` |
 | PWA identity | `public/brand/shortlet/*` + `INSTALL_COPY.shortlet` + `capacitor.shortlet.config.ts` |
-| Tests | `tests/unit/shortlet*.test.ts` (pricing, tiers, entitlements, guards contracts, reservation flow) |
-| Load harness (G4, PENDING — not executed) | `scripts/load-tests/shortletHoldConcurrency.mjs` |
+| Tests | `tests/unit/shortlet*.test.ts` (pricing, tiers, entitlements, guards contracts, reservation flow, tenant isolation) |
+| Load harness (G4, EXECUTED 2026-12-22 — PASS) | `scripts/load-tests/shortletHoldConcurrency.mjs` (repo-external harness copies under `scripts/g4`) |
+| Slice 2 record | `docs/shortlet/STAFF-CONSOLE-SLICE.md` |
 | Gate register | `docs/shortlet/GATES.md` |
 
 ## Implementation status (Stage 1 + Stage 2/2A/3/4 backend, flags OFF)
@@ -30,6 +31,12 @@ Branch: `feature/atrium-shortlet-stage1` · Basis: PP-DS-2026-012 v1.0 · ADR: `
 - Guest portal: hashed reservation-scoped tokens, flag-gated, access-reveal audit.
 - Services catalogue + approval→charge flow; owner contracts/statements (immutable,
   correction lines); server-derived reporting.
+- Slice 2 (2026-12-22): staff operations console — `shortletConsole` module behind the
+  firm flag `shortletStaffConsole` (fail-closed): today board, reservation detail,
+  turnover/maintenance queues, unblockNights (D4 fix), resolveMaintenanceTicket,
+  setConsoleFlag; four defects fixed (D1 cross-firm portal revoke, D2 turnover board
+  attribution, D3 guestId-as-name leak, D4 stranded blocked nights) — see
+  `STAFF-CONSOLE-SLICE.md`.
 - NOT built (brief §32): channel management, dynamic pricing, payouts, API/webhooks,
   custom domains, corporate accounts, guest native apps.
 
@@ -41,7 +48,8 @@ hold/reserve/release/expire mutation READS + PATCHES the anchor inside the same
 transaction; Convex OCC serialises the conflicting writers, the loser retries and then
 observes the winner's rows → structured `NIGHT_UNAVAILABLE`. Proven at handler level in
 `tests/unit/shortletReservationFlow.test.ts`; the representative 1,000-attempt G4 load
-test remains PENDING (harness included, not executed).
+was EXECUTED 2026-12-22 on the dedicated dev deployment — PASS (two defects found and
+fixed; see `STAGE1-DELIVERY.md` § "Schema applied to development + G4 executed").
 
 ## Night inventory mechanics (the core)
 

@@ -1,0 +1,28 @@
+PASS L0 deployment alive; existing Atrium functionality intact — ping={"ok":true,"serverTime":"2026-12-22T11:45:11.690Z"}
+PASS L1a firm A and B listings remain disjoint — A=20 B=1 overlap=0
+PASS L1b getConsoleAccess reports B's own flag state (no leak) — enabled=false role=Admin 
+PASS L1c console reads fail closed without the flag — rejected: [Request ID: 1d169c4f79df494e] Server Error
+Uncaught Error: CONSOLE_DISABLED: the staff operations console is not enabled for this workspace. An admin can enable it in Shortlet settings.
+    at requireConsole (../convex/shortletConsole.ts:51:6)
+    at async handler (../convex/shortletConsole.ts:129:12)
+
+PASS L1d with B's flag ON, firm A reservation still reads as not-found — detail=null
+PASS L2a owner issues portal token — issued=true prefix=gst_4224
+PASS L2b D1: firm B CANNOT revoke firm A's portal token — rejected: [Request ID: 668f0d44420c81ca] Server Error
+Uncaught Error: Reservation not found in your workspace.
+    at handler (../convex/shortletPortal.ts:101:17)
+
+PASS L2c owner can still revoke the token — ok=true
+PASS L3a D4: firm B cannot unblock firm A's nights — rejected: [Request ID: 25a3ac2c215d8ffd] Server Error
+Uncaught Error: Listing not found in your workspace.
+    at handler (../convex/shortletConsole.ts:342:19)
+
+PASS L3b owner unblockNights releases maintenance nights back to available — before=[maintenance,maintenance,maintenance] after=[available,available,available] cleared=3
+PASS L3c unblockNights refuses to touch a LIVE reservation's nights — rejected: [Request ID: 24897bee616ea622] Server Error
+Uncaught Error: NIGHT_OCCUPIED: 2035-03-23 belongs to a live hold or reservation and cannot be unblocked.
+    at handler (../convex/shortletConsole.ts:361:10)
+
+PASS L4 console positive path (A): access/board/queues all serve firm A only — enabled=true arrivals=0 departures=0 inHouse=0 turnover=0 tickets=3
+PASS L5 firm B createListing lands in firm B only — listing=n57g1vvc8b3axe89mxkys27de18mjh6s firm=td7b1dp9t0bfns9221qed232s58mkt42 expected=td7b1dp9t0bfns9221qed232s58mkt42
+
+SUMMARY: 13/13 probes passed

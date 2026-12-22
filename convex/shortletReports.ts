@@ -58,19 +58,32 @@ export const getShortletOverview = query({
       .reduce((s, p) => s + (p.amountKobo ?? 0), 0);
     const activeListings = (listings as any[]).filter((l) => l.status === "published" || l.status === "draft");
 
+    // SLICE-2 FIX (D3, 2026-12-22): the overview used to return
+    // `guestName: String(r.guestId)` — an internal ID mislabeled as a name and
+    // leaked into the UI. Resolve the guest's real name instead.
+    const guestNameOf = async (guestId: any): Promise<string | null> => {
+      if (!guestId) return null;
+      const g: any = await ctx.db.get(guestId as any);
+      return g?.name ?? g?.email ?? null;
+    };
+
     return {
       today,
       listings: {
         total: listings.length,
         published: (listings as any[]).filter((l) => l.status === "published").length,
       },
-      arrivalsToday: arrivalsToday.map((r) => ({
+      arrivalsToday: await Promise.all(arrivalsToday.map(async (r) => ({
         reservationId: r._id,
-        guestName: r.guestId ? String(r.guestId) : undefined,
+        guestName: await guestNameOf(r.guestId),
         checkIn: r.checkIn,
         status: r.status,
-      })),
-      departuresToday: departuresToday.map((r) => ({ reservationId: r._id, checkOut: r.checkOut })),
+      }))),
+      departuresToday: await Promise.all(departuresToday.map(async (r) => ({
+        reservationId: r._id,
+        guestName: await guestNameOf(r.guestId),
+        checkOut: r.checkOut,
+      }))),
       occupancyPct:
         activeListings.length === 0
           ? 0
