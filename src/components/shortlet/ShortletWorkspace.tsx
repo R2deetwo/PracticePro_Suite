@@ -13,7 +13,8 @@ import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
-import { Building2 as BuildingIcon, Calendar as CalendarIcon, BedDouble as BedIcon, Users as UsersIcon, Wallet as WalletIcon, Hammer as HammerIcon, BarChart3 as ChartIcon, ListChecks as ChecksIcon, Plus as PlusIcon } from 'lucide-react';
+import { Building2 as BuildingIcon, Calendar as CalendarIcon, BedDouble as BedIcon, Hammer as HammerIcon, BarChart3 as ChartIcon, ListChecks as ChecksIcon, Plus as PlusIcon } from 'lucide-react';
+import { Button, Input, Select, Textarea, ToggleSwitch } from '../ui';
 
 const naira = (kobo?: number | null) => `₦${(((kobo ?? 0) as number) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 
@@ -116,24 +117,22 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="text-sm text-gray-500">{listings ? `${listings.length} listing(s)` : 'Loading…'}</div>
-        <button onClick={() => setShowForm((v) => !v)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white hover:bg-emerald-700">
-          <PlusIcon className="h-4 w-4" /> New listing
-        </button>
+        <Button variant="success" icon={PlusIcon} onClick={() => setShowForm((v) => !v)}>New listing</Button>
       </div>
       {showForm && (
         <Card>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-            <label className="col-span-2 md:col-span-4">Title<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Ocean-view 2-bed, Lekki" /></label>
-            <label>Nightly (₦)<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.baseNightly} onChange={(e) => setForm({ ...form, baseNightly: e.target.value })} placeholder="85000" /></label>
-            <label>Max guests<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.maxGuests} onChange={(e) => setForm({ ...form, maxGuests: e.target.value })} /></label>
-            <label>Bedrooms<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.bedrooms} onChange={(e) => setForm({ ...form, bedrooms: e.target.value })} /></label>
-            <label>Bathrooms<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.bathrooms} onChange={(e) => setForm({ ...form, bathrooms: e.target.value })} /></label>
-            <label>Cleaning fee (₦)<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.cleaning} onChange={(e) => setForm({ ...form, cleaning: e.target.value })} /></label>
-            <label>Deposit (₦)<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.deposit} onChange={(e) => setForm({ ...form, deposit: e.target.value })} /></label>
+            <div className="col-span-2 md:col-span-4"><Input label="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Ocean-view 2-bed, Lekki" /></div>
+            <Input label="Nightly (₦)" value={form.baseNightly} onChange={(e) => setForm({ ...form, baseNightly: e.target.value })} placeholder="85000" />
+            <Input label="Max guests" value={form.maxGuests} onChange={(e) => setForm({ ...form, maxGuests: e.target.value })} />
+            <Input label="Bedrooms" value={form.bedrooms} onChange={(e) => setForm({ ...form, bedrooms: e.target.value })} />
+            <Input label="Bathrooms" value={form.bathrooms} onChange={(e) => setForm({ ...form, bathrooms: e.target.value })} />
+            <Input label="Cleaning fee (₦)" value={form.cleaning} onChange={(e) => setForm({ ...form, cleaning: e.target.value })} />
+            <Input label="Deposit (₦)" value={form.deposit} onChange={(e) => setForm({ ...form, deposit: e.target.value })} />
           </div>
           <div className="mt-3 flex gap-2">
-            <button onClick={submit} disabled={!form.title} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white disabled:opacity-50">Create draft listing</button>
-            <button onClick={() => setShowForm(false)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+            <Button variant="success" onClick={submit} disabled={!form.title}>Create draft listing</Button>
+            <Button variant="secondary" onClick={() => setShowForm(false)}>Cancel</Button>
           </div>
         </Card>
       )}
@@ -146,10 +145,10 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
                 <div className="text-xs text-gray-500">/s/{l.slug} · {l.status}</div>
               </div>
               {l.status !== 'published' && (
-                <button onClick={async () => { try { await publish({ sessionToken: bearerToken ?? undefined, listingId: l._id, status: 'published' }); onCreated(); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }} className="rounded-lg border px-2 py-1 text-xs hover:bg-emerald-50 dark:hover:bg-white/5">Publish</button>
+                <Button variant="outline" size="sm" onClick={async () => { try { await publish({ sessionToken: bearerToken ?? undefined, listingId: l._id, status: 'published' }); onCreated(); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }}>Publish</Button>
               )}
               {l.status === 'published' && (
-                <button onClick={async () => { try { await publish({ sessionToken: bearerToken ?? undefined, listingId: l._id, status: 'blocked' }); onCreated(); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }} className="rounded-lg border px-2 py-1 text-xs hover:bg-red-50 dark:hover:bg-white/5">Unpublish</button>
+                <Button variant="outline" size="sm" onClick={async () => { try { await publish({ sessionToken: bearerToken ?? undefined, listingId: l._id, status: 'blocked' }); onCreated(); } catch (e: any) { addToast(e?.message ?? 'Failed', { type: 'error' }); } }}>Unpublish</Button>
               )}
             </div>
             <div className="mt-2 text-sm text-gray-600 dark:text-gray-300">Base {naira(l.baseNightlyKobo)} / night · max {l.maxGuests ?? '—'} guests</div>
@@ -220,28 +219,28 @@ const BookingsTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="text-sm text-gray-500">{reservations ? `${reservations.length} reservation(s)` : 'Loading…'}</div>
-        <button onClick={() => setShowForm((v) => !v)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white"><PlusIcon className="h-4 w-4" /> Manual booking</button>
+        <Button variant="success" icon={PlusIcon} onClick={() => setShowForm((v) => !v)}>Manual booking</Button>
       </div>
       {showForm && (
         <Card>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-            <label className="col-span-2">Listing
-              <select className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.listingId} onChange={(e) => setForm({ ...form, listingId: e.target.value })}>
-                <option value="">Select…</option>
-                {(listings ?? []).map((l: any) => <option key={l._id} value={String(l._id)}>{l.title}</option>)}
-              </select>
-            </label>
-            <label>Check-in<input type="date" className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.checkIn} onChange={(e) => setForm({ ...form, checkIn: e.target.value })} /></label>
-            <label>Check-out<input type="date" className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.checkOut} onChange={(e) => setForm({ ...form, checkOut: e.target.value })} /></label>
-            <label>Guests<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.guests} onChange={(e) => setForm({ ...form, guests: e.target.value })} /></label>
-            <label>Guest name<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.guestName} onChange={(e) => setForm({ ...form, guestName: e.target.value })} /></label>
-            <label className="col-span-2">Guest email<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.guestEmail} onChange={(e) => setForm({ ...form, guestEmail: e.target.value })} /></label>
-            <label className="col-span-2 md:col-span-3">Note (audit evidence for manual confirmation)<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
-            <label className="flex items-end gap-2 text-xs"><input type="checkbox" checked={form.markPaid} onChange={(e) => setForm({ ...form, markPaid: e.target.checked })} /> Mark paid (operator-confirmed)</label>
+            <div className="col-span-2">
+              <Select label="Listing" value={form.listingId} onChange={(e) => setForm({ ...form, listingId: e.target.value })} placeholder="Select…" options={(listings ?? []).map((l: any) => ({ value: String(l._id), label: l.title }))} />
+            </div>
+            <Input label="Check-in" type="date" value={form.checkIn} onChange={(e) => setForm({ ...form, checkIn: e.target.value })} />
+            <Input label="Check-out" type="date" value={form.checkOut} onChange={(e) => setForm({ ...form, checkOut: e.target.value })} />
+            <Input label="Guests" value={form.guests} onChange={(e) => setForm({ ...form, guests: e.target.value })} />
+            <Input label="Guest name" value={form.guestName} onChange={(e) => setForm({ ...form, guestName: e.target.value })} />
+            <div className="col-span-2"><Input label="Guest email" type="email" value={form.guestEmail} onChange={(e) => setForm({ ...form, guestEmail: e.target.value })} /></div>
+            <div className="col-span-2 md:col-span-3"><Input label="Note (audit evidence for manual confirmation)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></div>
+            <div className="flex items-end gap-2 text-xs pb-2">
+              <ToggleSwitch checked={form.markPaid} onChange={(v) => setForm({ ...form, markPaid: v })} label="Mark paid (operator-confirmed)" />
+              Mark paid (operator-confirmed)
+            </div>
           </div>
           <div className="mt-3 flex gap-2">
-            <button onClick={submit} disabled={!form.listingId || !form.checkOut} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white disabled:opacity-50">Create booking</button>
-            <button onClick={() => setShowForm(false)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+            <Button variant="success" onClick={submit} disabled={!form.listingId || !form.checkOut}>Create booking</Button>
+            <Button variant="secondary" onClick={() => setShowForm(false)}>Cancel</Button>
           </div>
         </Card>
       )}
@@ -256,14 +255,14 @@ const BookingsTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
               <div className="flex flex-wrap gap-1 text-xs">
                 {r.status === 'reserved' && (
                   <>
-                    <button onClick={() => act(() => confirm({ sessionToken: bearerToken ?? undefined, reservationId: r._id, method: 'operator_manual', note: 'Operator confirmed by workspace action.' }))} className="rounded-lg border px-2 py-1">Confirm (manual)</button>
-                    <button onClick={() => act(() => cancel({ sessionToken: bearerToken ?? undefined, reservationId: r._id, reason: 'operator cancellation' }))} className="rounded-lg border px-2 py-1">Cancel</button>
+                    <Button variant="outline" size="sm" onClick={() => act(() => confirm({ sessionToken: bearerToken ?? undefined, reservationId: r._id, method: 'operator_manual', note: 'Operator confirmed by workspace action.' }))}>Confirm (manual)</Button>
+                    <Button variant="outline" size="sm" onClick={() => act(() => cancel({ sessionToken: bearerToken ?? undefined, reservationId: r._id, reason: 'operator cancellation' }))}>Cancel</Button>
                   </>
                 )}
-                {r.status === 'confirmed' && <button onClick={() => act(() => checkIn({ sessionToken: bearerToken ?? undefined, reservationId: r._id }))} className="rounded-lg border px-2 py-1">Check in</button>}
-                {r.status === 'checked_in' && <button onClick={() => act(() => checkOut({ sessionToken: bearerToken ?? undefined, reservationId: r._id }))} className="rounded-lg border px-2 py-1">Check out</button>}
+                {r.status === 'confirmed' && <Button variant="outline" size="sm" onClick={() => act(() => checkIn({ sessionToken: bearerToken ?? undefined, reservationId: r._id }))}>Check in</Button>}
+                {r.status === 'checked_in' && <Button variant="outline" size="sm" onClick={() => act(() => checkOut({ sessionToken: bearerToken ?? undefined, reservationId: r._id }))}>Check out</Button>}
                 {(r.status === 'confirmed' || r.status === 'checked_in' || r.status === 'checked_out') && (
-                  <button onClick={() => act(async () => { const t = await issueToken({ sessionToken: bearerToken ?? undefined, reservationId: r._id }); if ((t as any).token) addToast('Portal link created — deliver the token to the guest (shown once).', { type: 'success' }); else addToast('Portal token already active.', { type: 'success' }); })} className="rounded-lg border px-2 py-1">Guest link</button>
+                  <Button variant="outline" size="sm" onClick={() => act(async () => { const t = await issueToken({ sessionToken: bearerToken ?? undefined, reservationId: r._id }); if ((t as any).token) addToast('Portal link created — deliver the token to the guest (shown once).', { type: 'success' }); else addToast('Portal token already active.', { type: 'success' }); })}>Guest link</Button>
                 )}
               </div>
             </div>
@@ -386,18 +385,18 @@ const SettingsTab: React.FC = () => {
         <div className="space-y-1 mb-3">
           {(listings ?? []).map((l: any) => (
             <label key={l._id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={!!selected[String(l._id)]} onChange={(e) => setSelected({ ...selected, [String(l._id)]: e.target.checked })} />
+              <ToggleSwitch checked={!!selected[String(l._id)]} onChange={(v) => setSelected({ ...selected, [String(l._id)]: v })} label={`Publish ${l.title}`} />
               {l.title} <span className="text-xs text-gray-400">({l.status})</span>
             </label>
           ))}
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="text-sm">Hosted page slug<input className="mt-1 block w-56 rounded-lg border px-3 py-2 bg-transparent" placeholder="oceanview-lagos" value={pageSlug} onChange={(e) => setPageSlug(e.target.value)} /></label>
-          <button onClick={createHosted} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm text-white">Create hosted page</button>
-          <button onClick={createWidget} className="rounded-lg border px-3 py-2 text-sm">Create widget snippet</button>
+          <Input label="Hosted page slug" value={pageSlug} onChange={(e) => setPageSlug(e.target.value)} placeholder="oceanview-lagos" containerClassName="w-56" />
+          <Button variant="success" onClick={createHosted}>Create hosted page</Button>
+          <Button variant="secondary" onClick={createWidget}>Create widget snippet</Button>
         </div>
         {hostedUrl && <div className="mt-3 text-sm">Booking page: <span className="font-mono text-xs">{hostedUrl}</span></div>}
-        {snippet && <textarea readOnly value={snippet} className="mt-3 w-full h-24 rounded-lg border bg-transparent p-2 font-mono text-xs" />}
+        {snippet && <Textarea readOnly label="Widget snippet" value={snippet} className="h-24 font-mono text-xs" />}
         <div className="mt-4 text-xs text-gray-500">Online guest payment is DISABLED until the Paystack arrangement (gate G3) is approved. Guests can request a booking; operators confirm manually.</div>
       </Card>
     </div>
@@ -421,10 +420,9 @@ export const ShortletWorkspace: React.FC = () => {
         </div>
         <nav className="mt-3 flex gap-1 overflow-x-auto">
           {TABS.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap ${tab === t.id ? 'bg-emerald-600 text-white' : 'hover:bg-gray-100 dark:hover:bg-white/5'}`}>
+            <Button key={t.id} variant={tab === t.id ? 'primary' : 'ghost'} onClick={() => setTab(t.id)} className="!rounded-lg !px-3 !py-1.5 text-sm whitespace-nowrap">
               <t.icon className="h-4 w-4" /> {t.label}
-            </button>
+            </Button>
           ))}
         </nav>
       </div>

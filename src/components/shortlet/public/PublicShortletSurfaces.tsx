@@ -13,6 +13,7 @@
 import React from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
+import { Button, Input } from '../../ui';
 
 const naira = (kobo?: number | null) => `₦${(((kobo ?? 0) as number) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 
@@ -130,11 +131,11 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
       {(data?.listings ?? []).length > 1 && (
         <div className="grid md:grid-cols-2 gap-3">
           {data?.listings.map((l: any) => (
-            <button key={l.listingId} onClick={() => setListingId(String(l.listingId))}
-              className={`text-left rounded-lg border p-3 ${String(l.listingId) === listingId ? 'border-emerald-600' : 'border-gray-200 dark:border-white/10'}`}>
+            <Button key={l.listingId} variant={String(l.listingId) === listingId ? 'primary' : 'outline'} onClick={() => setListingId(String(l.listingId))}
+              className="!justify-start text-left p-3">
               <div className="font-medium text-sm">{l.title}</div>
               <div className="text-xs text-gray-500">{l.bedrooms ?? '—'} bed · {l.bathrooms ?? '—'} bath · max {l.maxGuests ?? '—'} guests</div>
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -152,9 +153,9 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
 
       <div className="rounded-lg border border-gray-200 dark:border-white/10 p-4 space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-          <label>Check-in<input type="date" className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={checkIn} onChange={(e) => { const v = e.target.value; setCheckIn(v); if (v >= checkOut) setCheckOut(addDaysISO(v, 1)); }} /></label>
-          <label>Check-out<input type="date" min={addDaysISO(checkIn, 1)} className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} /></label>
-          <label>Guests<input type="number" min={1} max={12} className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={guests} onChange={(e) => setGuests(Math.max(1, parseInt(e.target.value || '1', 10)))} /></label>
+          <Input label="Check-in" type="date" value={checkIn} onChange={(e) => { const v = e.target.value; setCheckIn(v); if (v >= checkOut) setCheckOut(addDaysISO(v, 1)); }} />
+          <Input label="Check-out" type="date" min={addDaysISO(checkIn, 1)} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} />
+          <Input label="Guests" type="number" min={1} max={12} value={guests} onChange={(e) => setGuests(Math.max(1, parseInt(e.target.value || '1', 10)))} />
         </div>
         {availability && nightsUnavailable && (
           <div className="text-xs text-amber-700 dark:text-amber-300">Some of these nights are already taken — adjust your dates.</div>
@@ -174,24 +175,22 @@ export const BookingFlow: React.FC<BookingFlowProps> = ({ embedToken, slug, comp
           </div>
         )}
         {!hold ? (
-          <button onClick={startBooking} disabled={busy || !listingId || nightsUnavailable || !quote?.quote}
-            className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-white disabled:opacity-50">
-            {busy ? 'Checking…' : 'Hold these dates and continue'}
-          </button>
+          <Button variant="success" className="w-full" loading={busy} disabled={!listingId || nightsUnavailable || !quote?.quote} onClick={startBooking}>
+            Hold these dates and continue
+          </Button>
         ) : (
           <div className="space-y-3">
             <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
               Dates held for {Math.max(1, Math.round(((hold.expiresAt ?? 0) - Date.now()) / 60000))} minute(s) — complete your details.
             </div>
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <label>Full name<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={guestName} onChange={(e) => setGuestName(e.target.value)} /></label>
-              <label>Email<input type="email" className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} /></label>
-              <label className="col-span-2">Phone (optional)<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} /></label>
+              <Input label="Full name" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+              <Input label="Email" type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} />
+              <div className="col-span-2"><Input label="Phone (optional)" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} /></div>
             </div>
-            <button onClick={submitReservation} disabled={busy || !guestEmail || !guestName}
-              className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-white disabled:opacity-50">
-              {busy ? 'Submitting…' : 'Submit reservation request'}
-            </button>
+            <Button variant="success" className="w-full" loading={busy} disabled={!guestEmail || !guestName} onClick={submitReservation}>
+              Submit reservation request
+            </Button>
           </div>
         )}
         <div className="text-[11px] text-gray-400">
@@ -259,8 +258,9 @@ export const GuestPortal: React.FC = () => {
         {data.duringStay.visible && (
           <div className="rounded-lg border p-4 text-sm space-y-2">
             <div className="font-medium">During your stay</div>
-            <button onClick={async () => { try { setRevealed(await reveal({ token } as any)); } catch (e: any) { setError(e?.message ?? 'Could not reveal'); } }}
-              className="rounded-lg border px-3 py-1.5 text-xs">Reveal Wi-Fi / access details</button>
+            <Button variant="outline" size="sm" onClick={async () => { try { setRevealed(await reveal({ token } as any)); } catch (e: any) { setError(e?.message ?? 'Could not reveal'); } }}>
+              Reveal Wi-Fi / access details
+            </Button>
             {revealed && (
               <div className="text-xs text-gray-600 dark:text-gray-300">
                 {revealed.wifi && <div>Wi-Fi: {revealed.wifi}</div>}

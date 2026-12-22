@@ -12,6 +12,7 @@ import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
+import { Button, Input, Select } from '../ui';
 
 type Step = 'workspace' | 'portfolio';
 
@@ -111,48 +112,31 @@ export const ShortletOnboarding: React.FC<{ onComplete: () => void }> = ({ onCom
 
         {step === 'workspace' ? (
           <div className="mt-4 space-y-3 text-sm">
-            <label className="block">Operator / business name
-              <input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={workspace.name} onChange={(e) => setWorkspace({ ...workspace, name: e.target.value })} placeholder="Oceanview Hospitality" />
-            </label>
+            <Input label="Operator / business name" value={workspace.name} onChange={(e) => setWorkspace({ ...workspace, name: e.target.value })} placeholder="Oceanview Hospitality" />
             <div className="grid grid-cols-2 gap-3">
-              <label>Business email<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={workspace.email} onChange={(e) => setWorkspace({ ...workspace, email: e.target.value })} /></label>
-              <label>Phone<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={workspace.phone} onChange={(e) => setWorkspace({ ...workspace, phone: e.target.value })} placeholder="+234…" /></label>
+              <Input label="Business email" type="email" value={workspace.email} onChange={(e) => setWorkspace({ ...workspace, email: e.target.value })} />
+              <Input label="Phone" value={workspace.phone} onChange={(e) => setWorkspace({ ...workspace, phone: e.target.value })} placeholder="+234…" />
             </div>
-            <label>Business location<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={workspace.location} onChange={(e) => setWorkspace({ ...workspace, location: e.target.value })} placeholder="Lekki, Lagos" /></label>
-            <button onClick={createWorkspace} disabled={busy || !workspace.name} className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-white disabled:opacity-50">
-              {busy ? 'Creating…' : 'Create workspace'}
-            </button>
+            <Input label="Business location" value={workspace.location} onChange={(e) => setWorkspace({ ...workspace, location: e.target.value })} placeholder="Lekki, Lagos" />
+            <Button variant="success" className="w-full" loading={busy} disabled={!workspace.name} onClick={createWorkspace}>
+              Create workspace
+            </Button>
           </div>
         ) : (
           <div className="mt-4 space-y-3 text-sm">
             <div className="grid grid-cols-2 gap-3">
-              <label>Portfolio size
-                <select className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" value={portfolio.portfolioSize} onChange={(e) => setPortfolio({ ...portfolio, portfolioSize: e.target.value })}>
-                  <option value="1-4">1–4 units</option>
-                  <option value="5-10">5–10 units</option>
-                  <option value="11-30">11–30 units</option>
-                  <option value="30+">30+ units</option>
-                </select>
-              </label>
-              <label>Accommodation types
-                <select className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" value={portfolio.accommodationTypes} onChange={(e) => setPortfolio({ ...portfolio, accommodationTypes: e.target.value })}>
-                  <option value="serviced_apartments">Serviced apartments</option>
-                  <option value="flats">Flats / apartments</option>
-                  <option value="mixed">Mixed portfolio</option>
-                </select>
-              </label>
-              <label>Do you manage for owners?
-                <select className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" value={portfolio.managesForOwners} onChange={(e) => setPortfolio({ ...portfolio, managesForOwners: e.target.value })}>
-                  <option value="yes">Yes — we manage for property owners</option>
-                  <option value="no">No — we own the units</option>
-                </select>
-              </label>
-              <label>Owners represented<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={portfolio.ownersRepresented} onChange={(e) => setPortfolio({ ...portfolio, ownersRepresented: e.target.value })} /></label>
-              <label className="col-span-2">Operational contact<input className="mt-1 w-full rounded-lg border px-3 py-2 bg-transparent" value={portfolio.operationalContact} onChange={(e) => setPortfolio({ ...portfolio, operationalContact: e.target.value })} placeholder="Name & phone of the day-to-day manager" /></label>
+              <Select label="Portfolio size" value={portfolio.portfolioSize} onChange={(e) => setPortfolio({ ...portfolio, portfolioSize: e.target.value })}
+                options={[{ value: '1-4', label: '1–4 units' }, { value: '5-10', label: '5–10 units' }, { value: '11-30', label: '11–30 units' }, { value: '30+', label: '30+ units' }]} />
+              <Select label="Accommodation types" value={portfolio.accommodationTypes} onChange={(e) => setPortfolio({ ...portfolio, accommodationTypes: e.target.value })}
+                options={[{ value: 'serviced_apartments', label: 'Serviced apartments' }, { value: 'flats', label: 'Flats / apartments' }, { value: 'mixed', label: 'Mixed portfolio' }]} />
+              <Select label="Do you manage for owners?" value={portfolio.managesForOwners} onChange={(e) => setPortfolio({ ...portfolio, managesForOwners: e.target.value })}
+                options={[{ value: 'yes', label: 'Yes — we manage for property owners' }, { value: 'no', label: 'No — we own the units' }]} />
+              <Input label="Owners represented" value={portfolio.ownersRepresented} onChange={(e) => setPortfolio({ ...portfolio, ownersRepresented: e.target.value })} />
+              <div className="col-span-2"><Input label="Operational contact" value={portfolio.operationalContact} onChange={(e) => setPortfolio({ ...portfolio, operationalContact: e.target.value })} placeholder="Name & phone of the day-to-day manager" /></div>
             </div>
-            <button onClick={completePortfolio} disabled={busy} className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-white disabled:opacity-50">
-              {busy ? 'Saving…' : 'Finish setup — open the workspace'}
-            </button>
+            <Button variant="success" className="w-full" loading={busy} onClick={completePortfolio}>
+              Finish setup — open the workspace
+            </Button>
           </div>
         )}
       </div>
