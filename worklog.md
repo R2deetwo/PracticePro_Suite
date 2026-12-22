@@ -27364,3 +27364,44 @@ Work Log:
 - PENDING (owner-triggered): Convex production deploy (targeted workflow) and Vercel
   production deploy (targeted workflow) — the planCatalog/tierLimits changes are
   inert until the backend deploys; the website matrix is already consistent.
+
+## Task 2026-12-22 — Legacy Convex migration engine COMPLETE (import executor, §29 fail-closed)
+
+Owner brief: implement the missing import capability without bypassing the
+approval protocol. Delivered as ONE framework (the existing
+`scripts/migrate-legacy-convex.ts` extended): the §29 gate battery (11
+fail-closed checks — exact source checksum, cohort + owner approval,
+per-table decision refs with unlisted-tables-excluded-by-default, fresh
+dry-run, auth-sensitive tables hard-blocked from safe/transform, storage
+policy, adapter pre-flight), the TWO-PASS executor (insert in dependency
+order → remap every reference through the explicit legacy→target ID map;
+dangling-required rejected + compensated; dangling-optional nulled;
+cross-tenant rejected + compensated — firms never merged), the
+`legacy_migration_refs` ledger (record + ledger row in ONE transaction;
+idempotent reruns; reversible batches; internal-only functions in
+`convex/migrations.ts`), the InMemory/ConvexCli adapters (default memory —
+no deployment contacted without explicit `--target-adapter convex` +
+deploy-key env), storage reconciliation (blobs missing → reject, never
+silent), and the 14-section readiness report generated READ-ONLY against the
+real recovered export (191 tables / 17,052 records; checksum
+`4662bfd7…` dir + `f726d56d…` pinned zip; 31/31 storage blobs present; 7
+unmapped users; cohort 3,284 in) → `docs/audits/2026-12-22-legacy-migration-readiness-report.md`.
+Docs: `docs/ops/LEGACY_MIGRATION.md` (manifest format, phases, recovery,
+decisions register, runbook). Tests: +36 (`tests/unit/migrateLegacyConvexImport.test.ts`
+— the owner's 15 scenarios + gate battery), 23 pre-existing migration tests
+untouched; full suite 7,625 pass / 1 pre-existing skip; convex tsc 0; root
+tsc 0; full lint battery green. Demonstrated fail-closed against the REAL
+export: unapproved manifest → STOP exit 3; wrong checksum → `FAIL
+source-checksum → GATE FAILURE, exit 3, nothing written`. SEPARATE DEFECT
+fixed: `tests/e2e/staging-auth.spec.ts:77` root-caused as a CONFIG failure
+(staging bundle wired to disabled `shiny-echidna-432`; live probe shows the
+free-plan disablement while production `grand-starfish-982` pings ok) — the
+signup test now pre-flights the staging backend honestly (skip with the
+exact reason + owner action) and the `6-digit code` assertion is untouched.
+Carried forward as owner decisions (evidence in the report §14): 13 Rule-B
+empty test firms (Batch 3 in/out), 7 unmapped users, approved-source
+checksum, verbatim cohort-rule text (not on disk — owner re-confirms),
+auth-sensitive tables, per-table approvals. NOT done by design: no
+production import, no migrations-module deploy, no production records
+touched; branch `feat/legacy-migration-import-executor` (merge = owner's
+call).

@@ -1,5 +1,5 @@
 
-import { internalMutation } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { createUnitResolver, canonicalTenantId } from "./unitLookup";
 
@@ -526,5 +526,315 @@ export const backfillEventCreators = internalMutation({
       rowsPatched: patched,
       sample,
     };
+  },
+});
+
+// ─── LEGACY CONVEX IMPORT — ops functions for the approved migration ─────────
+//
+// The server-side half of scripts/migrate-legacy-convex.ts's import executor.
+// The script plans, gates and drives the two-pass import; these internal
+// functions are the ONLY way it touches the target database — one record per
+// call, each call writing the record AND its `legacy_migration_refs` ledger
+// row in the SAME transaction, so the ledger can never drift from reality.
+//
+// SECURITY (matches the repo's established ops-mutation contract, SEC-13):
+//   • internalMutation/internalQuery — NEVER callable from the public internet
+//     or a client session. Reachable only via the Convex dashboard function
+//     runner (admin) or `npx convex run migrations:<fn>` with the deploy key.
+//   • No credentials ever pass through these functions; the script holds the
+//     deploy key in env and the ledger holds no secrets.
+//   • System fields are stripped defensively: an inserted doc can never carry
+//     a client-chosen `_id`/`_creationTime` (Convex would reject it anyway —
+//     this guard makes the rejection explicit and loud).
+//
+// IDEMPOTENCY: `legacyInsertRecord` is the single transaction that inserts a
+// record and books it in the ledger. The script's rerun path looks the ledger
+// up FIRST (legacyLedgerLookup) and never calls insert for a source id whose
+// row already exists — a repeated approved batch migrates zero duplicates.
+
+const MIGRATION_TABLE_NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/;
+const SYSTEM_TABLE_PREFIXES = ["_"];
+const MIGRATION_SYSTEM_FIELDS = ["_id", "_creationTime"];
+
+function assertMigratableTable(table: string): string {
+  if (!table || !MIGRATION_TABLE_NAME_PATTERN.test(table)) {
+    throw new Error(`migrations: illegal table name "${table}"`);
+  }
+  if (SYSTEM_TABLE_PREFIXES.some((p) => table.startsWith(p))) {
+    throw new Error(`migrations: system table "${table}" is never a migration target`);
+  }
+  return table;
+}
+
+function assertCleanDoc(table: string, doc: Record<string, unknown>): Record<string, unknown> {
+  const carry = Object.keys(doc).filter((k) => MIGRATION_SYSTEM_FIELDS.includes(k));
+  if (carry.length) {
+    throw new Error(
+      `migrations: insert into "${table}" carries system fields (${carry.join(", ")}) — the executor strips them; refusing`,
+    );
+  }
+  return doc;
+}
+
+/** Pre-flight probe: the module is deployed and the ledger table is queryable. */
+export const legacyImportProbe = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const sample = await ctx.db.query("legacy_migration_refs").take(1);
+    return { ok: true, ledgerTable: true, ledgerRowsSampled: sample.length };
+  },
+});
+
+/** Honest count of any table (paginated; no collect() memory blowups). */
+export const legacyTableCount = internalQuery({
+  args: { table: v.string() },
+  handler: async (ctx, args) => {
+    const table = assertMigratableTable(args.table);
+    let count = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const page = await ctx.db.query(table as any).paginate({ numItems: 5000, cursor });
+      count += page.page.length;
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    return { table, count };
+  },
+});
+
+/** Ledger lookup for idempotency: which of these source ids already migrated? */
+export const legacyLedgerLookup = internalQuery({
+  args: {
+    sourceDeployment: v.string(),
+    migrationId: v.string(),
+    pairs: v.array(v.object({ sourceTable: v.string(), sourceId: v.string() })),
+  },
+  handler: async (ctx, args) => {
+    const found: {
+      sourceTable: string;
+      sourceId: string;
+      status: string;
+      targetTable: string;
+      targetId?: string;
+      recordChecksum: string;
+    }[] = [];
+    for (const pair of args.pairs) {
+      const row = await ctx.db
+        .query("legacy_migration_refs")
+        .withIndex("by_source", (q) =>
+          q.eq("sourceDeployment", args.sourceDeployment).eq("sourceTable", pair.sourceTable).eq("sourceId", pair.sourceId),
+        )
+        .first();
+      if (row) {
+        found.push({
+          sourceTable: row.sourceTable,
+          sourceId: row.sourceId,
+          status: row.status,
+          targetTable: row.targetTable,
+          targetId: row.targetId,
+          recordChecksum: row.recordChecksum,
+        });
+      }
+    }
+    return { found };
+  },
+});
+
+/** Read ledger rows for a migration batch (verification + recovery). */
+export const legacyLedgerByMigration = internalQuery({
+  args: { migrationId: v.string(), status: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const q = ctx.db
+      .query("legacy_migration_refs")
+      .withIndex("by_migration", (iq) => iq.eq("migrationId", args.migrationId));
+    const rows = (await q.collect()) as any[];
+    const filtered = args.status ? rows.filter((r) => r.status === args.status) : rows;
+    return { rows: filtered.map((r) => ({ ...r, _id: String(r._id) })) };
+  },
+});
+
+/**
+ * THE INSERT STEP (pass 1): create the target record and book its ledger row
+ * in ONE transaction. The ledger row is what makes reruns idempotent and the
+ * batch reversible — it is written here, not by the script, so there is no
+ * window where a record exists without a ledger row (or vice versa).
+ */
+export const legacyInsertRecord = internalMutation({
+  args: {
+    migrationId: v.string(),
+    cohort: v.string(),
+    sourceDeployment: v.string(),
+    sourceTable: v.string(),
+    sourceId: v.string(),
+    sourceCreationTime: v.optional(v.number()),
+    sourceFirmId: v.optional(v.string()),
+    recordChecksum: v.string(),
+    transformVersion: v.number(),
+    targetTable: v.string(),
+    doc: v.any(),
+  },
+  handler: async (ctx, args) => {
+    // Idempotency backstop: if the ledger already has this source id, refuse
+    // to double-insert (the script checks first; this is the in-transaction
+    // fence against a race or a buggy caller).
+    const existing = await ctx.db
+      .query("legacy_migration_refs")
+      .withIndex("by_source", (q) =>
+        q.eq("sourceDeployment", args.sourceDeployment).eq("sourceTable", args.sourceTable).eq("sourceId", args.sourceId),
+      )
+      .first();
+    if (existing) {
+      return { targetId: existing.targetId, alreadyMigrated: true, status: existing.status };
+    }
+    const table = assertMigratableTable(args.targetTable);
+    const doc = assertCleanDoc(table, args.doc);
+    const now = Date.now();
+    const targetId = await ctx.db.insert(table as any, doc as any);
+    await ctx.db.insert("legacy_migration_refs", {
+      migrationId: args.migrationId,
+      sourceDeployment: args.sourceDeployment,
+      sourceTable: args.sourceTable,
+      sourceId: args.sourceId,
+      recordChecksum: args.recordChecksum,
+      targetTable: table,
+      targetId,
+      cohort: args.cohort,
+      status: "imported",
+      transformVersion: args.transformVersion,
+      sourceCreationTime: args.sourceCreationTime,
+      sourceFirmId: args.sourceFirmId,
+      outcome: undefined,
+      createdAt: now,
+      updatedAt: now,
+    } as any);
+    return { targetId, alreadyMigrated: false, status: "imported" };
+  },
+});
+
+/** THE REMAP STEP (pass 2): rewrite references to the new IDs + validate. */
+export const legacyResolveRefs = internalMutation({
+  args: {
+    migrationId: v.string(),
+    sourceDeployment: v.string(),
+    sourceTable: v.string(),
+    sourceId: v.string(),
+    patch: v.any(),
+    outcome: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("legacy_migration_refs")
+      .withIndex("by_source", (q) =>
+        q.eq("sourceDeployment", args.sourceDeployment).eq("sourceTable", args.sourceTable).eq("sourceId", args.sourceId),
+      )
+      .first();
+    if (!row) throw new Error(`migrations: no ledger row for ${args.sourceTable}/${args.sourceId} — remap refused`);
+    const table = assertMigratableTable(row.targetTable);
+    const patch = args.patch ?? {};
+    if (Object.keys(patch).length) {
+      await ctx.db.patch(row.targetId as any, patch as any);
+    }
+    await ctx.db.patch(row._id, {
+      status: "refs_resolved",
+      outcome: args.outcome,
+      updatedAt: Date.now(),
+    } as any);
+    return { targetId: row.targetId, status: "refs_resolved" };
+  },
+});
+
+/**
+ * Rejection / compensation: mark a source id rejected (nothing was or will be
+ * created), and — when the record was already inserted before the failure —
+ * delete it in the same transaction. The ledger row is the audit.
+ */
+export const legacyReject = internalMutation({
+  args: {
+    migrationId: v.string(),
+    sourceDeployment: v.string(),
+    sourceTable: v.string(),
+    sourceId: v.string(),
+    targetTable: v.optional(v.string()),
+    reason: v.string(),
+    deleteTarget: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("legacy_migration_refs")
+      .withIndex("by_source", (q) =>
+        q.eq("sourceDeployment", args.sourceDeployment).eq("sourceTable", args.sourceTable).eq("sourceId", args.sourceId),
+      )
+      .first();
+    const now = Date.now();
+    if (!row) {
+      await ctx.db.insert("legacy_migration_refs", {
+        migrationId: args.migrationId,
+        sourceDeployment: args.sourceDeployment,
+        sourceTable: args.sourceTable,
+        sourceId: args.sourceId,
+        recordChecksum: "(rejected-before-insert)",
+        targetTable: args.targetTable ?? "(none)",
+        cohort: args.migrationId,
+        status: "rejected",
+        transformVersion: 0,
+        outcome: args.reason,
+        createdAt: now,
+        updatedAt: now,
+      } as any);
+      return { deleted: false, created: true };
+    }
+    let deleted = false;
+    if (args.deleteTarget && row.targetId) {
+      const table = assertMigratableTable(row.targetTable);
+      await ctx.db.delete(row.targetId as any);
+      deleted = true;
+    }
+    await ctx.db.patch(row._id, {
+      status: args.deleteTarget && row.targetId ? "rolled_back" : "rejected",
+      outcome: args.reason,
+      targetId: args.deleteTarget && row.targetId ? undefined : row.targetId,
+      updatedAt: now,
+    } as any);
+    return { deleted, created: false };
+  },
+});
+
+/** Rollback one batch entry (reverse order): delete the record, mark the ledger. */
+export const legacyRollbackEntry = internalMutation({
+  args: { sourceDeployment: v.string(), sourceTable: v.string(), sourceId: v.string(), reason: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("legacy_migration_refs")
+      .withIndex("by_source", (q) =>
+        q.eq("sourceDeployment", args.sourceDeployment).eq("sourceTable", args.sourceTable).eq("sourceId", args.sourceId),
+      )
+      .first();
+    if (!row) return { deleted: false, found: false };
+    let deleted = false;
+    if (row.targetId) {
+      const table = assertMigratableTable(row.targetTable);
+      await ctx.db.delete(row.targetId as any);
+      deleted = true;
+    }
+    await ctx.db.patch(row._id, {
+      status: "rolled_back",
+      outcome: args.reason,
+      targetId: undefined,
+      updatedAt: Date.now(),
+    } as any);
+    return { deleted, found: true };
+  },
+});
+
+/** Match-key collision probe for the import executor (exact match). */
+export const legacyFindByMatchKey = internalQuery({
+  args: { table: v.string(), field: v.string(), value: v.string() },
+  handler: async (ctx, args) => {
+    const table = assertMigratableTable(args.table);
+    const rows = (await ctx.db
+      .query(table as any)
+      .filter((q: any) => q.eq(q.field(args.field), args.value))
+      .take(2)) as any[];
+    return { found: rows.length > 0, id: rows.length ? String(rows[0]._id) : undefined };
   },
 });

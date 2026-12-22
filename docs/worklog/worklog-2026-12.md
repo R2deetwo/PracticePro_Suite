@@ -1679,3 +1679,116 @@ not a rewrite; no new auth system, database, domain or deployment.
   cached user's product — degraded-mode semantics re-asserted on reconnect.
 - Device-grade validation of the mismatch screens on real installed PWAs
   (Vega + Atrium + Sentry side by side) remains a manual checklist.
+
+## Task 2026-12-22 — "COMPLETE THE LEGACY CONVEX MIGRATION ENGINE" (implementation, §29 boundary absolute)
+
+Owner brief: complete the missing engineering capability — the import executor
+in `scripts/migrate-legacy-convex.ts` (previously exit 3 / unimplemented) —
+without bypassing the original approval protocol. "Building the executor does
+NOT authorise executing it."
+
+### Implemented (one framework — the existing tool extended, never a second one)
+
+- **Gate battery (`verifyApprovalGates`)** — 11 fail-closed checks: manifest
+  version, owner-approval block, cohort definition, source deployment identity
+  (pinned `gregarious-malamute-537`), EXACT source checksum (computed vs
+  manifest, byte-exact), target deployment, fresh dry-run reference (7-day
+  freshness), per-table approvals with decision refs (unlisted tables default
+  EXCLUDED — no name-based auto-approval anywhere), auth-sensitive tables
+  (`sessions`/tokens/password-bearing) NEVER approvable as safe/transform,
+  target/match-key validity, explicit storage policy.
+- **Approved import executor (`executeApprovedImport`)** — TWO-PASS: pass 1
+  inserts in dependency order with per-record transforms (renames, dropFields,
+  unknown-field strip, `_id`/`_creationTime` → ledger provenance); pass 2
+  remaps EVERY reference through the explicit legacy→target ID map, validates
+  (dangling required → reject + compensate; dangling optional → null +
+  report; cross-tenant → reject + compensate, firms never merged). Planning
+  (`planApprovedImport`) is pure: cohort scoping, structural validation at
+  plan, duplicate detection (first wins), dependency tiers with cycle
+  collapse.
+- **`legacy_migration_refs` ledger** — schema table + internal functions
+  (`convex/migrations.ts`: legacyImportProbe/legacyTableCount/
+  legacyLedgerLookup/legacyLedgerByMigration/legacyInsertRecord/
+  legacyResolveRefs/legacyReject/legacyRollbackEntry/legacyFindByMatchKey).
+  Record + ledger row written in ONE transaction; idempotency by ledger
+  lookup + an in-transaction backstop; statuses imported/refs_resolved/
+  rejected/rolled_back; all internal (deploy-key CLI + dashboard only — the
+  repo's established SEC-13 ops contract).
+- **Adapters** — `InMemoryTargetAdapter` (deterministic, recovery constructor)
+  and `ConvexCliAdapter` (`npx convex run migrations:*` + CONVEX_MIGRATION_
+  DEPLOY_KEY env, never logged; pre-flight probe fail-closed if the module is
+  not deployed to the target yet). Default adapter is memory: no deployment is
+  contacted without the explicit `--target-adapter convex`.
+- **Storage reconciliation** — metadata ↔ blob verdicts per object
+  (metadata+file / metadata-only FILE MISSING / file-only) from the export's
+  `_storage/`; missing-blob records are rejected, never silently imported.
+- **14-section readiness report** (`--report-mode readiness`) — CONFIRMED /
+  PROPOSED / UNRESOLVED separation; generated against the REAL recovered
+  export: 191 tables / 17,052 records, checksum
+  `4662bfd7…` (dir) + pinned zip `f726d56d…` (both on record), storage 31/31
+  metadata+file, 7 unmapped users, cohort volume 3,284 in / 1,241 out /
+  943 orphan → `docs/audits/2026-12-22-legacy-migration-readiness-report.md`.
+- **CLI** — `--approval-manifest`, `--target-adapter memory|convex`,
+  `--deployment`, `--journal`, `--rollback`, `--verify-checksum`,
+  `--report-mode readiness`, `--quiet`; exit codes 0/2/3/5 documented.
+  `--import`/`--approve-table` WITHOUT a manifest still exit 3 STOP (the
+  original tests hold unchanged).
+
+### Tests (+36 — nothing removed, nothing weakened)
+
+`tests/unit/migrateLegacyConvexImport.test.ts`: the gate battery (wrong
+deployment/checksum, missing approval, stale dry-run, auth-sensitive sneak
+attempt, unapproved-table exclusion, bad match key, CLI STOP preservation)
++ the owner's 15 scenarios: empty target, partially populated target +
+existing-target collision (skip, never merge), duplicate source records,
+missing references, circular references (cycle resolved in pass 2), cross-firm
+references (rejected + compensated), invalid field types, missing required
+fields, interrupted import (accounted state), retried import + idempotent
+reruns (zero duplicates), partial batch failure, rollback to baseline, storage
+references, journal completeness, ledger-shape contract. Real-repo-schema
+read-only pins included.
+
+### Gates (actual results)
+
+- Convex tsc 0 · root tsc 0 · eslint on all touched files clean.
+- Full lint battery green (ui-primitives ratchet 2118 held; all writer guards
+  green; checkConvexFallbacks green).
+- vitest: 7,625 pass / 1 pre-existing skip (399 files) — includes the 23
+  unchanged legacy migration tests and the 36 new ones.
+- Real-export demonstrations (read-only): pinned-zip checksum MATCH;
+  unapproved manifest → `manifest INVALID → STOP exit 3, nothing written`;
+  wrong-checksum manifest → `FAIL source-checksum → GATE FAILURE, exit 3,
+  nothing written`.
+
+### Separate defect — tests/e2e/staging-auth.spec.ts:77 (root-caused + fixed)
+
+The staging surface serves a bundle wired to `shiny-echidna-432`, whose
+backend answers the public `myFunctions:ping` with the free-plan disablement
+error (live probe; production's `grand-starfish-982` answers `{"ok":true}`).
+The signup smoke's `startSignup` round-trip therefore never reached the
+verification screen — a CONFIG failure, not a test-assumption drift (the
+`6-digit code` copy matches Signup.tsx verbatim). Fix: pre-flight backend
+diagnostic in the signup test (read the bundle's own version.json backend
+marker → probe myFunctions:ping → skip with the precise reason + owner fix
+when not serving). When the backend serves, every assertion runs unchanged —
+nothing weakened, authentication not bypassed. Owner action (staging
+CONVEX_STAGING_* secrets) documented in CONVEX_TEMPORARY_SWITCH.md §6.
+
+### Carried forward as explicit owner decisions (never invented)
+
+13 Rule-B empty test firms (Batch 3 in/out — zero core records, 1–21 ALOA
+conversations each, 3 with a mapped user); 7 unmapped users (1 firm-less
+Founder + 6 test/probe Admins); the approved-source-checksum requirement; the
+verbatim cohort-rule text (not on disk — must be re-confirmed by the owner);
+auth-sensitive table treatment; per-table manifest approvals. All recorded
+with evidence in the readiness report §14.
+
+### NOT done (by design)
+
+No production import, no `--apply`-equivalent, no deployment of the new
+migrations module, no production record touched, no legacy source record
+altered, no pinned baseline changed. The schema addition + migrations module
+ship with the next approved deploy; until then `--target-adapter convex`
+fails closed at the probe. Committed on
+`feat/legacy-migration-import-executor` (not merged to main — merge is the
+owner's call).

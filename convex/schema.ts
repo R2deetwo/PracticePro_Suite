@@ -5474,4 +5474,61 @@ export default defineSchema({
   })
     .index("by_dedup_key", ["dedupKey"])
     .index("by_firm", ["firmId"]),
+
+  // ─── legacy_migration_refs — the migration reference ledger ────────────────
+  // The auditable old→new record map for the legacy Convex import
+  // (scripts/migrate-legacy-convex.ts). ONE row per legacy record touched by
+  // an approved migration batch: where it came from (source deployment +
+  // table + legacy _id + per-record checksum), where it went (target table +
+  // new _id), which cohort approved it, what transformation version touched
+  // it, and its current migration status. This ledger is what makes an
+  // approved import IDEMPOTENT (a rerun looks up the ledger first and never
+  // re-inserts a record that already migrated) and what makes it REVERSIBLE
+  // (the ledger is the authoritative list of what an import created).
+  // Ops-only: written exclusively by the migrations:* internal functions
+  // (convex/migrations.ts) invoked with the deploy key; never from a client.
+  legacy_migration_refs: defineTable({
+    // The approved batch this row belongs to (e.g. "batch-1"); all rows of a
+    // cohort share it — rollback and idempotency are batch-scoped.
+    migrationId: v.string(),
+    // Where the record came from: the legacy deployment identity (pinned:
+    // gregarious-malamute-537), its table and legacy _id.
+    sourceDeployment: v.string(),
+    sourceTable: v.string(),
+    sourceId: v.string(),
+    // Per-record provenance: sha256 of the canonical JSON of the legacy
+    // record as read from the approved export.
+    recordChecksum: v.string(),
+    // Where the record went: the current table and the NEW _id minted by the
+    // target (absent while status is 'rejected' — nothing was created).
+    targetTable: v.string(),
+    targetId: v.optional(v.string()),
+    // Cohort identity carried from the approval manifest.
+    cohort: v.string(),
+    // imported        → pass 1 created the target row (refs still legacy)
+    // refs_resolved   → pass 2 remapped + validated every reference
+    // rejected        → NOT imported; outcome carries the reason
+    // rolled_back     → created by this batch, then compensated (deleted)
+    status: v.union(
+      v.literal("imported"),
+      v.literal("refs_resolved"),
+      v.literal("rejected"),
+      v.literal("rolled_back"),
+    ),
+    // Which version of the per-table transformation produced this row.
+    transformVersion: v.number(),
+    // Human-readable outcome detail (rejection reasons, remap notes).
+    outcome: v.optional(v.string()),
+    // Provenance of the legacy record's system metadata (pass 1 strips
+    // _creationTime from the inserted doc; it survives here).
+    sourceCreationTime: v.optional(v.number()),
+    // The firmId the record belonged to in the legacy data (tenant-isolation
+    // evidence: pass 2 verifies every remapped reference stays in-firm).
+    sourceFirmId: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_source", ["sourceDeployment", "sourceTable", "sourceId"])
+    .index("by_migration", ["migrationId", "status"])
+    .index("by_target", ["targetTable", "targetId"]),
 }, { schemaValidation: false });

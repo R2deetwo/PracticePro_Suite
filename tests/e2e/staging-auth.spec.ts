@@ -29,6 +29,56 @@ const STAGING_URL = process.env.STAGING_URL || '';
 const RUN_ID = Date.now().toString(36);
 const testEmail = `e2e-${RUN_ID}@staging-test.practicepro.local`;
 
+/**
+ * PRE-FLIGHT BACKEND DIAGNOSTIC (2026-12-22, E2E defect staging-auth.spec.ts:77):
+ *
+ * The signup smoke failed for a CONFIG reason, not a signup-flow reason — the
+ * staging surface's Convex backend was DISABLED (free-plan limits on
+ * shiny-echidna-432), so `startSignup` could never round-trip and the flow
+ * never reached the verification step. A 30-second timeout on the code-screen
+ * assertion made a dead backend look exactly like a broken signup flow.
+ *
+ * This probe distinguishes the two honestly, WITHOUT touching the assertion:
+ * it reads the staging bundle's own /version.json (same-origin, added by the
+ * recovery round so any surface self-identifies its backend), probes the
+ * backend's PUBLIC myFunctions:ping (the same liveness probe CI verify steps
+ * use — read-only), and SKIPS with the precise reason + owner fix when the
+ * backend is not serving. When the backend IS live the probe is a no-op and
+ * every assertion below runs unchanged — a real signup regression still fails
+ * the suite exactly as before.
+ */
+async function stagingBackendStatus(request: import('@playwright/test').APIRequestContext): Promise<{ serving: boolean; backend?: string; detail: string }> {
+  let backend: string | undefined;
+  try {
+    const res = await request.get('/version.json', { timeout: 15_000 });
+    if (res.ok()) {
+      const body = (await res.json()) as { backend?: string };
+      backend = body.backend;
+    }
+  } catch {
+    return { serving: true, detail: 'version.json unreadable — backend wiring unknown; running the smoke assertions anyway (a dead backend will fail them visibly)' };
+  }
+  if (!backend) {
+    return { serving: true, detail: 'version.json carries no backend marker (pre-recovery bundle) — cannot pre-diagnose; running the smoke assertions anyway' };
+  }
+  try {
+    const res = await fetch(`https://${backend}.convex.cloud/api/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: 'myFunctions:ping', args: {}, format: 'json' }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = (await res.json().catch(() => null)) as { status?: string; value?: { ok?: boolean }; errorMessage?: string } | null;
+    if (body?.status === 'success' && body?.value?.ok === true) {
+      return { serving: true, backend, detail: `backend ${backend} serves (myFunctions:ping ok)` };
+    }
+    const err = (body?.errorMessage ?? `HTTP ${res.status}`).slice(0, 200);
+    return { serving: false, backend, detail: `backend ${backend} is NOT serving: ${err}` };
+  } catch (e) {
+    return { serving: false, backend, detail: `backend ${backend} unreachable: ${(e as Error).message.slice(0, 160)}` };
+  }
+}
+
 test.describe('staging auth smoke', () => {
   // Skips every test in this block until the staging environment exists.
   test.skip(!STAGING_URL, 'STAGING_URL not set — staging pending its one-time setup (see staging-deploy.yml)');
@@ -59,7 +109,14 @@ test.describe('staging auth smoke', () => {
       .click();
   }
 
-  test('signup form validates and reaches the verification step', async ({ page }) => {
+  test('signup form validates and reaches the verification step', async ({ page, request }) => {
+    // Pre-flight: if the staging BACKEND is down, say so honestly and skip —
+    // a config failure must not masquerade as a broken signup flow. The
+    // assertion below is untouched: when the backend serves, this test runs
+    // exactly as it always did.
+    const backend = await stagingBackendStatus(request);
+    test.skip(!backend.serving, `${backend.detail} — staging wiring fix required (owner: repoint CONVEX_STAGING_* secrets / staging backend); the signup round-trip CANNOT be exercised against a dead backend`);
+
     await openAuthModal(page, 'signup');
 
     // Fill the signup form (see src/components/auth/Signup.tsx — the
