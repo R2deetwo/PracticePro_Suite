@@ -92,3 +92,35 @@ of flag-OFF code is the "safe internal work" the register's own rule permits.
    doc (mirror only; production unaffected).
 3. Cloud-cron verification of `shortletExpireHolds` on cloud still pending the
    recorded ~2-minute owner device-auth step (non-blocking while booking is OFF).
+
+## Independent re-verification (2026-12-22 19:26–19:30Z, separate session)
+
+Re-run of every production probe from a clean clone of `main` @ `8c3982e` (records
+not trusted; evidence reproduced):
+
+- **Frontend** `https://practice-pro-vega.vercel.app/version.json` → sha
+  `c4db00f480…` (main tip minus the trailing version-bump-only commit), branch
+  `main`, backend `grand-starfish-982`, status `healthy`, built
+  2026-12-22T16:45:49Z.
+- **Backend** `myFunctions:ping` → `{"ok":true}` (19:26:08Z).
+- **Console** `shortletConsole:getConsoleAccess` unauthenticated → structured
+  `Unauthenticated` at `requireFirmUser`/`requireShortletStaff` — fail-closed.
+- **Public booking** `shortletPublicBooking:getPublicListing` (absent slug) →
+  `PAGE_NOT_FOUND` — inert, no payment flow exposed.
+- **Reservations** `shortletReservations:getReservations` unauthenticated →
+  firm-guard rejection — reservation/guest data protected.
+- **Payments** `shortletPayments:getReservationPayments` (bogus id) →
+  `ArgumentValidationError` on `v.id("shortlet_reservations")` — payments domain
+  deployed, no charge path reachable.
+- **CI on `c4db00f4`** (main): Deploy to Production **#276 SUCCESS**, Tests
+  **#915 SUCCESS**, E2E smoke **#475 SUCCESS**, CodeQL **#480 SUCCESS**, Deploy to
+  Staging **#708 SUCCESS**. Build Android APK **#1614 FAILED** — root cause
+  extracted from the job log: Maven Central returned **HTTP 429 (Too Many
+  Requests)** downloading `error_prone_annotations-2.15.0.jar` (and a second
+  artifact) during `generateReleaseLint*Model` — transient runner-side rate
+  limiting, NOT a code regression (runs #1608–#1613 all succeeded after the
+  Shortlet merge; the same jar resolves on retry). APK packaging lane only; web
+  production targets unaffected.
+
+Conclusion: Slice 2 remains production-deployed, fail-closed and verified.
+Follow-ups 1–3 above remain open and unchanged by this re-verification.
