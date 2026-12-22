@@ -27364,3 +27364,75 @@ Work Log:
 - PENDING (owner-triggered): Convex production deploy (targeted workflow) and Vercel
   production deploy (targeted workflow) — the planCatalog/tierLimits changes are
   inert until the backend deploys; the website matrix is already consistent.
+
+## 2026-12-22 — Migration executor completed + Woosh recovery probe fixed (sandbox-continuation round)
+
+- CONTEXT: the previous build-agent session died mid-implementation of the
+  controlled import executor (`scripts/migrate-legacy-convex.ts` left uncommitted
+  with undefined helpers). This round finished, tested and committed that work;
+  no prior investigation was repeated.
+- MIGRATION EXECUTOR COMPLETE (P1 §4): the deferred import phase of
+  migrate-legacy-convex.ts is implemented behind a FOUR-PART approval gate
+  (--import + --approve-table ×N + --deployment + a deployment credential in the
+  environment; any shortfall exits 3). Parents-first table ordering by v.id()
+  dependency (cycle → name-order fallback with a note). Map renames/dropFields
+  transform layer strips unknown fields. Records not provably attributable are
+  QUARANTINED (per-table JSONL, machine-readable reasons) — never guessed in.
+  Source IDs PRESERVED so references survive the move; the verification pass
+  reports every reference whose target was not imported in the same run
+  (dangling IDs surfaced for human review, never silently accepted). An atomic
+  run journal makes runs RESUMABLE and IDEMPOTENT (imported batches skipped on
+  resume; failed batches never blind-retried; foreign-deployment journals
+  refused). A failed batch stops the WHOLE run fail-closed — later tables never
+  import on top of a failed parent (this was a real bug found in review: the
+  original code only broke the inner batch loop). --no-execute builds the exact
+  batches/journal as a rehearsal with nothing written anywhere and stamps the
+  verification report "NO-EXECUTE REHEARSAL — script success is not data
+  recovery". Import mechanism: `npx convex import` per batch (transactional per
+  call); NO delete/overwrite path exists.
+- TESTS (P1 §7): migrateLegacyConvex.test.ts now 35 tests, all passing — the
+  executor gate (3 negative paths + credential), ordering (dependency + cycle),
+  transform, quarantine, no-execute rehearsal, injected-success run WITH
+  dangling-reference detection (s2→uX flagged), fail-closed run stop (firms
+  fails → users/sessions stay pending), resume/no-retry/deployment-mismatch,
+  credential custody. Old STOP-gate tests updated to the four-part gate
+  (strengthened, not weakened). Old "old-to-new ID map" report assertion moved
+  to the new PRESERVE-source-IDs policy.
+- CUTOVER BOOKKEEPING: legacy-convex-export.mjs + convex-production-deploy.yml
+  re-labelled — grand-starfish-982 is the live backend, gregarious-malamute-537
+  the legacy source (export target). The export tool REFUSES the live backend
+  without --allow-current-prod and requires the token in
+  CONVEX_OVERRIDE_ACCESS_TOKEN (never pasted into code/tracked files).
+- WOOSH RECOVERY PROBE FIX (ops): two CI-burner bugs fixed in
+  woosh-recovery-probe.yml — (1) `curl | python3 - <<PY` collides pipe and
+  heredoc (verified locally: the heredoc steals stdin, the API payload never
+  reaches the script → JSONDecodeError); all three occurrences now write the
+  API response to a file first, like the rest of the workflow. (2) All 7
+  embedded python blocks compile AND run clean against mock API responses
+  (scripts/validate_workflow_py_blocks.py).
+- LIVE PROBES (credential-free): woosh.dpdns.org /api/health → 200 ok; woosh
+  bootstrap with an invalid master key → 401 fail-closed; unauthenticated audit
+  endpoint → 401 fail-closed. Convex grand-starfish-982 ping → ok:true;
+  gregarious-malamute-537 → free-plan disabled (matches the cutover record).
+  Production frontend practice-pro-vega.vercel.app serves version.json
+  sha a0fcf2fc / backend grand-starfish-982 / healthy; all four product
+  manifests verified live with distinct identities (Vega /vega?shell=vega,
+  Atrium /atrium?shell=atrium, Komplete /?shell=komplete, Sentry
+  /sentry?app=sentry). Staging frontend serves but its backend
+  (shiny-echidna-432) stays data-plane disabled — unchanged, owner-gated.
+- CUSTODY (the recurring sandbox-wipe pattern, again): the GitHub token pasted
+  in chat on 2026-12-22 and the Convex keys in the prior build-agent custody
+  store (/home/z/my-project/config/convex-deploy-keys.env) died with the
+  recycled sandbox — only the ghp_Pw2t… prefix survives anywhere. The store is
+  rebuilt (0700 dir, 0600 files, git-ignored, values entered via
+  scripts/custody.sh with hidden input and live verification, never echoed).
+  scripts/deploy_with_custody.sh is the ONE-SHOT pipeline the moment values
+  are back: verify token → push ops/woosh-recovery → dispatch the recovery
+  probe → watch + collect artifacts.
+- BLOCKED ONLY ON CREDENTIAL RE-ENTRY (owner, ~2 minutes): 1)
+  scripts/custody.sh set-github (push + probe dispatch); 2) the probe's run
+  needs CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID repo secrets (the probe
+  fails its own sanity step with a clear message if they're absent); 3)
+  scripts/custody.sh set-convex-legacy for the legacy export; 4) then the
+  migration sequence in the executor's STOP message (export → dry-run → owner
+  map → target backup → approved import).
