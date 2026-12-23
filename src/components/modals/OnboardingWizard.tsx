@@ -1278,7 +1278,7 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ onComplete }) => {
                           // capacity picked for a previous relationship.
                           if (opt.value === 'owner') setCapacity(null);
                         }}
-                        className={`w-full px-3 py-3 flex-col items-start justify-start text-left rounded-xl border-2 transition-all ${relationship === opt.value ? 'border-primary-400 bg-primary-50/60' : 'border-slate-100 hover:border-slate-200'}`}
+                        className={`w-full px-3 py-3 flex-col items-start justify-start text-left rounded-2xl border-2 transition-all ${relationship === opt.value ? 'border-primary-400 bg-primary-50/60' : 'border-slate-100 hover:border-slate-200'}`}
                       >
                         <p className={`text-xs font-bold ${relationship === opt.value ? 'text-primary-700' : 'text-slate-700'}`}>{opt.label}</p>
                         <p className="text-2xs text-slate-400 font-medium mt-0.5">{opt.hint}</p>
