@@ -272,9 +272,16 @@ const ContactListContent: React.FC<{
                 over-indented the header/search/pills relative to the content
                 edge. Header, search and pills now share ONE left edge. */}
             <div className="sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 shadow-sm border-b border-slate-100 dark:border-zinc-800">
-                <div className="flex items-center justify-between mb-4">
+                {/* HEADER ACTION ROW — flex-wrap is the law here: the master
+                    pane is a fixed 320–440px splitter pane with overflow-hidden,
+                    and title (sm:text-3xl) + Export + Import + New measure
+                    slightly wider than the pane's inner box at the default xl
+                    width, which cropped the right edge of the New button.
+                    When the row doesn't fit, the action group now wraps onto
+                    its own line under the title instead of clipping. */}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-4">
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{label}</h2>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
                         {/* Export dropdown — CSV / vCard for the filtered list */}
                         <div ref={exportAnchorRef} className="relative">
                             <Button
@@ -326,9 +333,13 @@ const ContactListContent: React.FC<{
                         >
                             Import
                         </Button>
+                        {/* New Contact — same footprint as the Export/Import
+                            buttons beside it (min-h-[40px], px-3): it used to
+                            be the row's widest element and the one that got
+                            cropped when the row overflowed the pane. */}
                         <button
                             onClick={openModal}
-                            className="p-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-2 text-xs font-bold min-h-[40px]"
+                            className="px-3 py-1.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-2 text-xs font-bold min-h-[40px] flex-shrink-0"
                         >
                             <PlusIcon className="w-4 h-4" /> New
                         </button>
