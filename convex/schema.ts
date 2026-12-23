@@ -4692,6 +4692,53 @@ export default defineSchema({
   legal_instruments: legalInstruments,
   legal_chunks: legalChunks,
   legal_query_cache: legalQueryCache,
+  // ─────────────────────────────────────────────────────────────────────────────
+  // DATA PORTABILITY IMPORT OPERATIONS (2026-12-23)
+  // One import = one operation row; every applied row is journalled with
+  // its before/after state so a failed or rejected import can be rolled back
+  // without blind overwrites. No exported personal information is copied
+  // into the audit log itself.
+  // ─────────────────────────────────────────────────────────────────────────────
+  import_operations: defineTable({
+    importId: v.string(),
+    firmId: v.string(),
+    userId: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    source: v.string(),               // 'xlsx' | 'csv'
+    status: v.string(),               // running | completed | failed | rolled_back
+    plannedRows: v.number(),
+    createdRows: v.optional(v.number()),
+    updatedRows: v.optional(v.number()),
+    skippedRows: v.optional(v.number()),
+    failedRows: v.optional(v.number()),
+    error: v.optional(v.string()),
+    startedAt: v.string(),
+    completedAt: v.optional(v.string()),
+    rolledBackAt: v.optional(v.string()),
+    sampleProvenance: v.optional(v.string()),
+  })
+    .index("by_import", ["importId"])
+    .index("by_firm", ["firmId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  import_records: defineTable({
+    importId: v.string(),
+    firmId: v.string(),
+    entity: v.string(),
+    rowKey: v.string(),
+    action: v.string(),                // create | update
+    recordId: v.optional(v.string()),
+    before: v.optional(v.any()),
+    after: v.optional(v.any()),
+    batch: v.number(),
+    error: v.optional(v.string()),
+    at: v.string(),
+  })
+    .index("by_import", ["importId"])
+    .index("by_import_row", ["importId", "rowKey"])
+    .index("by_import_batch", ["importId", "batch"])
+    .index("by_firm_import", ["firmId", "importId"]),
+
   system_audit_logs: systemAuditLogs,
   legal_seed_sources: legalSeedSources,
   legal_engine_state: legalEngineState,

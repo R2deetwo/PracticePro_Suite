@@ -99,6 +99,7 @@ import type * as payments from "../payments.js";
 import type * as paystack from "../paystack.js";
 import type * as planCatalog from "../planCatalog.js";
 import type * as planResolution from "../planResolution.js";
+import type * as portability from "../portability.js";
 import type * as portalSecurity from "../portalSecurity.js";
 import type * as portals from "../portals.js";
 import type * as practiceNotes from "../practiceNotes.js";
@@ -282,6 +283,7 @@ declare const fullApi: ApiFromModules<{
   paystack: typeof paystack;
   planCatalog: typeof planCatalog;
   planResolution: typeof planResolution;
+  portability: typeof portability;
   portalSecurity: typeof portalSecurity;
   portals: typeof portals;
   practiceNotes: typeof practiceNotes;

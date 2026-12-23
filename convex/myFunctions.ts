@@ -6585,7 +6585,7 @@ export async function resolveRecordForUpdate(
 }
 
 export const updateItem = mutation({
-  args: { sessionToken: v.optional(v.string()), table: v.string(), id: v.string(), data: v.any(), userEmail: v.optional(v.string()) },
+  args: { sessionToken: v.optional(v.string()), table: v.string(), id: v.string(), data: v.any(), userEmail: v.optional(v.string()), expectedUpdatedAt: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const { table, id, data } = args;
 
@@ -6646,6 +6646,21 @@ export const updateItem = mutation({
 
     const { firmId, user: callerUser } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
     const { docId } = await resolveRecordForUpdate(ctx, table, id, firmId);
+
+    // ─── SERVER-SIDE REVISION CHECK (data-portability upgrade 2026-12-23) ──
+    // The offline queue detects concurrent edits on the CLIENT, which has a
+    // race: the appState snapshot can be stale between the check and the
+    // write. When a caller states the revision it edited against, the server
+    // refuses to overwrite a newer server revision. Never silently clobber.
+    if (typeof args.expectedUpdatedAt === "number" && Number.isFinite(args.expectedUpdatedAt)) {
+      const currentDoc: any = await ctx.db.get(docId);
+      const currentMs = currentDoc?.updatedAt ? Date.parse(String(currentDoc.updatedAt)) : NaN;
+      if (Number.isFinite(currentMs) && currentMs !== args.expectedUpdatedAt) {
+        throw new Error(
+          `CONFLICT: this record changed on the server after your edit (expected revision ${args.expectedUpdatedAt}, found ${currentMs}). Review both versions before applying.`
+        );
+      }
+    }
 
     // ─── D1 SECURITY GATE (users table): privilege fields ────────────────
     // Pre-D1, ANY firm member could patch ANY same-firm user record via

@@ -30,7 +30,7 @@
     "services/voice/draftUtils.ts": "read — the endorsement draft projection (NEXT ADJOURNED DATE line)",
     "services/voice/voiceCaptureService.ts": "read — the extraction type declaration",
     "types.ts": "read — the Matter interface field",
-    "utils/dataPortabilityExport.ts": "read — the matters.csv portability export projects the field into a column (pure, no writes)",
+    "portability/entityRegistry.ts": "read — the shared catalog defines the Next Adjourned Date export column; imports ignore the column (sole-writer rule preserved)",
     "utils/legalMessageTemplates.ts": "read — the message-template args type + the day label",
     "components/details/TeamDiscussionTab.tsx": "read — inline NEXT ADJOURNED DATE picker & dynamic ELAPSED status in Endorsements tab",
     "components/App.tsx": "read — the Round 4 split compare pane renders the matter's next hearing date as a label row (never writes)",
