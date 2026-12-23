@@ -257,6 +257,21 @@ export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec 
     },
   },
   {
+    skillKey: 'procedural_bundle_planning',
+    spec: {
+      requiredAnchors: [
+        'the list comes from the engine, never from model memory',
+        'Never silently drop a required document',
+        'never auto-selects ex parte',
+        'partially_verified',
+        'counsel signs off the whole bundle',
+      ],
+      forbiddenClaims: [
+        { label: 'fully-verified bundle claim', re: /\bbundle\s+(?:is\s+)?fully\s+verif(?:ied|ies)\b/i },
+      ],
+    },
+  },
+  {
     skillKey: 'contract_review',
     spec: {
       requiredAnchors: [

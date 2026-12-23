@@ -63,6 +63,7 @@ import { deriveBuckets, derivePriorityActions } from '../atrium/estateOps/overvi
 import { currentPeriodStarts } from '../../utils/operationsCadence';
 import { lagosToday } from '../../utils/lagosDate';
 import { DocumentPacket, PacketDraftResult, normalizePacketArgs, buildPacketDraftPrompt, packetDocDraftKey, packetDocDraftUrl, mentionsDocumentSet } from '../../utils/documentPacket';
+import { augmentPacketWithBundle, annexForPacketDoc, detectCourtId } from '../../agent-system/bundleProduction';
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
 import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../../utils/legalPlaybookStore';
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
@@ -1145,6 +1146,7 @@ export const AloaChat: React.FC<{
             conversationContext,
             isProperty,
             playbookContext,
+            bundleContext: annexForPacketDoc(packet, docIndex),
         });
 
         try {
@@ -1248,6 +1250,7 @@ export const AloaChat: React.FC<{
             conversationContext,
             isProperty,
             playbookContext,
+            bundleContext: annexForPacketDoc(packet, docIndex),
         });
 
         const appStateForDraft = {
@@ -2064,14 +2067,29 @@ export const AloaChat: React.FC<{
                         // Draft button (and a Draft-all button). The model is
                         // instructed NOT to start_drafting until the user
                         // confirms — this tool is a PLAN, not a draft.
-                        const packet = normalizePacketArgs(args);
-                        if (!packet) {
+                        //
+                        // ── PROCEDURAL BUNDLE INTELLIGENCE (2026-12-24) ──────
+                        // When the objective maps to a registered proceeding AND
+                        // a court is detectable, the DETERMINISTIC bundle planner
+                        // re-plans the packet: production order (dependencies
+                        // first), required/conditional labels with rule bases at
+                        // their honest verification level, the filing/service
+                        // order kept SEPARATE, the lawyer-only decisions (ex
+                        // parte…) and the missing information surfaced. The
+                        // model's sources survive; ordinary packets pass through
+                        // untouched. The planner never invents a list and never
+                        // blocks a packet it cannot map.
+                        const rawPacket = normalizePacketArgs(args);
+                        if (!rawPacket) {
                             toolOutput = {
                                 error: 'NO_DOCUMENTS',
                                 message: 'The packet plan carried no documents. Ask the user to describe the job/process, then itemise the documents it genuinely requires before planning.',
                             };
                             feedbackMessage = '';
                         } else {
+                            const { packet, bundleMeta } = augmentPacketWithBundle(rawPacket, {
+                                courtId: detectCourtId(`${rawPacket.jobTitle} ${rawPacket.processSummary || ''}`),
+                            });
                             // Register research sources into the citation
                             // registry so they travel into packet drafts.
                             if (packet.sources && packet.sources.length > 0) {
@@ -2121,7 +2139,9 @@ export const AloaChat: React.FC<{
                             };
 
                             const n = packet.documents.length;
-                            feedbackMessage = `I have itemised the **${n}-document packet** for **${packet.jobTitle}** below — review it and tell me which documents to draft, or say "draft them all".`;
+                            feedbackMessage = bundleMeta
+                                ? `I have planned this as a **${bundleMeta.proceedingLabel}** — a ${n}-document bundle for the ${bundleMeta.courtLabel} (${bundleMeta.requiredKeys.length} required). The card shows the filing order, the decisions that are yours to make, and what is still missing — review it, tell me which documents to draft, or say "draft them all".`
+                                : `I have itemised the **${n}-document packet** for **${packet.jobTitle}** below — review it and tell me which documents to draft, or say "draft them all".`;
 
                             toolOutput = {
                                 success: true,

@@ -83,6 +83,7 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     const [draftAllBusy, setDraftAllBusy] = useState(false);
     const [showProcess, setShowProcess] = useState(false);
     const [showSources, setShowSources] = useState(false);
+    const [showBundle, setShowBundle] = useState(false);
 
     const setDocStatus = (i: number, status: DocStatus) =>
         setStatuses(prev => prev.map((s, idx) => (idx === i ? status : s)));
@@ -220,6 +221,85 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                 </div>
             )}
 
+            {/* ── BUNDLE OVERVIEW (Procedural Bundle Intelligence) ──────────
+                Shown only when the packet was produced/upgraded by the
+                deterministic bundle planner: proceeding, court, rule basis
+                honesty banner, required/conditional split, the lawyer
+                decisions the planner refuses to make, and the information
+                gaps. Compact by default — expand for the full picture. */}
+            {packet.bundle && (
+                <div className="mx-4 sm:mx-5 mb-3 rounded-2xl border border-primary-100 dark:border-primary-900/40 bg-primary-50/40 dark:bg-primary-900/10 overflow-hidden">
+                    <div className="px-3 py-2.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-2xs font-black uppercase tracking-wider text-primary-700 dark:text-primary-300">Bundle</span>
+                            <span className="text-2xs font-bold text-slate-600 dark:text-zinc-300">{packet.bundle.proceedingLabel}</span>
+                            <span className="text-3xs text-slate-400 dark:text-zinc-500">· {packet.bundle.courtLabel}</span>
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                            <span className="px-1.5 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/30 text-3xs font-black text-rose-700 dark:text-rose-300">{packet.bundle.requiredKeys.length} REQUIRED</span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/30 text-3xs font-black text-amber-700 dark:text-amber-300">{packet.bundle.conditionalKeys.length} CONDITIONAL</span>
+                            {packet.bundle.optionalKeys.length > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-zinc-700 text-3xs font-black text-slate-600 dark:text-zinc-300">{packet.bundle.optionalKeys.length} OPTIONAL</span>
+                            )}
+                            <span className={`px-1.5 py-0.5 rounded-md text-3xs font-black ${
+                                packet.bundle.certification === 'unverified'
+                                    ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300'
+                                    : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+                            }`}>
+                                {packet.bundle.certification === 'unverified' ? 'RULE BASIS: NOT VERIFIED' : 'RULE BASIS: PARTIALLY VERIFIED'}
+                            </span>
+                        </div>
+                        <p className="mt-1.5 text-3xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                            {packet.bundle.certification === 'unverified'
+                                ? `No bundle rule for this court is carried in this repository — every procedural requirement needs counsel's confirmation. Governing instrument (edition): ${packet.bundle.ruleset}.`
+                                : `Provisions are instrument-identified with their provenance — counsel confirms each against the current instrument before filing. Governing instrument (edition): ${packet.bundle.ruleset}.`}
+                        </p>
+                        <Button
+                            variant="bare"
+                            size="sm"
+                            onClick={() => setShowBundle(!showBundle)}
+                            className="mt-1 flex items-center gap-1 text-3xs font-bold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 transition-colors"
+                        >
+                            <ChevronDownIcon className={`w-3 h-3 transition-transform duration-300 ${showBundle ? 'rotate-180' : ''}`} />
+                            {showBundle ? 'Hide' : 'Show'} filing order, decisions & gaps
+                        </Button>
+                    </div>
+                    {showBundle && (
+                        <div className="px-3 pb-3 space-y-2 animate-in slide-in-from-top-1 duration-200">
+                            <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-700/60">
+                                <p className="text-3xs font-black uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-1">Filing / service order (the registrar's view — documents below are listed in production order)</p>
+                                <p className="text-3xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                                    {packet.bundle.filingSequence.map((k, i) => {
+                                        const doc = packet.documents.find(d => d.docKey === k);
+                                        return <span key={k}>{i > 0 ? '  ' : ''}<span className="font-bold text-primary-600 dark:text-primary-400">{i + 1}.</span> {doc?.name || k}</span>;
+                                    })}
+                                </p>
+                            </div>
+                            {packet.bundle.requiresLawyerApproval.length > 0 && (
+                                <div className="p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30">
+                                    <p className="text-3xs font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-1">Needs your decision — the planner will not make it for you</p>
+                                    <ul className="space-y-1">
+                                        {packet.bundle.requiresLawyerApproval.map(item => (
+                                            <li key={item.key} className="text-3xs text-slate-600 dark:text-zinc-300 leading-relaxed">{item.reason}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                            {packet.bundle.missingInformation.length > 0 && (
+                                <div className="p-2.5 rounded-lg bg-red-50/70 dark:bg-red-900/10 border border-red-100 dark:border-red-900/30">
+                                    <p className="text-3xs font-black uppercase tracking-wider text-red-600 dark:text-red-400 mb-1">Missing information — tell me these before drafting</p>
+                                    <ul className="space-y-1">
+                                        {packet.bundle.missingInformation.map(m => (
+                                            <li key={m.label} className="text-3xs text-slate-600 dark:text-zinc-300 leading-relaxed"><span className="font-bold">{m.label}:</span> {m.detail}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+
             {/* Document rows */}
             <div className="px-3 sm:px-4 pb-3 space-y-2">
                 {packet.documents.map((doc, i) => {
@@ -256,7 +336,20 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                                         : i + 1}
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                    <p className="text-xs font-bold text-slate-800 dark:text-zinc-100 leading-snug">{doc.name}</p>
+                                    <div className="flex items-start gap-1.5">
+                                        <p className="text-xs font-bold text-slate-800 dark:text-zinc-100 leading-snug flex-1">{doc.name}</p>
+                                        {doc.requirement && (
+                                            <span className={`flex-shrink-0 mt-0.5 px-1.5 py-0.5 rounded-md text-3xs font-black ${
+                                                doc.requirement === 'required'
+                                                    ? 'bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300'
+                                                    : doc.requirement === 'conditional'
+                                                        ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+                                                        : 'bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300'
+                                            }`}>
+                                                {doc.requirement === 'required' ? 'REQUIRED' : doc.requirement === 'conditional' ? 'CONDITIONAL' : 'OPTIONAL'}
+                                            </span>
+                                        )}
+                                    </div>
                                     {doc.purpose && (
                                         <p className="mt-0.5 text-3xs text-slate-500 dark:text-zinc-400 leading-relaxed">{truncate(doc.purpose, 180)}</p>
                                     )}

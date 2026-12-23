@@ -58,7 +58,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Route knowledge through the folder system (authority-ranked, jurisdiction-filtered, sanitised) and feed ALOA a single HydratedDraftContext instead of ad-hoc concatenation.',
     defaultFolderRoles: ['A_agent_instructions', 'B_knowledge_reference', 'D_procedures_workflows', 'E_approved_institutional'],
-    skills: ['court_rules_compliance', 'authority_verification', 'pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa', 'matter_intelligence', 'written_address', 'motions_and_applications', 'contract_review', 'judgment_enforcement', 'legal_research', 'engineering_intelligence'],
+    skills: ['court_rules_compliance', 'authority_verification', 'pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa', 'matter_intelligence', 'written_address', 'motions_and_applications', 'procedural_bundle_planning', 'contract_review', 'judgment_enforcement', 'legal_research', 'engineering_intelligence'],
   },
   {
     agentKey: 'aria',
@@ -97,7 +97,7 @@ export const AGENT_REGISTRY: readonly AgentSpec[] = [
     ],
     recommendation: 'Feed the AST engine\u2019s prose fills with folder-based, authority-ranked knowledge (getAgentKnowledge), run the assembled HTML through the category QC profile, and record the run as an execution.',
     defaultFolderRoles: ['C_templates_examples', 'D_procedures_workflows', 'E_approved_institutional'],
-    skills: ['pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa', 'written_address', 'motions_and_applications'],
+    skills: ['pleading_drafting', 'affidavit_drafting', 'legal_opinion', 'document_qa', 'written_address', 'motions_and_applications', 'procedural_bundle_planning'],
   },
   {
     agentKey: 'research',

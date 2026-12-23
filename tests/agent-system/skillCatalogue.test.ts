@@ -41,18 +41,21 @@ test('the skill catalogue is internally consistent (shape, enums, cross-referenc
   assert.deepEqual(errors, []);
 });
 
-test('the catalogue has the Engineering Intelligence scope: 15 skills, unique keys, one internal-visibility entry', () => {
+test('the catalogue has the Engineering Intelligence scope: 16 skills, unique keys, one internal-visibility entry', () => {
   // Skills Upgrade Phase 4 (founder decision: OPERATIONAL skills) added the six
   // operational skills to the Phase 2 registry of eight; Engineering
   // Intelligence (owner decision, 2026-12-20) adds the FIRST internal-visibility
   // meta-skill — back-end only, excluded from every user-facing surface.
-  assert.equal(SKILL_CATALOGUE.length, 15, `got ${SKILL_CATALOGUE.length}`);
+  // Procedural Bundle Intelligence (owner instruction, 2026-12-24) adds the
+  // 16th: the reusable planning skill over legal/proceduralBundle.ts.
+  assert.equal(SKILL_CATALOGUE.length, 16, `got ${SKILL_CATALOGUE.length}`);
   const keys = SKILL_CATALOGUE.map((s) => s.skillKey);
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(keys.includes('court_rules_compliance'));
   assert.ok(keys.includes('authority_verification'));
   assert.ok(keys.includes('document_qa'));
   assert.ok(keys.includes('matter_intelligence'));
+  assert.ok(keys.includes('procedural_bundle_planning'), 'bundle planning skill registered');
   for (const phase4 of ['written_address', 'motions_and_applications', 'contract_review', 'judgment_enforcement', 'legal_research', 'portfolio_intelligence']) {
     assert.ok(keys.includes(phase4), `Phase 4 skill ${phase4} registered`);
   }
@@ -760,10 +763,11 @@ test('§6.7 registry bindings: the intended agent→skills map is exact (plus th
   assert.deepEqual(skillsOf('aloa'), [
     'affidavit_drafting', 'authority_verification', 'contract_review', 'court_rules_compliance',
     'document_qa', 'engineering_intelligence', 'judgment_enforcement', 'legal_opinion', 'legal_research',
-    'matter_intelligence', 'motions_and_applications', 'pleading_drafting', 'written_address',
+    'matter_intelligence', 'motions_and_applications', 'pleading_drafting', 'procedural_bundle_planning',
+    'written_address',
   ]);
   assert.deepEqual(skillsOf('aria'), ['contract_review', 'document_qa', 'portfolio_intelligence', 'tenancy_compliance']);
-  assert.deepEqual(skillsOf('drafting'), ['affidavit_drafting', 'document_qa', 'legal_opinion', 'motions_and_applications', 'pleading_drafting', 'written_address']);
+  assert.deepEqual(skillsOf('drafting'), ['affidavit_drafting', 'document_qa', 'legal_opinion', 'motions_and_applications', 'pleading_drafting', 'procedural_bundle_planning', 'written_address']);
   assert.deepEqual(skillsOf('research'), ['authority_verification', 'legal_research']);
   assert.deepEqual(skillsOf('aldia'), ['contract_review', 'document_qa']);
   // preserved Phase 3 decision: matter_intelligence is never bound to ARIA

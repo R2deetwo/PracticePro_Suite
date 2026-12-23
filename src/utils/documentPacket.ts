@@ -28,6 +28,11 @@ export interface PacketDocument {
     legalBasis?: string;
     /** Drafting notes: parties, timing, sequencing dependencies (optional). */
     notes?: string;
+    /** Bundle requirement class (Procedural Bundle Intelligence, 2026-12-24).
+     *  Absent for ordinary (non-bundle) packets. */
+    requirement?: 'required' | 'conditional' | 'optional';
+    /** The bundle document key this row carries (production-order identity). */
+    docKey?: string;
 }
 
 export interface PacketSource {
@@ -51,6 +56,35 @@ export interface DocumentPacket {
     /** Research sources backing the plan (optional). */
     sources?: PacketSource[];
     createdAt: string;
+    /** Procedural bundle meta — present when the packet was produced from (or
+     *  upgraded by) the deterministic bundle planner. Drives the DraftPro
+     *  bundle overview; ordinary packets carry no bundle and look unchanged. */
+    bundle?: DocumentPacketBundleMeta;
+}
+
+/** Bundle overview meta (Procedural Bundle Intelligence, Phase 9).
+ *  Defined HERE (not in the agent-system) so this module stays
+ *  dependency-free; bundleProduction fills it in. */
+export interface DocumentPacketBundleMeta {
+    bundleId: string;
+    proceedingType: string;
+    proceedingLabel: string;
+    courtId: string;
+    courtLabel: string;
+    ruleset: string;
+    /** 'verified' | 'partially_verified' | 'unverified' — honest, never inflated. */
+    certification: string;
+    requiredKeys: string[];
+    conditionalKeys: string[];
+    optionalKeys: string[];
+    /** FILING/SERVICE order (registrar's view) — rows stay in PRODUCTION order. */
+    filingSequence: string[];
+    /** Decisions only the lawyer may make (ex parte path, summary-judgment availability…). */
+    requiresLawyerApproval: Array<{ key: string; reason: string }>;
+    /** Gaps the lawyer must fill — the planner reports them, never fills them. */
+    missingInformation: Array<{ label: string; detail: string }>;
+    /** Requirement bases below instrument-identified — disclosed, never presented as rules. */
+    unverifiedRequirements: string[];
 }
 
 /** Result of preparing + opening one packet document in DraftPro.
@@ -106,6 +140,11 @@ export function buildPacketDraftPrompt(
          *  the firm's accumulated research makes every draft sharper
          *  (2026-09-24 “learn from the web, never from user data”). */
         playbookContext?: string;
+        /** Shared BUNDLE process context (Procedural Bundle Intelligence):
+         *  the one controlled block every bundle document draws its facts
+         *  from — rendered once by the bundle layer, carried by every
+         *  draft. Present only for bundle-produced packets. */
+        bundleContext?: string;
     } = {}
 ): string {
     const doc = packet.documents[docIndex];
@@ -145,6 +184,10 @@ export function buildPacketDraftPrompt(
     lines.push('- Structure the document according to its type (letter, notice, agreement, court process) — no court captions on non-court documents, no decorative recitals.');
     lines.push('- Zero vertical gaps: no empty paragraphs, no <br><br>, no spacer lines — the editor supplies all paragraph spacing at a fixed professional 1.5 line spacing.');
     lines.push('');
+    if (opts.bundleContext && opts.bundleContext.trim()) {
+        lines.push(opts.bundleContext.trim());
+        lines.push('');
+    }
     if (opts.playbookContext && opts.playbookContext.trim()) {
         lines.push(opts.playbookContext.trim());
         lines.push('');
