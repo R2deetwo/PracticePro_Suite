@@ -1,0 +1,209 @@
+name: Email Registry Ops (Woosh identities + Brevo sender/event ops)
+
+# CENTRAL EMAIL REGISTRY OPERATIONS (2026-12-23 — owner direction: "F.
+# Remaining work — provision aliases as Woosh identities + set EMAIL_*
+# overrides; optionally set BREVO_SENDER_EMAIL to a woosh.dpdns.org address
+# for branded From; confirm Brevo transactional event tracking").
+#
+# Trust shape: INTERNAL Convex functions driven by the production deploy
+# key — nothing is client-invocable. Every step is evidence-logged; no
+# secret is ever printed (the CLI command that lists environment variables
+# prints secret VALUES and is deliberately never run in this workflow).
+#
+# Zero budget throughout: the owner's existing Woosh platform
+# (woosh.dpdns.org) + the existing Brevo account. No new provider, no DNS
+# change, no new infrastructure.
+#
+# Modes (GitHub UI → Actions → Email Registry Ops → Run workflow):
+#   probe              read-only capability + inventory evidence
+#   provision_aliases  create the 6 functional aliases as Woosh identities
+#                      (v1 typed identities preferred; legacy receive-only
+#                      inbox is the honest fallback — TTL-capped, recorded)
+#   set_email_env      pin EMAIL_CONTACT_DOMAIN + the 6 EMAIL_* overrides
+#                      (run ONLY after provision_aliases succeeded)
+#   sender_prepare     ensure noreply@woosh.dpdns.org exists as a Brevo
+#                      sender BEFORE any From: flip
+#   sender_flip_verify set BREVO_SENDER_EMAIL=noreply@woosh.dpdns.org and
+#                      prove delivery to a real alias inbox — auto-ROLLBACK
+#                      to the previous sender if the strict verification fails
+#   verify_receive     re-run the controlled alias delivery proof
+#   event_probe        Brevo transactional event-tracking confirmation
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Ops mode'
+        required: true
+        default: 'probe'
+        type: choice
+        options:
+          - probe
+          - provision_aliases
+          - set_email_env
+          - sender_prepare
+          - sender_flip_verify
+          - verify_receive
+          - event_probe
+      alias_address:
+        description: 'verify_receive / sender_flip_verify target alias (blank = support@woosh.dpdns.org)'
+        required: false
+        default: ''
+      message_id:
+        description: 'event_probe: Brevo messageId to diagnose (blank = account-wide feed only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-registry-ops
+  cancel-in-progress: false
+
+jobs:
+  ops:
+    name: Email registry ops (production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # 2026-12-23: grand-starfish-982 (production) deploy key. The retired
+      # secrets.CONVEX_DEPLOY_KEY binds to gregarious-malamute-537 —
+      # free-plan-DISABLED; every run against it fails.
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Fail fast — the ops module must be deployed
+        run: |
+          echo "Probing production for internal.emailOps…"
+          npx convex run internal.emailOps.currentSender --prod '{}' 2>&1 | tee email-ops-firm.log || {
+            echo "::error::internal.emailOps is not deployed to production yet. Push latest main and let Deploy to Production finish first."
+            exit 1
+          }
+
+      # ── probe ────────────────────────────────────────────────────────────
+      - name: probe — registry snapshot (no secrets)
+        if: ${{ inputs.mode == 'probe' }}
+        run: npx convex run internal.emailOps.opsStatus --prod '{}' 2>&1 | tee email-ops-status.log
+
+      - name: probe — Woosh capability + inventory
+        if: ${{ inputs.mode == 'probe' }}
+        run: npx convex run internal.emailOps.wooshProbe --prod '{}' 2>&1 | tee email-ops-woosh.log
+
+      - name: probe — Brevo sender inventory
+        if: ${{ inputs.mode == 'probe' }}
+        run: npx convex run internal.emailOps.brevoSenderPrepare --prod '{"dryRun":true}' 2>&1 | tee email-ops-senders.log
+
+      - name: probe — Brevo event tracking feed
+        if: ${{ inputs.mode == 'probe' }}
+        run: npx convex run internal.emailOps.brevoEventProbe --prod '{}' 2>&1 | tee email-ops-events.log
+
+      # ── provision_aliases ────────────────────────────────────────────────
+      - name: provision_aliases — create the functional aliases (idempotent)
+        if: ${{ inputs.mode == 'provision_aliases' }}
+        run: |
+          npx convex run internal.emailOps.provisionWooshAliases --prod '{}' 2>&1 | tee email-ops-provision.log
+          grep -q '"allProvisioned": *true' email-ops-provision.log || {
+            echo "::warning::Not every alias landed — read email-ops-provision.log before set_email_env."
+          }
+
+      # ── set_email_env ────────────────────────────────────────────────────
+      - name: set_email_env — pin EMAIL_CONTACT_DOMAIN + the 6 role overrides
+        if: ${{ inputs.mode == 'set_email_env' }}
+        run: |
+          set -e
+          # Values MUST mirror convex/emailRegistry.ts FUNCTIONAL_ROLES on the
+          # owner's mail domain — drift-pinned by tests/unit/emailOps.test.ts.
+          npx convex env set EMAIL_CONTACT_DOMAIN woosh.dpdns.org --prod
+          npx convex env set EMAIL_SUPPORT_ADDRESS support@woosh.dpdns.org --prod
+          npx convex env set EMAIL_BILLING_ADDRESS billing@woosh.dpdns.org --prod
+          npx convex env set EMAIL_LEGAL_ADDRESS legal@woosh.dpdns.org --prod
+          npx convex env set EMAIL_DPO_ADDRESS dpo@woosh.dpdns.org --prod
+          npx convex env set EMAIL_SECURITY_ADDRESS security@woosh.dpdns.org --prod
+          npx convex env set EMAIL_NOREPLY_ADDRESS noreply@woosh.dpdns.org --prod
+          echo "Post-change registry snapshot:" | tee email-ops-env.log
+          npx convex run internal.emailOps.opsStatus --prod '{}' 2>&1 | tee -a email-ops-env.log
+
+      # ── sender_prepare ───────────────────────────────────────────────────
+      - name: sender_prepare — ensure the branded sender exists in Brevo
+        if: ${{ inputs.mode == 'sender_prepare' }}
+        run: npx convex run internal.emailOps.brevoSenderPrepare --prod '{}' 2>&1 | tee email-ops-sender-prepare.log
+
+      # ── sender_flip_verify ───────────────────────────────────────────────
+      - name: sender_flip_verify — flip From: and prove delivery (auto-rollback)
+        if: ${{ inputs.mode == 'sender_flip_verify' }}
+        run: |
+          set -e
+          PREV=$(npx convex run internal.emailOps.currentSenderEmail --prod '{}' | tr -d '"' | tail -1)
+          echo "Previous sender identity: $PREV"
+          echo "$PREV" > sender-before.txt
+          npx convex env set BREVO_SENDER_EMAIL noreply@woosh.dpdns.org --prod
+          ARGS=$(jq -n --arg to "${{ inputs.alias_address }}" '{strict: true} + (if $to != "" then {address: $to} else {} end) + {pollSeconds: 90}')
+          if ! npx convex run internal.emailOps.verifyAliasReceive --prod "$ARGS" 2>&1 | tee email-ops-flip-verify.log; then
+            echo "::error::Strict alias verification FAILED after the From: flip — rolling back to the previous sender."
+            npx convex env set BREVO_SENDER_EMAIL "$(cat sender-before.txt)" --prod
+            echo "Rollback applied: BREVO_SENDER_EMAIL=$(cat sender-before.txt)"
+            exit 1
+          fi
+          echo "From: flip verified end-to-end (provider acceptance + real alias-inbox arrival)."
+
+      # ── verify_receive ───────────────────────────────────────────────────
+      - name: verify_receive — controlled alias delivery proof
+        if: ${{ inputs.mode == 'verify_receive' }}
+        run: |
+          ARGS=$(jq -n --arg to "${{ inputs.alias_address }}" '{} + (if $to != "" then {address: $to} else {} end) + {pollSeconds: 75}')
+          npx convex run internal.emailOps.verifyAliasReceive --prod "$ARGS" 2>&1 | tee email-ops-receive.log
+
+      # ── event_probe ──────────────────────────────────────────────────────
+      - name: event_probe — transactional event tracking confirmation
+        if: ${{ inputs.mode == 'event_probe' }}
+        run: |
+          ARGS=$(jq -n --arg id "${{ inputs.message_id }}" '{} + (if $id != "" then {messageId: $id, eventPollSeconds: 20} else {} end)')
+          npx convex run internal.emailOps.brevoEventProbe --prod "$ARGS" 2>&1 | tee email-ops-event-probe.log
+
+      # ── Verdict ──────────────────────────────────────────────────────────
+      - name: Verdict
+        if: always()
+        run: |
+          {
+            echo "## Email Registry Ops — verdict (mode: ${{ inputs.mode }})"
+            echo '```'
+            for f in email-ops-status.log email-ops-woosh.log email-ops-senders.log email-ops-events.log email-ops-provision.log email-ops-env.log email-ops-sender-prepare.log email-ops-flip-verify.log email-ops-receive.log email-ops-event-probe.log; do
+              [ -f "$f" ] || continue
+              echo "--- $f ---"
+              grep -iE '"(success|ok|allProvisioned|persistentEverywhere|state|address|email|confirmation|eventCount|brevoVerdict|usable|targetExists|created|path|v1Lane)"|arrived|Rollback|verified' "$f" | head -20
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload evidence logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: email-registry-ops-logs
+          path: |
+            email-ops-firm.log
+            email-ops-status.log
+            email-ops-woosh.log
+            email-ops-senders.log
+            email-ops-events.log
+            email-ops-provision.log
+            email-ops-env.log
+            email-ops-sender-prepare.log
+            email-ops-flip-verify.log
+            email-ops-receive.log
+            email-ops-event-probe.log
+            sender-before.txt
+          retention-days: 30
+          if-no-files-found: ignore

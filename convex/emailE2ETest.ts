@@ -50,8 +50,9 @@ export const resolveE2EFirm = internalQuery({
 
 interface BrevoEvent { name: string; at: string | null; email?: string }
 
-/** Poll Brevo's event feed for a messageId and return the events verbatim. */
-async function fetchBrevoEvents(
+/** Poll Brevo's event feed for a messageId and return the events verbatim.
+ *  (exported 2026-12-23 for emailOps — one implementation, two consumers.) */
+export async function fetchBrevoEvents(
   apiKey: string,
   messageId: string,
   pollSeconds: number,
@@ -95,7 +96,7 @@ async function fetchBrevoEvents(
   return { ok: false, status, events: [], error: lastError || "poll timed out" };
 }
 
-const VERDICT_FROM_EVENTS = (events: BrevoEvent[]): string => {
+export const VERDICT_FROM_EVENTS = (events: BrevoEvent[]): string => {
   const names = events.map((e) => e.name);
   if (names.includes("delivered")) return "DELIVERED";
   if (names.includes("blocked")) return "BLOCKED (provider or receiver blocked the message)";

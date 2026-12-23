@@ -48,7 +48,10 @@ jobs:
 
       - name: Run backfillVmsEntitlementFlags mutation
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          # 2026-12-23: grand-starfish-982 (production) deploy key. The retired
+          # secrets.CONVEX_DEPLOY_KEY binds to gregarious-malamute-537 —
+          # free-plan-DISABLED; every run against it fails.
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           echo "Running backfill (dryRun=${DRY_RUN}) against the production deployment"

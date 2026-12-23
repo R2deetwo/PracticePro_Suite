@@ -32,7 +32,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      # 2026-12-23: grand-starfish-982 (production) deploy key. The retired
+      # secrets.CONVEX_DEPLOY_KEY binds to gregarious-malamute-537 —
+      # free-plan-DISABLED; every run against it fails.
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
