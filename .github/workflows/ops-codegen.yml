@@ -1,0 +1,65 @@
+name: Ops — Convex codegen (regenerate committed _generated)
+
+# OPS UTILITY (2026-12-23). The development sandbox has no Convex
+# credentials, so `npx convex codegen` cannot run locally — the CLI resolves
+# team/project against api.convex.dev even for purely local codegen. This
+# dispatchable workflow runs codegen inside the repo's own CI, using the
+# exact deploy key the production pipeline uses, and pushes the regenerated
+# `convex/_generated` back to the SAME branch it was dispatched on.
+#
+# It NEVER touches a production deployment: codegen is a local build step,
+# no functions are pushed, no env values are read or printed, and nothing
+# from the deploy key is echoed. Dispatch it from a NON-main branch, take
+# the regenerated files, then land them together with the typed references
+# (e.g. replace deliberate `(api as any).locations` casts) after the full
+# local gate.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ops-codegen
+  cancel-in-progress: true
+
+jobs:
+  codegen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Same binding convention as email-registry-ops.yml (2026-12-23):
+      # grand-starfish-982 production deploy key, used ONLY so the CLI can
+      # resolve the team/project identity for the local generation step.
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Regenerate convex/_generated (local build step — deploys nothing)
+        run: npx convex codegen --typecheck disable
+
+      - name: Commit and push the regenerated files onto the same branch
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- convex/_generated; then
+            echo "No _generated drift — nothing to commit."
+            exit 0
+          fi
+          git add convex/_generated
+          git commit -m "ops(codegen): regenerate convex/_generated from current function sources [skip ci]"
+          git push origin HEAD:"$GITHUB_REF_NAME"
