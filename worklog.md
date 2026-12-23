@@ -27648,3 +27648,31 @@ Execution evidence for the policy round (audit doc §4 has the table):
   convex/ changes) — blocked ONLY on the owner adding
   CONVEX_CONTINUATION_DEPLOY_KEY; the next push after that lands deploys
   it automatically with the same gate.
+
+## 2026-12-23 — "Verifying your workspace…" flashing incident (branch fix/verification-gate-flash)
+
+- ROOT CAUSE (confirmed): the dashboard lives at `/` (UIContext maps view
+  'dashboard' ⇄ path '/') while classifyRoute('/') is 'public-marketing';
+  the old App wiring gated only `routeBehindGate` routes, so every
+  dashboard⇄module navigation (Home click, theme long-press → Settings,
+  opening/re-activating a DraftPro tab) unmounted+remounted
+  ProductSurfaceGate and the whole MainContent subtree. Each remount
+  re-subscribed resolveProductSurfaceAccess from scratch (Convex drops the
+  local query state when its last subscriber unsubscribes) and the
+  workspace was replaced by GateHoldState for a full server round trip —
+  repeatedly.
+- FIX (minimum, App.tsx only): the staff shell now renders in exactly ONE
+  tree position, always inside ProductSurfaceGate — the gate mounts once
+  per staff session and is never toggled by the route. Closes the `/` gate
+  bypass (the dashboard — incl. the Komplete start route — is now behind
+  the server verdict). No auth, entitlement, exemption or offline semantics
+  weakened or changed.
+- TESTS: tests/unit/productSurfaceGateLifecycle.test.ts (wiring pins),
+  tests/unit/productSurfaceGateComponent.test.tsx (real gate+hook, mocked
+  Convex: hold→resolved, re-emissions and surface flips never remount,
+  mismatch/invalid still block, 8s grace escalation), stale source pin in
+  tests/unit/productSurfaces.test.ts updated. Full suite: 413 files / 7864
+  tests green; tsc clean; lint ratchets green; production build healthy.
+- REPORT: docs/verification-gate-flash-incident.md (full findings matrix,
+  ruled-out causes: bearer instability, Convex client recreation, SW/chunk
+  loops, VEGA/Atrium/Komplete interference).

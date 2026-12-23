@@ -474,9 +474,19 @@ describe('ProductSurfaceGate — the workspace mounts only behind the verdict', 
     const appSrc = read('src/components/App.tsx');
     const hookSrc = read('src/hooks/useProductSurfaceAccess.ts');
 
-    it('the gate wraps the workspace shell in App.tsx', () => {
+    it('the gate wraps the workspace shell in App.tsx (gate-lifecycle fix 2026-12-23)', () => {
         expect(appSrc).toContain('<ProductSurfaceGate surface={attemptedSurface}>');
-        expect(appSrc).toContain('routeClassBehindWorkspaceGate(classifyRoute(location.pathname))');
+        // GATE LIFECYCLE FIX: the gate wraps EVERY render of the staff shell
+        // in ONE tree position — never toggled by the route. (The dashboard
+        // lives at '/', classifyRoute('/') is 'public-marketing', and the old
+        // route-conditional wiring unmounted/remounted the gate — and the
+        // whole workspace — on every dashboard⇄module navigation, flashing
+        // the "Verifying your workspace…" hold state each time.)
+        expect(appSrc).not.toContain('routeBehindGate ?');
+        // The exemption classifier stays exported and tested (Part 6 below);
+        // it is used by tests and documentation, no longer by App's render
+        // switch.
+        expect(appSrc).toContain("import type { SurfaceId } from '../config/productSurfaces'");
     });
 
     it('the Sentry admin surface sits behind its own entitlement gate', () => {

@@ -197,7 +197,7 @@ import InstallPromptCard from './InstallPromptCard';
 // product-surface gate for the staff workspace shell + the canonical
 // surface registry + route classifier + the live surface resolver.
 import ProductSurfaceGate, { SentryAdminGate } from './ProductSurfaceGate';
-import { classifyRoute, routeClassBehindWorkspaceGate, type SurfaceId } from '../config/productSurfaces';
+import type { SurfaceId } from '../config/productSurfaces';
 import { resolvePwaSurfaceLive } from '../utils/pwaInstall';
 // Standalone plan Phase 2: the product-mode flag (default OFF — Atrium
 // deployments see nothing change; ON = the default route is /sentry).
@@ -2690,15 +2690,32 @@ export const App: React.FC = () => {
         // PRODUCT-SURFACE GATE (product-scoped PWA round, Phases 5+6): the
         // staff workspace mounts ONLY behind the server-verified verdict.
         // The attempted surface is the installation identity (start-URL
-        // marker → persisted marker → route → cached product → neutral);
-        // workspace-class routes are gated, every other route class (the
-        // portals, /sentry, /gatehouse, recovery, public surfaces) is
-        // EXEMPT — it never reaches this return.
-        // PHASE 6 exemption audit: this final return IS the workspace-class
-        // render path — every earlier return in renderAppContent (portal
-        // logins, portal dashboards, Sentry portal/admin, gatehouse,
-        // recovery, public application, marketing, onboarding, pending
-        // approval) keeps its own authentication context ungated.
+        // marker → persisted marker → route → cached product → neutral).
+        //
+        // GATE LIFECYCLE FIX (2026-12-23, the "Verifying your workspace…"
+        // flashing incident): this gate is mounted ONCE for the whole
+        // staff-shell render path and NEVER toggled by the route. The
+        // previous wiring gated only `routeBehindGate` routes — but the
+        // dashboard IS `/` (UIContext maps view 'dashboard' ⇄ path '/'),
+        // and classifyRoute('/') is 'public-marketing', so every
+        // dashboard⇄module navigation (Home click, theme long-press →
+        // Settings, opening or re-activating a DraftPro tab) unmounted and
+        // remounted this gate AND the entire MainContent subtree. Each
+        // remount re-subscribed resolveProductSurfaceAccess from scratch —
+        // Convex drops the local query state when its last subscriber
+        // unsubscribes — so the workspace was replaced by the full-screen
+        // hold state for a whole server round trip, over and over.
+        //
+        // SECURITY (unchanged, and one hole closed): wrapping every render
+        // of the shell also puts the dashboard route behind the verdict —
+        // previously a signed-in workspace at '/' (including the Komplete
+        // PWA whose start_url is /?shell=komplete) rendered UNGATED. The
+        // exemption classes (portals, /sentry, /gatehouse, recovery, public
+        // application, marketing) are untouched: every one of them returns
+        // EARLIER in renderAppContent and never reaches this return.
+        // A transient hold still guards the very first verdict fetch of a
+        // session; a live server rejection still wins; nothing here caches,
+        // bypasses or weakens the server's decision.
         const attemptedSurface: SurfaceId | 'practicepro' = (() => {
             try {
                 const cachedRaw = localStorage.getItem(cachedUserStorageKey());
@@ -2712,7 +2729,6 @@ export const App: React.FC = () => {
                 return 'practicepro';
             }
         })();
-        const routeBehindGate = routeClassBehindWorkspaceGate(classifyRoute(location.pathname));
         const gatedWorkspace = (
             <ProductSurfaceGate surface={attemptedSurface}>
                 <MainContent
@@ -2728,15 +2744,7 @@ export const App: React.FC = () => {
             <>
                 {(flowState === 'app' || flowState === 'splash') && (
                     <>
-                        {routeBehindGate ? gatedWorkspace : (
-                            <MainContent
-                                onToggleToolkit={() => setIsToolkitOpen(prev => !prev)}
-                                isToolkitOpen={isToolkitOpen}
-                                onCloseToolkit={() => setIsToolkitOpen(false)}
-                                onEnableDevMode={() => setIsToolkitOpen(true)}
-                                flowState={flowState}
-                            />
-                        )}
+                        {gatedWorkspace}
                         {/* Hidden layout diagnostics (?layoutdebug=1 or 5 taps
                             on the changelog version, founder only). Renders
                             nothing unless activated. */}
