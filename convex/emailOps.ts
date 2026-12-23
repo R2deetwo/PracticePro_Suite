@@ -205,8 +205,16 @@ export const wooshProbe = internalAction({
         address: String(i?.address || ""),
         kind: String(i?.kind || ""),
         status: String(i?.status || ""),
+        createdAt: String(i?.createdAt || i?.created_at || ""),
       }));
       out.identities = { ok: ids.ok, status: ids.status, count: identities.length, identities };
+      // Plan/identity quota evidence — the discriminator between "creation
+      // refused for name-claim reasons (409 per alias)" and "creation
+      // refused because the org's identity allowance is already exhausted".
+      if (lane === "org") {
+        const usage = await whooshFetch("/api/v1/usage", creds, {}, lane);
+        out.usage = { ok: usage.ok, status: usage.status, body: bodyPreview(usage.data, 700) };
+      }
     } else {
       out.domains = "no-credential";
       out.identities = "no-credential";
