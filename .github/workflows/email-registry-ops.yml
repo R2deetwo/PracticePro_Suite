@@ -16,6 +16,12 @@ name: Email Registry Ops (Woosh identities + Brevo sender/event ops)
 #
 # Modes (GitHub UI → Actions → Email Registry Ops → Run workflow):
 #   probe              read-only capability + inventory evidence
+#   set_woosh_mail_env connect the Woosh Workspaces v1 outbound adapter:
+#                      pin WOOSH_MAIL_API_KEY (org key from repo secrets),
+#                      WOOSH_MAIL_ORG_ID and WOOSH_MAIL_API_VERSION into
+#                      production Convex env (run BEFORE provision_aliases;
+#                      upgrades provisioned aliases to persistent typed
+#                      mailboxes on the next provision run)
 #   provision_aliases  create the 6 functional aliases as Woosh identities
 #                      (v1 typed identities preferred; legacy receive-only
 #                      inbox is the honest fallback — TTL-capped, recorded)
@@ -39,6 +45,7 @@ on:
         type: choice
         options:
           - probe
+          - set_woosh_mail_env
           - provision_aliases
           - set_email_env
           - sender_prepare
@@ -108,6 +115,30 @@ jobs:
       - name: probe — Brevo event tracking feed
         if: ${{ inputs.mode == 'probe' }}
         run: npx convex run internal.emailOps.brevoEventProbe --prod '{}' 2>&1 | tee email-ops-events.log
+
+      # ── set_woosh_mail_env ────────────────────────────────────────────
+      # Connects the Woosh Workspaces v1 adapter (the org-key lane). The org
+      # key lives ONLY as a repo SECRET (never committed, never echoed —
+      # Actions masks secret values in logs; `convex env list` is never run).
+      # ORG_ID is a NON-secret org identifier from GET /api/v1/whoami;
+      # API_VERSION pins the published Workspaces v1 contract (version 1.0.0)
+      # per docs/WOOSH_INTEGRATION_CONTRACT.md: "record the Woosh contract
+      # version in WOOSH_MAIL_API_VERSION when it lands".
+      - name: set_woosh_mail_env — pin WOOSH_MAIL_* into production Convex env
+        if: ${{ inputs.mode == 'set_woosh_mail_env' }}
+        env:
+          WOOSH_MAIL_API_KEY: ${{ secrets.WOOSH_MAIL_API_KEY }}
+        run: |
+          set -e
+          if [ -z "$WOOSH_MAIL_API_KEY" ]; then
+            echo "::error::Repo secret WOOSH_MAIL_API_KEY is not set — mint/stage the org key first."
+            exit 1
+          fi
+          npx convex env set WOOSH_MAIL_API_KEY "$WOOSH_MAIL_API_KEY" --prod
+          npx convex env set WOOSH_MAIL_ORG_ID 1a8196b23217b644eb26cc80626a07c6 --prod
+          npx convex env set WOOSH_MAIL_API_VERSION 1.0.0 --prod
+          echo "Post-change registry snapshot (booleans only — secret values never listed):" | tee email-ops-woosh-mail-env.log
+          npx convex run internal.emailOps.opsStatus --prod '{}' 2>&1 | tee -a email-ops-woosh-mail-env.log
 
       # ── provision_aliases ────────────────────────────────────────────────
       - name: provision_aliases — create the functional aliases (idempotent)
@@ -191,7 +222,7 @@ jobs:
           {
             echo "## Email Registry Ops — verdict (mode: ${{ inputs.mode }})"
             echo '```'
-            for f in email-ops-status.log email-ops-woosh.log email-ops-senders.log email-ops-events.log email-ops-provision.log email-ops-env.log email-ops-sender-prepare.log email-ops-flip-verify.log email-ops-receive.log email-ops-event-probe.log; do
+            for f in email-ops-status.log email-ops-woosh.log email-ops-senders.log email-ops-events.log email-ops-woosh-mail-env.log email-ops-provision.log email-ops-env.log email-ops-sender-prepare.log email-ops-flip-verify.log email-ops-receive.log email-ops-event-probe.log; do
               [ -f "$f" ] || continue
               echo "--- $f ---"
               grep -iE '"(success|ok|allProvisioned|persistentEverywhere|state|address|email|confirmation|eventCount|brevoVerdict|usable|targetExists|created|path|v1Lane)"|arrived|Rollback|verified' "$f" | head -20
@@ -210,6 +241,7 @@ jobs:
             email-ops-woosh.log
             email-ops-senders.log
             email-ops-events.log
+            email-ops-woosh-mail-env.log
             email-ops-provision.log
             email-ops-env.log
             email-ops-sender-prepare.log
