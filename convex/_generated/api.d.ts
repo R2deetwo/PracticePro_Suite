@@ -50,6 +50,9 @@ import type * as drafting from "../drafting.js";
 import type * as dunning from "../dunning.js";
 import type * as emailBranding from "../emailBranding.js";
 import type * as emailE2ETest from "../emailE2ETest.js";
+import type * as emailOps from "../emailOps.js";
+import type * as emailOpsModel from "../emailOpsModel.js";
+import type * as emailRegistry from "../emailRegistry.js";
 import type * as embeddings from "../embeddings.js";
 import type * as estateCommunity from "../estateCommunity.js";
 import type * as estateOperations from "../estateOperations.js";
@@ -86,6 +89,7 @@ import type * as legalKnowledge from "../legalKnowledge.js";
 import type * as legalRepo from "../legalRepo.js";
 import type * as litigationParties from "../litigationParties.js";
 import type * as litigationPartyContract from "../litigationPartyContract.js";
+import type * as locations from "../locations.js";
 import type * as matterLifecycle from "../matterLifecycle.js";
 import type * as matterOrchestration from "../matterOrchestration.js";
 import type * as matterVisibility from "../matterVisibility.js";
@@ -112,6 +116,7 @@ import type * as pushReplyAuth from "../pushReplyAuth.js";
 import type * as queryMetrics from "../queryMetrics.js";
 import type * as receipts from "../receipts.js";
 import type * as reconciliationWorkflow from "../reconciliationWorkflow.js";
+import type * as recoveryCodes from "../recoveryCodes.js";
 import type * as refunds from "../refunds.js";
 import type * as reminderChannels from "../reminderChannels.js";
 import type * as reminderUtils from "../reminderUtils.js";
@@ -161,6 +166,7 @@ import type * as shortletTiers from "../shortletTiers.js";
 import type * as skillDirectory from "../skillDirectory.js";
 import type * as taxCompliance from "../taxCompliance.js";
 import type * as taxComplianceEngine from "../taxComplianceEngine.js";
+import type * as telemetryCatalog from "../telemetryCatalog.js";
 import type * as tenancyLifecycle from "../tenancyLifecycle.js";
 import type * as tenancyReconciliation from "../tenancyReconciliation.js";
 import type * as tierLimits from "../tierLimits.js";
@@ -183,6 +189,7 @@ import type * as whatsappTemplates from "../whatsappTemplates.js";
 import type * as whtLedger from "../whtLedger.js";
 import type * as woosh from "../woosh.js";
 import type * as wooshGatehouse from "../wooshGatehouse.js";
+import type * as wooshMailAdapter from "../wooshMailAdapter.js";
 import type * as workflowEvents from "../workflowEvents.js";
 
 import type {
@@ -234,6 +241,9 @@ declare const fullApi: ApiFromModules<{
   dunning: typeof dunning;
   emailBranding: typeof emailBranding;
   emailE2ETest: typeof emailE2ETest;
+  emailOps: typeof emailOps;
+  emailOpsModel: typeof emailOpsModel;
+  emailRegistry: typeof emailRegistry;
   embeddings: typeof embeddings;
   estateCommunity: typeof estateCommunity;
   estateOperations: typeof estateOperations;
@@ -270,6 +280,7 @@ declare const fullApi: ApiFromModules<{
   legalRepo: typeof legalRepo;
   litigationParties: typeof litigationParties;
   litigationPartyContract: typeof litigationPartyContract;
+  locations: typeof locations;
   matterLifecycle: typeof matterLifecycle;
   matterOrchestration: typeof matterOrchestration;
   matterVisibility: typeof matterVisibility;
@@ -296,6 +307,7 @@ declare const fullApi: ApiFromModules<{
   queryMetrics: typeof queryMetrics;
   receipts: typeof receipts;
   reconciliationWorkflow: typeof reconciliationWorkflow;
+  recoveryCodes: typeof recoveryCodes;
   refunds: typeof refunds;
   reminderChannels: typeof reminderChannels;
   reminderUtils: typeof reminderUtils;
@@ -345,6 +357,7 @@ declare const fullApi: ApiFromModules<{
   skillDirectory: typeof skillDirectory;
   taxCompliance: typeof taxCompliance;
   taxComplianceEngine: typeof taxComplianceEngine;
+  telemetryCatalog: typeof telemetryCatalog;
   tenancyLifecycle: typeof tenancyLifecycle;
   tenancyReconciliation: typeof tenancyReconciliation;
   tierLimits: typeof tierLimits;
@@ -367,6 +380,7 @@ declare const fullApi: ApiFromModules<{
   whtLedger: typeof whtLedger;
   woosh: typeof woosh;
   wooshGatehouse: typeof wooshGatehouse;
+  wooshMailAdapter: typeof wooshMailAdapter;
   workflowEvents: typeof workflowEvents;
 }>;
 
