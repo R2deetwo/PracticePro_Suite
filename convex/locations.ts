@@ -803,9 +803,9 @@ export const reclassifySubmission = mutation({
   },
 });
 
-// ─── INTERNAL FUNCTIONS (self-referenced via `(internal as any).locations.*`
-//     because the generated api for THIS module does not exist until
-//     `npx convex dev` codegen runs; the `as any` cast compiles pre-codegen) ──
+// ─── INTERNAL FUNCTIONS (self-referenced via `internal.locations.*` —
+//     typed once `npx convex codegen` had generated the module's api
+//     entry; the pre-codegen `as any` casts were hardened 2026-12-23) ──
 
 /** Founder gate for the research ACTION (actions have no ctx.db, so
  *  requireFounder must run inside a query context). Returns the verified
@@ -964,13 +964,13 @@ export const researchLocationSubmission = action({
 
     // GATE 1 — founder re-check inside a query context (no ctx.db in actions).
     const gate: any = await ctx.runQuery(
-      (internal as any).locations.assertFounderForAction,
+      internal.locations.assertFounderForAction,
       { sessionToken }
     );
 
     // The submission under research.
     const submission: any = await ctx.runQuery(
-      (internal as any).locations.getSubmissionInternal,
+      internal.locations.getSubmissionInternal,
       { submissionId: args.submissionId }
     );
     if (!submission) {
@@ -981,7 +981,7 @@ export const researchLocationSubmission = action({
       submission.name || submission.originalText || ""
     );
     const evidence: any = await ctx.runQuery(
-      (internal as any).locations.findCandidatesInternal,
+      internal.locations.findCandidatesInternal,
       { suggestedName, stateKey: submission.stateKey || undefined }
     );
 
@@ -1088,7 +1088,7 @@ export const researchLocationSubmission = action({
     };
 
     // The ONLY write: the evidence report. No status changes anywhere.
-    await ctx.runMutation((internal as any).locations.storeResearch, {
+    await ctx.runMutation(internal.locations.storeResearch, {
       submissionId: args.submissionId,
       confidence: parent.areaKnown && !evidence.hasExactApproved ? "corroborated" : "unverified",
       report,

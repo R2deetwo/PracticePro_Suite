@@ -26,9 +26,9 @@
  * DATA PATTERN: copied verbatim from RefundRequestsCenter — useConvex() +
  * useEffect + try/catch (NEVER useQuery) so a not-yet-deployed locations
  * module degrades to an empty queue instead of black-screening the founder
- * app. All module references go through `(api as any).locations.*` — untyped
- * until convex codegen knows the module. No optimistic UI — every action
- * refetches; failures toast.
+ * app. Module references are typed (`api.locations.*`) — the generated api
+ * knows the module since the 2026-12-23 codegen hardening. No optimistic UI
+ * — every action refetches; failures toast.
  */
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
@@ -170,7 +170,7 @@ export const LocationDirectoryReview: React.FC = () => {
 
     const fetchData = useCallback(async (cancelledCheck: () => boolean) => {
         // untyped until convex codegen — the generated api predates the module.
-        const locationsApi = (api as any).locations;
+        const locationsApi = api.locations;
         try {
             const s = await convex.query(locationsApi.directoryStats, { sessionToken: bearerToken ?? undefined });
             if (!cancelledCheck()) setStats(s);
@@ -276,7 +276,7 @@ export const LocationDirectoryReview: React.FC = () => {
         setPanel(subId, { mergeCandidates: seedCandidates, mergeCandidatesLoaded: false });
         void (async () => {
             try {
-                const rows = await convex.query((api as any).locations.searchDirectory, { // untyped until convex codegen
+                const rows = await convex.query(api.locations.searchDirectory, {
                     sessionToken: bearerToken ?? undefined,
                     query: name,
                     stateKey: sub.stateKey ? String(sub.stateKey) : undefined,
@@ -306,7 +306,7 @@ export const LocationDirectoryReview: React.FC = () => {
     ) => {
         setBusyAction(id + label);
         try {
-            await fn((api as any).locations); // untyped until convex codegen
+            await fn(api.locations);
             addToast(successMessage, { type: 'success' });
             await refresh();
             return true;
@@ -434,7 +434,7 @@ export const LocationDirectoryReview: React.FC = () => {
         const subId = rowId(sub);
         setResearchingId(subId);
         try {
-            await convex.action((api as any).locations.researchLocationSubmission, { // untyped until convex codegen
+            await convex.action(api.locations.researchLocationSubmission, {
                 sessionToken: bearerToken ?? undefined,
                 submissionId: subId,
             });

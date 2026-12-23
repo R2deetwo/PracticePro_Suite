@@ -15,8 +15,8 @@
  * The picker NEVER edits street/building address text — the forms keep
  * their own street input untouched.
  *
- * All convex calls go through `(api as any).locations.*` — untyped until
- * convex codegen knows the module (the generated api predates it).
+ * Convex calls are typed (`api.locations.*`) since the 2026-12-23 codegen
+ * hardening (the generated api now knows the module).
  */
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
@@ -159,14 +159,14 @@ export const NigeriaLocationPicker: React.FC<NigeriaLocationPickerProps> = ({
 
     // untyped until convex codegen — the generated api predates the module.
     const dynamicResults = useQuery(
-        (api as any).locations.searchDirectory,
+        api.locations.searchDirectory,
         sessionToken && debouncedQuery
             ? { sessionToken, query: debouncedQuery, limit: SEARCH_LIMIT }
             : 'skip'
     ) as any[] | undefined;
 
     // untyped until convex codegen — the generated api predates the module.
-    const submitSuggestion = useMutation((api as any).locations.submitLocationSuggestion);
+    const submitSuggestion = useMutation(api.locations.submitLocationSuggestion);
 
     const mergedSearch = useMemo(() => {
         if (!debouncedQuery) return { results: [] as DirectoryEntry[], seedIds: new Set<string>() };
