@@ -2,13 +2,13 @@
 
 **Round:** 2026-12-23. Anything not completed lives here with its blocker class. No item below blocks the shipped foundation.
 
-## 1. Production deployment (the only hard blocker)
+## 1. Production deployment (the only hard blocker) — RESOLVED 2026-12-23
 
 | Item | Class | Detail |
 |---|---|---|
-| Push `feat/intelligence-telemetry` → production `main` | **External blocker: requires GitHub write credentials** | The branch is committed and fully verified (doc 08). This sandbox holds no GitHub token; push must be done by an authorized operator or with a provided credential. |
-| Convex backend deploy of the new/changed functions + schema | **Rides the production deploy** | `npx convex deploy` regenerates the committed `_generated` files and applies the additive schema fields/indexes — no data migration needed (all changes additive/optional). Crons (`purgeOldAnalyticsEvents`, `purgeOldEmailDeliveries`, fixed `aggregateDailyMetrics` args) register at deploy. |
-| Production verification pass (doc 10 checklist) | Owner/operator step | Founder APK render checks + first-nightly-snapshot check + client-error arrival check. |
+| ~~Push `feat/intelligence-telemetry` → production `main`~~ **DONE** | Resolved | Executed 2026-12-23 with an operator-provided credential: branch + fast-forward to `main` at `4654a716`, then a CI-caught design-token ratchet fix pushed on top (deploy record + evidence: doc 10 §3). The credential was used transiently (credential-helper file, deleted after use) and never entered the repo, git config, or any tracked file. |
+| Convex backend deploy of the new/changed functions + schema | Rides the production deploy | Deploy to Production workflow completed success for `4654a716` and re-runs for the fix commit; additive schema fields/indexes apply with it — no data migration needed. |
+| Production verification pass (doc 10 §4 checklist) | Owner/operator step | Founder APK render checks + first-nightly-snapshot check + client-error arrival check + Convex dashboard cron confirmation. |
 
 ## 2. Engineering follow-ups (registered, unblocked, priority-ordered)
 

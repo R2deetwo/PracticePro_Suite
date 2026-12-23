@@ -200,22 +200,22 @@ export const AnalyticsView: React.FC = () => {
                         <p className="text-xs text-slate-400 text-center py-6">Loading product activity…</p>
                     ) : (
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                            <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
                                 <p className={LABEL}>VEGA — matters created</p>
                                 <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.matterCreated}</p>
                                 <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.invoiceIssued} invoices · {productDigest.totals.documentUploaded} docs</p>
                             </div>
-                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                            <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
                                 <p className={LABEL}>Atrium — tenancy flow</p>
                                 <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.tenancyAllocated}</p>
                                 <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.tenancyRenewed} renewed · {productDigest.totals.tenancyEnded} ended</p>
                             </div>
-                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                            <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
                                 <p className={LABEL}>Sentry — gate movement</p>
                                 <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.gateCheckIns}</p>
                                 <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.deniedEntries} denied · {productDigest.totals.rejectedPasses} rejected</p>
                             </div>
-                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                            <div className="rounded-lg bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
                                 <p className={LABEL}>Adoption — module opens</p>
                                 <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.moduleOpens}</p>
                                 <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.taskCompleted} tasks completed</p>
