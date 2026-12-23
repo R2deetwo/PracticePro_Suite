@@ -131,7 +131,7 @@ Deploy model: **a push to `main` auto-deploys staging; production changes are pr
 
 Ops and diagnostics (manual or scheduled): `health-watchdog.yml` (every 15 min), `backup-restore-drill.yml` and `observability-drill.yml` (weekly), plus `alox-diagnostics.yml`, `inspect-login-state.yml`, `inspect-push-state.yml`, `whatsapp-live-test.yml` and the `convex-backfill*.yml` data-fix workflows (dry-run by default).
 
-Live surfaces — production `https://practice-pro-vega.vercel.app` · staging `https://staging-practice-pro-vega.vercel.app` · Cloudflare mirror `https://practice-pro-vega.prototypechigo.workers.dev` (best-effort, may lag). Every frontend serves `version.json` (sha + status) for health checks.
+Live surfaces — production `https://practice-pro-vega.vercel.app` · staging `https://staging-practice-pro-vega.vercel.app` · Cloudflare mirror `https://practice-pro-vega.woosh-mail.workers.dev` (best-effort, may lag; migrated from the frozen prototypechigo-account host 2026-12-23 — RUNBOOK §9). Every frontend serves `version.json` (sha + status) for health checks.
 
 - **Promoting to production:** Actions tab → *Deploy to Production (promote)* → Run workflow. A blank sha promotes the latest `main`; an older `main` sha is a rollback — production redeploys that exact commit.
 - **Production has more than one dispatch path.** Besides the full promote there are the two targeted workflows above, and comments in the deploy workflows note that Vercel's native Git integration is also connected to this repo and has auto-deployed `main` at times. Never assume a push to `main` cannot reach production, and never push untested code.

@@ -85,7 +85,8 @@ const GEN_TIMEOUT_MS = 20_000;
 const ALLOWED_ORIGIN_LITERALS = new Set([
   "https://practice-pro-vega.vercel.app", // production frontend
   "https://staging-practice-pro-vega.vercel.app", // staging frontend
-  "https://practice-pro-vega.prototypechigo.workers.dev", // Cloudflare mirror
+  "https://practice-pro-vega.prototypechigo.workers.dev", // Cloudflare mirror (old account, frozen 2026-09)
+  "https://practice-pro-vega.woosh-mail.workers.dev", // Cloudflare mirror (current account, 2026-12-23)
 ]);
 const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/, // local dev (both schemes, any port)

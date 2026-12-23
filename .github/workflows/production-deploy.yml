@@ -16,8 +16,9 @@ name: Deploy to Production
 #   Backend   : Convex `grand-starfish-982` (owner-approved production
 #               cutover 2026-12-22; `gregarious-malamute-537` is
 #               free-plan-DISABLED and is NOT a deploy target)
-#   Mirror    : Cloudflare Workers — https://practice-pro-vega.prototypechigo.workers.dev
-#               (best-effort redundancy, same promoted commit)
+#   Mirror    : Cloudflare Workers — https://practice-pro-vega.woosh-mail.workers.dev
+#               (best-effort redundancy, same promoted commit; migrated from the
+#               frozen prototypechigo-account host 2026-12-23 — RUNBOOK §9)
 #
 # BACKEND SECRET: the backend deploys with the `CONVEX_CONTINUATION_DEPLOY_KEY`
 # GitHub secret (the grand-starfish-982 deploy key, owner-minted — Convex
@@ -533,7 +534,7 @@ jobs:
             echo "- Deployed commit: \`${PROMOTED_SHA}\`"
             echo "- $FRONTEND_LINE"
             echo "- $BACKEND_LINE"
-            echo "- Cloudflare mirror: https://practice-pro-vega.prototypechigo.workers.dev (see mirror job)"
+            echo "- Cloudflare mirror: https://practice-pro-vega.woosh-mail.workers.dev (see mirror job)"
             echo "- Staging: preview surface, advisory only (does not gate production)"
             echo ""
             echo "**Rollback:** re-run this workflow with \`sha\` = an older main commit."
@@ -650,13 +651,16 @@ jobs:
       - name: Record pre-deploy mirror state (stale-freeze detection)
         if: steps.cf_cfg.outputs.configured == 'true' && steps.cf_token.outputs.usable != 'false'
         run: |
-          # The mirror has been chronologically frozen at the workers.dev edge
-          # before (RUNBOOK §9 — frozen 2026-09-02, again serving a Sept
-          # build on 2026-12-22 with an ACTIVE token: wrangler deploy exits
-          # 0 while the edge keeps serving the old assets). Record what the
-          # mirror serves BEFORE this deploy so the verify step can tell a
-          # PRE-EXISTING freeze apart from a deploy-caused regression.
-          PREV=$(curl -s "https://practice-pro-vega.prototypechigo.workers.dev/version.json?_=$(date +%s)" 2>/dev/null || echo "{}")
+          # ROOT CAUSE (resolved 2026-12-23, RUNBOOK §9): the mirror never froze
+          # at the edge. The canonical mirror URL belonged to the OLD
+          # prototypechigo Cloudflare account while the token + account id
+          # pointed at the NEW woosh-mail account — wrangler deploy exited 0
+          # (against woosh-mail) while every verify probe targeted
+          # prototypechigo, which kept serving its last 2026-09-18 build.
+          # All canonical references now use practice-pro-vega.woosh-mail.workers.dev.
+          # The pre-deploy probe is KEPT so a genuine deploy-caused regression
+          # stays distinguishable from a stale edge.
+          PREV=$(curl -s "https://practice-pro-vega.woosh-mail.workers.dev/version.json?_=$(date +%s)" 2>/dev/null || echo "{}")
           PREV_SHA=$(echo "$PREV" | python3 -c "import json,sys; print(json.load(sys.stdin).get('sha','unknown')[:8])" 2>/dev/null || echo "error")
           PREV_BUILT=$(echo "$PREV" | python3 -c "import json,sys; print(json.load(sys.stdin).get('builtAt','unknown'))" 2>/dev/null || echo "error")
           echo "Mirror pre-deploy state: sha=$PREV_SHA built=$PREV_BUILT"
@@ -670,7 +674,7 @@ jobs:
         if: steps.cf_cfg.outputs.configured == 'true' && steps.cf_token.outputs.usable != 'false'
         run: |
           echo "Waiting for Cloudflare to propagate..."
-          MIRROR_URL="https://practice-pro-vega.prototypechigo.workers.dev"
+          MIRROR_URL="https://practice-pro-vega.woosh-mail.workers.dev"
           MAX_WAIT=120
           WAITED=0
           SHA="unknown"; STATUS="unknown"
@@ -720,6 +724,6 @@ jobs:
             echo "## Cloudflare mirror deploy (best-effort)"
             echo ""
             echo "- Target commit: \`${PROMOTED_SHA}\`"
-            echo "- URL: https://practice-pro-vega.prototypechigo.workers.dev"
+            echo "- URL: https://practice-pro-vega.woosh-mail.workers.dev"
             echo "- Outcome: see the steps above (verified / stale-freeze warning / skipped)."
           } >> "$GITHUB_STEP_SUMMARY"

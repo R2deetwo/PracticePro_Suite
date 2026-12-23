@@ -246,6 +246,7 @@ describe('Phase 1 — UX-12: portal invite links derive from the allowlisted dep
     it('client resolver: known origins pass, unknown origins fall back to production', () => {
         expect(allowedPortalOrigin('https://practice-pro-vega.vercel.app')).toBe('https://practice-pro-vega.vercel.app');
         expect(allowedPortalOrigin('https://practice-pro-vega.prototypechigo.workers.dev')).toBe('https://practice-pro-vega.prototypechigo.workers.dev');
+        expect(allowedPortalOrigin('https://practice-pro-vega.woosh-mail.workers.dev')).toBe('https://practice-pro-vega.woosh-mail.workers.dev');
         // a Vercel preview of this project is a known deployment
         expect(allowedPortalOrigin('https://practice-pro-vega-git-staging-abc123.vercel.app')).toBe('https://practice-pro-vega-git-staging-abc123.vercel.app');
         // trailing slashes are tolerated

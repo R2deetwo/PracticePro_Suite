@@ -86,6 +86,7 @@ describe('landingCorsHeaders', () => {
       'https://practice-pro-vega.vercel.app',
       'https://staging-practice-pro-vega.vercel.app',
       'https://practice-pro-vega.prototypechigo.workers.dev',
+      'https://practice-pro-vega.woosh-mail.workers.dev',
     ]) {
       const headers = landingCorsHeaders(origin);
       expect(headers).not.toBeNull();

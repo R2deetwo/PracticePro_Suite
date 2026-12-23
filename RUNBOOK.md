@@ -19,7 +19,7 @@ decisions + evidence).
 | Production backend | Convex `grand-starfish-982` (https://grand-starfish-982.convex.cloud) — **THE authoritative production backend** since the owner-approved cutover 2026-12-22. `gregarious-malamute-537` is free-plan-DISABLED (owner: off till 2027) and is NOT a deploy target |
 | Production CI secret | `CONVEX_CONTINUATION_DEPLOY_KEY` (grand-starfish-982 deploy key, owner-minted) — if absent, the pipeline deploys frontend + mirror and SKIPS the backend LOUDLY (isolated gap, restore steps in the run summary) |
 | Staging | https://staging-practice-pro-vega.vercel.app → Convex `shiny-echidna-432` — **DATA-PLANE DISABLED** (free-plan limits, same account): deploys to it still complete (management ops) but the backend cannot serve any query (see §8) |
-| Cloudflare mirror | https://practice-pro-vega.prototypechigo.workers.dev — **frozen** (see §9) |
+| Cloudflare mirror | https://practice-pro-vega.woosh-mail.workers.dev — **restored 2026-12-23** (was frozen on the old prototypechigo account — see §9) |
 | Android APK | GitHub Releases (`build-apk.yml` workflow) |
 | Health check | `version.json` on any frontend target (sha + status) |
 | Automated watchdog | `.github/workflows/health-watchdog.yml` (every 15 min) |
@@ -286,32 +286,45 @@ the deploy keys.**
 
 ---
 
-## 9. Cloudflare mirror (known open item)
+## 9. Cloudflare mirror (RESTORED 2026-12-23 — root cause: account/hostname mismatch)
 
-The mirror at `practice-pro-vega.prototypechigo.workers.dev` froze on
-2026-09-02T18:04Z because `CLOUDFLARE_API_TOKEN` (set 2026-08-12,
-30-day expiry) expired, and the token lapsed AGAIN in 2026-11. As of
-Round 20 (2026-11-18) the promotion pipeline treats the mirror as
-BEST-EFFORT: a missing/unusable token SKIPS the mirror job with a loud
-warning and exact restore steps instead of failing the promote (Vercel +
-Convex are the production truth; the watchdog reports mirror staleness
-as a warning). A deploy/verify failure with a WORKING token still fails
-the run — that is a real regression.
+The mirror now lives at **`https://practice-pro-vega.woosh-mail.workers.dev`** — the
+`Practiceprosystems@gmail.com` Cloudflare account (workers.dev subdomain
+`woosh-mail`) — deployed and verified at the same promoted commit as Vercel.
 
-2026-12-22 update: the token was ACTIVE and `wrangler deploy` exited 0,
-yet the mirror kept serving the 2026-09-18 build (04d798b3) — the freeze
-is at the EDGE/account level (workers.dev asset pinning), not (only) the
-token. The pipeline now records the mirror's pre-deploy sha and treats
-"healthy but same stale sha as before the deploy" as a LOUD WARNING (run
-continues, exact restore steps in the summary) while a changed-but-wrong
-or unhealthy mirror still FAILS the run. It cannot mask a fresh
-regression.
+**True root cause of the three-month "freeze" (established 2026-12-23):** the
+mirror never froze at the edge. The canonical mirror URL belonged to the OLD
+`prototypechigo` Cloudflare account while `CLOUDFLARE_API_TOKEN` +
+`CLOUDFLARE_ACCOUNT_ID` pointed at the NEW `woosh-mail` account (the 2026-08
+token expired; the 2026-12-22 rotation armed a token for the new account).
+`wrangler deploy` therefore exited 0 — against `woosh-mail` — while every
+verify probe and every human probe targeted `prototypechigo`, which kept
+serving its last 2026-09-18 build (04d798b, 1.0.635). Two accounts, two
+workers.dev subdomains, two different workers named the same thing. Earlier
+history (frozen 2026-09-02, Round 20 best-effort semantics, the 2026-12-22
+"active token but stale sha" warning) was all this same mismatch reading
+differently.
 
-**Fix (owner, dashboard):** Cloudflare dashboard → Workers & Pages →
-`practice-pro-vega` → Deployments: check for a pinned/split version, a
-Workers Builds Git integration overriding manual deploys, or a route
-binding pointing elsewhere; unpick, deploy, then re-run the workflow and
-verify with `curl <mirror>/version.json` → sha matches prod.
+Resolution (2026-12-23, owner-supplied API token for the woosh-mail account):
+- `practice-pro-vega` deployed from the promoted commit (`d1a09c0`) with the
+  repo's own build + `npx wrangler deploy --config wrangler.jsonc`; live
+  probe of `/version.json` returned the promoted sha, branch main, healthy.
+- `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` repo secrets re-armed with
+  the same credential + account id (verified: token verify `active`, account
+  probe success, secret updated_at 2026-12-23).
+- Every canonical reference migrated to the woosh-mail host: this RUNBOOK
+  (§1 table), README live surfaces, `production-deploy.yml` (pre-deploy
+  probe, `MIRROR_URL`, job summaries), and the portal-origin allowlists
+  (`convex/portals.ts`, `convex/landingChat.ts`,
+  `src/utils/portalOrigins.ts`) with their tests.
+- The OLD `practice-pro-vega.prototypechigo.workers.dev` host stays
+  allowlisted as a CORS/portal origin (harmless; the stale worker still
+  exists on the old account and may still be bookmarked) but is no longer
+  the mirror. It cannot be updated without the old account's credentials;
+  if the owner wants it gone, delete the worker in that account's dashboard.
+- The best-effort semantics (Round 20) and the stale-sha LOUD WARNING safety
+  net remain in the pipeline unchanged — with deploy and probe now targeting
+  the same host/account, a stale result would be a genuine new regression.
 
 ---
 
