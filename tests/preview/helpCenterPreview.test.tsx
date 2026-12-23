@@ -42,6 +42,17 @@ vi.mock('../../src/components/ui', () => ({
 }));
 
 const ROOT = join(__dirname, '..', '..');
+/** Local visual tool only: needs the SHIPPED stylesheet from a production
+    build. CI's vitest job runs without a build — skip honestly there (the
+    same contract as tests/e2e/help-center-visual.spec.ts). */
+function hasDistCss(): boolean {
+    try {
+        return readdirSync(join(ROOT, 'dist', 'assets')).some(f => f.endsWith('.css'));
+    } catch {
+        return false;
+    }
+}
+const HAS_BUILD = hasDistCss();
 function distCss(): string {
     const dir = join(ROOT, 'dist', 'assets');
     const css = readdirSync(dir).filter(f => f.endsWith('.css'));
@@ -50,7 +61,7 @@ function distCss(): string {
 }
 
 describe('Help Center — visual preview harness (dark + light)', () => {
-    it('renders the real Atrium Help Center (Revenue Monitor open) in both themes', async () => {
+    (HAS_BUILD ? it : it.skip)('renders the real Atrium Help Center (Revenue Monitor open) in both themes', async () => {
         const { default: HelpView } = await import('../../src/components/HelpView');
         const html = renderToStaticMarkup(React.createElement(HelpView, { initialSection: null }));
         const out = join(tmpdir(), 'help-e2e');
