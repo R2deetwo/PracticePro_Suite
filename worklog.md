@@ -27750,3 +27750,81 @@ Execution evidence for the policy round (audit doc §4 has the table):
 - TESTS: `tests/unit/phase1InteractionTruth.test.ts` (+1 assertion: woosh-mail origin passes the client resolver) and `tests/unit/landingChat.test.ts` (+1 origin in the CORS echo loop). Gates executed after the edits: root `tsc --noEmit` 0 errors; `tsc -p convex --noEmit` 0; `npm run lint` green; targeted suites green; full Vitest suite re-run (results in the commit record); `npm run build` healthy.
 - DEPLOY: this push triggers the PRODUCTION-FIRST pipeline (push main → quality gate → Convex grand-starfish-982 + Vercel + Cloudflare mirror → live verification). This is the first promote where deploy target and verify target are the SAME host/account — the mirror job should now verify cleanly end-to-end. Old prototypechigo host expected to keep serving its frozen 2026-09-18 build (no credential for that account); health-watchdog warnings about it can be retired with the old worker itself.
 - MIRROR BACKEND WIRING (caught by the post-deploy browser smoke, fixed same round): the first restored mirror (run #315) served the right sha but a BACKEND-LESS bundle — the CI mirror job's `npm run build` ran WITHOUT `VITE_CONVEX_URL`, so version.json reported `backend: "unconfigured"`, the app's fail-closed convexEnv guard threw ("VITE_CONVEX_URL is not configured") and the SPA never mounted, while the sha-only verify passed green. The production Vercel job has always baked the URL (workflow line ~393 + its bundle guard); the mirror build now bakes the SAME `VITE_CONVEX_URL=https://grand-starfish-982.convex.cloud`, and the mirror verify step is strengthened from sha-only to sha + status + `backend == grand-starfish-982` (the stale-edge LOUD WARNING branch also requires a correctly wired backend before it may exit 0 — a backend-less stale build is a real regression, never a warning). Lesson: the mirror is a production surface and must satisfy the SAME fail-closed bundle invariant as Vercel; a health check that only checks sha/status can miss a dead frontend.
+
+
+## 2026-12-23 — Contact structured address + app-wide MoneyInput (Parts A/B)
+- PART A — NEW/EDIT CONTACT structured address: the free-text `contactAddress`
+  textarea in `src/components/forms/ContactForm.tsx` is REPLACED by structured
+  editable fields — Street address, Estate/Area/District, City/Town, State
+  dropdown, LGA dropdown (filtered by the selected State), Postal code
+  (optional), Country (Nigeria default on save). LGA is disabled until a State
+  is chosen; changing State clears an incompatible LGA; the save fence
+  re-checks LGA∈State; device/web contact imports land in EMPTY fields only
+  (edit mode never clobbers). The governed `NigeriaLocationPicker` stays,
+  pre-synced from a parsed record (never the reverse).
+- STORAGE CONTRACT (backward compatible, zero Convex schema change): a
+  structured address serialises to exactly 7 newline-separated lines in
+  `contacts.address` (street/area/city/state/LGA/postal/country; blanks keep
+  their line). Legacy free text fails the contract test and is preserved
+  VERBATIM — shown as an amber "Existing address on record" note; untouched
+  saves keep the original string, deliberate edits replace it. New module
+  `src/utils/nigeriaAddress.ts` (serialize/parse/display) reuses the seeded
+  774-area directory `src/data/nigeriaLocations.ts` (768 LGAs + 6 FCT Area
+  Councils; Lagos LCDAs never selectable); FCT/Abuja/Nassarawa aliases
+  canonicalise; readers updated: ContactDetailView, InvoiceDetailView,
+  reportGenerator (PDF) render clean postal blocks.
+- PART B — SHARED MoneyInput (`src/components/ui/MoneyInput.tsx` +
+  `src/utils/moneyInput.ts`): thousands separators while typing, caret mapped
+  by digit count (no jumps), Backspace/Delete over a grouping comma deletes
+  the digit, paste strips ₦/NGN/commas/spaces, blank stays null (NEVER 0),
+  zero stays 0, negative opt-in (`allowNegative`), `decimals` per field
+  contract (extra precision rejected with an accessible error, never
+  truncated), min/max surfaced on blur, `inputMode=decimal|numeric`, full
+  label/hint/error aria wiring, exact sign-preserving kobo conversion.
+- INVENTORY (complete, pinned by `tests/unit/moneyInputInventory.test.ts`):
+  70 monetary fields across 26 files adopted — Atrium (PropertyForm ×10,
+  ServiceChargeMonitor ×3, ServiceChargePlanEditor ×4, LedgerManager,
+  PaymentProofsTab, ComposeModal ×5, VacancyPipeline, AtriumPublicApplicationForm),
+  Vega (ExpenseForm, InvoiceForm ×3, MatterForm ×2, SmartMatterModal ×8,
+  FirmDetailsForm, TrustAccountTab, FeesCard ×2, TenancyLifecyclePanel ×4,
+  PropertyTrackingView, PropertyRelationshipsTab, GuidedTaxReview ×4),
+  Atrium tax (TaxComplianceConsole ×8), shortlet ×3, tenant portal ×2,
+  collect-rent ×1, founder refund queue ×1. Intentional exclusions pinned:
+  hours/qty/days/units/years/scores/percentages stay plain numeric; Sentry
+  has no monetary input (read-only catalogue).
+- DATA INTEGRITY: stored values remain exact numbers — MoneyInput emits
+  `(number|null, text)` and the formatted string never reaches Convex;
+  comma-unsafe `Number()/parseFloat()` consumers (FeesCard kobo fence,
+  TenancyLifecyclePanel validation, LedgerManager, ServiceChargeMonitor,
+  PaymentProofsTab, VacancyPipeline, PublicApplicationForm,
+  PropertyRelationshipsTab, ShortletWorkspace kobo conversion, tenant
+  portal) switched to `parseMoneyValue`; no schema change, no migration,
+  no display-driven rounding; locale-dependent `₦{x.toLocaleString()}`
+  displays (18) switched to `formatNairaWhole`; InvoiceForm fee-note
+  ".00" double-suffix bug fixed via `formatNaira`.
+- TESTS (+76): `tests/unit/nigeriaAddress.test.ts` (16 — 37 states/774 areas,
+  FCT-first options, alias resolution, LGA filtering, 7-line round-trip,
+  legacy rejection, canonicalisation, display helpers);
+  `tests/unit/moneyInput.test.ts` (35 — all brief grouping cases, blank vs
+  zero, decimal rejection, whole-amount fields, negative opt-in, paste
+  strings, exact kobo); `tests/unit/moneyInputComponent.test.tsx` (12 jsdom
+  — typing grouping, caret mapping, comma-Backspace, paste, min/max error,
+  negative opt-in); `tests/unit/contactAddressForm.test.tsx` (6 jsdom —
+  real ContactForm: structured fields render, Lagos→Ikeja, State change
+  clears LGA, save/reopen round-trip, legacy verbatim preservation);
+  `tests/unit/moneyInputExpenseWorkflow.test.tsx` (2 jsdom — exact amount
+  persisted, blank preserved); `tests/unit/moneyInputInventory.test.ts`
+  (5 — inventory gate). `feesGuard` D3 pin re-pointed to the comma-safe
+  parser contract.
+- GATES (executed): `npx vitest run` **440 files / 8,297 passed, 2 skipped,
+  0 failed**; `tsc --noEmit` 0; `npm run lint` green (0 errors; UI-primitives
+  ratchet tightened 2112→2081 via the MoneyInput swap and committed);
+  `npm run build` healthy (7.8s). VISUAL VERIFICATION (real ContactForm +
+  MoneyInput, light + dark, Playwright): structured fields render, LGA
+  disabled until State, Lagos→Ikeja fills correctly, ₦1,250,000.50 /
+  ₦2,500,000 / ₦-15,000 grouped; screenshots in
+  download/contact-money-verification/.
+- SAFETY NOTE: the workspace was recycled mid-round and the first
+  implementation was lost before commit; it was fully rebuilt from the
+  transcript on top of the newer origin/main (06f183ad) and committed
+  IMMEDIATELY (cd4b4db9) before any further gate work.
