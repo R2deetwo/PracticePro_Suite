@@ -84,11 +84,19 @@ async function whooshFetch(
   creds: WhooshCreds,
   init: RequestInit = {},
   which: "legacy" | "org" = "legacy",
+  /** Per-inbox capability token (Bearer) — used for inboxes this action
+   *  created on the anonymous lane; stays in-memory, never logged. */
+  bearer?: string,
 ): Promise<{ ok: boolean; status: number; data: any; text: string }> {
   const key = which === "org" ? creds.orgKey : creds.legacyKey;
+  const auth: Record<string, string> = bearer
+    ? { Authorization: `Bearer ${bearer}` }
+    : key
+      ? { "X-API-Key": key }
+      : {};
   const res = await fetch(`${wooshBaseUrl()}${path}`, {
     ...init,
-    headers: { "content-type": "application/json", ...(key ? { "X-API-Key": key } : {}), ...(init.headers || {}) },
+    headers: { ...auth, "content-type": "application/json", ...(init.headers || {}) },
   });
   const text = await res.text().catch(() => "");
   let data: any = null;
@@ -223,13 +231,25 @@ export interface AliasProvisionItem {
 }
 
 export const provisionWooshAliases = internalAction({
-  args: { dryRun: v.optional(v.boolean()) },
-  handler: async (_ctx, args): Promise<Record<string, unknown>> => {
+  args: {
+    dryRun: v.optional(v.boolean()),
+    // Controlled delivery proof per freshly created alias: one marker email
+    // through the production send path, arrival read with the per-inbox
+    // token (in-memory only), then the inbox is emptied so real mail starts
+    // clean. Items that pre-existed cannot be read this run (no read
+    // credential) — reported honestly as deliveryVerified: null.
+    verifyDelivery: v.optional(v.boolean()),
+    clearAfterVerify: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args): Promise<Record<string, unknown>> => {
     const creds = whooshCreds();
     const mailDomain = wooshMailDomain();
     const specs = functionalAliasSpecs(mailDomain);
     const items: AliasProvisionItem[] = [];
     const notes: string[] = [];
+    // Per-inbox capability tokens for inboxes created THIS run — strictly
+    // in-memory, used only for the arrival read, never returned or logged.
+    const inboxTokens = new Map<string, string>();
 
     // Which credential can drive the Workspaces v1 API?
     let v1Lane: "org" | "legacy" | null = null;
@@ -318,7 +338,9 @@ export const provisionWooshAliases = internalAction({
       item.method = "legacy-inbox";
       item.persistent = false;
       if (created.ok) {
-        item.state = "created"; // the per-inbox token is discarded, not stored
+        item.state = "created";
+        const token = String(created.data?.token || "");
+        if (token) inboxTokens.set(spec.address, token); // in-memory only
         items.push(item);
         continue;
       }
@@ -339,6 +361,77 @@ export const provisionWooshAliases = internalAction({
 
     const allProvisioned = items.every((i) => i.state === "created" || i.state === "already-present");
     const persistentEverywhere = items.every((i) => i.persistent === true);
+
+    // ── Controlled delivery proof (freshly created aliases only) ──────
+    let delivery: Record<string, unknown> | null = null;
+    if (args.verifyDelivery && inboxTokens.size > 0) {
+      const firm = await ctx.runQuery(internal.emailE2ETest.resolveE2EFirm, {});
+      if (!firm.firmId) {
+        delivery = { verified: 0, error: "No firm resolvable — no send was attempted." };
+      } else {
+        const results: Array<Record<string, unknown>> = [];
+        for (const item of items) {
+          const token = inboxTokens.get(item.address);
+          if (!token || !(item.state === "created")) {
+            results.push({ address: item.address, deliveryVerified: null, note: "no read credential this run (pre-existing or unverified item)" });
+            continue;
+          }
+          const marker = `PP-ALIAS-${item.role}-${Date.now()}`;
+          const subject = `PracticePro ${item.role} alias delivery check ${marker}`;
+          const sendResult: any = await ctx.runAction(internal.communications.sendEmailCore, {
+            to: item.address,
+            toName: `Alias verification (${item.role})`,
+            subject,
+            htmlContent: `<div style="font-family:Arial,Helvetica,sans-serif"><p>Controlled delivery test to the owner's own infrastructure — no third party.</p><p>Marker: <b>${marker}</b> (sent ${new Date().toISOString()})</p></div>`,
+            firmId: firm.firmId,
+            senderName: firm.firmName || "PracticePro",
+          });
+          let verified = false;
+          let observedFrom = "";
+          let waitedMs = 0;
+          const deadline = Date.now() + 60000;
+          while (Date.now() < deadline && !verified) {
+            const remaining = Math.ceil((deadline - Date.now()) / 1000);
+            const read = await whooshFetch(
+              `/api/inbox/${encodeURIComponent(item.address)}?wait_for=${Math.min(25, Math.max(1, remaining))}`,
+              creds,
+              {},
+              "legacy",
+              token,
+            );
+            const messages = listFrom(read.data, "messages");
+            const hit = messages.find((m: any) => String(m?.subject || "").includes(marker));
+            if (hit) {
+              verified = true;
+              observedFrom = String(hit.from || "");
+              waitedMs = 60000 - (deadline - Date.now());
+              break;
+            }
+            if (remaining <= 3) break;
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+          if (verified && args.clearAfterVerify) {
+            await whooshFetch(`/api/inbox/${encodeURIComponent(item.address)}`, creds, { method: "DELETE" }, "legacy", token);
+          }
+          results.push({
+            address: item.address,
+            sendAccepted: Boolean(sendResult?.success),
+            providerMessageId: sendResult?.messageId || null,
+            deliveryVerified: verified,
+            observedFrom,
+            waitedMs,
+            cleared: Boolean(verified && args.clearAfterVerify),
+          });
+        }
+        delivery = {
+          verified: results.filter((r) => r.deliveryVerified === true).length,
+          attempted: results.length,
+          results,
+          note: "Arrival read uses the per-inbox capability token created this run — the token is never returned or logged.",
+        };
+      }
+    }
+
     return {
       stamp: new Date().toISOString(),
       dryRun: Boolean(args.dryRun),
@@ -351,6 +444,7 @@ export const provisionWooshAliases = internalAction({
       items,
       allProvisioned,
       persistentEverywhere,
+      delivery,
       notes,
       ...(persistentEverywhere ? {} : {
         limitation: "legacy-inbox lane: message TTL caps at 72h (receive-only API) — upgrade path: platform owner mints a wsk_ org key, identities are then persistent typed mailboxes",
@@ -366,11 +460,36 @@ export const verifyAliasReceive = internalAction({
     address: v.optional(v.string()),
     pollSeconds: v.optional(v.number()),
     strict: v.optional(v.boolean()),
+    // When true, the target is a FRESH anonymous-lane inbox created inside
+    // this action (random local part, 24h TTL). Used by the sender-flip
+    // verification: no alias read credential is needed, the per-inbox token
+    // stays in-memory, and the observed From: of the received message is
+    // returned as evidence (branded-From proof).
+    freshInbox: v.optional(v.boolean()),
+    clearAfterVerify: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Record<string, unknown>> => {
     const creds = whooshCreds();
     const mailDomain = wooshMailDomain();
-    const target = String(args.address || "").trim() || functionalAliasSpecs(mailDomain)[0].address;
+    let inboxToken: string | undefined;
+    let target = String(args.address || "").trim();
+    if (args.freshInbox) {
+      const rand = Math.random().toString(36).slice(2, 8);
+      const created = await whooshFetch(
+        "/api/inbox",
+        creds,
+        { method: "POST", body: JSON.stringify({ localPart: `pp-verify-${rand}`, ttl: 1440 }) },
+        "legacy",
+      );
+      if (!created.ok) {
+        const fail = { success: false, error: `fresh inbox creation failed (${created.status}): ${created.text.slice(0, 120)}` };
+        if (args.strict) throw new Error(JSON.stringify(fail));
+        return fail;
+      }
+      target = String(created.data?.address || "");
+      inboxToken = String(created.data?.token || "") || undefined;
+    }
+    if (!target) target = functionalAliasSpecs(mailDomain)[0].address;
     const stamp = new Date().toISOString();
     const marker = `PP-ALIAS-${Date.now()}`;
     const subject = `PracticePro alias delivery check ${marker}`;
@@ -415,15 +534,18 @@ export const verifyAliasReceive = internalAction({
     let matchedSubject = "";
     let snippet = "";
     let waitedMs = 0;
+    let observedFrom = "";
 
     while (Date.now() < deadline && !arrived) {
       const remaining = Math.ceil((deadline - Date.now()) / 1000);
-      // Lane A: legacy inbox read (works when the inbox is owned/known).
+      // Lane A: legacy inbox read (works with the in-memory token of a fresh
+      // inbox, or with the scoped key for inboxes it owns).
       const legacy = await whooshFetch(
         `/api/inbox/${encodeURIComponent(target)}?wait_for=${Math.min(25, Math.max(1, remaining))}`,
         creds,
         {},
         "legacy",
+        inboxToken,
       );
       const legacyMessages = listFrom(legacy.data, "messages");
       const hit = legacyMessages.find((m: any) => String(m?.subject || "").includes(marker));
@@ -431,9 +553,9 @@ export const verifyAliasReceive = internalAction({
         arrived = true;
         arrivalLane = "legacy-inbox";
         matchedSubject = String(hit.subject || "");
-        const full = await whooshFetch(`/api/message/${encodeURIComponent(String(hit.id))}`, creds, {}, "legacy");
+        observedFrom = String(hit.from || "");
+        const full = await whooshFetch(`/api/message/${encodeURIComponent(String(hit.id))}`, creds, {}, "legacy", inboxToken);
         snippet = String(full.data?.bodyText || "").slice(0, 200);
-        waitedMs = Date.now() + 0;
         break;
       }
       // Lane B: Workspaces v1 stored mail for the org (works when the alias
@@ -463,15 +585,20 @@ export const verifyAliasReceive = internalAction({
       await new Promise((r) => setTimeout(r, 3000));
     }
 
+    if (arrived && args.clearAfterVerify) {
+      await whooshFetch(`/api/inbox/${encodeURIComponent(target)}`, creds, { method: "DELETE" }, "legacy", inboxToken);
+    }
+
     const verdict: Record<string, unknown> = {
       success,
       marker,
       stamp,
       to: target,
+      freshInbox: Boolean(args.freshInbox),
       send: { success, messageId: sendResult?.messageId || null, error: sendResult?.error || null },
       brevoEvents: { ok: events.ok, status: events.status, byEvent: summarizeEventsByName(events.events || []), error: (events as any).error || null },
       brevoVerdict: VERDICT_FROM_EVENTS(events.events || []),
-      arrival: { arrived, lane: arrivalLane, matchedSubject, snippet, waitedMs },
+      arrival: { arrived, lane: arrivalLane, matchedSubject, snippet, waitedMs, observedFrom },
       note: "Brevo ACCEPTANCE is not inbox delivery — arrival here is the proof lane.",
     };
     if (args.strict && !(success && arrived)) {

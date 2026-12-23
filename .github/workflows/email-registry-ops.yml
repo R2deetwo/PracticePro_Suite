@@ -113,9 +113,13 @@ jobs:
       - name: provision_aliases — create the functional aliases (idempotent)
         if: ${{ inputs.mode == 'provision_aliases' }}
         run: |
-          npx convex run internal.emailOps.provisionWooshAliases --prod '{}' 2>&1 | tee email-ops-provision.log
+          npx convex run internal.emailOps.provisionWooshAliases --prod '{"verifyDelivery": true, "clearAfterVerify": true}' 2>&1 | tee email-ops-provision.log
           grep -q '"allProvisioned": *true' email-ops-provision.log || {
-            echo "::warning::Not every alias landed — read email-ops-provision.log before set_email_env."
+            echo "::error::Not every alias landed — read email-ops-provision.log before set_email_env."
+            exit 1
+          }
+          grep -q '"deliveryVerified": *true' email-ops-provision.log || {
+            echo "::warning::Aliases exist but the delivery proof did not fully pass — inspect before set_email_env."
           }
 
       # ── set_email_env ────────────────────────────────────────────────────
@@ -149,7 +153,7 @@ jobs:
           echo "Previous sender identity: $PREV"
           echo "$PREV" > sender-before.txt
           npx convex env set BREVO_SENDER_EMAIL noreply@woosh.dpdns.org --prod
-          ARGS=$(jq -n --arg to "${{ inputs.alias_address }}" '{strict: true} + (if $to != "" then {address: $to} else {} end) + {pollSeconds: 90}')
+          ARGS=$(jq -n --arg to "${{ inputs.alias_address }}" '{strict: true, freshInbox: true, clearAfterVerify: true} + (if $to != "" then {address: $to, freshInbox: false} else {} end) + {pollSeconds: 90}')
           if ! npx convex run internal.emailOps.verifyAliasReceive --prod "$ARGS" 2>&1 | tee email-ops-flip-verify.log; then
             echo "::error::Strict alias verification FAILED after the From: flip — rolling back to the previous sender."
             npx convex env set BREVO_SENDER_EMAIL "$(cat sender-before.txt)" --prod
@@ -162,7 +166,7 @@ jobs:
       - name: verify_receive — controlled alias delivery proof
         if: ${{ inputs.mode == 'verify_receive' }}
         run: |
-          ARGS=$(jq -n --arg to "${{ inputs.alias_address }}" '{} + (if $to != "" then {address: $to} else {} end) + {pollSeconds: 75}')
+          ARGS=$(jq -n --arg to "${{ inputs.alias_address }}" '{pollSeconds: 75, freshInbox: true, clearAfterVerify: true} + (if $to != "" then {address: $to, freshInbox: false} else {} end)')
           npx convex run internal.emailOps.verifyAliasReceive --prod "$ARGS" 2>&1 | tee email-ops-receive.log
 
       # ── event_probe ──────────────────────────────────────────────────────
