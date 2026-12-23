@@ -106,10 +106,20 @@ describe('email-registry-ops.yml — drift pins against the central registry', (
                 return [m[1], m[2]];
             }),
         );
+        // CONTACT_DOMAIN + the provisioned roles. support@ is deliberately
+        // absent (live 409: the name is reserved by a Woosh org workspace —
+        // owner confirms the org before publishing that address).
         const expected = new Map<string, string>([['EMAIL_CONTACT_DOMAIN', domain]]);
-        for (const r of FUNCTIONAL_ROLES) expected.set(r.envVar, `${r.local}@${domain}`);
+        for (const r of FUNCTIONAL_ROLES) {
+            if (r.role === 'support') continue;
+            expected.set(r.envVar, `${r.local}@${domain}`);
+        }
         expect([...got.keys()].sort()).toEqual([...expected.keys()].sort());
         for (const [k, v] of expected) expect(got.get(k)).toBe(v);
+        // The support@ directive must survive as a commented line carrying the
+        // owner condition — the intent (and its evidence) stays explainable.
+        expect(wf).toMatch(/# npx convex env set EMAIL_SUPPORT_ADDRESS support@woosh\.dpdns\.org --prod/);
+        expect(wf).toContain('reserved by an organisation workspace');
     });
 
     it('every internal.emailOps.* function it invokes is exported by the module', () => {

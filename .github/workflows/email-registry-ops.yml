@@ -123,19 +123,27 @@ jobs:
           }
 
       # ── set_email_env ────────────────────────────────────────────────────
-      - name: set_email_env — pin EMAIL_CONTACT_DOMAIN + the 6 role overrides
+      - name: set_email_env — pin EMAIL_CONTACT_DOMAIN + the provisioned role overrides
         if: ${{ inputs.mode == 'set_email_env' }}
         run: |
           set -e
           # Values MUST mirror convex/emailRegistry.ts FUNCTIONAL_ROLES on the
           # owner's mail domain — drift-pinned by tests/unit/emailOps.test.ts.
+          #
+          # support@ is DELIBERATELY NOT set: POST /api/inbox {localPart:"support"}
+          # → 409 "that name is reserved by an organisation workspace" (live
+          # evidence 2026-12-23). The name belongs to a Woosh org workspace the
+          # deployment has no read credential for. OWNER CONDITION (zero cost):
+          # confirm in the Woosh admin console that the org holding `support`
+          # is yours, then uncomment the line below — until then public support
+          # surfaces correctly render the real operational inbox.
           npx convex env set EMAIL_CONTACT_DOMAIN woosh.dpdns.org --prod
-          npx convex env set EMAIL_SUPPORT_ADDRESS support@woosh.dpdns.org --prod
           npx convex env set EMAIL_BILLING_ADDRESS billing@woosh.dpdns.org --prod
           npx convex env set EMAIL_LEGAL_ADDRESS legal@woosh.dpdns.org --prod
           npx convex env set EMAIL_DPO_ADDRESS dpo@woosh.dpdns.org --prod
           npx convex env set EMAIL_SECURITY_ADDRESS security@woosh.dpdns.org --prod
           npx convex env set EMAIL_NOREPLY_ADDRESS noreply@woosh.dpdns.org --prod
+          # npx convex env set EMAIL_SUPPORT_ADDRESS support@woosh.dpdns.org --prod
           echo "Post-change registry snapshot:" | tee email-ops-env.log
           npx convex run internal.emailOps.opsStatus --prod '{}' 2>&1 | tee -a email-ops-env.log
 
