@@ -126,9 +126,13 @@ describe("D3: the surfaces", () => {
     // the rollups are integer sums of kobo — never a float path
     expect(card).toContain("incurred += k");
     expect(card).toContain("outstanding: incurred - paid");
-    // the naira input is converted before submit — the wire carries kobo
-    expect(card).toContain("amountNaira: Number(form.amountNaira)");
-    expect(card).toContain("amountNaira: Number(templateForm.amountNaira)");
+    // the naira input is converted before submit — the wire carries kobo.
+    // 2026-12-23 (Part B): the input is the shared MoneyInput, so the state
+    // carries the grouped display string and conversion goes through the
+    // exact comma-safe parser (never Number() on "50,000" → NaN).
+    expect(card).toContain('from "../../utils/moneyInput"');
+    expect(card).toContain("amountNaira: parseMoneyValue(form.amountNaira) ?? 0");
+    expect(card).toContain("amountNaira: parseMoneyValue(templateForm.amountNaira) ?? 0");
   });
 
   it("the schedule is authored, never preset — the card states it and the picker carries no invented fees", () => {
