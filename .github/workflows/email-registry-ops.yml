@@ -141,7 +141,7 @@ jobs:
         run: npx convex run internal.emailOps.brevoSenderPrepare --prod '{}' 2>&1 | tee email-ops-sender-prepare.log
 
       # ── sender_flip_verify ───────────────────────────────────────────────
-      - name: sender_flip_verify — flip From: and prove delivery (auto-rollback)
+      - name: "sender_flip_verify — flip the From: address and prove delivery (auto-rollback)"
         if: ${{ inputs.mode == 'sender_flip_verify' }}
         run: |
           set -e
