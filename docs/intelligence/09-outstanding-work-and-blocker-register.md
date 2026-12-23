@@ -7,7 +7,7 @@
 | Item | Class | Detail |
 |---|---|---|
 | ~~Push `feat/intelligence-telemetry` → production `main`~~ **DONE** | Resolved | Executed 2026-12-23 with an operator-provided credential: branch + fast-forward to `main` at `4654a716`, then a CI-caught design-token ratchet fix pushed on top (deploy record + evidence: doc 10 §3). The credential was used transiently (credential-helper file, deleted after use) and never entered the repo, git config, or any tracked file. |
-| Convex backend deploy of the new/changed functions + schema | Rides the production deploy | Deploy to Production workflow completed success for `4654a716` and re-runs for the fix commit; additive schema fields/indexes apply with it — no data migration needed. |
+| Convex backend deploy of the new/changed functions + schema | **DONE — deployed by the production pipeline** | The production workflow's "Deploy Convex production backend (grand-starfish-982)" step succeeded for `29f8fd70` (run 51246608072) with the live-backend probe passing; additive schema fields/indexes and the new crons are live. Remaining owner-side confirmation: crons visible in the Convex dashboard (03:40 / 03:50 / 00:00). |
 | Production verification pass (doc 10 §4 checklist) | Owner/operator step | Founder APK render checks + first-nightly-snapshot check + client-error arrival check + Convex dashboard cron confirmation. |
 
 ## 2. Engineering follow-ups (registered, unblocked, priority-ordered)

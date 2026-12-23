@@ -25,12 +25,15 @@ vitest 7999 passed / 1 skipped · tsc clean · lint + all ratchet guards green �
 | 3 | **CI caught a real miss:** the Tests workflow FAILED at the design-token ratchet — `rounded-xl` grew 74 → 78 (the 4 new AnalyticsView KPI tiles). This gate lives in CI only (`tests.yml`), NOT in local `npm run lint`, so the previous round's "lint ratchets green" claim was true but incomplete. The pre-existing TasksWidget neutral-scale warning also surfaced — verified present at `7343efe9` too (not this round's regression). | CI job log, run 51244632379 |
 | 4 | Fix: the 4 tiles moved to `rounded-lg` (tight inner tiles — matches sibling tiles in the same file and STYLE_GUIDE.md). Gate re-run locally: `rounded-xl ratchet held (74/74)`. Full suite re-run on the fixed tree: 423 files / 7,999 passed, 1 pre-existing skip. Identity audit + UI-primitives ratchet re-run green. | Local gate + vitest runs 2026-12-23 |
 | 5 | Deploy to Production for `4654a716` **completed success** (superseded by the fix push). E2E smoke, CodeQL, both APK builds, Deploy to Staging: success. | GitHub Actions run 51244632292 |
-| 6 | **Push 2** (this commit): ratchet fix + this record; CI re-runs as the authoritative green for `main` | This commit's Actions run |
+| 6 | **Push 2** (`29f8fd70`): ratchet fix + this record. Full CI round green: Tests ×2 success (design-token gate now passes in CI), E2E smoke, CodeQL, Build Admin APK. | GitHub Actions runs for `29f8fd70` |
+| 7 | **Deploy to Production for `29f8fd70` completed SUCCESS** (run 51246608072), three verified jobs: (a) full quality gate on the deployed commit (convex tsc · app tsc · identity audit · UI-primitives · full unit suite); (b) **Deploy Convex production backend (grand-starfish-982) success** — the new functions (`analytics:trackEvents`, both purge crons, fixed `aggregateDailyMetrics`, `reportClientError`, `getProductActivityDigest`, `getTableSizeHistory`) and additive schema/crons are LIVE — plus Vercel production deploy + frontend-health verification + direct backend probe (`myFunctions:ping`) + live landing-AI smoke; (c) Cloudflare mirror deployed and verified. | production-deploy.yml run 51246608072 job steps |
+| 8 | Concurrency-group side effects (expected behaviour, not failures): Deploy to Staging + Build Android APK for the push were cancelled by their `cancel-in-progress` groups. Build Android APK was re-dispatched via `workflow_dispatch` on `main` and **completed success** (run 51248158185, artifact `practicepro-v1.0.1174`). | API run records |
+| 9 | `main` advanced past this round while CI ran (parallel operator round: security/data fixes `33ac212e`, Atrium onboarding rebuild `664c420c`, ops worklog `e2c45af4`, CI version bumps → `71f77e31`). This round's commits are ancestors of the current tip; nothing conflicts. | `git log 29f8fd70..origin/main` |
 
-## 3b. Post-deploy operator steps (unchanged)
+## 3b. Post-deploy operator steps (updated after the pipeline run)
 
-1. Convex functions + schema deploy (per the repo's existing production pipeline).
-2. Confirm in the Convex dashboard: crons registered (purgeOldAnalyticsEvents 03:40, purgeOldEmailDeliveries 03:50, aggregateDailyMetrics 00:00 with empty args).
+1. ~~Convex functions + schema deploy~~ **DONE by the pipeline** — the production workflow's "Deploy Convex production backend (grand-starfish-982)" step succeeded for `29f8fd70` and the live-backend probe passed.
+2. Remaining (owner, Convex dashboard): confirm crons registered (purgeOldAnalyticsEvents 03:40, purgeOldEmailDeliveries 03:50, aggregateDailyMetrics 00:00 with empty args) — the dashboard view is the owner-side proof; the code-side registration is in the deployed commit.
 
 ## 4. Production verification checklist (owner, after deploy)
 
@@ -53,4 +56,4 @@ vitest 7999 passed / 1 skipped · tsc clean · lint + all ratchet guards green �
 | Founder intelligence (doc 05) | Yes (tests + build) | Pending §4.1–4.2 |
 | Cost changes (doc 06) | Yes (tests + build) | Pending §4.4–4.6 |
 | Privacy/retention (doc 07) | Yes (tests) | Pending §4.6 |
-| Deployment itself | — | **Pushed + workflow green (see §3); runtime checks §4 pending** |
+| Deployment itself | — | **Deployed + pipeline-verified live (Convex backend, Vercel, Cloudflare, APK build-1635); runtime checks §4 pending** |
