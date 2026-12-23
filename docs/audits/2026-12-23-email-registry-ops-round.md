@@ -290,7 +290,7 @@ then re-run `provision_aliases`).
   design (master key and inbox tokens never enter chat/logs/repo; the r2
   key lives only in Convex production env + the encrypted repo secret).
 - Completion wiring (zero cost, idempotent, no credential change):
-  1. **Near-term auto-check** — scheduled agent job 2026-12-23 08:20 UTC:
+  1. **Near-term auto-check** — scheduled agent job 2026-12-23 14:00 UTC:
      probe first (skip if the five already appear as org mailboxes), else
      dispatch `provision_aliases` and record the verdict here.
   2. **Post-TTL finisher** — scheduled agent job 2026-12-26 03:40 UTC
