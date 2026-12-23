@@ -390,6 +390,22 @@ jobs:
           # Step-level env overrides the project env — the same proven
           # mechanism staging-deploy.yml uses to pin its own backend.
           VITE_CONVEX_URL: https://grand-starfish-982.convex.cloud
+          # CLIENT MIRROR OVERRIDES (2026-12-23 email-ops round): the five
+          # functional aliases provisioned AND delivery-verified on the
+          # owner's Woosh platform (run 51229431657 — Brevo accept + live
+          # inbox arrival per alias), then pinned server-side via
+          # EMAIL_* overrides (run 51229918334). Public values only — never
+          # secrets. support@ stays ABSENT: reserved by a Woosh org
+          # workspace (409, live evidence) pending owner console
+          # confirmation; support surfaces keep rendering the real
+          # operational inbox. Values drift-pinned by
+          # tests/unit/emailOps.test.ts against FUNCTIONAL_ROLES.
+          VITE_EMAIL_CONTACT_DOMAIN: woosh.dpdns.org
+          VITE_EMAIL_BILLING_ADDRESS: billing@woosh.dpdns.org
+          VITE_EMAIL_LEGAL_ADDRESS: legal@woosh.dpdns.org
+          VITE_EMAIL_DPO_ADDRESS: dpo@woosh.dpdns.org
+          VITE_EMAIL_SECURITY_ADDRESS: security@woosh.dpdns.org
+          VITE_EMAIL_NOREPLY_ADDRESS: noreply@woosh.dpdns.org
         run: |
           # Round 16: the free-tier daily cap (api-deployments-free-per-day)
           # is a documented non-blocker — it self-resets within 24h. Detect

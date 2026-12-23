@@ -150,11 +150,16 @@ describe('production-deploy.yml — VITE_EMAIL_* client-mirror parity (activated
         .map((l) => l.match(/^\s*(VITE_EMAIL_[A-Z_]+):\s*(\S+)\s*$/))
         .filter(Boolean) as Array<RegExpMatchArray>;
 
-    it('when baked, carries exactly CONTACT_DOMAIN + the six role overrides — matching the registry', () => {
+    it('when baked, carries exactly CONTACT_DOMAIN + the provisioned role overrides — matching the registry', () => {
         if (lines.length === 0) return; // pre-provisioning state — nothing pinned yet
         const domain = wooshMailDomain();
+        // support@ is deliberately absent everywhere until the owner confirms
+        // the Woosh org holding that name (409 evidence, 2026-12-23).
         const expected = new Map<string, string>([['VITE_EMAIL_CONTACT_DOMAIN', domain]]);
-        for (const r of FUNCTIONAL_ROLES) expected.set(`VITE_${r.envVar}`, `${r.local}@${domain}`);
+        for (const r of FUNCTIONAL_ROLES) {
+            if (r.role === 'support') continue;
+            expected.set(`VITE_${r.envVar}`, `${r.local}@${domain}`);
+        }
         expect(lines.length).toBe(expected.size);
         for (const [, key, value] of lines) {
             expect(expected.has(key), `unexpected ${key}`).toBe(true);
