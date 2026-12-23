@@ -33,6 +33,8 @@ import { api } from '../../../convex/_generated/api';
 import { useFounderAuth, useFounderToast } from '../FounderContexts';
 import { formatNaira } from '../../utils/formatting';
 import NairaSymbol from '../../components/NairaSymbol';
+import { MoneyInput } from '../../components/ui';
+import { parseMoneyValue } from '../../utils/moneyInput';
 
 import { Skeleton } from '../../components/ui/Skeleton';
 const CARD = 'bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-5 shadow-sm';
@@ -221,7 +223,7 @@ export const RefundRequestsCenter: React.FC = () => {
                 sessionToken: bearerToken ?? undefined,
                 firmId: fileFirmId.trim(),
                 reason: fileReason.trim(),
-                amount: fileAmount ? Number(fileAmount) : undefined,
+                amount: fileAmount ? (parseMoneyValue(fileAmount) ?? undefined) : undefined,
                 transactionReference: fileReference.trim() || undefined,
             });
             addToast('Refund request filed on behalf of the firm. It is now pending your decision.', { type: 'success' });
@@ -287,12 +289,14 @@ export const RefundRequestsCenter: React.FC = () => {
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className={LABEL}>Amount (₦, optional)</label>
-                                    <input
+                                    <MoneyInput
                                         value={fileAmount}
-                                        onChange={(e) => setFileAmount(e.target.value.replace(/[^0-9]/g, ''))}
+                                        onChange={(v, text) => setFileAmount(text)}
+                                        decimals={0}
+                                        currency=""
+                                        styleVariant="bare"
+                                        inputClassName="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-700 text-sm text-slate-900 dark:text-white"
                                         placeholder="Auto from payment"
-                                        inputMode="numeric"
-                                        className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-600 bg-white dark:bg-zinc-700 text-sm text-slate-900 dark:text-white"
                                     />
                                 </div>
                                 <div>

@@ -19,6 +19,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { formatNairaWhole } from '../../utils/formatting';
 import { useConvex } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useFounderAuth, founderNotifPref, FOUNDER_NOTIF_KEYS } from '../FounderContexts';
@@ -177,7 +178,7 @@ const FounderNotificationsCenter: React.FC = () => {
                             id: `sub_${r.id || i}`,
                             category: 'subscription',
                             title: `Pending: ${r.plan || 'Unknown Plan'}`,
-                            description: `${r.firmName || 'Unknown Firm'} • ₦${(r.amount || 0).toLocaleString()}`,
+                            description: `${r.firmName || 'Unknown Firm'} • ${formatNairaWhole((r.amount || 0))}`,
                             timestamp: r.requestedAt ? new Date(r.requestedAt).getTime() : Date.now(),
                             isRead: false,
                             metadata: r,

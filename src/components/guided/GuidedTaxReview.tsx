@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
-import { Badge, Button, Card, Input, Select, ToggleSwitch } from '../ui';
+import { Badge, Button, Card, Input, Select, ToggleSwitch, MoneyInput } from '../ui';
 import { GuidedWalkthrough, type GuidedStep } from './GuidedWalkthrough';
 import {
   calculateLegalInvoiceTax,
@@ -328,10 +328,11 @@ export const GuidedTaxReview: React.FC<GuidedTaxReviewProps> = ({ firmId, produc
                 />
               </div>
               <div className="sm:col-span-3">
-                <Input
+                <MoneyInput
                   label="Amount (₦)"
                   value={l.amountText}
-                  onChange={(e: any) => setWhatIfLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, amountText: String(e.target.value) } : x)))}
+                  onChange={(v, text) => setWhatIfLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, amountText: text } : x)))}
+                  currency=""
                   placeholder="2000000.00"
                 />
               </div>
@@ -407,10 +408,11 @@ export const GuidedTaxReview: React.FC<GuidedTaxReviewProps> = ({ firmId, produc
               />
             </div>
             <div className="sm:col-span-3">
-              <Input
+              <MoneyInput
                 label="Amount (₦)"
                 value={scLine.amountText}
-                onChange={(e: any) => setScLine((s) => ({ ...s, amountText: String(e.target.value) }))}
+                onChange={(v, text) => setScLine((s) => ({ ...s, amountText: text }))}
+                currency=""
                 placeholder="1000000.00"
               />
             </div>
@@ -458,10 +460,11 @@ export const GuidedTaxReview: React.FC<GuidedTaxReviewProps> = ({ firmId, produc
               />
             </div>
             <div className="sm:col-span-4">
-              <Input
+              <MoneyInput
                 label="Total rent over the term (₦)"
                 value={leaseRentText}
-                onChange={(e: any) => setLeaseRentText(String(e.target.value))}
+                onChange={(v, text) => setLeaseRentText(text)}
+                currency=""
                 placeholder="12000000.00"
               />
             </div>
@@ -505,7 +508,7 @@ export const GuidedTaxReview: React.FC<GuidedTaxReviewProps> = ({ firmId, produc
           <Input label="Client name" value={whtForm.clientName} onChange={(e: any) => setWhtForm((f) => ({ ...f, clientName: String(e.target.value) }))} placeholder="Acme Ltd" />
         </div>
         <div className="sm:col-span-3">
-          <Input label="WHT deducted (₦)" value={whtForm.amountText} onChange={(e: any) => setWhtForm((f) => ({ ...f, amountText: String(e.target.value) }))} placeholder="200000.00" />
+          <MoneyInput label="WHT deducted (₦)" value={whtForm.amountText} onChange={(v, text) => setWhtForm((f) => ({ ...f, amountText: text }))} currency="" placeholder="200000.00" />
         </div>
         <div className="sm:col-span-3">
           <Input label="Credit note number" value={whtForm.creditNoteNumber} onChange={(e: any) => setWhtForm((f) => ({ ...f, creditNoteNumber: String(e.target.value) }))} placeholder="WHT-CN-0001" />

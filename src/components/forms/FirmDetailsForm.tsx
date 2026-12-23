@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { FirmDetails } from '../../types';
 import { UploadIcon, TrashIcon } from '../../constants';
 import { inputClassic } from '../../utils/formStyles';
-import { formatNumberWithCommas, parseFormattedNumber } from '../../utils/formatting';
+import { MoneyInput } from '../ui';
 import NairaSymbol from '../NairaSymbol';
 import { useUI } from '../../contexts/UIContext';
 import { LEGAL_ENTITY_TYPES, formatFirmLegalName } from '../../utils/professionalIdentity';
@@ -180,12 +180,13 @@ const FirmDetailsForm: React.FC<FirmDetailsFormProps> = ({ firmDetails, onUpdate
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                <div>
                 <label htmlFor="revenueTarget" className="block text-sm font-medium text-slate-700 dark:text-dim-300 mb-1">Monthly Revenue Goal (<NairaSymbol/>)</label>
-                <input autoComplete="off" data-lpignore="true"  
-                    type="text" 
-                    id="revenueTarget" 
-                    value={formatNumberWithCommas(revenueTarget)} 
-                    onChange={e => setRevenueTarget(parseFormattedNumber(e.target.value))} 
-                    className={commonInputClass} 
+                <MoneyInput
+                    id="revenueTarget"
+                    value={revenueTarget || ''}
+                    onChange={v => setRevenueTarget(v ?? 0)}
+                    currency=""
+                    styleVariant="bare"
+                    inputClassName={commonInputClass}
                 />
                 <p className="text-xs text-slate-500 dark:text-dim-400 mt-1">For financial reporting targets.</p>
               </div>

@@ -5,6 +5,8 @@
  * Body is verbatim from the original file — zero behavioral change.
  */
 import React, { useMemo, useState } from 'react';
+import { MoneyInput } from '../../ui';
+import { parseMoneyValue } from '../../../utils/moneyInput';
 import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -200,12 +202,14 @@ export const DashboardTab: React.FC<{
           <div className="flex gap-2">
             <div className="flex-1 relative">
               <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-white/50 text-xs">₦</span>
-              <input
-                type="number" min={100} step={100}
+              <MoneyInput
                 value={walletFundAmount || ''}
-                onChange={e => setWalletFundAmount?.(e.target.value)}
+                onChange={(v, text) => setWalletFundAmount?.(text)}
+                min={100}
+                currency=""
+                styleVariant="bare"
+                inputClassName="w-full pl-6 pr-2 py-1.5 bg-white/10 border border-white/15 text-white text-xs rounded-lg outline-none focus:border-emerald-400 placeholder:text-white/40"
                 placeholder="Amount"
-                className="w-full pl-6 pr-2 py-1.5 bg-white/10 border border-white/15 text-white text-xs rounded-lg outline-none focus:border-emerald-400 placeholder:text-white/40"
               />
             </div>
             <button
@@ -218,7 +222,7 @@ export const DashboardTab: React.FC<{
                 // the authorization URL; if card payments aren't configured
                 // for this firm we fall back to bank transfer + proof with
                 // an honest explanation.
-                const amount = parseFloat((walletFundAmount || '').replace(/[^0-9.]/g, ''));
+                const amount = parseMoneyValue(walletFundAmount) ?? 0;
                 if (!amount || amount <= 0) return;
                 if (setIsFunding) setIsFunding(true);
                 try {

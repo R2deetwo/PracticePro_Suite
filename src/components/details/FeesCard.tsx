@@ -12,7 +12,8 @@
  *     fees), and this card never creates an invoice or touches a ledger.
  */
 import React, { useMemo, useState } from "react";
-import { Badge, Button, Input, Select } from "../ui";
+import { Badge, Button, Input, Select, MoneyInput } from "../ui";
+import { parseMoneyValue } from "../../utils/moneyInput";
 import {
   useFeeTemplates,
   useFeeEntriesForMatter,
@@ -119,8 +120,8 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
   }, [entries]);
 
   const amountKoboPreview = useMemo(() => {
-    const naira = Number(form.amountNaira);
-    if (!form.amountNaira || !Number.isFinite(naira) || naira <= 0) return null;
+    const naira = parseMoneyValue(form.amountNaira);
+    if (naira === null || naira <= 0) return null;
     return Math.round(naira * 100);
   }, [form.amountNaira]);
 
@@ -156,7 +157,7 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
         matterId,
         templateId: form.templateId || undefined,
         label: form.label.trim(),
-        amountNaira: Number(form.amountNaira),
+        amountNaira: parseMoneyValue(form.amountNaira) ?? 0,
         incurredOn: form.incurredOn,
         paidOn: form.paidOn || undefined,
         notes: form.notes || undefined,
@@ -188,8 +189,8 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
   };
 
   const templateKoboPreview = useMemo(() => {
-    const naira = Number(templateForm.amountNaira);
-    if (!templateForm.amountNaira || !Number.isFinite(naira) || naira <= 0) return null;
+    const naira = parseMoneyValue(templateForm.amountNaira);
+    if (naira === null || naira <= 0) return null;
     return Math.round(naira * 100);
   }, [templateForm.amountNaira]);
 
@@ -205,7 +206,7 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
         templateId: editingTemplateId || undefined,
         name: templateForm.name.trim(),
         category: templateForm.category.trim() || undefined,
-        amountNaira: Number(templateForm.amountNaira),
+        amountNaira: parseMoneyValue(templateForm.amountNaira) ?? 0,
         description: templateForm.description.trim() || undefined,
         feeKind: templateForm.feeKind,
         billingTiming: templateForm.billingTiming,
@@ -451,14 +452,13 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
               placeholder="Filing / Registry / Counsel"
               inputClassName="text-sm"
             />
-            <Input
-              type="number"
+            <MoneyInput
               label="Amount (₦)"
               value={templateForm.amountNaira}
-              onChange={(e) => setTemplateForm({ ...templateForm, amountNaira: e.target.value })}
-              placeholder="50000"
+              onChange={(v, text) => setTemplateForm({ ...templateForm, amountNaira: text })}
+              currency=""
               min={0}
-              step="0.01"
+              placeholder="50000"
               inputClassName="text-sm"
               hint="Stored as integer kobo — no floats on the wire"
             />
@@ -519,14 +519,13 @@ export const FeesCard: React.FC<FeesCardProps> = ({ matterId, matter }) => {
               placeholder="What the fee was for"
               inputClassName="text-sm"
             />
-            <Input
-              type="number"
+            <MoneyInput
               label="Amount (₦)"
               value={form.amountNaira}
-              onChange={(e) => setForm({ ...form, amountNaira: e.target.value })}
-              placeholder="50000"
+              onChange={(v, text) => setForm({ ...form, amountNaira: text })}
+              currency=""
               min={0}
-              step="0.01"
+              placeholder="50000"
               inputClassName="text-sm"
             />
             <Input

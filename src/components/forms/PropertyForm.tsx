@@ -8,7 +8,7 @@ import { Home as HomeIcon, Briefcase as BriefcaseIcon, ExternalLink as ExternalL
 import { inputModern } from '../../utils/formStyles';
 import { DEFAULT_MANAGEMENT_FEE_PERCENT } from '../../utils/propertyDefaults';
 import NairaSymbol from '../NairaSymbol';
-import { formatNumberWithCommas, parseFormattedNumber, normalizeAddress } from '../../utils/formatting';
+import { parseFormattedNumber, normalizeAddress, formatNairaWhole } from '../../utils/formatting';
 import { useUI } from '../../contexts/UIContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -38,7 +38,7 @@ import NigeriaLocationPicker, { type StructuredLocation } from '../location/Nige
 // guard so the hosting shell's Escape / backdrop / header close all run the
 // "Discard changes?" path instead of silently destroying the session.
 import { useUnsavedFormGuard } from '../../overlays/primitives/useUnsavedFormGuard';
-import { Select, Input, Textarea, Button } from '../ui';
+import { Select, Input, Textarea, Button, MoneyInput } from '../ui';
 // C-B SoftGate revival: the mass-creation path is pre-checked against the
 // unit ladder BEFORE any row is written, with SoftGateModal at the wall.
 import SoftGateModal from '../modals/SoftGateModal';
@@ -1023,7 +1023,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                     channel: 'Internal Transfer',
                                     userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
                                 },
-                                label: `Caution deposit — ${unit.unitName || 'Unit'} (₦${(unit.cautionDeposit || 0).toLocaleString()})`,
+                                label: `Caution deposit — ${unit.unitName || 'Unit'} (${formatNairaWhole(unit.cautionDeposit || 0)})`,
                             });
                         } else {
                             await addLedgerEntry({
@@ -1633,11 +1633,12 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                         {!isRental && (
                             <div className="space-y-2 group animate-fade-in">
                                 <label className={labelClass}>Valuation (<NairaSymbol />)</label>
-                                <input autoComplete="off" data-lpignore="true" 
-                                    type="text"
-                                    value={formatNumberWithCommas(value)}
-                                    onChange={e => setValue(parseFormattedNumber(e.target.value))}
-                                    className={commonInputClass}
+                                <MoneyInput
+                                    value={value || ''}
+                                    onChange={v => setValue(v ?? 0)}
+                                    currency=""
+                                    styleVariant="bare"
+                                    inputClassName={commonInputClass}
                                     placeholder="0.00"
                                 />
                             </div>
@@ -1687,15 +1688,15 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                 <label className={labelClass}>Minimum Vend Amount</label>
                                 <div className="relative rounded-lg shadow-xs">
                                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold z-10">₦</span>
-                                    <Input autoComplete="off" data-lpignore="true"
-                                        type="text"
-                                        styleVariant="bare"
-                                        inputClassName={`${commonInputClass} pl-8`}
-                                        value={formatNumberWithCommas(parseFormattedNumber(minimumVendAmount))}
-                                        onChange={e => {
-                                            setMinimumVendAmount(String(parseFormattedNumber(e.target.value)));
+                                    <MoneyInput
+                                        value={minimumVendAmount === '0' ? '' : minimumVendAmount}
+                                        onChange={(v) => {
+                                            setMinimumVendAmount(v === null ? '' : String(v));
                                             clearFormError('minimumVendAmount');
                                         }}
+                                        currency=""
+                                        styleVariant="bare"
+                                        inputClassName={`${commonInputClass} pl-8`}
                                         placeholder="0.00"
                                         error={errors.minimumVendAmount}
                                     />
@@ -1983,15 +1984,15 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                             <>
                                                 <div className="space-y-2 group">
                                                     <label className={labelClass}>Rent Amount (<NairaSymbol />)</label>
-                                                    <Input autoComplete="off" data-lpignore="true"
-                                                        type="text"
-                                                        styleVariant="bare"
-                                                        inputClassName={commonInputClass}
-                                                        value={formatNumberWithCommas(unitsData[activeUnitIndex].rentAmount)}
-                                                        onChange={e => {
-                                                            updateUnit(activeUnitIndex, 'rentAmount', parseFormattedNumber(e.target.value));
+                                                    <MoneyInput
+                                                        value={unitsData[activeUnitIndex].rentAmount || ''}
+                                                        onChange={(v) => {
+                                                            updateUnit(activeUnitIndex, 'rentAmount', v ?? 0);
                                                             clearUnitError(activeUnitIndex, 'rentAmount');
                                                         }}
+                                                        currency=""
+                                                        styleVariant="bare"
+                                                        inputClassName={commonInputClass}
                                                         placeholder="0.00"
                                                         error={unitErrors[activeUnitIndex]?.rentAmount}
                                                     />
@@ -2021,15 +2022,15 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                             <label className={labelClass}>Rent Amount (<NairaSymbol />)</label>
                                             {/* E3: ui/ primitive — rent is validated on EVERY
                                                 unit now (the old guard checked Unit 1 only). */}
-                                            <Input autoComplete="off" data-lpignore="true"
-                                                type="text"
-                                                styleVariant="bare"
-                                                inputClassName={commonInputClass}
-                                                value={formatNumberWithCommas(unitsData[activeUnitIndex].rentAmount)}
-                                                onChange={e => {
-                                                    updateUnit(activeUnitIndex, 'rentAmount', parseFormattedNumber(e.target.value));
+                                            <MoneyInput
+                                                value={unitsData[activeUnitIndex].rentAmount || ''}
+                                                onChange={(v) => {
+                                                    updateUnit(activeUnitIndex, 'rentAmount', v ?? 0);
                                                     clearUnitError(activeUnitIndex, 'rentAmount');
                                                 }}
+                                                currency=""
+                                                styleVariant="bare"
+                                                inputClassName={commonInputClass}
                                                 placeholder="0.00"
                                                 error={unitErrors[activeUnitIndex]?.rentAmount}
                                             />
@@ -2084,11 +2085,12 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                                 <label className={labelClass}>Service Charge Amount (<NairaSymbol />)</label>
                                                 <div className="relative rounded-lg shadow-xs">
                                                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">₦</span>
-                                                    <input autoComplete="off" data-lpignore="true"
-                                                        type="text"
-                                                        value={formatNumberWithCommas(activeUnit.serviceChargeAmount || 0)}
-                                                        onChange={e => updateUnit(activeUnitIndex, 'serviceChargeAmount', parseFormattedNumber(e.target.value))}
-                                                        className={`${commonInputClass} pl-8`}
+                                                    <MoneyInput
+                                                        value={activeUnit.serviceChargeAmount || ''}
+                                                        onChange={v => updateUnit(activeUnitIndex, 'serviceChargeAmount', v ?? 0)}
+                                                        currency=""
+                                                        styleVariant="bare"
+                                                        inputClassName={`${commonInputClass} pl-8`}
                                                         placeholder="0.00"
                                                     />
                                                 </div>
@@ -2134,11 +2136,12 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                                     <label className={labelClass}>Outstanding Balance</label>
                                                     <div className="relative rounded-lg shadow-xs">
                                                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">₦</span>
-                                                        <input autoComplete="off" data-lpignore="true"
-                                                            type="text"
-                                                            value={formatNumberWithCommas(activeUnit.outstandingServiceChargeBalance || 0)}
-                                                            onChange={e => updateUnit(activeUnitIndex, 'outstandingServiceChargeBalance', parseFormattedNumber(e.target.value))}
-                                                            className={`${commonInputClass} pl-8`}
+                                                        <MoneyInput
+                                                            value={activeUnit.outstandingServiceChargeBalance || ''}
+                                                            onChange={v => updateUnit(activeUnitIndex, 'outstandingServiceChargeBalance', v ?? 0)}
+                                                            currency=""
+                                                            styleVariant="bare"
+                                                            inputClassName={`${commonInputClass} pl-8`}
                                                             placeholder="0.00"
                                                         />
                                                     </div>
@@ -2242,12 +2245,13 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                             percentages. The derived % of rent is a hint. */}
                                         <div className="relative rounded-lg shadow-xs">
                                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">₦</span>
-                                            <input autoComplete="off" data-lpignore="true"
-                                                type="text"
+                                            <MoneyInput
                                                 disabled={unitsData[activeUnitIndex].isLegalNA}
-                                                value={unitsData[activeUnitIndex].isLegalNA ? 'N/A' : formatNumberWithCommas(unitsData[activeUnitIndex].legalFee || 0)}
-                                                onChange={e => updateUnit(activeUnitIndex, 'legalFee', parseFormattedNumber(e.target.value))}
-                                                className={`${commonInputClass} ${unitsData[activeUnitIndex].isLegalNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''} pl-8 pr-20`}
+                                                value={unitsData[activeUnitIndex].isLegalNA ? 'N/A' : (unitsData[activeUnitIndex].legalFee || '')}
+                                                onChange={v => updateUnit(activeUnitIndex, 'legalFee', v ?? 0)}
+                                                currency=""
+                                                styleVariant="bare"
+                                                inputClassName={`${commonInputClass} ${unitsData[activeUnitIndex].isLegalNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''} pl-8 pr-20`}
                                                 placeholder="0.00"
                                             />
                                             {!unitsData[activeUnitIndex].isLegalNA && rentCollecting && (unitsData[activeUnitIndex].legalFee || 0) > 0 && (unitsData[activeUnitIndex].rentAmount || 0) > 0 && (
@@ -2269,12 +2273,13 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                         {/* Amount-first input (see Legal Fee note). */}
                                         <div className="relative rounded-lg shadow-xs">
                                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">₦</span>
-                                            <input autoComplete="off" data-lpignore="true"
-                                                type="text"
+                                            <MoneyInput
                                                 disabled={unitsData[activeUnitIndex].isAgencyNA}
-                                                value={unitsData[activeUnitIndex].isAgencyNA ? 'N/A' : formatNumberWithCommas(unitsData[activeUnitIndex].agencyFee || 0)}
-                                                onChange={e => updateUnit(activeUnitIndex, 'agencyFee', parseFormattedNumber(e.target.value))}
-                                                className={`${commonInputClass} ${unitsData[activeUnitIndex].isAgencyNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''} pl-8 pr-20`}
+                                                value={unitsData[activeUnitIndex].isAgencyNA ? 'N/A' : (unitsData[activeUnitIndex].agencyFee || '')}
+                                                onChange={v => updateUnit(activeUnitIndex, 'agencyFee', v ?? 0)}
+                                                currency=""
+                                                styleVariant="bare"
+                                                inputClassName={`${commonInputClass} ${unitsData[activeUnitIndex].isAgencyNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''} pl-8 pr-20`}
                                                 placeholder="0.00"
                                             />
                                             {!unitsData[activeUnitIndex].isAgencyNA && rentCollecting && (unitsData[activeUnitIndex].agencyFee || 0) > 0 && (unitsData[activeUnitIndex].rentAmount || 0) > 0 && (
@@ -2307,12 +2312,13 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                                             <span className="text-2xs font-bold text-slate-400 group-hover/na:text-slate-600 uppercase tracking-tight">N/A</span>
                                         </label>
                                     </div>
-                                    <input autoComplete="off" data-lpignore="true"
-                                        type="text"
+                                    <MoneyInput
                                         disabled={unitsData[activeUnitIndex].isCautionNA}
-                                        value={unitsData[activeUnitIndex].isCautionNA ? 'N/A' : formatNumberWithCommas(unitsData[activeUnitIndex].cautionDeposit || 0)}
-                                        onChange={e => updateUnit(activeUnitIndex, 'cautionDeposit', parseFormattedNumber(e.target.value))}
-                                        className={`${commonInputClass} ${unitsData[activeUnitIndex].isCautionNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''}`}
+                                        value={unitsData[activeUnitIndex].isCautionNA ? 'N/A' : (unitsData[activeUnitIndex].cautionDeposit || '')}
+                                        onChange={v => updateUnit(activeUnitIndex, 'cautionDeposit', v ?? 0)}
+                                        currency=""
+                                        styleVariant="bare"
+                                        inputClassName={`${commonInputClass} ${unitsData[activeUnitIndex].isCautionNA ? 'bg-slate-50 dark:bg-zinc-800/50 text-slate-400 border-dashed opacity-70' : ''}`}
                                         placeholder="0.00"
                                     />
                                 </div>
@@ -2816,11 +2822,12 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ contact, propertyToEdit, ac
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
                             <div className="space-y-2 group">
                                 <label className={labelClass}>Target Price (<NairaSymbol />)</label>
-                                <input autoComplete="off" data-lpignore="true" 
-                                    type="text"
-                                    value={formatNumberWithCommas(targetPrice)}
-                                    onChange={e => setTargetPrice(parseFormattedNumber(e.target.value))}
-                                    className={commonInputClass}
+                                <MoneyInput
+                                    value={targetPrice || ''}
+                                    onChange={v => setTargetPrice(v ?? 0)}
+                                    currency=""
+                                    styleVariant="bare"
+                                    inputClassName={commonInputClass}
                                     placeholder="0.00"
                                 />
                             </div>

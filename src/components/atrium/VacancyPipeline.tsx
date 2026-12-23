@@ -7,6 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
 import { LeadPipelineEntry, LeadPipelineStage } from '../../types';
 import { formatLargeNumber } from '../../utils/formatting';
+import { MoneyInput } from '../ui';
 import { usePropertyGroups, useUnitDropdownOptions } from '../../hooks/usePropertyGroups';
 import { Button, Input, Select, Textarea } from '../ui';
 
@@ -125,7 +126,7 @@ const AddLeadModal: React.FC<{ firmId: string; onClose: () => void }> = ({ firmI
             </div>
             <div>
               <label className="block text-xs text-slate-500 mb-1 uppercase tracking-wider">Proposed Rent (₦)</label>
-              <input type="number" value={form.proposedRent} onChange={e => setForm(f => ({ ...f, proposedRent: e.target.value }))} className="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-emerald-500" placeholder="0" />
+              <MoneyInput value={form.proposedRent} onChange={(v, text) => setForm(f => ({ ...f, proposedRent: text }))} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-emerald-500" placeholder="0" />
             </div>
             <div className="col-span-2">
               <label className="block text-xs text-slate-500 mb-1 uppercase tracking-wider">Vetting Score (0-100)</label>

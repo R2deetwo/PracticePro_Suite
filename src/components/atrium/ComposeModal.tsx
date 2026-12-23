@@ -19,6 +19,7 @@ import { buildEmailHtml } from '../../utils/emailTemplate';
 import { MSG_TYPE_LABELS, getMsgTypeLabel, MSG_TYPE_FINANCE, getTypeFinance } from '../../utils/messageTypes';
 import type { FinanceField } from '../../utils/messageTypes';
 import { buildMessage } from '../../utils/messageTemplates';
+import { MoneyInput } from '../ui';
 // Re-export for existing callers (AutomationCenter imports buildMessage from here).
 export { buildMessage } from '../../utils/messageTemplates';
 import { PenLine, Calendar, AlertTriangle, Receipt, Zap, Lock, Wallet, ClipboardList, Users, Gift, Wrench, Megaphone, FileText, ChevronDown, ChevronUp, X, Clock, Radio, Building2, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
@@ -1589,31 +1590,31 @@ export const ComposeModal: React.FC<{ firmId: string; onClose: () => void; onToa
                     <label className="block text-2xs text-slate-500 dark:text-zinc-400 mb-0.5 uppercase tracking-wider font-bold">
                       {msgType === 'payment_receipt' ? 'Amount Received (₦)' : 'Rent Amount (₦)'}
                     </label>
-                    <input type="text" value={formatNumberWithCommas(amount)} onChange={e => { userTouchedRef.current.add('amount'); setAmount(parseFormattedNumber(e.target.value)); }} className="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
+                    <MoneyInput value={amount} onChange={(v, text) => { userTouchedRef.current.add('amount'); setAmount(text); }} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
                   </div>
                   )}
                   {showFinanceField('serviceCharge') && (
                   <div>
                     <label className="block text-2xs text-slate-500 dark:text-zinc-400 mb-0.5 uppercase tracking-wider font-bold">Service Charge (₦)</label>
-                    <input type="text" value={formatNumberWithCommas(serviceCharge)} onChange={e => { userTouchedRef.current.add('serviceCharge'); setServiceCharge(parseFormattedNumber(e.target.value)); }} className="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
+                    <MoneyInput value={serviceCharge} onChange={(v, text) => { userTouchedRef.current.add('serviceCharge'); setServiceCharge(text); }} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
                   </div>
                   )}
                   {showFinanceField('cautionDeposit') && (
                   <div>
                     <label className="block text-2xs text-slate-500 dark:text-zinc-400 mb-0.5 uppercase tracking-wider font-bold">Caution Deposit (₦)</label>
-                    <input type="text" value={formatNumberWithCommas(cautionDeposit)} onChange={e => { userTouchedRef.current.add('cautionDeposit'); setCautionDeposit(parseFormattedNumber(e.target.value)); }} className="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
+                    <MoneyInput value={cautionDeposit} onChange={(v, text) => { userTouchedRef.current.add('cautionDeposit'); setCautionDeposit(text); }} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
                   </div>
                   )}
                   {showFinanceField('legalFee') && (
                   <div>
                     <label className="block text-2xs text-slate-500 dark:text-zinc-400 mb-0.5 uppercase tracking-wider font-bold">Legal Fee (₦)</label>
-                    <input type="text" value={formatNumberWithCommas(legalFee)} onChange={e => { userTouchedRef.current.add('legalFee'); setLegalFee(parseFormattedNumber(e.target.value)); }} className="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
+                    <MoneyInput value={legalFee} onChange={(v, text) => { userTouchedRef.current.add('legalFee'); setLegalFee(text); }} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
                   </div>
                   )}
                   {showFinanceField('agencyFee') && (
                   <div>
                     <label className="block text-2xs text-slate-500 dark:text-zinc-400 mb-0.5 uppercase tracking-wider font-bold">Agency Fee (₦)</label>
-                    <input type="text" value={formatNumberWithCommas(agencyFee)} onChange={e => { userTouchedRef.current.add('agencyFee'); setAgencyFee(parseFormattedNumber(e.target.value)); }} className="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
+                    <MoneyInput value={agencyFee} onChange={(v, text) => { userTouchedRef.current.add('agencyFee'); setAgencyFee(text); }} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-400" placeholder="0.00" />
                   </div>
                   )}
                   {showFinanceField('dueDate') && (

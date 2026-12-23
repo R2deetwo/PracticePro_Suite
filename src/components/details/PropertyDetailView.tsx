@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Property, Contact, ModalType, MatterStatus, InvoiceStatus, BillingModel } from '../../types';
 import { OfficeBuildingIcon, EditIcon, DocumentIcon, CalendarIcon, CheckCircleIcon, PlusIcon, MinusIcon, GavelIconLarge, CalculatorIcon, ZapIcon, LockClosedIcon, SearchIcon, CurrencyDollarIcon, MattersIcon, CogIcon, XIcon, TrashIcon } from '../../constants';
-import { formatNaira, formatNairaCompact, formatNairaFull, normalizeAddress } from '../../utils/formatting';
+import { formatNaira, formatNairaCompact, formatNairaWhole, formatNairaFull, normalizeAddress } from '../../utils/formatting';
 // D4.3 property-notes reader (owner decision 2026-12-18): the read surface
 // for the notePages rows linked to this property.
 import PropertyNotesBlock from './PropertyNotesBlock';
@@ -762,7 +762,7 @@ const PropertyDetailViewContent: React.FC = () => {
         if (unitTenantName) descParts.push(`Tenant: ${unitTenantName}`);
         if (unitTenantPhone) descParts.push(`Phone: ${unitTenantPhone}`);
         if (unitTenantEmail) descParts.push(`Email: ${unitTenantEmail}`);
-        if (rentAmount > 0) descParts.push(`Rent: ₦${rentAmount.toLocaleString()}`);
+        if (rentAmount > 0) descParts.push(`Rent: ${formatNairaWhole(rentAmount)}`);
         if (unitLeaseEnd) descParts.push(`Lease Ends: ${unitLeaseEnd}`);
 
         const newMatterData: any = {
@@ -1605,12 +1605,12 @@ const PropertyDetailViewContent: React.FC = () => {
                                                     <TableCell className="text-slate-600 dark:text-zinc-300">{d.tenantName || '—'}</TableCell>
                                                     {/* RENT cell — hidden for Management Only */}
                                                     {property.rentCollectionMode !== 'Management Only (No Rent)' && (
-                                                        <TableCell align="right" className="font-semibold text-slate-800 dark:text-white">₦{d.rentAmount.toLocaleString()}</TableCell>
+                                                        <TableCell align="right" className="font-semibold text-slate-800 dark:text-white">{formatNairaWhole(d.rentAmount)}</TableCell>
                                                     )}
-                                                    <TableCell align="right" className="font-semibold text-slate-800 dark:text-white" data-sc-source={import.meta.env.DEV ? scResolution.source : undefined} title={serviceChargeDebugTitle(scResolution.source)}>{scAmount > 0 ? `₦${scAmount.toLocaleString()}` : '—'}</TableCell>
+                                                    <TableCell align="right" className="font-semibold text-slate-800 dark:text-white" data-sc-source={import.meta.env.DEV ? scResolution.source : undefined} title={serviceChargeDebugTitle(scResolution.source)}>{scAmount > 0 ? `${formatNairaWhole(scAmount)}` : '—'}</TableCell>
                                                     {/* MINIMUM VEND cell — shown when MV enabled */}
                                                     {property.minimumVendEnabled && (
-                                                        <TableCell align="right" className="font-semibold text-slate-800 dark:text-white">{mvAmount > 0 ? `₦${mvAmount.toLocaleString()}` : '—'}</TableCell>
+                                                        <TableCell align="right" className="font-semibold text-slate-800 dark:text-white">{mvAmount > 0 ? `${formatNairaWhole(mvAmount)}` : '—'}</TableCell>
                                                     )}
                                                     <TableCell align="center">
                                                         {isPaidFully && <span className="inline-flex items-center gap-0.5 text-3xs font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"><CheckCircleIcon className="w-3 h-3" /> Paid</span>}
@@ -1619,7 +1619,7 @@ const PropertyDetailViewContent: React.FC = () => {
                                                         {!isPaidFully && !isPartial && !isOutstanding && <span className="text-2xs text-slate-400">—</span>}
                                                     </TableCell>
                                                     <TableCell align="right">
-                                                        {isPartial && outstanding > 0 ? <span className="text-xs font-bold text-red-600 dark:text-red-400">₦{outstanding.toLocaleString()}</span> : <span className="text-2xs text-slate-400">—</span>}
+                                                        {isPartial && outstanding > 0 ? <span className="text-xs font-bold text-red-600 dark:text-red-400">{formatNairaWhole(outstanding)}</span> : <span className="text-2xs text-slate-400">—</span>}
                                                     </TableCell>
                                                 </tr>
                                             );

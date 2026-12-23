@@ -9,6 +9,7 @@
 // fire-and-forget) exactly as before.
 import { FirmDetails, Invoice, Contact, TimesheetData, ReportDateRangeOption, UtilizationData, MatterStatusReportData, ProfitLossData, ArAgingData, Property } from '../types';
 import { formatNaira } from '../utils/formatting';
+import { addressDisplayLines } from '../utils/nigeriaAddress';
 
 type JsPdfModule = typeof import('jspdf');
 type AutoTableFn = typeof import('jspdf-autotable')['default'];
@@ -192,7 +193,7 @@ const populateInvoicePdf = (autoTable: AutoTableFn, doc: JsPDFDoc, y: number, in
     doc.setFontSize(9);
     doc.setTextColor(50);
     if (client.address) {
-        const splitAddress = doc.splitTextToSize(client.address, 80);
+        const splitAddress = doc.splitTextToSize(addressDisplayLines(client.address), 80);
         doc.text(splitAddress, MARGIN, y);
     }
 

@@ -10,7 +10,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useMutation, useQuery, useConvex } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import NairaSymbol from '../NairaSymbol';
-import { formatNaira } from '../../utils/formatting';
+import { formatNaira, formatNairaWhole } from '../../utils/formatting';
 // CENTRAL EMAIL REGISTRY (2026-12-22): billing contact from the registry.
 import { billingAddress } from '../../config/functionalContacts';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -721,7 +721,7 @@ const SubscriptionSettings: React.FC<SubscriptionSettingsProps> = ({ firmDetails
                             Plan change to {pendingSubscriptionRequest.requestedPlan || 'a new plan'} is awaiting approval
                         </p>
                         <p className="text-xs text-blue-700/80 dark:text-blue-400/80 mt-0.5">
-                            {pendingSubscriptionRequest.amount != null && `₦${Number(pendingSubscriptionRequest.amount).toLocaleString()} · `}
+                            {pendingSubscriptionRequest.amount != null && `${formatNairaWhole(Number(pendingSubscriptionRequest.amount))} · `}
                             {pendingSubscriptionRequest.billingInterval === 'annual' ? 'annual billing' : 'monthly billing'}
                             {pendingSubscriptionRequest.requestedAt ? ` · submitted ${new Date(String(pendingSubscriptionRequest.requestedAt)).toLocaleDateString()}` : ''}
                             {pendingSubscriptionRequest.transactionReference ? ` · ref ${pendingSubscriptionRequest.transactionReference}` : ''}

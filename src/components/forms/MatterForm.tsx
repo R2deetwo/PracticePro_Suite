@@ -10,11 +10,11 @@ import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { useFeatures } from '../../hooks/useFeatures';
 import { OfficeBuildingIcon, ShieldCheckIcon, GavelIconLarge, CurrencyDollarIcon, PlusIcon, UserCircleIcon as UserIcon, MapPinIcon, CalendarIcon, DesktopComputerIcon as BriefcaseIcon, SearchIcon, XIcon, SaveIcon, PhoneIcon, MailIcon, DocumentTextIcon } from '../../constants';
 import { UserAssignment } from './UserAssignment';
-import { Button as UIButton, Input as UIInput, Select as UISelect } from '../ui';
+import { Button as UIButton, Input as UIInput, Select as UISelect, MoneyInput } from '../ui';
 // PHASE 3 (unsaved-change protection): every dismissal path of the hosting
 // shell (Escape, backdrop, header close) consults this guard before closing.
 import { useUnsavedFormGuard } from '../../overlays/primitives/useUnsavedFormGuard';
-import { formatNaira, formatNumberWithCommas, parseFormattedNumber, autoFormatSuitTitle } from '../../utils/formatting';
+import { formatNaira, autoFormatSuitTitle } from '../../utils/formatting';
 import { analyzePartyName, analyzeMatterIntelligence } from '../../utils/defenseUtils';
 import { inputModern } from '../../utils/formStyles';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
@@ -1966,11 +1966,12 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                                     <label className={labelClass}>Standard Hourly Rate (₦)</label>
                                     <div className="relative">
                                         <div className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₦</div>
-                                        <input autoComplete="off" data-lpignore="true" 
-                                            type="text"
-                                            value={formatNumberWithCommas(hourlyRate)}
-                                            onChange={e => setHourlyRate(parseFormattedNumber(e.target.value))}
-                                            className={`${commonInputClass} pl-10 text-right`}
+                                        <MoneyInput
+                                            value={hourlyRate || ''}
+                                            onChange={v => setHourlyRate(v ?? 0)}
+                                            currency=""
+                                            styleVariant="bare"
+                                            inputClassName={`${commonInputClass} pl-10 text-right`}
                                         />
                                     </div>
                                     <p className="text-2xs font-medium text-slate-400 dark:text-zinc-400 mt-2 px-1">Applied to time entries.</p>
@@ -1981,11 +1982,12 @@ export const MatterForm: React.FC<MatterFormProps> = (props) => {
                                     <label className={labelClass}>{billingModel === BillingModel.FixedFee ? 'Total Fee' : billingModel === BillingModel.Retainer ? 'Retainer Amount' : 'Contingency Fee'} (₦)</label>
                                     <div className="relative">
                                         <div className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₦</div>
-                                        <input autoComplete="off" data-lpignore="true" 
-                                            type="text"
-                                            value={formatNumberWithCommas(fixedFeeAmount)}
-                                            onChange={e => setFixedFeeAmount(parseFormattedNumber(e.target.value))}
-                                            className={`${commonInputClass} pl-10 text-right`}
+                                        <MoneyInput
+                                            value={fixedFeeAmount || ''}
+                                            onChange={v => setFixedFeeAmount(v ?? 0)}
+                                            currency=""
+                                            styleVariant="bare"
+                                            inputClassName={`${commonInputClass} pl-10 text-right`}
                                         />
                                     </div>
                                     <p className="text-2xs font-medium text-slate-400 dark:text-zinc-400 mt-2 px-1">Consolidated fee structure for the engagement.</p>

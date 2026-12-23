@@ -3,14 +3,14 @@ import { Invoice, InvoiceLineItem, Contact, Matter, BankAccount, InvoiceStatus, 
 import { CurrencyDollarIcon, UserIcon, CalendarIcon, PlusIcon, TrashIcon, SaveIcon, XIcon, BriefcaseIcon, InfoIcon, ClockIcon } from '../../constants';
 import { FileText as FileTextIcon, Calculator as CalculatorIcon, CheckCircle as CheckCircleIcon, Scale as ScaleIcon } from 'lucide-react';
 import { inputModern } from '../../utils/formStyles';
-import { formatNumberWithCommas, parseFormattedNumber, formatNaira } from '../../utils/formatting';
+import { formatNaira } from '../../utils/formatting';
 import { useCoreState } from '../../contexts/CoreContext';
 import { useUI } from '../../contexts/UIContext';
 import { useProduct } from '../../contexts/ProductContext';
 import NairaSymbol from '../NairaSymbol';
 import { computeInvoiceTotals, normalizeTaxRate, invoiceOutstanding } from '../../utils/invoiceFinancials';
 import { computeScaleFeeNote, scaleAppliesToMatter } from '../../utils/scaleOfCharges';
-import { Button, Input, Select } from '../ui';
+import { Button, Input, Select, MoneyInput } from '../ui';
 
 interface InvoiceFormProps {
   clients: Contact[];
@@ -448,12 +448,12 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                               <label className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1.5 block ml-1">
                                   Property / transaction value
                               </label>
-                              <Input
+                              <MoneyInput
+                                  value={scalePropertyValue || ''}
+                                  onChange={v => setScalePropertyValue(v ?? 0)}
+                                  currency=""
                                   styleVariant="modern"
                                   inputClassName="font-semibold"
-                                  type="text"
-                                  value={formatNumberWithCommas(scalePropertyValue)}
-                                  onChange={(e) => setScalePropertyValue(parseFormattedNumber(e.target.value))}
                                   placeholder="e.g. 65,000,000"
                               />
                           </div>
@@ -475,7 +475,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                                           {b.label} <span className="font-mono text-slate-400">· {b.rateLabel}</span>
                                       </span>
                                       <span className="font-mono font-semibold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
-                                          <NairaSymbol />{formatNumberWithCommas(b.amount)}.00
+                                          <NairaSymbol />{formatNaira(b.amount)}
                                       </span>
                                   </div>
                               ))}
@@ -484,7 +484,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                                       Professional fee
                                   </span>
                                   <span className="font-mono font-black text-indigo-600 dark:text-indigo-300 whitespace-nowrap">
-                                      <NairaSymbol />{formatNumberWithCommas(scaleNote.total)}.00
+                                      <NairaSymbol />{formatNaira(scaleNote.total)}
                                   </span>
                               </div>
                               <p className="text-2xs text-slate-400 dark:text-zinc-500 pt-1 leading-relaxed">
@@ -523,11 +523,11 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                           </div>
                           <div className="w-32">
                               <label className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1.5 block ml-1">Rate</label>
-                              <input autoComplete="off" data-lpignore="true"  type="text" value={formatNumberWithCommas(item.rate)} onChange={e => handleLineItemChange(index, 'rate', parseFormattedNumber(e.target.value))} placeholder="0.00" className={commonInputClass} />
+                              <MoneyInput value={item.rate || ''} onChange={v => handleLineItemChange(index, 'rate', v ?? 0)} currency="" styleVariant="bare" inputClassName={commonInputClass} placeholder="0.00" />
                           </div>
                           <div className="w-32">
                               <label className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1.5 block ml-1">Amount</label>
-                              <input autoComplete="off" data-lpignore="true"  type="text" value={formatNumberWithCommas(item.total)} onChange={e => handleLineItemChange(index, 'total', parseFormattedNumber(e.target.value))} className={`${commonInputClass} font-bold text-primary-600 dark:text-primary-300`} />
+                              <MoneyInput value={item.total || ''} onChange={v => handleLineItemChange(index, 'total', v ?? 0)} currency="" styleVariant="bare" inputClassName={`${commonInputClass} font-bold text-primary-600 dark:text-primary-300`} />
                           </div>
                           <button type="button" onClick={() => removeLineItem(index)} className="p-2 text-rose-400 hover:text-rose-600 transition-colors mt-5">
                               <TrashIcon className="w-4 h-4" />
@@ -549,14 +549,14 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                       <div className="space-y-3">
                           <div className="flex justify-between items-center text-zinc-400 gap-4">
                               <span className="text-2xs uppercase tracking-widest whitespace-nowrap">Subtotal</span>
-                              <span className="text-sm font-bold text-white tabular-nums"><NairaSymbol />{formatNumberWithCommas(subTotal)}</span>
+                              <span className="text-sm font-bold text-white tabular-nums"><NairaSymbol />{formatNaira(subTotal)}</span>
                           </div>
                           <div className="flex justify-between items-center gap-4">
                               <div className="flex items-center gap-3 min-w-0">
                                   <input autoComplete="off" data-lpignore="true" type="checkbox" id="vat" checked={applyVat} disabled={!hasVatRate} onChange={e => setApplyVat(e.target.checked)} className="rounded border-zinc-700 bg-zinc-800 text-primary-500 focus:ring-primary-500 flex-shrink-0 disabled:opacity-40" />
                                   <label htmlFor="vat" className="text-2xs uppercase tracking-widest text-zinc-400 cursor-pointer truncate">{hasVatRate ? `VAT (${vatPercentage}%)` : 'VAT — no rate configured; no default is assumed'}</label>
                               </div>
-                              <span className="text-sm font-bold text-white tabular-nums flex-shrink-0"><NairaSymbol />{formatNumberWithCommas(vatAmount)}</span>
+                              <span className="text-sm font-bold text-white tabular-nums flex-shrink-0"><NairaSymbol />{formatNaira(vatAmount)}</span>
                           </div>
                           {isCorporate && (
                               <div className="flex justify-between items-center gap-4">
@@ -564,7 +564,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                                       <input autoComplete="off" data-lpignore="true" type="checkbox" id="wht" checked={applyWht} disabled={!hasWhtRate} onChange={e => setApplyWht(e.target.checked)} className="rounded border-zinc-700 bg-zinc-800 text-rose-500 focus:ring-rose-500 flex-shrink-0 disabled:opacity-40" />
                                       <label htmlFor="wht" className="text-2xs uppercase tracking-widest text-zinc-400 cursor-pointer truncate">{hasWhtRate ? `Withholding (${whtPercentage}%)` : 'Withholding — no rate configured; no default is assumed'}</label>
                                   </div>
-                                  <span className="text-sm font-bold text-rose-400 tabular-nums flex-shrink-0">-(<NairaSymbol />{formatNumberWithCommas(whtAmount)})</span>
+                                  <span className="text-sm font-bold text-rose-400 tabular-nums flex-shrink-0">-(<NairaSymbol />{formatNaira(whtAmount)})</span>
                               </div>
                           )}
                       </div>
@@ -572,12 +572,12 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ clients, matters, bank
                   <div className="mt-8 pt-8 border-t border-zinc-800 flex justify-between items-end gap-4 overflow-hidden">
                       <div className="min-w-0">
                           <p className="text-2xs font-bold text-emerald-500 uppercase tracking-widest mb-1">Total</p>
-                          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-white tracking-tight leading-none truncate"><NairaSymbol />{formatNumberWithCommas(invoiceTotal)}</h2>
+                          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-white tracking-tight leading-none truncate"><NairaSymbol />{formatNaira(invoiceTotal)}</h2>
                       </div>
                       {applyWht && (
                           <div className="text-right flex-shrink-0">
                               <p className="text-3xs font-bold text-zinc-500 uppercase tracking-widest mb-0.5">Net</p>
-                              <p className="text-base sm:text-lg font-black text-emerald-500 tracking-tight leading-none"><NairaSymbol />{formatNumberWithCommas(netReceivable)}</p>
+                              <p className="text-base sm:text-lg font-black text-emerald-500 tracking-tight leading-none"><NairaSymbol />{formatNaira(netReceivable)}</p>
                           </div>
                       )}
                   </div>

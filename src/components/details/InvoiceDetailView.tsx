@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Invoice, FirmDetails, Contact, ModalType, View, InvoiceStatus } from '../../types';
 import { PrinterIcon, MailIcon, CheckCircleIcon, TrashIcon, RevertIcon, ZoomInIcon, ZoomOutIcon } from '../../constants';
 import { formatNaira } from '../../utils/formatting';
+import { addressDisplayLines } from '../../utils/nigeriaAddress';
 import { invoiceTotalAmount, invoiceOutstanding, invoiceAmountPaid } from '../../utils/invoiceFinancials';
 import NairaSymbol from '../NairaSymbol';
 import { generateInvoicePdf } from '../../services/reportGenerator';
@@ -255,7 +256,7 @@ const InvoiceDetailViewContent: React.FC = () => {
                             <div className="max-w-[50%]">
                                 <p className="text-xs font-bold text-dim-500 uppercase tracking-wider mb-2">Billed To</p>
                                 <p className="font-bold text-dim-900 text-lg truncate">{client?.name}</p>
-                                {client?.address && <p className="text-sm text-dim-600 whitespace-pre-line mt-1">{client.address}</p>}
+                                {client?.address && <p className="text-sm text-dim-600 whitespace-pre-line mt-1">{addressDisplayLines(client.address)}</p>}
                             </div>
                             <div className="text-right">
                                 <h1 className="text-4xl font-bold text-dim-900 mb-2">INVOICE</h1>

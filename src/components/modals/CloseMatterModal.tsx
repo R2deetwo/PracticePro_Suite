@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { Matter, TimeEntry, Expense } from '../../types';
+import { formatNairaWhole } from '../../utils/formatting';
 
 interface CloseMatterModalProps {
  matter: Matter;
@@ -32,7 +33,7 @@ const CloseMatterModal: React.FC<CloseMatterModalProps> = ({ matter, unbilledTim
         <p className="font-bold">Warning: Unbilled Items Found</p>
         <ul className="text-sm list-disc list-inside mt-1">
           {unbilledTime.length > 0 && <li>{unbilledTime.length} unbilled time entries ({totalUnbilledHours.toFixed(1)} hours).</li>}
-          {unbilledExpenses.length > 0 && <li>{unbilledExpenses.length} unbilled expenses (₦{totalUnbilledExpenses.toLocaleString()}).</li>}
+          {unbilledExpenses.length > 0 && <li>{unbilledExpenses.length} unbilled expenses ({formatNairaWhole(totalUnbilledExpenses)}).</li>}
         </ul>
         <p className="text-xs mt-2">These items will NOT be automatically invoiced. Proceed with closing only if this is intended.</p>
       </div>

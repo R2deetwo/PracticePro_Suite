@@ -5,6 +5,7 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Property } from '../../types';
 import { formatNumberWithCommas, parseFormattedNumber } from '../../utils/formatting';
+import { MoneyInput } from '../ui';
 import { Input, Select, Button, ToggleSwitch } from '../ui';
 import { PlusIcon, TrashIcon, CheckCircleIcon } from '../../constants';
 
@@ -212,7 +213,7 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Total per cycle (₦)</label>
-            <Input type="text" styleVariant="bare" inputClassName={bareInput} value={planAmount} onChange={e => setPlanAmount(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="blank = per-unit amounts rule" />
+            <MoneyInput value={planAmount} onChange={(v, text) => setPlanAmount(text)} currency="" styleVariant="bare" inputClassName={bareInput} placeholder="blank = per-unit amounts rule" />
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Billed how often</label>
@@ -235,9 +236,7 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
               <Input type="text" styleVariant="bare" inputClassName={bareInput} value={c.label}
                 onChange={e => setComponents(prev => prev.map((x, j) => j === i ? { ...x, label: e.target.value } : x))}
                 placeholder={`Component ${i + 1} — e.g. Diesel, Security, Cleaning`} />
-              <Input type="text" styleVariant="bare" inputClassName={`${bareInput} w-28 flex-shrink-0`} value={c.amount}
-                onChange={e => setComponents(prev => prev.map((x, j) => j === i ? { ...x, amount: formatNumberWithCommas(parseFormattedNumber(e.target.value)) } : x))}
-                placeholder="₦ (optional)" />
+              <MoneyInput value={c.amount} onChange={(v, text) => setComponents(prev => prev.map((x, j) => j === i ? { ...x, amount: text } : x))} currency="" styleVariant="bare" inputClassName={`${bareInput} w-28 flex-shrink-0`} placeholder="₦ (optional)" />
               <Button variant="bare" iconOnly icon={TrashIcon} aria-label={`Remove component ${i + 1}`}
                 className="text-slate-400 hover:text-red-600 flex-shrink-0"
                 onClick={() => setComponents(prev => prev.filter((_, j) => j !== i))} />
@@ -283,7 +282,7 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">₦ per cycle</label>
-            <Input type="text" styleVariant="bare" inputClassName={bareInput} value={addonAmount} onChange={e => setAddonAmount(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="0.00" />
+            <MoneyInput value={addonAmount} onChange={(v, text) => setAddonAmount(text)} currency="" styleVariant="bare" inputClassName={bareInput} placeholder="0.00" />
           </div>
           <div className="space-y-1">
             <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Frequency</label>
@@ -333,7 +332,7 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
             </div>
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Agreed ₦ (blank = catalogue)</label>
-              <Input type="text" styleVariant="bare" inputClassName={bareInput} value={selAgreed} onChange={e => setSelAgreed(formatNumberWithCommas(parseFormattedNumber(e.target.value)))} placeholder="0 = exempt" />
+              <MoneyInput value={selAgreed} onChange={(v, text) => setSelAgreed(text)} currency="" styleVariant="bare" inputClassName={bareInput} placeholder="0 = exempt" />
             </div>
             <div className="space-y-1">
               <label className="text-3xs font-bold text-slate-400 uppercase tracking-widest">Note (needed for back-dates)</label>

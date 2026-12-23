@@ -15,7 +15,7 @@ import { chargeTypeLabel, chargeTypeOptions, ChargeTypeOption } from '../../util
 import { useUnitDropdownOptions, usePropertyGroups } from '../../hooks/usePropertyGroups';
 import { buildReceiptDocumentHtml } from '../../services/receiptDocument';
 import { Skeleton } from '../ui/Skeleton';
-import { Menu, MenuItem, MenuSeparator, Button as UiButton } from '../ui';
+import { Menu, MenuItem, MenuSeparator, Button as UiButton, MoneyInput } from '../ui';
 import { buildCsv, downloadCsv } from '../../utils/csvExport';
 import { buildLedgerDataset } from '../../sheets/adapters';
 import { sheetsColumnKeys } from '../../sheets/contract';
@@ -194,7 +194,7 @@ const AddEntryModal: React.FC<{ firmId: string; onClose: () => void }> = ({ firm
             <label className="block text-xs text-slate-600 dark:text-zinc-400 mb-1.5 font-semibold">Amount</label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-zinc-400 font-bold">₦</span>
-              <input type="number" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} required min="0" className="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg pl-8 pr-3 py-2.5 text-sm text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-emerald-500" placeholder="0.00" />
+              <MoneyInput value={form.amount} onChange={(v, text) => setForm(f => ({ ...f, amount: text }))} min={0} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg pl-8 pr-3 py-2.5 text-sm text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-emerald-500" placeholder="0.00" required />
             </div>
           </div>
 

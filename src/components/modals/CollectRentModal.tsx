@@ -22,6 +22,7 @@ import {
 } from '../../constants';
 import { Receipt } from 'lucide-react';
 import NairaSymbol from '../NairaSymbol';
+import { MoneyInput } from '../ui';
 import { formatNaira, formatDateWithOrdinal } from '../../utils/formatting';
 import { v4 as uuidv4 } from 'uuid';
 import { generateReceiptPdf } from '../../services/reportGenerator';
@@ -96,7 +97,6 @@ const CollectRentModal: React.FC<CollectRentModalProps> = ({ property, onClose }
   // "what is owed this time." Now falls back to 0 if no rent is configured.
   const initialAmount = overrideRentAmount || property.rentalDetails?.rentAmount || 0;
   const [amountValue, setAmountValue] = useState(initialAmount);
-  const [displayAmount, setDisplayAmount] = useState(initialAmount.toLocaleString());
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [paymentMethod, setPaymentMethod] = useState('Bank Transfer');
   // UX-35: the covered period is prefilled from the rent timeline — the
@@ -126,20 +126,6 @@ const CollectRentModal: React.FC<CollectRentModalProps> = ({ property, onClose }
   const [periodStart, setPeriodStart] = useState(timelinePeriodStart || new Date().toISOString().split('T')[0]);
   const [periodEnd, setPeriodEnd] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
-
-  const handleAmountChange = (val: string) => {
-    // Remove commas and non-numeric chars except decimal
-    const numeric = val.replace(/,/g, '').replace(/[^0-9.]/g, '');
-    const num = parseFloat(numeric) || 0;
-    setAmountValue(num);
-    
-    // Format with commas for display
-    if (numeric === '') {
-      setDisplayAmount('');
-    } else {
-      setDisplayAmount(num.toLocaleString());
-    }
-  };
 
   // Fee Calculation — informational only, NOT deducted from receipt.
   // UX-35: the ONE fee-default chain — an unconfigured property (undefined)
@@ -510,11 +496,12 @@ const CollectRentModal: React.FC<CollectRentModalProps> = ({ property, onClose }
               <label className="text-2xs font-black text-slate-400 uppercase tracking-widest ml-1">Rent Amount</label>
               <div className="relative">
                 <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold"><NairaSymbol /></span>
-                <input autoComplete="off" data-lpignore="true" 
-                  type="text"
-                  value={displayAmount}
-                  onChange={e => handleAmountChange(e.target.value)}
-                  className="w-full pl-10 pr-4 py-3 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg font-bold text-slate-800 dark:text-zinc-100 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
+                <MoneyInput
+                  value={amountValue || ''}
+                  onChange={v => setAmountValue(v ?? 0)}
+                  currency=""
+                  styleVariant="bare"
+                  inputClassName="w-full pl-10 pr-4 py-3 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg font-bold text-slate-800 dark:text-zinc-100 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
                 />
               </div>
             </div>

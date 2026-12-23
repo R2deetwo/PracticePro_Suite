@@ -16,6 +16,7 @@ import {
     DownloadIcon
 } from '../../constants';
 import { formatNaira, formatNumberWithCommas, parseFormattedNumber, formatDateWithOrdinal, formatDateShort } from '../../utils/formatting';
+import { MoneyInput } from '../ui';
 import NairaSymbol from '../NairaSymbol';
 import { v4 as uuidv4 } from 'uuid';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -836,13 +837,14 @@ const PropertyTrackingViewContent: React.FC<PropertyTrackingViewProps> = ({ prop
                                     <div className="grid grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">Rent Amount (₦)</label>
-                                            <input autoComplete="off" data-lpignore="true"  
-                                                type="text" 
-                                                name="rentAmount" 
+                                            <MoneyInput
+                                                name="rentAmount"
                                                 value={localRentAmount}
-                                                onChange={e => setLocalRentAmount(formatNumberWithCommas(e.target.value))}
-                                                className="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800" 
-                                                required 
+                                                onChange={(v, text) => setLocalRentAmount(text)}
+                                                currency=""
+                                                styleVariant="bare"
+                                                inputClassName="w-full px-4 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800"
+                                                required
                                             />
                                         </div>
                                         <div>

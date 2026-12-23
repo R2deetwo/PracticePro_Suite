@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Expense, Matter } from '../../types';
-import { formatNumberWithCommas, parseFormattedNumber, formatNaira } from '../../utils/formatting';
+import { formatNaira } from '../../utils/formatting';
+import { MoneyInput } from '../ui';
 import { CalendarIcon, SaveIcon, XIcon, OfficeBuildingIcon, InfoIcon } from '../../constants';
 import { Receipt } from 'lucide-react';
 import { inputModern } from '../../utils/formStyles';
@@ -125,7 +126,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ matter, expenseToEdit, onAddE
                             <label htmlFor="amount" className={labelClass}>Transaction Amount (₦)</label>
                             <div className="relative">
                                 <div className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400"><NairaSymbol /></div>
-                                <input autoComplete="off" data-lpignore="true"  type="text" id="amount" value={formatNumberWithCommas(amount)} onChange={e => setAmount(parseFormattedNumber(e.target.value))} className={`${commonInputClass} pl-10`} required />
+                                <MoneyInput id="amount" value={amount || ''} onChange={(v) => setAmount(v ?? 0)} currency="" styleVariant="bare" inputClassName={`${commonInputClass} pl-10`} required />
                             </div>
                         </div>
                     </div>                    <div className="flex flex-wrap justify-between items-center gap-4 p-3 sm:p-4 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-100 dark:border-zinc-800 shadow-sm transition-all group">

@@ -19,6 +19,9 @@ export type { ButtonProps, ButtonVariant, ButtonSize } from './Button';
 export { Input } from './Input';
 export type { InputProps, InputStyle } from './Input';
 
+export { MoneyInput } from './MoneyInput';
+export type { MoneyInputProps, MoneyInputStyle } from './MoneyInput';
+
 export { Textarea } from './Textarea';
 export type { TextareaProps, TextareaStyle } from './Textarea';
 

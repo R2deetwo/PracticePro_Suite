@@ -3,6 +3,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { Building2 as BuildingOfficeIcon, User as UserIcon, DollarSign as CurrencyDollarIcon, FileText as DocumentTextIcon, CheckCircle as CheckCircleIcon, Receipt as ReceiptIcon } from 'lucide-react';
 import { buildMoveInBreakdown, MoveInBreakdownRow, rentCycleLabel } from '../../utils/propertyPayload';
+import { MoneyInput } from '../ui';
 
 /**
  * Public facing component for prospective tenants to apply for vacant units.
@@ -241,12 +242,13 @@ export const AtriumPublicApplicationForm: React.FC<{ propertyId: string; propert
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                             <CurrencyDollarIcon className="h-5 w-5 text-slate-400" />
                         </div>
-                        <input
+                        <MoneyInput
                             required
-                            type="number"
                             value={proposedRent}
-                            onChange={e => setProposedRent(e.target.value)}
-                            className="block w-full pl-10 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                            onChange={(v, text) => setProposedRent(text)}
+                            currency=""
+                            styleVariant="bare"
+                            inputClassName="block w-full pl-10 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
                             placeholder="e.g. 2500000"
                         />
                     </div>

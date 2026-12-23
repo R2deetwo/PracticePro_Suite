@@ -5,6 +5,9 @@
  * Body is verbatim from the original file — zero behavioral change.
  */
 import React, { useState, useRef } from 'react';
+import { MoneyInput } from '../../ui';
+import { formatNairaWhole } from '../../../utils/formatting';
+import { parseMoneyValue } from '../../../utils/moneyInput';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -303,12 +306,13 @@ export const PaymentsTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string; 
                 <label className="block text-xs font-bold text-slate-500 dark:text-zinc-400 mb-1">Amount *</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">₦</span>
-                  <input
-                    type="number"
-                    value={amount}
-                    onChange={e => setAmount(e.target.value)}
+                  <MoneyInput
+                    value={amount || ''}
+                    onChange={(v, text) => setAmount(text)}
+                    currency=""
+                    styleVariant="bare"
+                    inputClassName="w-full pl-7 pr-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-slate-800 dark:text-zinc-200 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                     placeholder="0.00"
-                    className="w-full pl-7 pr-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-slate-800 dark:text-zinc-200 focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                   />
                 </div>
               </div>
@@ -389,7 +393,7 @@ export const PaymentsTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string; 
                   <svg className="w-5 h-5" viewBox="0 0 24 24" fill="white">
                     <path d="M14 5l-2 2-2-2v6h4V5z M10 13l2 2 2-2v6h-4v-6z"/>
                   </svg>
-                  Pay ₦{amount && parseFloat(amount) > 0 ? parseFloat(amount).toLocaleString() : '0'} with Paystack
+                  Pay {formatNairaWhole(parseMoneyValue(amount) || 0)} with Paystack
                 </button>
                 <p className="text-2xs text-slate-400 dark:text-zinc-500 text-center">
                   Secure payment via Paystack. Supports cards, bank accounts, and USSD.
@@ -566,7 +570,7 @@ export const PaymentsTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string; 
                 <div className="min-w-0">
                   <p className="font-semibold text-sm text-slate-800 dark:text-zinc-200 truncate">
                     {proof.description || 'Payment proof'}
-                    {proof.amount && <span className="ml-2 text-emerald-600 dark:text-emerald-400">₦{proof.amount.toLocaleString()}</span>}
+                    {proof.amount && <span className="ml-2 text-emerald-600 dark:text-emerald-400">{formatNairaWhole(Number(proof.amount))}</span>}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-zinc-400">
                     {proof.period && `${proof.period} · `}

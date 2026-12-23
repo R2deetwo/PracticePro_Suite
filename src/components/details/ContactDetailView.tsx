@@ -7,6 +7,8 @@ import { Contact, Matter, ModalType, AppMode, User, MatterType, Property, Contac
 import { useHighlight } from '../../hooks/useHighlight';
 import { useAuth } from '../../contexts/AuthContext';
 import { whatsappShareUrl } from '../../utils/whatsappShare';
+import { addressDisplayLines } from '../../utils/nigeriaAddress';
+import { formatNairaWhole } from '../../utils/formatting';
 // ROUND 54 (WhatsApp pipeline): ui/ primitives (ADR-0004 — no raw buttons).
 import { Button } from '../ui';
 import { PlusIcon, EditIcon, TrashIcon, LinkIcon, OfficeBuildingIcon, ChevronRightIcon } from '../../constants';
@@ -112,7 +114,7 @@ const ActivityTimeline: React.FC<{ contactId: string; matters: Matter[] }> = ({ 
                     id: `invoice-${inv.id}`,
                     type: 'invoice',
                     title: `Invoice: ${inv.invoiceNumber || '—'}`,
-                    subtitle: `${inv.status} · ₦${invoiceTotalAmount(inv).toLocaleString()}`,
+                    subtitle: `${inv.status} · ${formatNairaWhole(invoiceTotalAmount(inv))}`,
                     timestamp: inv.issueDate || inv.createdAt || new Date().toISOString(),
                     icon: 'I',
                 });
@@ -770,7 +772,7 @@ const ContactDetailViewContent: React.FC<ContactDetailViewProps> = ({ contactId,
                         </div>
                         <DetailItem label="Category" value={<span className="px-2 py-0.5 bg-slate-100 dark:bg-zinc-700 rounded text-xs font-semibold">{contact.category}</span>} />
                         <div className="col-span-full">
-                             <DetailItem label="Address" value={<div className="whitespace-pre-wrap">{contact.address || 'N/A'}</div>} />
+                             <DetailItem label="Address" value={<div className="whitespace-pre-wrap">{addressDisplayLines(contact.address) || 'N/A'}</div>} />
                         </div>
                         
                         {(contact.identificationNumber || contact.taxId) && (

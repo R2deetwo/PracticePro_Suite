@@ -3,7 +3,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
-import { Badge, Button, Card, Input, Select, Textarea, ToggleSwitch } from './ui';
+import { Badge, Button, Card, Input, Select, Textarea, ToggleSwitch, MoneyInput } from './ui';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/Table';
 import { buildCsv, downloadCsv } from '../utils/csvExport';
 import { downloadTaxPackXlsx } from '../utils/taxPackExport';
@@ -923,7 +923,7 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
           <form onSubmit={saveProfileForm} className="grid gap-3 sm:grid-cols-2">
             <Input label="Tax ID (TIN)" value={profile.tin} onChange={(e) => setProfile({ ...profile, tin: e.target.value })} placeholder="Enter TIN if known" />
             <Select label="Entity type" value={profile.entityType} onChange={(e) => setProfile({ ...profile, entityType: e.target.value })} placeholder="Select entity type" options={ENTITY_OPTIONS} />
-            <Input label="Annual turnover (₦)" value={profile.annualTurnover} onChange={(e) => setProfile({ ...profile, annualTurnover: e.target.value })} inputMode="decimal" placeholder="Exact amount; not a legal threshold" />
+            <MoneyInput label="Annual turnover (₦)" value={profile.annualTurnover} onChange={(v, text) => setProfile({ ...profile, annualTurnover: text })} currency="" placeholder="Exact amount; not a legal threshold" />
             <Select label="Fixed-asset indicator" value={profile.fixedAssetsIndicator} onChange={(e) => setProfile({ ...profile, fixedAssetsIndicator: e.target.value })} options={[{ value: 'unknown', label: 'Unknown — review' }, { value: 'yes', label: 'Assets present' }, { value: 'no', label: 'No assets reported' }]} />
             <Select label="VAT registration" value={profile.vatRegistrationStatus} onChange={(e) => setProfile({ ...profile, vatRegistrationStatus: e.target.value })} options={[{ value: 'unknown', label: 'Unknown — review' }, { value: 'registered', label: 'Registered' }, { value: 'not_registered', label: 'Not registered' }]} />
             <Select label="Tax authority" value={profile.taxAuthority} onChange={(e) => setProfile({ ...profile, taxAuthority: e.target.value })} options={[{ value: 'UNSPECIFIED', label: 'Unspecified — review' }, { value: 'NRS', label: 'NRS' }, { value: 'STATE_IRS', label: 'State IRS' }, { value: 'BOTH', label: 'Both / allocation needs review' }]} />
@@ -1031,10 +1031,10 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
               <Select label="Property tax role" value={disposalForm.propertyRole} onChange={(e) => setDisposalForm({ ...disposalForm, propertyRole: e.target.value })} options={[{ value: 'owner', label: 'Owner / landlord' }, { value: 'hybrid', label: 'Hybrid portfolio' }, { value: 'manager', label: 'Managing agent' }, { value: 'unknown', label: 'Unknown — review' }]} />
               <Input label="Property record ID" value={disposalForm.sourceRecordId} onChange={(e) => setDisposalForm({ ...disposalForm, sourceRecordId: e.target.value })} placeholder="Existing property ID, required" required />
               <Input label="Unique disposal / document reference" value={disposalForm.externalReference} onChange={(e) => setDisposalForm({ ...disposalForm, externalReference: e.target.value })} required />
-              <Input label="Proceeds (₦)" value={disposalForm.proceeds} onChange={(e) => setDisposalForm({ ...disposalForm, proceeds: e.target.value })} inputMode="decimal" required />
-              <Input label="Acquisition cost (₦)" value={disposalForm.acquisitionCost} onChange={(e) => setDisposalForm({ ...disposalForm, acquisitionCost: e.target.value })} inputMode="decimal" required />
-              <Input label="Improvement costs (₦)" value={disposalForm.improvementCosts} onChange={(e) => setDisposalForm({ ...disposalForm, improvementCosts: e.target.value })} inputMode="decimal" required />
-              <Input label="Disposal costs (₦)" value={disposalForm.disposalCosts} onChange={(e) => setDisposalForm({ ...disposalForm, disposalCosts: e.target.value })} inputMode="decimal" required />
+              <MoneyInput label="Proceeds (₦)" value={disposalForm.proceeds} onChange={(v, text) => setDisposalForm({ ...disposalForm, proceeds: text })} currency="" required />
+              <MoneyInput label="Acquisition cost (₦)" value={disposalForm.acquisitionCost} onChange={(v, text) => setDisposalForm({ ...disposalForm, acquisitionCost: text })} currency="" required />
+              <MoneyInput label="Improvement costs (₦)" value={disposalForm.improvementCosts} onChange={(v, text) => setDisposalForm({ ...disposalForm, improvementCosts: text })} currency="" required />
+              <MoneyInput label="Disposal costs (₦)" value={disposalForm.disposalCosts} onChange={(v, text) => setDisposalForm({ ...disposalForm, disposalCosts: text })} currency="" required />
               <Input label="Description / evidence note" value={disposalForm.description} onChange={(e) => setDisposalForm({ ...disposalForm, description: e.target.value })} required />
               <div className="self-end"><Button type="submit" disabled={saving}>Save worksheet</Button></div>
             </form>
@@ -1058,7 +1058,7 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
             <Input label="Rule key" value={ruleForm.ruleKey} onChange={(e) => setRuleForm({ ...ruleForm, ruleKey: e.target.value })} placeholder="e.g. output_vat_service" />
             <Input label="Rule label" value={ruleForm.label} onChange={(e) => setRuleForm({ ...ruleForm, label: e.target.value })} required />
             <Input label="Rate (%)" value={ruleForm.rate} onChange={(e) => setRuleForm({ ...ruleForm, rate: e.target.value })} placeholder="Explicit percentage; up to 2 decimals" inputMode="decimal" required />
-            <Input label="Threshold (₦, optional)" value={ruleForm.threshold} onChange={(e) => setRuleForm({ ...ruleForm, threshold: e.target.value })} placeholder="Thresholds must be sourced" inputMode="decimal" />
+            <MoneyInput label="Threshold (₦, optional)" value={ruleForm.threshold} onChange={(v, text) => setRuleForm({ ...ruleForm, threshold: text })} currency="" placeholder="Thresholds must be sourced" />
             <Input label="Source / instrument" value={ruleForm.sourceName} onChange={(e) => setRuleForm({ ...ruleForm, sourceName: e.target.value })} required />
             <Input label="Source reference or URL" value={ruleForm.sourceReference} onChange={(e) => setRuleForm({ ...ruleForm, sourceReference: e.target.value })} required />
             <Input label="Effective from" type="date" value={ruleForm.effectiveFrom} onChange={(e) => setRuleForm({ ...ruleForm, effectiveFrom: e.target.value })} required />
@@ -1085,9 +1085,9 @@ export const TaxComplianceConsole: React.FC<TaxComplianceConsoleProps> = ({ firm
           <Select label="Product scope" value={entryForm.product} onChange={(e) => setEntryForm({ ...entryForm, product: e.target.value })} options={productScope === 'combined' ? [{ value: 'legal', label: 'Vega — legal practice' }, { value: 'property', label: 'Atrium — property' }] : [{ value: productScope, label: productScope === 'legal' ? 'Vega — legal practice' : 'Atrium — property' }]} />
           <Select label="Entry category" value={entryForm.kind} onChange={(e) => setEntryForm({ ...entryForm, kind: e.target.value })} options={TAX_KIND_OPTIONS} />
           <Select label="Transaction treatment" value={entryForm.treatment} onChange={(e) => setEntryForm({ ...entryForm, treatment: e.target.value })} options={TREATMENT_OPTIONS} />
-          <Input label="Amount (₦)" value={entryForm.amount} onChange={(e) => setEntryForm({ ...entryForm, amount: e.target.value })} inputMode="decimal" required />
+          <MoneyInput label="Amount (₦)" value={entryForm.amount} onChange={(v, text) => setEntryForm({ ...entryForm, amount: text })} currency="" required />
           <Input label="Transaction date" type="date" value={entryForm.transactionDate} onChange={(e) => setEntryForm({ ...entryForm, transactionDate: e.target.value })} required />
-          <Input label="Tax base (₦, if rule applies)" value={entryForm.taxBase} onChange={(e) => setEntryForm({ ...entryForm, taxBase: e.target.value })} inputMode="decimal" />
+          <MoneyInput label="Tax base (₦, if rule applies)" value={entryForm.taxBase} onChange={(v, text) => setEntryForm({ ...entryForm, taxBase: text })} currency="" />
           <Select label="Rule" value={entryForm.ruleId} onChange={(e) => setEntryForm({ ...entryForm, ruleId: e.target.value })} options={[{ value: '', label: 'No rule selected' }, ...(workspace.rules ?? []).map((rule: TaxRecord) => ({ value: rule.id, label: `${rule.label ?? rule.key} (${basisPointsToText(rule.rateBasisPoints)}, ${rule.verificationStatus})` }))]} />
           <Select label="Source record type" value={entryForm.sourceType} onChange={(e) => setEntryForm({ ...entryForm, sourceType: e.target.value })} options={SOURCE_OPTIONS} />
           <Input label="Source record ID (same firm)" value={entryForm.sourceRecordId} onChange={(e) => setEntryForm({ ...entryForm, sourceRecordId: e.target.value })} placeholder="Internal ID when available" />

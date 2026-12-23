@@ -21,7 +21,8 @@ import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
 import { Building2 as BuildingIcon, Calendar as CalendarIcon, BedDouble as BedIcon, Hammer as HammerIcon, BarChart3 as ChartIcon, ListChecks as ChecksIcon, Plus as PlusIcon } from 'lucide-react';
-import { Button, Input, Select, Textarea, ToggleSwitch } from '../ui';
+import { Button, Input, Select, Textarea, ToggleSwitch, MoneyInput } from '../ui';
+import { parseMoneyValue } from '../../utils/moneyInput';
 
 const naira = (kobo?: number | null) => `₦${(((kobo ?? 0) as number) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 
@@ -169,12 +170,12 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
       await createListing({
         sessionToken: bearerToken ?? undefined,
         title: form.title,
-        baseNightlyKobo: Math.round(parseFloat(form.baseNightly || '0') * 100),
+        baseNightlyKobo: Math.round((parseMoneyValue(form.baseNightly) ?? 0) * 100),
         maxGuests: parseInt(form.maxGuests || '2', 10),
         bedrooms: parseInt(form.bedrooms || '1', 10),
         bathrooms: parseInt(form.bathrooms || '1', 10),
-        refundableDepositKobo: Math.round(parseFloat(form.deposit || '0') * 100),
-        cleaningFeeKobo: Math.round(parseFloat(form.cleaning || '0') * 100),
+        refundableDepositKobo: Math.round((parseMoneyValue(form.deposit) ?? 0) * 100),
+        cleaningFeeKobo: Math.round((parseMoneyValue(form.cleaning) ?? 0) * 100),
       });
       addToast('Listing created as a draft. Publish it when ready.', { type: 'success' });
       setShowForm(false);
@@ -195,12 +196,12 @@ const ListingsTab: React.FC<{ onCreated: () => void }> = ({ onCreated }) => {
         <Card>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div className="col-span-2 md:col-span-4"><Input label="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Ocean-view 2-bed, Lekki" /></div>
-            <Input label="Nightly (₦)" value={form.baseNightly} onChange={(e) => setForm({ ...form, baseNightly: e.target.value })} placeholder="85000" />
+            <MoneyInput label="Nightly (₦)" value={form.baseNightly} onChange={(v, text) => setForm({ ...form, baseNightly: text })} currency="" placeholder="85000" />
             <Input label="Max guests" value={form.maxGuests} onChange={(e) => setForm({ ...form, maxGuests: e.target.value })} />
             <Input label="Bedrooms" value={form.bedrooms} onChange={(e) => setForm({ ...form, bedrooms: e.target.value })} />
             <Input label="Bathrooms" value={form.bathrooms} onChange={(e) => setForm({ ...form, bathrooms: e.target.value })} />
-            <Input label="Cleaning fee (₦)" value={form.cleaning} onChange={(e) => setForm({ ...form, cleaning: e.target.value })} />
-            <Input label="Deposit (₦)" value={form.deposit} onChange={(e) => setForm({ ...form, deposit: e.target.value })} />
+            <MoneyInput label="Cleaning fee (₦)" value={form.cleaning} onChange={(v, text) => setForm({ ...form, cleaning: text })} currency="" />
+            <MoneyInput label="Deposit (₦)" value={form.deposit} onChange={(v, text) => setForm({ ...form, deposit: text })} currency="" />
           </div>
           <div className="mt-3 flex gap-2">
             <Button variant="success" onClick={submit} disabled={!form.title}>Create draft listing</Button>

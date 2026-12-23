@@ -33,13 +33,11 @@ import {
     divisionOptionsFor,
     divisionHintFor,
 } from '../../utils/jurisdictionConfig';
-import { Select, Button } from '../ui';
+import { Select, Button, MoneyInput } from '../ui';
 import { useConflictScreen } from '../../hooks/useConflictScreen';
 import ConflictReviewDialog from '../modals/ConflictReviewDialog';
 import {
-    autoFormatSuitTitle,
-    formatNumberWithCommas,
-    parseFormattedNumber
+    autoFormatSuitTitle
 } from '../../utils/formatting';
 import { RealEstateUnit } from '../../types';
 // SIMPLIFY FIX: MatterIntakeWizard file deleted (retired Enterprise wizard,
@@ -965,14 +963,24 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                                         />
                                                     ) : field.type === 'number' ? (
                                                         <div className="relative">
-                                                            {field.isCurrency && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-bold">₦</span>}
-                                                            <input autoComplete="off" data-lpignore="true"
-                                                                type={field.isCurrency ? 'text' : 'number'}
-                                                                className={inp + (field.isCurrency ? ' pl-7' : '')}
-                                                                value={field.isCurrency ? formatNumberWithCommas(processFields[field.fieldId]) : (processFields[field.fieldId] ?? '')}
-                                                                onChange={e => setProcessField(field.fieldId, field.isCurrency ? e.target.value.replace(/[^0-9.-]/g, '') : e.target.value)}
-                                                                placeholder={field.placeholder ?? '0'}
-                                                            />
+                                                            {field.isCurrency ? (
+                                                                <MoneyInput
+                                                                    value={(processFields[field.fieldId] as string | number) ?? ''}
+                                                                    onChange={(v, text) => setProcessField(field.fieldId, text)}
+                                                                    currency=""
+                                                                    styleVariant="bare"
+                                                                    inputClassName={`${inp} pl-7`}
+                                                                    placeholder={field.placeholder ?? '0'}
+                                                                />
+                                                            ) : (
+                                                                <input autoComplete="off" data-lpignore="true"
+                                                                    type="number"
+                                                                    className={inp}
+                                                                    value={processFields[field.fieldId] ?? ''}
+                                                                    onChange={e => setProcessField(field.fieldId, e.target.value)}
+                                                                    placeholder={field.placeholder ?? '0'}
+                                                                />
+                                                            )}
                                                         </div>
                                                     ) : (
                                                         <input autoComplete="off" data-lpignore="true"
@@ -1068,11 +1076,12 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                         <div>
                                             <label className={lbl}>Valuation (₦)</label>
-                                            <input autoComplete="off" data-lpignore="true"
-                                                type="text"
-                                                className={inp}
-                                                value={formatNumberWithCommas(propertyValue)}
-                                                onChange={e => setPropertyValue(parseFormattedNumber(e.target.value))}
+                                            <MoneyInput
+                                                value={propertyValue || ''}
+                                                onChange={v => setPropertyValue(v ?? 0)}
+                                                currency=""
+                                                styleVariant="bare"
+                                                inputClassName={inp}
                                                 placeholder="0.00"
                                             />
                                         </div>
@@ -1165,11 +1174,12 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                                 </div>
                                                 <div>
                                                     <label className={lbl}>Rent Amount (₦)</label>
-                                                    <input autoComplete="off" data-lpignore="true"
-                                                        type="text"
-                                                        className={inp}
-                                                        value={formatNumberWithCommas(unitsData[activeUnitIndex].rentAmount)}
-                                                        onChange={e => updateUnit(activeUnitIndex, 'rentAmount', parseFormattedNumber(e.target.value))}
+                                                    <MoneyInput
+                                                        value={unitsData[activeUnitIndex].rentAmount || ''}
+                                                        onChange={v => updateUnit(activeUnitIndex, 'rentAmount', v ?? 0)}
+                                                        currency=""
+                                                        styleVariant="bare"
+                                                        inputClassName={inp}
                                                         placeholder="0.00"
                                                     />
                                                 </div>
@@ -1219,11 +1229,12 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                             <div className="grid grid-cols-2 gap-3">
                                                 <div>
                                                     <label className={lbl}>Target Price (₦)</label>
-                                                    <input autoComplete="off" data-lpignore="true"
-                                                        type="text"
-                                                        className={inp}
-                                                        value={formatNumberWithCommas(targetPrice)}
-                                                        onChange={e => setTargetPrice(parseFormattedNumber(e.target.value))}
+                                                    <MoneyInput
+                                                        value={targetPrice || ''}
+                                                        onChange={v => setTargetPrice(v ?? 0)}
+                                                        currency=""
+                                                        styleVariant="bare"
+                                                        inputClassName={inp}
                                                         placeholder="0.00"
                                                     />
                                                 </div>
@@ -1306,11 +1317,12 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                         </div>
                                         <div>
                                             <label className={lbl}>Share Capital (₦)</label>
-                                            <input autoComplete="off" data-lpignore="true"
-                                                type="text"
-                                                className={inp}
-                                                value={formatNumberWithCommas(shareCapital)}
-                                                onChange={e => setShareCapital(parseFormattedNumber(e.target.value))}
+                                            <MoneyInput
+                                                value={shareCapital || ''}
+                                                onChange={v => setShareCapital(v ?? 0)}
+                                                currency=""
+                                                styleVariant="bare"
+                                                inputClassName={inp}
                                                 placeholder="0.00"
                                             />
                                         </div>
@@ -1391,11 +1403,12 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                     {(billingModel === BillingModel.FixedFee || billingModel === BillingModel.Retainer) && (
                                         <div>
                                             <label className={lbl}>{billingModel} Amount (₦)</label>
-                                            <input autoComplete="off" data-lpignore="true"
-                                                type="text"
-                                                className={inp}
-                                                value={formatNumberWithCommas(fixedFeeAmount)}
-                                                onChange={e => setFixedFeeAmount(parseFormattedNumber(e.target.value))}
+                                            <MoneyInput
+                                                value={fixedFeeAmount || ''}
+                                                onChange={v => setFixedFeeAmount(v ?? 0)}
+                                                currency=""
+                                                styleVariant="bare"
+                                                inputClassName={inp}
                                                 placeholder="0.00"
                                             />
                                         </div>
@@ -1429,11 +1442,12 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                                 </div>
                                                 <div>
                                                     <label className={lbl}>Calculated Fee (₦)</label>
-                                                    <input autoComplete="off" data-lpignore="true"
-                                                        type="text"
-                                                        className={inp + " font-bold text-primary-600 bg-primary-50/30"}
-                                                        value={formatNumberWithCommas(fixedFeeAmount)}
-                                                        onChange={e => setFixedFeeAmount(parseFormattedNumber(e.target.value))}
+                                                    <MoneyInput
+                                                        value={fixedFeeAmount || ''}
+                                                        onChange={v => setFixedFeeAmount(v ?? 0)}
+                                                        currency=""
+                                                        styleVariant="bare"
+                                                        inputClassName={inp + " font-bold text-primary-600 bg-primary-50/30"}
                                                         placeholder="0.00"
                                                     />
                                                 </div>
@@ -1443,11 +1457,12 @@ export const SmartMatterModal: React.FC<SmartMatterModalProps> = ({
                                      {billingModel === BillingModel.Hourly && (
                                          <div>
                                              <label className={lbl}>Hourly Rate (₦)</label>
-                                             <input autoComplete="off" data-lpignore="true"
-                                                 type="text"
-                                                 className={inp}
-                                                 value={formatNumberWithCommas(hourlyRate)}
-                                                 onChange={e => setHourlyRate(parseFormattedNumber(e.target.value))}
+                                             <MoneyInput
+                                                 value={hourlyRate || ''}
+                                                 onChange={v => setHourlyRate(v ?? 0)}
+                                                 currency=""
+                                                 styleVariant="bare"
+                                                 inputClassName={inp}
                                              />
                                          </div>
                                      )}

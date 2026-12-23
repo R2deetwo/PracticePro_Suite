@@ -12,6 +12,7 @@
  */
 
 import React, { useState } from 'react';
+import { MoneyInput } from '../ui';
 import { createPortal } from 'react-dom';
 import { Z_CLASS } from '../../overlays/constants';
 // PHASE 3 (next-tier standards): this reason-required dialog sits under the
@@ -536,12 +537,13 @@ const TrustTransactionForm: React.FC<{
 
             <div>
                 <label className="block text-2xs font-bold text-slate-500 uppercase mb-1">Amount (₦)</label>
-                <input
-                    type="text"
+                <MoneyInput
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChange={(v, text) => setAmount(text)}
+                    currency=""
+                    styleVariant="bare"
+                    inputClassName="w-full px-3 py-2.5 bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg text-base text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/30"
                     placeholder="0.00"
-                    className="w-full px-3 py-2.5 bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-lg text-base text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/30"
                 />
             </div>
 

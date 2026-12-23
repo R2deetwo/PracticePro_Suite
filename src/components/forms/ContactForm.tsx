@@ -39,6 +39,18 @@ import {
   type KycFieldId,
   type CategoryProduct,
 } from '../../utils/contactCategories';
+import {
+  DEFAULT_COUNTRY,
+  NIGERIAN_STATE_OPTIONS,
+  addressDisplayLines,
+  hasStructuredAddressFields,
+  isLgaOfState,
+  lgasForState,
+  parseStructuredAddress,
+  resolveNigerianState,
+  serializeStructuredAddress,
+  type StructuredAddress,
+} from '../../utils/nigeriaAddress';
 
 interface ContactFormProps {
     onAddContact: (contact: Omit<Contact, 'id'>, createPortalAccount: boolean) => void;
@@ -85,7 +97,21 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             : [];
         return { emailMatch, phoneMatches, nameMatches };
     }, [matterState.contacts, email, phone, name, contactToEdit]);
-    const [address, setAddress] = useState('');
+    // ── STRUCTURED ADDRESS (2026-12-23, Part A) ───────────────────────────
+    // The address is collected field-by-field (street / area / city / state /
+    // LGA / postal code / country) and stored through the seven-line contract
+    // in utils/nigeriaAddress.ts. Legacy free-text addresses are preserved
+    // verbatim in `legacyAddress` until the user deliberately replaces them.
+    const [streetAddress, setStreetAddress] = useState('');
+    const [areaDistrict, setAreaDistrict] = useState('');
+    const [cityTown, setCityTown] = useState('');
+    const [addressState, setAddressState] = useState('');
+    const [addressLga, setAddressLga] = useState('');
+    const [postalCode, setPostalCode] = useState('');
+    const [addressCountry, setAddressCountry] = useState('');
+    // The original free-text address of a legacy record. Kept until the user
+    // fills a structured field; clearing every field keeps this value.
+    const [legacyAddress, setLegacyAddress] = useState('');
     // Structured location (governed directory) — rides the save payload as the
     // optional `location` arg (untyped location arg until convex codegen).
     const [location, setLocation] = useState<StructuredLocation | null>(
@@ -148,6 +174,61 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
     });
 
     const isEditing = !!contactToEdit;
+
+    /**
+     * Load a stored address into the structured fields. A structured record
+     * (the seven-line contract) repopulates every field; a legacy free-text
+     * address is kept in `legacyAddress` and leaves the fields blank so the
+     * user can fill them deliberately. Nothing is discarded on load.
+     * Returns the parsed record so the governed location picker can be
+     * pre-synced when it holds nothing yet.
+     */
+    const loadAddressFromRaw = (raw?: string | null): StructuredAddress | null => {
+        const parsed = parseStructuredAddress(raw);
+        if (parsed) {
+            setStreetAddress(parsed.street);
+            setAreaDistrict(parsed.area);
+            setCityTown(parsed.city);
+            setAddressState(parsed.state);
+            setAddressLga(parsed.lga);
+            setPostalCode(parsed.postalCode);
+            setAddressCountry(parsed.country || '');
+            setLegacyAddress('');
+            return parsed;
+        }
+        setStreetAddress('');
+        setAreaDistrict('');
+        setCityTown('');
+        setAddressState('');
+        setAddressLga('');
+        setPostalCode('');
+        setAddressCountry('');
+        setLegacyAddress((raw || '').trim());
+        return null;
+    };
+
+    /** Build the structured field set from the current form state. */
+    const collectStructuredAddress = (): StructuredAddress => ({
+        street: streetAddress,
+        area: areaDistrict,
+        city: cityTown,
+        state: addressState,
+        lga: addressLga,
+        postalCode: postalCode,
+        country: addressCountry,
+    });
+
+    /**
+     * State → LGA dependency. Changing the State clears an LGA that does not
+     * belong to the newly selected state (the dropdown is re-filtered); the
+     * LGA is kept only when it is valid for the new state.
+     */
+    const handleAddressStateChange = (nextState: string) => {
+        setAddressState(nextState);
+        if (!nextState || !isLgaOfState(nextState, addressLga)) {
+            setAddressLga('');
+        }
+    };
 
     // --- EFFECT: ALOA Form Update Listener ---
     useEffect(() => {
@@ -217,8 +298,17 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 if (contact.phones?.[0]?.number && (!isEditing || !phone.trim())) setPhone(contact.phones[0].number!);
                 if (contact.urls && contact.urls.length > 0 && contact.urls[0] && (!isEditing || !website.trim())) setWebsite(String(contact.urls[0]));
                 const addr = contact.postalAddresses?.[0];
-                if (addr && (!isEditing || !address.trim())) {
-                    setAddress([addr.street, addr.city, addr.region, addr.country].filter(Boolean).join(', '));
+                if (addr) {
+                    // Device address parts land only in EMPTY structured fields
+                    // (edit mode never clobbers a recorded address).
+                    if (!isEditing || !streetAddress.trim()) setStreetAddress(addr.street || '');
+                    if (!isEditing || !cityTown.trim()) setCityTown(addr.city || '');
+                    if (addr.region && (!isEditing || !addressState)) {
+                        const resolved = resolveNigerianState(addr.region);
+                        if (resolved) setAddressState(resolved.key);
+                    }
+                    if (addr.country && (!isEditing || !addressCountry)) setAddressCountry(addr.country);
+                    setLegacyAddress('');
                 }
                 if (contact.organization?.company && (!isEditing || !companyName.trim())) setCompanyName(contact.organization.company);
                 if (contact.organization?.jobTitle && (!isEditing || !jobTitle.trim())) setJobTitle(contact.organization.jobTitle);
@@ -239,9 +329,12 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 if (contact.name && contact.name.length > 0 && (!isEditing || !name.trim())) setName(contact.name[0]);
                 if (contact.email && contact.email.length > 0 && (!isEditing || !email.trim())) setEmail(contact.email[0]);
                 if (contact.tel && contact.tel.length > 0 && (!isEditing || !phone.trim())) setPhone(contact.tel[0]);
-                if (contact.address && contact.address.length > 0 && (!isEditing || !address.trim())) {
+                if (contact.address && contact.address.length > 0) {
                     const addr = contact.address[0];
-                    setAddress([addr.addressLine, addr.city, addr.country].filter(Boolean).join(', '));
+                    if (!isEditing || !streetAddress.trim()) setStreetAddress(addr.addressLine || '');
+                    if (!isEditing || !cityTown.trim()) setCityTown(addr.city || '');
+                    if (addr.country && (!isEditing || !addressCountry)) setAddressCountry(addr.country);
+                    setLegacyAddress('');
                 }
                 addToast(isEditing ? "Imported missing details from device (existing values kept)." : "Contact details imported from device.", { type: 'success' });
             }
@@ -256,8 +349,23 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             setName(contactToEdit.name || '');
             setEmail(contactToEdit.email || '');
             setPhone(contactToEdit.phone || '');
-            setAddress(contactToEdit.address || '');
-            setLocation((contactToEdit as any)?.location ?? null);
+            const parsedAddress = loadAddressFromRaw(contactToEdit.address || '');
+            // Pre-sync the governed location picker ONLY when it holds nothing
+            // yet, so a structured record round-trips into both surfaces.
+            if (parsedAddress && !((contactToEdit as any)?.location)) {
+                const resolvedState = resolveNigerianState(parsedAddress.state);
+                setLocation(parsedAddress.state || parsedAddress.lga || parsedAddress.area
+                    ? {
+                        country: parsedAddress.country || undefined,
+                        stateKey: resolvedState?.key,
+                        stateName: resolvedState?.name,
+                        lgaName: parsedAddress.lga || undefined,
+                        locality: parsedAddress.area || undefined,
+                    }
+                    : null);
+            } else {
+                setLocation((contactToEdit as any)?.location ?? null);
+            }
             setContactType(contactToEdit.contactType || ContactType.Individual);
             setJobTitle(contactToEdit.jobTitle || '');
             setCompanyName(contactToEdit.companyName || '');
@@ -469,6 +577,25 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
             return;
         }
         
+        // Structured-address fence: an LGA must belong to the selected state.
+        // The dropdown enforces it, but imports / stale state are re-checked.
+        const structuredAddress = collectStructuredAddress();
+        if (structuredAddress.lga && !isLgaOfState(structuredAddress.state, structuredAddress.lga)) {
+            addToast('The selected LGA does not belong to the selected state — please re-select it.', { type: 'error' });
+            return;
+        }
+        // Blank fields + a legacy address = keep the original verbatim. Only a
+        // deliberate edit replaces it; nothing is silently discarded.
+        const hasAddressContent = hasStructuredAddressFields(structuredAddress);
+        const nextAddress = hasAddressContent
+            ? serializeStructuredAddress({
+                  ...structuredAddress,
+                  // Nigerian practice default: a partially filled address is
+                  // completed with Nigeria unless another country was typed.
+                  country: structuredAddress.country || DEFAULT_COUNTRY,
+              })
+            : legacyAddress;
+
         setIsSaving(true);
         try {
             let categoryName = contactCategories.find(c => c.id === category)?.name;
@@ -494,7 +621,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                 name,
                 email,
                 phone,
-                address,
+                address: nextAddress,
                 contactType,
                 category: categoryName,
                 // Department/Title (government officials) and other job-title
@@ -786,15 +913,72 @@ const ContactForm: React.FC<ContactFormProps> = ({ onAddContact, onUpdateContact
                     </div>
 
                     <div className="space-y-2 group">
-                        <label htmlFor="contactAddress" className={labelClass}>Address</label>
-                        <div className="relative">
-                            <MapPinIcon className="absolute left-4 top-4 w-3.5 h-3.5 text-slate-400" />
-                            <textarea id="contactAddress" value={address} onChange={e => setAddress(e.target.value)} rows={2} className={`${commonInputClass} pl-11 resize-none`} placeholder="Full physical or registered address..." />
+                        <div className="flex items-center gap-2">
+                            <MapPinIcon className="w-3.5 h-3.5 text-slate-400" />
+                            <span className={labelClass}>Address</span>
                         </div>
+                        {legacyAddress && (
+                            <div className="p-2.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg text-xs text-amber-800 dark:text-amber-300">
+                                <span className="font-bold">Existing address on record:</span>{' '}
+                                <span className="whitespace-pre-wrap">{addressDisplayLines(legacyAddress)}</span>
+                                <span className="block mt-1 text-amber-700/80 dark:text-amber-400/80">
+                                    Fill the fields below to replace it. Leaving every field empty keeps this original address unchanged.
+                                </span>
+                            </div>
+                        )}
+                        <div className={`grid ${gridClass} gap-3 sm:gap-4`}>
+                            <div className={`space-y-2 group ${isCompact ? '' : 'md:col-span-2'}`}>
+                                <label htmlFor="contactStreet" className={labelClass}>Street address</label>
+                                <input autoComplete="off" data-lpignore="true" type="text" id="contactStreet" value={streetAddress} onChange={e => setStreetAddress(e.target.value)} className={commonInputClass} placeholder="e.g. 12 Marina Road, Plot 10 Block A" />
+                            </div>
+                            <div className="space-y-2 group">
+                                <label htmlFor="contactArea" className={labelClass}>Estate / Area / District</label>
+                                <input autoComplete="off" data-lpignore="true" type="text" id="contactArea" value={areaDistrict} onChange={e => setAreaDistrict(e.target.value)} className={commonInputClass} placeholder="e.g. Ikoyi, GRA" />
+                            </div>
+                            <div className="space-y-2 group">
+                                <label htmlFor="contactCity" className={labelClass}>City / Town</label>
+                                <input autoComplete="off" data-lpignore="true" type="text" id="contactCity" value={cityTown} onChange={e => setCityTown(e.target.value)} className={commonInputClass} placeholder="e.g. Lagos" />
+                            </div>
+                            <div className="space-y-2 group">
+                                <label htmlFor="contactState" className={labelClass}>State</label>
+                                <select id="contactState" value={addressState} onChange={e => handleAddressStateChange(e.target.value)} className={commonInputClass}>
+                                    <option value="">Select state</option>
+                                    {NIGERIAN_STATE_OPTIONS.map(state => (
+                                        <option key={state.value} value={state.value}>{state.label}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="space-y-2 group">
+                                <label htmlFor="contactLga" className={labelClass}>LGA</label>
+                                <select
+                                    id="contactLga"
+                                    value={addressLga}
+                                    onChange={e => setAddressLga(e.target.value)}
+                                    disabled={!addressState}
+                                    className={`${commonInputClass} ${!addressState ? 'opacity-60 cursor-not-allowed' : ''}`}
+                                >
+                                    <option value="">{addressState ? 'Select LGA (optional)' : 'Select a state first'}</option>
+                                    {lgasForState(addressState).map(lga => (
+                                        <option key={lga} value={lga}>{lga}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="space-y-2 group">
+                                <label htmlFor="contactPostalCode" className={labelClass}>Postal code <span className="font-medium text-slate-400">(optional)</span></label>
+                                <input autoComplete="off" data-lpignore="true" type="text" id="contactPostalCode" value={postalCode} onChange={e => setPostalCode(e.target.value)} className={commonInputClass} placeholder="e.g. 100001" />
+                            </div>
+                            <div className="space-y-2 group">
+                                <label htmlFor="contactCountry" className={labelClass}>Country</label>
+                                <input autoComplete="off" data-lpignore="true" type="text" id="contactCountry" value={addressCountry} onChange={e => setAddressCountry(e.target.value)} className={commonInputClass} placeholder="Nigeria" />
+                            </div>
+                        </div>
+                        <p className="text-2xs text-slate-400 dark:text-zinc-500 ml-1 leading-snug">
+                            Select a state to load its LGAs. Changing the state clears an LGA that does not belong to it.
+                        </p>
                         {/* Structured Nigerian location — governed directory search
                             + State→Area→Locality + suggestion path. Sits BELOW the
-                            free-text address above; selecting here never edits the
-                            address text. */}
+                            structured fields above; selecting here never edits the
+                            address fields. */}
                         <NigeriaLocationPicker
                             value={location}
                             onChange={setLocation}

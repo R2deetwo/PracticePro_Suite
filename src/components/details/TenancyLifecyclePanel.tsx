@@ -42,6 +42,8 @@ import { useCoreState } from '../../contexts/CoreContext';
 import { Button, Input, Select, Card, Badge, EmptyState, useToastFeedback, useConfirm } from '../ui';
 import { matchResidentContact } from '../../utils/residentContactSync';
 import { formatNaira } from '../../utils/formatting';
+import { parseMoneyValue } from '../../utils/moneyInput';
+import { MoneyInput } from '../ui';
 // ROUND E (Wave E4): template document generation per tenancy row.
 import { TenancyDocumentGenerator } from './TenancyDocumentGenerator';
 import { UserPlus, ClipboardCheck, RefreshCw, LogOut, ArrowLeftRight, History as HistoryIcon, Home, FileText } from 'lucide-react';
@@ -467,8 +469,8 @@ const AllocateForm: React.FC<{
         if (!name.trim()) next.name = 'Resident name is required.';
         if (!leaseStart) next.leaseStart = 'Lease start is required.';
         if (leaseEnd && leaseStart && leaseEnd <= leaseStart) next.leaseEnd = 'Lease end must be after the start.';
-        const rent = Number(rentAmount);
-        if (rentManaged && (!Number.isFinite(rent) || rent < 0)) next.rentAmount = 'Enter a valid rent amount (0 or more).';
+        const rent = parseMoneyValue(rentAmount) ?? 0;
+        if (rentManaged && rent < 0) next.rentAmount = 'Enter a valid rent amount (0 or more).';
         if ((emName.trim() && !emPhone.trim()) || (emPhone.trim() && !emName.trim())) {
             next.emName = 'Emergency contact needs both a name and a phone.';
         }
@@ -491,7 +493,7 @@ const AllocateForm: React.FC<{
                 // as a real financial fact. The server re-checks the property
                 // configuration and rejects a wrong declaration.
                 ...(rentManaged ? { rentAmount: rent, rentFrequency } : {}),
-                cautionDeposit: cautionDeposit.trim() ? Number(cautionDeposit) : undefined,
+                cautionDeposit: cautionDeposit.trim() ? (parseMoneyValue(cautionDeposit) ?? 0) : undefined,
                 emergencyContactName: emName.trim() || undefined,
                 emergencyContactPhone: emPhone.trim() || undefined,
                 emergencyContactRelationship: emRel.trim() || undefined,
@@ -525,12 +527,12 @@ const AllocateForm: React.FC<{
                     onChange={(e) => setRentManaged(e.target.value === 'managed')}
                 />
                 {rentManaged && (
-                    <Input
+                    <MoneyInput
                         label="Rent amount (₦)"
                         value={rentAmount}
-                        onChange={(e) => setRentAmount(e.target.value)}
+                        onChange={(v, text) => setRentAmount(text)}
+                        currency=""
                         error={errors.rentAmount}
-                        inputMode="numeric"
                     />
                 )}
                 {rentManaged && (
@@ -541,7 +543,7 @@ const AllocateForm: React.FC<{
                         onChange={(e) => setRentFrequency(e.target.value)}
                     />
                 )}
-                <Input label="Caution deposit (₦, optional)" value={cautionDeposit} onChange={(e) => setCautionDeposit(e.target.value)} inputMode="numeric" />
+                <MoneyInput label="Caution deposit (₦, optional)" value={cautionDeposit} onChange={(v, text) => setCautionDeposit(text)} currency="" />
                 <Input label="Lease start" required type="date" value={leaseStart} onChange={(e) => setLeaseStart(e.target.value)} error={errors.leaseStart} />
                 <Input label="Lease end" type="date" value={leaseEnd} onChange={(e) => setLeaseEnd(e.target.value)} error={errors.leaseEnd} />
             </div>
@@ -594,7 +596,7 @@ const RenewForm: React.FC<{
         const next: Record<string, string> = {};
         if (!start) next.start = 'New lease start is required.';
         if (end && start && end <= start) next.end = 'New lease end must be after the start.';
-        const rentNum = rent.trim() === '' ? null : Number(rent);
+        const rentNum = rent.trim() === '' ? null : parseMoneyValue(rent);
         if (rentNum != null && (!Number.isFinite(rentNum) || rentNum < 0)) next.rent = 'Enter a valid rent amount.';
         setErrors(next);
         if (Object.keys(next).length) return;
@@ -627,7 +629,7 @@ const RenewForm: React.FC<{
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input label="New lease start" required type="date" value={start} onChange={(e) => setStart(e.target.value)} error={errors.start} />
                 <Input label="New lease end" type="date" value={end} onChange={(e) => setEnd(e.target.value)} error={errors.end} />
-                <Input label="New rent amount (₦)" value={rent} onChange={(e) => setRent(e.target.value)} error={errors.rent} inputMode="numeric" hint="Leave as-is to keep the current rent" />
+                <MoneyInput label="New rent amount (₦)" value={rent} onChange={(v, text) => setRent(text)} currency="" error={errors.rent} hint="Leave as-is to keep the current rent" />
                 <Select
                     label="Rent frequency"
                     options={RENT_FREQUENCIES.map((f) => ({ value: f, label: f }))}
@@ -750,7 +752,7 @@ const TransferForm: React.FC<{
         if (!target) next.target = 'Pick a vacant target unit.';
         if (!start) next.start = 'New lease start is required.';
         if (end && start && end <= start) next.end = 'New lease end must be after the start.';
-        const rentNum = rent.trim() === '' ? null : Number(rent);
+        const rentNum = rent.trim() === '' ? null : parseMoneyValue(rent);
         if (rentNum != null && (!Number.isFinite(rentNum) || rentNum < 0)) next.rent = 'Enter a valid rent amount.';
         setErrors(next);
         if (Object.keys(next).length) return;
@@ -811,7 +813,7 @@ const TransferForm: React.FC<{
                 />
                 <Input label="New lease start" required type="date" value={start} onChange={(e) => setStart(e.target.value)} error={errors.start} />
                 <Input label="New lease end" type="date" value={end} onChange={(e) => setEnd(e.target.value)} error={errors.end} />
-                <Input label="Rent at new unit (₦)" value={rent} onChange={(e) => setRent(e.target.value)} error={errors.rent} inputMode="numeric" />
+                <MoneyInput label="Rent at new unit (₦)" value={rent} onChange={(v, text) => setRent(text)} currency="" error={errors.rent} />
             </div>
             <div className="flex items-center justify-end gap-2">
                 <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>

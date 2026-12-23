@@ -46,6 +46,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
+import { formatNairaWhole } from '../../utils/formatting';
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Select, type SelectOption } from "../ui/Select";
@@ -1059,7 +1060,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
       );
       setAppliedProposal("financial");
       addToast(
-        `${p.type === "fee" ? "Fee" : "Expense"} logged — ₦${p.amount.toLocaleString()}.`,
+        `${p.type === "fee" ? "Fee" : "Expense"} logged — ${formatNairaWhole(p.amount)}.`,
         { type: "success" }
       );
     } catch (err: any) {
@@ -1923,7 +1924,7 @@ export const TriageCard: React.FC<TriageCardProps> = ({
                     {proposals.financialEntry.currency === "NGN"
                       ? "₦"
                       : `${proposals.financialEntry.currency} `}
-                    {proposals.financialEntry.amount.toLocaleString()}
+                    {formatNairaWhole(proposals.financialEntry.amount)}
                   </p>
                   <p className="text-2xs text-slate-700 dark:text-zinc-300 mt-0.5">
                     {proposals.financialEntry.description}

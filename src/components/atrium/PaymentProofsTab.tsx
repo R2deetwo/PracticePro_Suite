@@ -15,7 +15,9 @@ import { useAuth } from '../../contexts/AuthContext';
 import { translateError } from '../../utils/errorTranslator';
 // ADR-0004: no new raw form elements — the review inputs use the ui/ primitives
 // (bare variant with the verbatim legacy classes, the established escape hatch).
-import { Input, Select } from '../ui';
+import { Input, Select, MoneyInput } from '../ui';
+import { formatNairaWhole } from '../../utils/formatting';
+import { parseMoneyValue } from '../../utils/moneyInput';
 
 import { Skeleton } from '../ui/Skeleton';
 /**
@@ -83,7 +85,7 @@ const fmtDate = (ts: number) =>
     new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 
 const fmtNaira = (n?: number) =>
-    n != null && n > 0 ? `₦${n.toLocaleString()}` : '';
+    n != null && n > 0 ? formatNairaWhole(n) : '';
 
 interface PaymentProofsTabProps {
     firmId?: string;
@@ -159,12 +161,12 @@ export const PaymentProofsTab: React.FC<PaymentProofsTabProps> = ({
             let serviceChargeId: string | undefined;
             let chargeType: string | undefined;
             if (status === 'approved') {
-                const typed = parseFloat(amountInputs[proof._id] || '');
+                const typed = parseMoneyValue(amountInputs[proof._id] || '');
                 const claimed = typeof proof.amount === 'number' ? proof.amount : 0;
                 // A usable amount: the reviewer's confirmed figure wins; else
                 // the proof's own claim. Neither exists → the approval cannot
                 // book money — stop and ask rather than silently booking ₦0.
-                if (!isNaN(typed) && typed > 0) {
+                if (typed !== null && typed > 0) {
                     confirmedAmount = typed;
                 } else if (claimed > 0) {
                     confirmedAmount = claimed;
@@ -190,7 +192,7 @@ export const PaymentProofsTab: React.FC<PaymentProofsTabProps> = ({
             });
             addToast(
                 status === 'approved'
-                    ? `Approved${proof.tenantName ? ` — ${proof.tenantName}` : ''}${result?.bookedAmount ? ` — ₦${Number(result.bookedAmount).toLocaleString()} booked to the ledger${result?.chargeSettled ? ' and the linked charge settled' : ''}.` : ' will see it in their Payment History.'}`
+                    ? `Approved${proof.tenantName ? ` — ${proof.tenantName}` : ''}${result?.bookedAmount ? ` — ${formatNairaWhole(Number(result.bookedAmount))} booked to the ledger${result?.chargeSettled ? ' and the linked charge settled' : ''}.` : ' will see it in their Payment History.'}`
                     : 'Rejected. The tenant will be asked to resubmit.',
                 { type: 'success', duration: 6000 }
             );
@@ -331,14 +333,12 @@ export const PaymentProofsTab: React.FC<PaymentProofsTabProps> = ({
                                 <label className="text-2xs font-bold text-slate-500 dark:text-zinc-400 whitespace-nowrap">
                                     {proof.amount ? 'Confirm amount (₦)' : 'Amount received (₦)'}
                                 </label>
-                                <Input
-                                    type="number"
-                                    min="1"
-                                    step="0.01"
+                                <MoneyInput
                                     aria-label="Confirmed amount"
                                     value={amountInputs[proof._id] ?? (proof.amount != null ? String(proof.amount) : '')}
-                                    onChange={e => setAmountInputs(prev => ({ ...prev, [proof._id]: e.target.value }))}
+                                    onChange={(v, text) => setAmountInputs(prev => ({ ...prev, [proof._id]: text }))}
                                     placeholder={proof.amount != null ? String(proof.amount) : 'e.g. 250000'}
+                                    currency=""
                                     styleVariant="bare"
                                     containerClassName="flex-1 min-w-0"
                                     inputClassName={`px-2.5 py-1.5 rounded-md border text-xs bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${
@@ -370,7 +370,7 @@ export const PaymentProofsTab: React.FC<PaymentProofsTabProps> = ({
                                             <option value="">Don't settle a charge (book as rent)</option>
                                             {openCharges.map((c: any) => (
                                                 <option key={c._id} value={c._id}>
-                                                    {c.category} — ₦{Number(c.outstandingBalance ?? c.amount).toLocaleString()} outstanding
+                                                    {c.category} — {formatNairaWhole(Number(c.outstandingBalance ?? c.amount))} outstanding
                                                 </option>
                                             ))}
                                         </Select>

@@ -81,7 +81,7 @@ import { formatFirmLegalName, formatSignerBlock } from '../../utils/professional
 import { useCoreState } from '../../contexts/CoreContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
-import { Button, Textarea } from '../ui';
+import { Button, Textarea, MoneyInput } from '../ui';
 
 import { Z_CLASS } from '../../overlays/constants';
 // 2026-12-19 (unit-drawer uniformity round, owner brief §1): the tray now
@@ -699,16 +699,16 @@ const QuickPaymentDrawer: React.FC<QuickPaymentDrawerProps> = ({
                             <div className="flex items-center gap-2">
                                 <div className="flex-1">
                                     <label htmlFor="partial-amount" className="text-2xs font-bold text-slate-400 uppercase tracking-wide">Amount (₦)</label>
-                                    <input
+                                    <MoneyInput
                                         id="partial-amount"
-                                        type="number"
+                                        value={partialAmount}
+                                        onChange={(v, text) => setPartialAmount(text)}
                                         min={1}
                                         max={remaining}
-                                        inputMode="numeric"
-                                        value={partialAmount}
-                                        onChange={(e) => setPartialAmount(e.target.value)}
+                                        currency=""
+                                        styleVariant="bare"
+                                        inputClassName="w-full mt-0.5 px-3 py-2 text-sm font-bold text-slate-900 dark:text-white bg-white dark:bg-zinc-800 border border-amber-200 dark:border-amber-800/60 rounded-lg focus:ring-2 focus:ring-amber-400 focus:border-transparent outline-none"
                                         placeholder={String(remaining)}
-                                        className="w-full mt-0.5 px-3 py-2 text-sm font-bold text-slate-900 dark:text-white bg-white dark:bg-zinc-800 border border-amber-200 dark:border-amber-800/60 rounded-lg focus:ring-2 focus:ring-amber-400 focus:border-transparent outline-none"
                                     />
                                 </div>
                                 <button

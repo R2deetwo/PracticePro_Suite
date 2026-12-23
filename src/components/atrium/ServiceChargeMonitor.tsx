@@ -37,11 +37,12 @@ import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { resolveServiceChargeAmount } from '../../utils/serviceCharge';
 import { ComposeModalPrefill } from './ComposeModal';
 import { ServiceCharge, ServiceChargeCategory } from '../../types';
-import { formatLargeNumber } from '../../utils/formatting';
+import { formatLargeNumber, formatNairaWhole } from '../../utils/formatting';
+import { parseMoneyValue } from '../../utils/moneyInput';
 import { useUnitDropdownOptions, usePropertyGroups } from '../../hooks/usePropertyGroups';
 import { chargeTypeOptions, chargeTypeLabel, ChargeTypeOption } from '../../utils/chargeTypeUtils';
 import { FilterChipBar } from '../ui/FilterChipBar';
-import { Button as UiButton, Input as UiInput, Select as UiSelect } from '../ui';
+import { Button as UiButton, Input as UiInput, Select as UiSelect, MoneyInput } from '../ui';
 import { isActiveFinancialRecord } from '../../utils/financialLifecycle';
 
 import { Z_CLASS } from '../../overlays/constants';
@@ -233,7 +234,7 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
     setLoading(true);
     const nextDueDate = Date.now() + parseInt(form.nextDueDays) * 86400000;
     try {
-      await upsert({ firmId, unitId: form.unitId, category: form.category, amount: parseFloat(form.amount), cycle: form.cycle, nextDueDate, notes: form.notes, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+      await upsert({ firmId, unitId: form.unitId, category: form.category, amount: parseMoneyValue(form.amount) ?? 0, cycle: form.cycle, nextDueDate, notes: form.notes, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
       onClose();
     } finally { setLoading(false); }
   };
@@ -245,7 +246,7 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
     e.preventDefault();
     setLedgerError('');
     if (!ledgerForm.unitId || !ledgerForm.amount) return;
-    const amount = parseFloat(ledgerForm.amount);
+    const amount = parseMoneyValue(ledgerForm.amount) ?? 0;
     if (!Number.isFinite(amount) || amount < 0) {
       setLedgerError('Enter a valid amount.');
       return;
@@ -355,7 +356,7 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
             </div>
             <div>
               <label className="block text-xs text-slate-500 mb-1 uppercase tracking-wider">Amount (₦)</label>
-              <input type="number" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} required min="0" className="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-emerald-500" placeholder="0" />
+              <MoneyInput value={form.amount} onChange={(v, text) => setForm(f => ({ ...f, amount: text }))} min={0} currency="" styleVariant="bare" inputClassName="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-emerald-500" placeholder="0" required />
             </div>
             <div>
               <label className="block text-xs text-slate-500 mb-1 uppercase tracking-wider">Next Due (days)</label>
@@ -403,14 +404,13 @@ const AddChargeModal: React.FC<{ firmId: string; onClose: () => void; prefill?: 
               ]}
             />
           </div>
-          <UiInput
+          <MoneyInput
             label="Amount (₦)"
-            type="number"
             value={ledgerForm.amount}
-            onChange={e => setLedgerForm(f => ({ ...f, amount: e.target.value }))}
+            onChange={(v, text) => setLedgerForm(f => ({ ...f, amount: text }))}
+            currency=""
+            min={0}
             required
-            min="0"
-            step="0.01"
             placeholder="0"
           />
           <UiInput
@@ -445,8 +445,8 @@ const PenaltyModal: React.FC<{ charge: ServiceCharge; firmId: string; onClose: (
     setLoading(true);
     try {
       await applyPenalty({ firmId, serviceChargeId: charge._id as any, penaltyAmount: penalty, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
-      await logAuto({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), unitId: charge.unitId, tenantId: charge.tenantId, messageType: 'penalty_notice', channel: 'whatsapp', recipient: charge.tenantId || 'unknown', messagePreview: `Late payment penalty of ₦${penalty.toLocaleString()} applied for ${charge.category} charge.`, status: 'simulated', triggeredBy: 'agent' });
-      onToast(`₦${penalty.toLocaleString()} penalty applied & logged`);
+      await logAuto({ firmId, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), unitId: charge.unitId, tenantId: charge.tenantId, messageType: 'penalty_notice', channel: 'whatsapp', recipient: charge.tenantId || 'unknown', messagePreview: `Late payment penalty of ${formatNairaWhole(penalty)} applied for ${charge.category} charge.`, status: 'simulated', triggeredBy: 'agent' });
+      onToast(`${formatNairaWhole(penalty)} penalty applied & logged`);
       onClose();
     } finally { setLoading(false); }
   };
@@ -524,12 +524,12 @@ const ChargeRow: React.FC<{
             )}
             {/* Status badge */}
             {isPaidFully && <span className="text-3xs font-bold text-emerald-400">Paid</span>}
-            {isPartial && <span className="text-3xs font-bold text-amber-400">Partial (₦{(charge.outstandingBalance ?? 0).toLocaleString()} owed)</span>}
+            {isPartial && <span className="text-3xs font-bold text-amber-400">Partial ({formatNairaWhole((charge.outstandingBalance ?? 0))} owed)</span>}
             {/* ROUND B (M5): overpayment credit carried to the next cycle —
                 surfaced so staff can answer "where is the tenant's extra money?" */}
             {(charge.creditCarriedForward ?? 0) > 0 && (
               <span className="text-2xs font-bold text-sky-400" title="Excess payment carried forward — it reduces (or covers) this charge's next cycle automatically">
-                ₦{(charge.creditCarriedForward ?? 0).toLocaleString()} credit → next cycle
+                {formatNairaWhole((charge.creditCarriedForward ?? 0))} credit → next cycle
               </span>
             )}
             <span className="text-2xs text-slate-500">{charge.cycle}</span>
@@ -542,7 +542,7 @@ const ChargeRow: React.FC<{
         {/* Amount + outstanding */}
         <div className="text-left sm:text-right flex-shrink-0 sm:w-28">
           <p className="text-xs font-black text-slate-900 dark:text-white">₦{charge.amount.toLocaleString('en-NG')}</p>
-          {isPartial && <p className="text-2xs text-amber-400 font-bold">Bal: ₦{(charge.outstandingBalance ?? 0).toLocaleString()}</p>}
+          {isPartial && <p className="text-2xs text-amber-400 font-bold">Bal: {formatNairaWhole((charge.outstandingBalance ?? 0))}</p>}
           <p className={`text-2xs ${charge.isDefaulter ? 'text-rose-400' : 'text-slate-500'}`}>Due: {formatDate(charge.nextDueDate)}</p>
         </div>
         {/* Actions */}
@@ -850,7 +850,7 @@ const ServiceChargeMonitor: React.FC<{
 
   const handlePartialPayment = async () => {
     if (!partialPaymentCharge || !partialAmount) return;
-    const amount = parseFloat(partialAmount);
+    const amount = parseMoneyValue(partialAmount) ?? 0;
     if (isNaN(amount) || amount <= 0) return;
 
     // OFFLINE PATH — partial payment recording. Same field-use scenario
@@ -867,9 +867,9 @@ const ServiceChargeMonitor: React.FC<{
           userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
           idempotencyKey: uuidv4(),
         },
-        label: `Partial payment ₦${amount.toLocaleString()} — ${getUnitLabel(partialPaymentCharge.unitId)}`,
+        label: `Partial payment ${formatNairaWhole(amount)} — ${getUnitLabel(partialPaymentCharge.unitId)}`,
       });
-      showToast(`Partial payment of ₦${amount.toLocaleString()} saved offline. Will sync when you reconnect.`);
+      showToast(`Partial payment of ${formatNairaWhole(amount)} saved offline. Will sync when you reconnect.`);
       setPartialPaymentCharge(null);
       setPartialAmount('');
       return;
@@ -878,7 +878,7 @@ const ServiceChargeMonitor: React.FC<{
     // ROUND B (H13): same error-surfacing contract as full mark-paid.
     try {
       await markPaidMutation({ serviceChargeId: partialPaymentCharge._id as any, paidAmount: amount, firmId, channel: 'Bank Transfer', isPartialPayment: true, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), idempotencyKey: uuidv4() });
-      showToast(`Partial payment of ₦${amount.toLocaleString()} recorded`);
+      showToast(`Partial payment of ${formatNairaWhole(amount)} recorded`);
     } catch (e: any) {
       showToast(`Failed to record the partial payment — ${e?.message || 'please try again'}. Nothing was saved.`);
       return;
@@ -958,8 +958,8 @@ const ServiceChargeMonitor: React.FC<{
     const isPartial = charge.serviceChargeStatus === 'PARTIALLY_PAID';
     const outstanding = charge.outstandingBalance ?? 0;
     const messageText = isPartial
-      ? `Reminder: Your ${charge.category} charge has an outstanding balance of ₦${outstanding.toLocaleString()} (₦${(charge.amountPaidThisCycle ?? 0).toLocaleString()} paid of ₦${charge.amount.toLocaleString()}). Kindly complete payment.`
-      : `Reminder: Your ${charge.category} charge of ₦${charge.amount.toLocaleString()} is ${charge.isDefaulter ? `${charge.daysOverdue} days overdue` : 'due soon'}.`;
+      ? `Reminder: Your ${charge.category} charge has an outstanding balance of ${formatNairaWhole(outstanding)} (${formatNairaWhole((charge.amountPaidThisCycle ?? 0))} paid of ${formatNairaWhole(charge.amount)}). Kindly complete payment.`
+      : `Reminder: Your ${charge.category} charge of ${formatNairaWhole(charge.amount)} is ${charge.isDefaulter ? `${charge.daysOverdue} days overdue` : 'due soon'}.`;
     const phone = resolveTenantPhone(charge.tenantId);
     if (!phone) {
       const noTenant = !chargeHasTenant(charge);
@@ -1242,9 +1242,9 @@ const ServiceChargeMonitor: React.FC<{
           <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-2xl p-6 w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1">Record Partial Payment</h3>
             <p className="text-sm text-slate-500 dark:text-zinc-400 mb-4">
-              {partialPaymentCharge.isMinimumVend ? 'Minimum Vend' : partialPaymentCharge.category} — Total: ₦{partialPaymentCharge.amount.toLocaleString()}
+              {partialPaymentCharge.isMinimumVend ? 'Minimum Vend' : partialPaymentCharge.category} — Total: {formatNairaWhole(partialPaymentCharge.amount)}
               {partialPaymentCharge.serviceChargeStatus === 'PARTIALLY_PAID' && (
-                <> (₦{(partialPaymentCharge.amountPaidThisCycle ?? 0).toLocaleString()} already paid)</>
+                <> ({formatNairaWhole((partialPaymentCharge.amountPaidThisCycle ?? 0))} already paid)</>
               )}
             </p>
             <div className="space-y-4">
@@ -1252,18 +1252,19 @@ const ServiceChargeMonitor: React.FC<{
                 <label className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider block mb-1">Payment Amount</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold">₦</span>
-                  <input
-                    type="text"
+                  <MoneyInput
                     value={partialAmount}
-                    onChange={e => setPartialAmount(e.target.value.replace(/[^0-9.]/g, ''))}
-                    className="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg px-3 py-2.5 pl-8 text-slate-900 dark:text-zinc-100 text-sm focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+                    onChange={(v, text) => setPartialAmount(text)}
+                    currency=""
+                    styleVariant="bare"
+                    inputClassName="w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-lg px-3 py-2.5 pl-8 text-slate-900 dark:text-zinc-100 text-sm focus:ring-2 focus:ring-amber-500 focus:border-transparent"
                     placeholder="Enter amount received"
                     autoFocus
                   />
                 </div>
                 {partialPaymentCharge.serviceChargeStatus === 'PARTIALLY_PAID' && (
                   <p className="text-2xs text-amber-400 mt-1">
-                    Outstanding: ₦{(partialPaymentCharge.outstandingBalance ?? 0).toLocaleString()}
+                    Outstanding: {formatNairaWhole((partialPaymentCharge.outstandingBalance ?? 0))}
                   </p>
                 )}
               </div>
@@ -1276,7 +1277,7 @@ const ServiceChargeMonitor: React.FC<{
                 </button>
                 <button
                   onClick={handlePartialPayment}
-                  disabled={!partialAmount || parseFloat(partialAmount) <= 0}
+                  disabled={!partialAmount || (parseMoneyValue(partialAmount) ?? 0) <= 0}
                   className="flex-1 px-4 py-2.5 bg-amber-600 text-white rounded-lg text-sm font-bold hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   Record Payment

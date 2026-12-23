@@ -3,6 +3,8 @@ import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
+import { MoneyInput } from '../ui';
+import { parseMoneyValue } from '../../utils/moneyInput';
 import { Plus, Link2, Download, X, ChevronDown } from 'lucide-react';
 import {
   RelationshipTypeOption,
@@ -131,7 +133,7 @@ export const PropertyRelationshipsTab: React.FC<Props> = ({ propertyConvexId, un
         granteeName: form.granteeName.trim() || undefined,
         startDate: form.startDate || undefined,
         endDate: form.endDate || undefined,
-        considerationAmount: form.considerationAmount ? parseFloat(form.considerationAmount) : undefined,
+        considerationAmount: form.considerationAmount ? (parseMoneyValue(form.considerationAmount) ?? undefined) : undefined,
         considerationFrequency: form.considerationAmount ? form.considerationFrequency : undefined,
         consentStatus: form.consentStatus,
         notes: form.notes.trim() || undefined,
@@ -314,12 +316,13 @@ export const PropertyRelationshipsTab: React.FC<Props> = ({ propertyConvexId, un
               <span className="text-xs font-semibold text-slate-600 dark:text-zinc-300">
                 Consideration (₦) — rent, fee or secured amount
               </span>
-              <input
-                inputMode="decimal"
+              <MoneyInput
                 value={form.considerationAmount}
-                onChange={(e) => setForm((f) => ({ ...f, considerationAmount: e.target.value.replace(/[^0-9.]/g, '') }))}
+                onChange={(v, text) => setForm((f) => ({ ...f, considerationAmount: text }))}
+                currency=""
+                styleVariant="bare"
+                inputClassName="mt-1 w-full text-sm rounded-lg border border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-700 px-2.5 py-2 text-slate-900 dark:text-white"
                 placeholder="e.g. 1500000"
-                className="mt-1 w-full text-sm rounded-lg border border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-700 px-2.5 py-2 text-slate-900 dark:text-white"
               />
             </label>
             <label className="block">

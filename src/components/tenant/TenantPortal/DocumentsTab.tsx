@@ -5,6 +5,7 @@
  * Body is verbatim from the original file — zero behavioral change.
  */
 import React from 'react';
+import { formatNairaWhole } from '../../../utils/formatting';
 import { useQuery } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -328,7 +329,7 @@ export const DocumentsTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string;
                           )}
                           {(rd.rentAmount || ud.rentAmount) && (
                             <span className="text-2xs font-bold bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 px-2 py-0.5 rounded-full">
-                              ₦{(rd.rentAmount || ud.rentAmount || 0).toLocaleString()}/mo
+                              {formatNairaWhole((rd.rentAmount || ud.rentAmount || 0))}/mo
                             </span>
                           )}
                           {(rd.leaseStart || ud.leaseStart) && (
@@ -508,7 +509,7 @@ export const DocumentsTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string;
                   <div className="min-w-0">
                     <p className="font-semibold text-sm text-slate-800 dark:text-zinc-200 truncate">
                       {proof.description || 'Payment proof'}
-                      {proof.amount && <span className="ml-2 text-emerald-600 dark:text-emerald-400">₦{proof.amount.toLocaleString()}</span>}
+                      {proof.amount && <span className="ml-2 text-emerald-600 dark:text-emerald-400">{formatNairaWhole(proof.amount)}</span>}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-zinc-400">
                       {proof.period && `${proof.period} · `}
