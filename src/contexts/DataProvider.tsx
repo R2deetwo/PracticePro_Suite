@@ -12,6 +12,9 @@ import { useOfflineQueue, registerConflictResolver } from '../hooks/useOfflineQu
 import { toEpochMs } from '../services/offline/syncPolicy';
 import { uploadBlobToConvex, surfaceUploadError } from '../utils/convexUpload';
 import { downloadPortabilityZip, downloadEntityCsv, getPortabilityEntity } from '../utils/dataPortabilityExport';
+import { getSyncPreference, setSyncPreference, subscribeSyncPreference, type SyncPreference } from '../services/offline/syncPreferences';
+import { recordReadMetric, estimateRowsBytes } from '../utils/readInstrumentation';
+import { putMeta } from '../services/offline/localDatabase';
 
 // Domain Hooks
 import { useMatters } from '../hooks/useMatters';
@@ -42,6 +45,23 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // cache (a state closure would be stale there).
     const isDataLoadedRef = React.useRef(false);
     React.useEffect(() => { isDataLoadedRef.current = isDataLoaded; }, [isDataLoaded]);
+
+    // ─── LOCAL-FIRST READ STATE (2026-12-23) ─────────────────────────────
+    // Low-Data mode keeps the heavy full-data subscription off after the
+    // first cloud hydration; the explicit "Check Cloud for Updates" control
+    // fetches on demand. The preference is per device and never disables
+    // authentication, server-side validation or essential business safeguards.
+    const [lowDataMode, setLowDataMode] = React.useState<boolean>(() => getSyncPreference() === 'manual');
+    const [hasHydratedFromCloud, setHasHydratedFromCloud] = React.useState(false);
+    const [dataSource, setDataSource] = React.useState<'local' | 'cloud'>('local');
+    const [lastCloudSyncAt, setLastCloudSyncAt] = React.useState<number | null>(null);
+    const [localCachedAt, setLocalCachedAt] = React.useState<number | null>(null);
+    const localHydrationRef = React.useRef<string | null>(null);
+    const cacheWriteTimer = React.useRef<number | null>(null);
+    React.useEffect(() => subscribeSyncPreference((pref) => setLowDataMode(pref === 'manual')), []);
+    React.useEffect(() => () => {
+        if (cacheWriteTimer.current) window.clearTimeout(cacheWriteTimer.current);
+    }, []);
 
     // ─── V3 (V-MATTER-11): REAL FIRM ACTIVITY HISTORY ─────────────────────
     // getFirmData deliberately excludes firmActivity (phase-2 table), and
@@ -1049,7 +1069,7 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
     // Phase A — fast metadata (lists only)
     // Portal users don't need full firm data — skip these heavy queries
-    const shouldLoadFirmData = !isDemo && !isPortalUser && !!currentUser?.firmId;
+    const shouldLoadFirmData = !isDemo && !isPortalUser && !!currentUser?.firmId && (!lowDataMode || !hasHydratedFromCloud);
     const firmMetadata = useQuery(
         api.myFunctions.getFirmMetadata,
         shouldLoadFirmData && currentUser?.firmId ? { firmId: currentUser.firmId, sessionToken: (bearerToken ?? undefined) } : 'skip'
@@ -1073,6 +1093,129 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // the shell can tell the user a list is truncated ("showing the first
     // 1000") instead of silently hiding rows.
     const [overflowTables, setOverflowTables] = React.useState<string[]>([]);
+
+    // ─── MANUAL CLOUD UPDATE (Low-Data mode) ────────────────────────────
+    const [manualFirmData, setManualFirmData] = React.useState<any>(null);
+    const checkCloudForUpdates = React.useCallback(async () => {
+        if (!currentUser?.firmId || !currentUser?.email) return;
+        const payload = await convex.query(api.myFunctions.getFirmData, {
+            firmId: currentUser.firmId,
+            userEmail: currentUser.email,
+            sessionToken: (bearerToken ?? undefined),
+        });
+        if (payload) {
+            recordReadMetric('getFirmData:manual', estimateRowsBytes(payload));
+            setManualFirmData(payload);
+            setDataSource('cloud');
+        }
+    }, [currentUser?.firmId, currentUser?.email, bearerToken, convex]);
+
+    // One merge path for reactive cloud data and the explicit manual fetch.
+    const mergeFirmDataPayload = React.useCallback((payload: any) => {
+        if (!payload) return;
+        // Keep the pinned overflow contract line below intact.
+        const firmData = payload;
+        const overflow = (firmData as any).overflowTables;
+        setOverflowTables(Array.isArray(overflow) ? overflow : []);
+        setAppState(prev => {
+            const newState = { ...prev };
+            for (const [key, backendValue] of Object.entries(payload as any)) {
+                if (key === 'overflowTables') continue; // marker, not data
+                if (Array.isArray(backendValue) && Array.isArray(prev[key as keyof AppState])) {
+                    const prevArray = prev[key as keyof AppState] as any[];
+                    const mappedBackendValue = backendValue.map((item: any) => ({
+                        ...item,
+                        id: item.id || item._id
+                    }));
+                    const backendIds = new Set<string>();
+                    mappedBackendValue.forEach((item: any) => {
+                        if (item.id) backendIds.add(item.id);
+                        if (item._id) backendIds.add(String(item._id));
+                    });
+                    const optimisticItems = prevArray.filter(item => {
+                        if (!item) return false;
+                        const idMatches = item.id && backendIds.has(item.id);
+                        const idAsIdMatches = item.id && backendIds.has(String(item.id));
+                        const _idMatches = item._id && backendIds.has(String(item._id));
+                        const idMatchesBackendId = item.id && mappedBackendValue.some((bi: any) => String(bi._id) === String(item.id));
+                        return !idMatches && !idAsIdMatches && !_idMatches && !idMatchesBackendId;
+                    });
+                    const filteredBackendValue = mappedBackendValue.filter((item: any) =>
+                        !isRecentlyDeleted(item.id) && (!item._id || !isRecentlyDeleted(item._id))
+                    );
+                    (newState as any)[key] = [...filteredBackendValue, ...optimisticItems];
+                } else if (backendValue !== undefined) {
+                    if (key === 'firmDetails' && backendValue && typeof backendValue === 'object') {
+                        const backendFirm = backendValue as any;
+                        const prevFirm = (prev.firmDetails as any) || {};
+                        (newState as any)[key] = {
+                            ...backendFirm,
+                            id: backendFirm.id || backendFirm._id || prevFirm.id || prevFirm._id,
+                            bankAccounts: Array.isArray(backendFirm.bankAccounts)
+                                ? backendFirm.bankAccounts
+                                : (prevFirm.bankAccounts || []),
+                            integrations: backendFirm.integrations || prevFirm.integrations,
+                            aiSettings: backendFirm.aiSettings || prevFirm.aiSettings,
+                        };
+                        try {
+                            (window as any).__PRACTICEPRO_FIRM_CREATED_AT__ = backendFirm.createdAt;
+                            (window as any).__PRACTICEPRO_ONBOARDING_COMPLETED_AT__ = backendFirm.settings?.onboardingCompletedAt;
+                        } catch { /* noop */ }
+                    } else {
+                        (newState as any)[key] = backendValue;
+                    }
+                }
+            }
+            return newState;
+        });
+        if (!isFullyLoaded) setIsFullyLoaded(true);
+        setHasHydratedFromCloud(true);
+        setDataSource('cloud');
+        const syncedAt = Date.now();
+        setLastCloudSyncAt(syncedAt);
+        try { void putMeta('lastCloudSyncAt', syncedAt); } catch { /* durable meta unavailable */ }
+        recordReadMetric('getFirmData', estimateRowsBytes(payload));
+        // Throttled durable/local cache write: the whole-workspace snapshot is
+        // no longer serialized on every reactive push.
+        if (cacheWriteTimer.current) window.clearTimeout(cacheWriteTimer.current);
+        cacheWriteTimer.current = window.setTimeout(() => {
+            try {
+                const toCache = { ...appStateRef.current };
+                delete (toCache as any).chatMessages;
+                delete (toCache as any).firmActivity;
+                localStorage.setItem('practicepro_cached_appstate', JSON.stringify({
+                    firmId: currentUser?.firmId,
+                    state: toCache,
+                    cachedAt: Date.now(),
+                }));
+            } catch { /* localStorage might be full — non-critical */ }
+        }, 1500);
+    }, [currentUser?.firmId, isFullyLoaded]);
+
+    // ─── LOCAL-FIRST HYDRATION ──────────────────────────────────────────
+    // Render the durable local snapshot immediately on EVERY boot, even when
+    // online. Cloud data then merges over it. The user sees their workspace
+    // without waiting for the full payload, and unchanged data is not fetched
+    // again just to paint the first screen.
+    React.useEffect(() => {
+        if (isDemo || isPortalUser || !currentUser?.firmId) return;
+        if (isDataLoadedRef.current) return;
+        const firmIdForCache = currentUser.firmId;
+        if (localHydrationRef.current === firmIdForCache) return;
+        localHydrationRef.current = firmIdForCache;
+        void readCachedAppStateDurable(firmIdForCache).then((cachedDurable) => {
+            if (isDataLoadedRef.current) return;
+            const localCopy = readCachedAppState(firmIdForCache);
+            const winner = cachedDurable ?? localCopy;
+            if (!winner) return;
+            setAppState({ ...EMPTY_APP_STATE, ...winner.state });
+            setIsDataLoaded(true);
+            setIsFullyLoaded(false);
+            setDataSource('local');
+            setLocalCachedAt(winner.cachedAt ?? null);
+            setLastCloudSyncAt(winner.cachedAt ?? null);
+        }).catch(() => { /* no local copy — the cloud path continues */ });
+    }, [currentUser?.firmId, isDemo, isPortalUser]);
 
     // Ref to track the last merged firmData identity — allows us to re-merge
     // when Convex pushes an update (e.g. after createPortalInvite updates units[])
@@ -1175,125 +1318,33 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         // to a property unit) are reflected in appState even after initial load.
         if (firmData && firmData !== lastMergedFirmDataRef.current) {
             lastMergedFirmDataRef.current = firmData;
-            // Overflow marker arrives WITH the data (before appState merge —
-            // it is not part of AppState).
-            const overflow = (firmData as any).overflowTables;
-            setOverflowTables(Array.isArray(overflow) ? overflow : []);
-            setAppState(prev => {
-                const newState = { ...prev };
-                for (const [key, backendValue] of Object.entries(firmData as any)) {
-                    if (key === 'overflowTables') continue; // marker, not data
-                    if (Array.isArray(backendValue) && Array.isArray(prev[key as keyof AppState])) {
-                        const prevArray = prev[key as keyof AppState] as any[];
-                        // Map backendValue items so that they definitely have the id property mapped correctly
-                        const mappedBackendValue = backendValue.map((item: any) => ({
-                            ...item,
-                            id: item.id || item._id
-                        }));
-                        // CRITICAL: Build backendIds from BOTH `id` AND `_id` of each
-                        // backend item. Previously this set only contained `id` values,
-                        // which meant a local item whose `id` had been overwritten with
-                        // the Convex `_id` (a legacy bug in addItem) would NOT match,
-                        // and would be incorrectly kept as an "optimistic" item —
-                        // producing duplicate cards in the UI. Including `_id` here
-                        // ensures any local item that references a backend document
-                        // (by either field) is correctly recognized and deduplicated.
-                        const backendIds = new Set<string>();
-                        mappedBackendValue.forEach((item: any) => {
-                            if (item.id) backendIds.add(item.id);
-                            if (item._id) backendIds.add(String(item._id));
-                        });
-                        // Keep items from prev that are NOT in the backend (i.e. optimistic creates)
-                        const optimisticItems = prevArray.filter(item => {
-                            if (!item) return false;
-                            // If either id or _id matches a backend id, this is NOT a new optimistic item
-                            const idMatches = item.id && backendIds.has(item.id);
-                            const idAsIdMatches = item.id && backendIds.has(String(item.id));
-                            const _idMatches = item._id && backendIds.has(String(item._id));
-                            const idMatchesBackendId = item.id && mappedBackendValue.some((bi: any) => String(bi._id) === String(item.id));
-                            return !idMatches && !idAsIdMatches && !_idMatches && !idMatchesBackendId;
-                        });
-                        // Filter out items the user has just deleted (optimistic delete).
-                        // Without this, the backend push would re-add the deleted item
-                        // before Convex has propagated the deletion — the root cause of
-                        // the "AI Notebooks refuse to delete" bug.
-                        const filteredBackendValue = mappedBackendValue.filter((item: any) =>
-                            !isRecentlyDeleted(item.id) && (!item._id || !isRecentlyDeleted(item._id))
-                        );
-                        (newState as any)[key] = [...filteredBackendValue, ...optimisticItems];
-                    } else if (backendValue !== undefined) {
-                        // CRITICAL FIX (workspace-id-for-save bug):
-                        // When merging the `firmDetails` object from the backend,
-                        // Convex firm records only carry `_id` — there is NO `id`
-                        // field. Without mirroring `_id` → `id`, every component
-                        // that reads `coreState.firmDetails.id` (BankAccountForm,
-                        // IntegrationsSettings, SubscriptionSettings, dozens of
-                        // forms) silently gets `undefined` and either crashes the
-                        // save ("Could not determine workspace ID for save") or
-                        // writes a firmId of `undefined` into child records.
-                        // We also preserve `bankAccounts` and any other
-                        // locally-edited fields that the backend may not echo back.
-                        if (key === 'firmDetails' && backendValue && typeof backendValue === 'object') {
-                            const backendFirm = backendValue as any;
-                            const prevFirm = (prev.firmDetails as any) || {};
-                            (newState as any)[key] = {
-                                ...backendFirm,
-                                id: backendFirm.id || backendFirm._id || prevFirm.id || prevFirm._id,
-                                // Preserve locally-edited bank accounts if the backend
-                                // record doesn't echo them back (e.g. immediately after
-                                // createFirm, before the next firmData sync).
-                                bankAccounts: Array.isArray(backendFirm.bankAccounts)
-                                    ? backendFirm.bankAccounts
-                                    : (prevFirm.bankAccounts || []),
-                                integrations: backendFirm.integrations || prevFirm.integrations,
-                                aiSettings: backendFirm.aiSettings || prevFirm.aiSettings,
-                            };
-                            // Expose account age for WhatsNew's brand-new-account
-                            // suppression (users < 48h old shouldn't get a changelog
-                            // overlay stacked on their onboarding surfaces).
-                            try {
-                                (window as any).__PRACTICEPRO_FIRM_CREATED_AT__ = backendFirm.createdAt;
-                                (window as any).__PRACTICEPRO_ONBOARDING_COMPLETED_AT__ = backendFirm.settings?.onboardingCompletedAt;
-                            } catch { /* noop */ }
-                        } else {
-                            (newState as any)[key] = backendValue;
-                        }
-                    }
-                }
-                return newState;
-            });
-            if (!isFullyLoaded) setIsFullyLoaded(true);
-
-            // ─── Cache app data for offline use ────────────────────────────
-            // After successfully loading from the backend, cache a snapshot
-            // in localStorage. When the app loads offline, we'll use this
-            // to show the user's data in read-only mode.
-            // We only cache essential arrays (not chatMessages which can be huge).
-            // Offline-First round: the DURABLE copy now also goes to IndexedDB
-            // — this is what makes the FIRST offline experience work: a user
-            // who has never been offline still boots with their records when
-            // the network dies. localStorage remains as the legacy mirror.
-            try {
-                const toCache = { ...appStateRef.current };
-                // Strip large/unnecessary fields to keep cache size manageable
-                delete (toCache as any).chatMessages;
-                delete (toCache as any).firmActivity;
-                localStorage.setItem('practicepro_cached_appstate', JSON.stringify({
-                    firmId: currentUser?.firmId,
-                    state: toCache,
-                    cachedAt: Date.now(),
-                }));
-            } catch {} // localStorage might be full — non-critical
+            mergeFirmDataPayload(firmData);
             if (currentUser?.firmId) {
                 void writeAppStateCacheDurable(appStateRef.current, currentUser.firmId);
             }
         }
-    }, [firmMetadata, firmData, currentUser, isDemo, isDataLoaded, isFullyLoaded]);
+        if (manualFirmData && manualFirmData !== lastMergedFirmDataRef.current) {
+            lastMergedFirmDataRef.current = manualFirmData;
+            mergeFirmDataPayload(manualFirmData);
+            if (currentUser?.firmId) {
+                void writeAppStateCacheDurable(appStateRef.current, currentUser.firmId);
+            }
+        }
+    }, [firmMetadata, firmData, manualFirmData, currentUser, isDemo, isDataLoaded, isFullyLoaded, mergeFirmDataPayload]);
 
     const dataStateValue = React.useMemo(() => ({
         appState, setAppState, isDataLoaded, isSaving: false, isOutdated: false, availableBackups: [] as string[],
-        overflowTables
-    }), [appState, isDataLoaded, overflowTables]);
+        overflowTables,
+        dataFreshness: {
+            source: dataSource,
+            cachedAt: localCachedAt,
+            lastCloudSyncAt,
+            isStale: dataSource === 'local' || (lastCloudSyncAt !== null && Date.now() - lastCloudSyncAt > 24 * 60 * 60 * 1000),
+        },
+        checkCloudForUpdates,
+        syncPreference: (lowDataMode ? 'manual' : 'smart') as SyncPreference,
+        setSyncPreference: (pref: SyncPreference) => setSyncPreference(pref),
+    }), [appState, isDataLoaded, overflowTables, dataSource, localCachedAt, lastCloudSyncAt, checkCloudForUpdates, lowDataMode]);
 
     return (
         <DataStateContext.Provider value={dataStateValue}>

@@ -8,6 +8,14 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { analyzeDocument } from '../agents/AdvancedLegalDocumentIntelligenceAgent';
 
+export interface DataFreshness {
+    /** 'local' = rendered from the device snapshot; 'cloud' = server-confirmed. */
+    source: 'local' | 'cloud';
+    cachedAt: number | null;
+    lastCloudSyncAt: number | null;
+    isStale: boolean;
+}
+
 interface DataStateContextType {
     appState: AppState;
     setAppState: React.Dispatch<React.SetStateAction<AppState>>;
@@ -18,6 +26,12 @@ interface DataStateContextType {
     // V7 (B: overflow markers) — firm tables whose getFirmData read hit the
     // 1000-row cap; surfaced so truncation is visible instead of silent.
     overflowTables: string[];
+    // Local-first read control (2026-12-23). Optional so existing mocks and
+    // providers that predate the upgrade remain type-compatible.
+    dataFreshness?: DataFreshness;
+    checkCloudForUpdates?: () => Promise<void>;
+    syncPreference?: 'smart' | 'manual';
+    setSyncPreference?: (preference: 'smart' | 'manual') => void;
 }
 
 export interface ExtendedDataActions extends DataActionsContextType {

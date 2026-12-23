@@ -1,5 +1,5 @@
 /**
- * PracticePro — background setup-progress store (non-blocking onboarding)
+ * PracticePro — background progress store (non-blocking onboarding + tasks)
  * ===========================================================================
  * OWNER BRIEF §4 (2026-12-16): "Don't Block Entry on Heavy Seeding."
  * The onboarding wizard used to AWAIT the practice-blueprint engine
@@ -18,6 +18,19 @@
  *
  * Non-blocking by contract: the pill is pointer-events-none, never traps
  * navigation, and auto-clears a few seconds after completion.
+ *
+ * DATA-PORTABILITY UPGRADE (2026-12-23)
+ * -------------------------------
+ * The single onboarding slot is preserved exactly (its source-pin tests and
+ * behaviour are unchanged). A keyed task registry is added beside it so
+ * imports, exports, backups and outbox flushes can report through the SAME
+ * bottom pill instead of growing competing floating indicators:
+ *
+ *   startProgressTask('import-xyz', 'Importing contacts')
+ *     → update(done, total) → complete() | fail(message)
+ *
+ *   Dismissing a task never cancels the underlying operation; a failed task
+ *   keeps Retry/Dismiss actions visible in the pill.
  */
 
 export interface SetupProgressState {
@@ -95,12 +108,114 @@ export function runSetupInBackground(task: (report: Reporter) => Promise<void>):
       emit();
     } finally {
       // Auto-clear the pill after the completed window.
-      window.setTimeout(() => {
-        if (!state.active && state.completedAt !== null) {
-          state = IDLE;
-          emit();
-        }
-      }, SETUP_COMPLETE_VISIBLE_MS + 800);
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          if (!state.active && state.completedAt !== null) {
+            state = IDLE;
+            emit();
+          }
+        }, SETUP_COMPLETE_VISIBLE_MS + 800);
+      }
     }
   })();
+}
+
+// ─── Keyed task registry (imports, exports, backups, outbox flushes) ────────
+
+export type ProgressTaskStatus = 'active' | 'done' | 'failed';
+
+export interface ProgressTask {
+  id: string;
+  label: string;
+  status: ProgressTaskStatus;
+  done: number;
+  total: number;
+  error: string | null;
+  completedAt: number | null;
+}
+
+export interface ProgressTaskHandle {
+  update: (done: number, total: number, label?: string) => void;
+  complete: (label?: string) => void;
+  fail: (error?: string) => void;
+}
+
+const tasks = new Map<string, ProgressTask>();
+const retryHandlers = new Map<string, () => void>();
+const taskListeners = new Set<(tasks: ProgressTask[]) => void>();
+
+function emitTasks(): void {
+  const snapshot = Array.from(tasks.values()).sort((a, b) => {
+    // Active first, then newest completion.
+    if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+    return (b.completedAt ?? 0) - (a.completedAt ?? 0);
+  });
+  for (const listener of taskListeners) {
+    try { listener(snapshot); } catch { /* never block progress */ }
+  }
+}
+
+export function subscribeProgressTasks(listener: (tasks: ProgressTask[]) => void): () => void {
+  taskListeners.add(listener);
+  listener(Array.from(tasks.values()));
+  return () => { taskListeners.delete(listener); };
+}
+
+export function getProgressTasks(): ProgressTask[] {
+  return Array.from(tasks.values());
+}
+
+/**
+ * Start (or replace) a keyed progress task. The caller keeps the returned
+ * handle and reports progress; the task survives outside the React tree.
+ */
+export function startProgressTask(id: string, label: string, onRetry?: () => void): ProgressTaskHandle {
+  if (onRetry) retryHandlers.set(id, onRetry);
+  tasks.set(id, { id, label, status: 'active', done: 0, total: 0, error: null, completedAt: null });
+  emitTasks();
+
+  const finish = (status: ProgressTaskStatus, error?: string) => {
+    const current = tasks.get(id);
+    if (!current || current.status !== 'active') return;
+    tasks.set(id, { ...current, status, error: error ?? null, completedAt: Date.now() });
+    emitTasks();
+    if (status === 'done' && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        const done = tasks.get(id);
+        if (done && done.status === 'done') {
+          tasks.delete(id);
+          retryHandlers.delete(id);
+          emitTasks();
+        }
+      }, SETUP_COMPLETE_VISIBLE_MS);
+    }
+  };
+
+  return {
+    update: (done, total, nextLabel) => {
+      const current = tasks.get(id);
+      if (!current || current.status !== 'active') return;
+      tasks.set(id, { ...current, done, total, label: nextLabel ?? current.label });
+      emitTasks();
+    },
+    complete: (nextLabel) => {
+      const current = tasks.get(id);
+      if (current && nextLabel) tasks.set(id, { ...current, label: nextLabel });
+      finish('done');
+    },
+    fail: (error) => finish('failed', error),
+  };
+}
+
+export function dismissProgressTask(id: string): void {
+  tasks.delete(id);
+  retryHandlers.delete(id);
+  emitTasks();
+}
+
+export function retryProgressTask(id: string): boolean {
+  const retry = retryHandlers.get(id);
+  if (!retry) return false;
+  try { retry(); } catch { /* the task's own failure path reports it */ }
+  return true;
 }

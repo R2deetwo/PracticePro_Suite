@@ -19,6 +19,11 @@ import { PORTABILITY_ENTITIES, type PortabilityEntityDef } from '../../utils/dat
 // the destructive Danger Zone groups behind ONE "Advanced options"
 // disclosure in Simple mode — advanced users see it inline as before.
 import { AdvancedDisclosure } from './AdvancedDisclosure';
+// DATA PORTABILITY UPGRADE (2026-12-23): workbook export, review-first import
+// and synchronisation preferences. The legacy CSV/ZIP card above is unchanged.
+import PortabilityExportCard from './portability/PortabilityExportCard';
+import ImportWizard from './portability/ImportWizard';
+import SyncPreferencesCard from './portability/SyncPreferencesCard';
 
 const SettingsCard: React.FC<{ title: string; children: React.ReactNode; className?: string; onTitleClick?: () => void }> = ({ title, children, className, onTitleClick }) => (
     <div className={`relative overflow-hidden bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg shadow-md p-6 ${className || ''}`}>
@@ -460,6 +465,11 @@ const DataManagementSettings: React.FC<DataManagementSettingsProps> = ({ onEnabl
                     </div>
                 </div>
             </SettingsCard>
+
+            {/* 1.4. Excel portability, import and synchronisation (2026-12-23) */}
+            <PortabilityExportCard />
+            <ImportWizard />
+            <SyncPreferencesCard />
 
             {/* 1.5. Secure Local Access */}
             <SettingsCard title="Secure Local Access" className="border-blue-200 dark:border-blue-900/50">

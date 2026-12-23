@@ -81,6 +81,8 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useMutation } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useUI } from '../contexts/UIContext';
+import { isManualSync } from '../services/offline/syncPreferences';
+import { startProgressTask } from '../utils/setupProgress';
 import { useAuth } from "../contexts/AuthContext";
 import {
     getAllQueueItems,
@@ -609,6 +611,11 @@ export function useOfflineQueue() {
         if (typeof navigator === 'undefined' || !navigator.onLine) return;
 
         const force = opts?.force === true;
+        // Manual / Low-Data: automatic flushes (reconnect, 30s tick,
+        // visibility) wait for the user's explicit Sync Now (force).
+        // Authentication and server-side validation are never disabled.
+        if (!force && isManualSync()) return;
+
         await ensureQueueLoaded();
 
         const started = runWithCrossTabLock(async () => {
@@ -621,6 +628,10 @@ export function useOfflineQueue() {
 
             isReplaying.current = true;
             globalReplayLock = true;
+            // One unified bottom-pill task for the outbox flush (no competing
+            // floating indicator; dismissing it never cancels the replay).
+            const progress = startProgressTask('outbox-flush', 'Syncing offline changes');
+            let processed = 0;
             let successCount = 0;
             let authBlockedCount = 0;
             const remaining: QueuedMutation[] = [];
@@ -634,6 +645,9 @@ export function useOfflineQueue() {
                 // Backoff gate: tick-triggered replays respect the retry
                 // schedule; the user's explicit "Sync now" (force) does not.
                 if (!force && item.nextAttemptAt && Date.now() < item.nextAttemptAt) continue;
+
+                processed += 1;
+                progress.update(processed, replayable.length, 'Syncing offline changes');
 
                 const mutationFn = mutationsRef.current[item.mutationName as MutationName];
                 if (!mutationFn) {
@@ -695,6 +709,13 @@ export function useOfflineQueue() {
                     if (item.mutationName === 'recordTrustTransaction' && !replayArgs.idempotencyKey) {
                         replayArgs.idempotencyKey = `offline:${item.id}`;
                     }
+                    // Server-side revision check: the queue stored the row's
+                    // updatedAt when the edit was made; updateItem refuses to
+                    // overwrite a newer server revision (closes the client-side
+                    // conflict-detection race).
+                    if (item.mutationName === 'updateItem' && typeof item.baseUpdatedAt === 'number') {
+                        replayArgs.expectedUpdatedAt = item.baseUpdatedAt;
+                    }
                     await mutationFn(replayArgs);
                     successCount++;
                     if (item.mutationName === 'updateItem') {
@@ -747,6 +768,12 @@ export function useOfflineQueue() {
                 .concat(midReplayAppends);
             await persistQueue(nextQueue);
 
+            const needsAttention = Array.from(patched.values()).some(
+                (item) => item.status === 'failed' || item.status === 'conflict' || item.status === 'dead',
+            );
+            if (needsAttention) progress.fail('Some offline changes need attention');
+            else progress.complete('Offline changes synced');
+
             // Purge fully-synced rows from the durable + legacy stores after
             // their brief dedup window (doneAt hygiene also runs at hydrate).
             if (nextQueue.some((i) => i.status === 'done' && i.doneAt)) {
@@ -779,6 +806,9 @@ export function useOfflineQueue() {
                 addToast(`${authBlockedCount} change${authBlockedCount > 1 ? 's' : ''} need${authBlockedCount === 1 ? 's' : ''} you to sign in before syncing.`, { type: 'warning', duration: 6000 });
             }
 
+            } catch (e) {
+                progress.fail('Offline sync interrupted');
+                throw e;
             } finally {
                 isReplaying.current = false;
                 globalReplayLock = false;

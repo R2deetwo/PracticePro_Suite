@@ -267,7 +267,7 @@ const ConnectionStatus: React.FC = () => {
   const handleSyncNow = async () => {
     setIsSyncing(true);
     try {
-      await replayQueue();
+      await replayQueue({ force: true });
     } finally {
       setIsSyncing(false);
       setPendingCount(getOfflineQueueLength());
