@@ -301,3 +301,21 @@ then re-run `provision_aliases`).
      skip-if-done no-op.
 - No env, DNS, zone or credential change in this round. Evidence: run id +
   keyIds + addresses only.
+
+### §10 addendum — GO re-run #2 (11:48 UTC) and production push of the record
+
+- **provision_aliases** (`51324481277`, #16): all six names still
+  `claimed-elsewhere`; the five v1 creates returned the identical 409
+  "address is already claimed as a personal/testing inbox on the platform
+  domain" — claims re-confirmed standing at 11:48 UTC. No 429s this hour
+  (the anonymous-fallback limiter had cleared; classification came via
+  exists → key-read 401). Baseline unchanged (whoami 200, r2 key
+  `cd102e671eaf3329a3c1`, `orgKeySet/orgIdSet true`, `legacyKeySet false`).
+- Standing conclusion unchanged: the claim release is owner-side only
+  (Woosh console with master key / platform-admin session) or passive at
+  the claims' TTL ≈ 02:37 UTC 2026-12-26. Both scheduled finishers remain
+  armed (same-day check 14:00 UTC, post-TTL 2026-12-26 03:40 UTC); each is
+  skip-if-done, idempotent, and appends its verdict here.
+- This commit is the production push of the round's record; the standard
+  pipeline (Tests, CodeQL, E2E smoke, Build APK, Deploy to Production)
+  gates it as on every ops commit.
