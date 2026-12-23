@@ -642,10 +642,18 @@ jobs:
       # the promoted release — the same file Vercel serves. COMMIT_SHA is
       # passed explicitly: GITHUB_SHA on a dispatch is dispatch-time HEAD,
       # NOT the pinned commit this job checked out.
+      # MIRROR BACKEND FIX (2026-12-23): the mirror build previously ran
+      # WITHOUT VITE_CONVEX_URL, so the shipped bundle carried no backend
+      # (version.json reported backend "unconfigured") and the app's
+      # fail-closed convexEnv guard blocked the SPA from mounting — a
+      # backend-less mirror that still passed the sha-only verify. The
+      # production Vercel job already bakes the same URL (see line ~393);
+      # the mirror must serve an IDENTICAL, backend-wired bundle.
       - name: Build web app
         if: steps.cf_cfg.outputs.configured == 'true' && steps.cf_token.outputs.usable != 'false'
         env:
           COMMIT_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
+          VITE_CONVEX_URL: https://grand-starfish-982.convex.cloud
         run: npm run build
 
       - name: Record pre-deploy mirror state (stale-freeze detection)
@@ -677,27 +685,29 @@ jobs:
           MIRROR_URL="https://practice-pro-vega.woosh-mail.workers.dev"
           MAX_WAIT=120
           WAITED=0
-          SHA="unknown"; STATUS="unknown"
+          SHA="unknown"; STATUS="unknown"; BACKEND="unknown"
           while [ $WAITED -lt $MAX_WAIT ]; do
             RESPONSE=$(curl -s "$MIRROR_URL/version.json?_=$(date +%s)" 2>/dev/null || echo "{}")
             STATUS=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status','unknown'))" 2>/dev/null || echo "error")
             SHA=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('sha','unknown')[:8])" 2>/dev/null || echo "error")
-            echo "  [${WAITED}s] status=$STATUS sha=$SHA (expecting ${PROMOTED_SHA:0:8})"
-            if [ "$STATUS" = "healthy" ] && [ "$SHA" = "${PROMOTED_SHA:0:8}" ]; then
-              echo "Cloudflare mirror is healthy and serving the deployed commit (${PROMOTED_SHA:0:8})"
+            BACKEND=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('backend','missing'))" 2>/dev/null || echo "error")
+            echo "  [${WAITED}s] status=$STATUS sha=$SHA backend=$BACKEND (expecting ${PROMOTED_SHA:0:8} + $PRODUCTION_BACKEND_NAME)"
+            if [ "$STATUS" = "healthy" ] && [ "$SHA" = "${PROMOTED_SHA:0:8}" ] && [ "$BACKEND" = "$PRODUCTION_BACKEND_NAME" ]; then
+              echo "Cloudflare mirror is healthy and serving the deployed commit (${PROMOTED_SHA:0:8}) wired to $BACKEND"
               exit 0
             fi
             sleep 10
             WAITED=$((WAITED + 10))
           done
           # A mirror that is HEALTHY but stale AND was already serving that
-          # same stale build BEFORE this deploy is the documented chronic
-          # edge freeze (RUNBOOK §9): warn LOUDLY, record it, but do not
-          # fail — the mirror is best-effort redundancy and production
-          # truth (Vercel + Convex) is verified above. A mirror that was
-          # healthy-with-our-sha before and REGRESSED, or that serves an
-          # unhealthy state, is a REAL deploy-caused regression: fail.
-          if [ "$STATUS" = "healthy" ] && [ -n "$MIRROR_PREV_SHA" ] && [ "$SHA" = "$MIRROR_PREV_SHA" ]; then
+          # same stale build BEFORE this deploy AND is correctly backend-wired
+          # is the documented stale-edge case (RUNBOOK §9 history): warn
+          # LOUDLY, record it, but do not fail — the mirror is best-effort
+          # redundancy and production truth (Vercel + Convex) is verified
+          # above. A stale build whose backend is NOT the production backend
+          # (or missing/unconfigured), a regressed mirror, or an unhealthy
+          # state is a REAL deploy-caused regression: fail.
+          if [ "$STATUS" = "healthy" ] && [ -n "$MIRROR_PREV_SHA" ] && [ "$SHA" = "$MIRROR_PREV_SHA" ] && [ "$BACKEND" = "$PRODUCTION_BACKEND_NAME" ]; then
             {
               echo "## ⚠ Cloudflare mirror STALE (pre-existing freeze, not caused by this deploy)"
               echo ""
@@ -714,7 +724,7 @@ jobs:
             echo "::warning::Cloudflare mirror is STALE (serving pre-existing frozen build $SHA — same as before this deploy). wrangler deploy exited 0 but the workers.dev edge did not pick it up: documented chronic edge freeze (RUNBOOK §9). Production truth (Vercel + Convex) is deployed and verified; the mirror is best-effort redundancy. Restore path in the run summary."
             exit 0
           fi
-          echo "::error::Cloudflare mirror not verified after ${MAX_WAIT}s (sha=$SHA status=$STATUS, expected ${PROMOTED_SHA:0:8}; pre-deploy mirror sha was ${MIRROR_PREV_SHA:-unknown}). The token WORKED but the deploy/verify failed — this is a real regression, not a config gap. Note: workers.dev edge caches can lag — the SPA-fallback cache poisoning mitigation is per-deploy CSS rotation (see wrangler.jsonc)."
+          echo "::error::Cloudflare mirror not verified after ${MAX_WAIT}s (sha=$SHA status=$STATUS backend=$BACKEND, expected ${PROMOTED_SHA:0:8} + $PRODUCTION_BACKEND_NAME; pre-deploy mirror sha was ${MIRROR_PREV_SHA:-unknown}). The token WORKED but the deploy/verify failed — this is a real regression, not a config gap. backend mismatch or 'unconfigured' means the bundle shipped without VITE_CONVEX_URL (fail-closed invariant: never ship a frontend that cannot reach its backend)."
           exit 1
 
       - name: Job summary
