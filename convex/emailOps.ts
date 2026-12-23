@@ -213,7 +213,15 @@ export const wooshProbe = internalAction({
       // refused because the org's identity allowance is already exhausted".
       if (lane === "org") {
         const usage = await whooshFetch("/api/v1/usage", creds, {}, lane);
-        out.usage = { ok: usage.ok, status: usage.status, body: bodyPreview(usage.data, 700) };
+        const u = usage.data?.usage ?? {};
+        out.usage = {
+          ok: usage.ok,
+          status: usage.status,
+          plan: usage.data?.org?.plan ?? null,
+          entities: u.entities ?? null,
+          planLimits: u.planLimits ?? null,
+          todayApiCalls: u.today?.api_calls ?? null,
+        };
       }
     } else {
       out.domains = "no-credential";
@@ -325,8 +333,12 @@ export const provisionWooshAliases = internalAction({
             continue;
           }
           // Platform domain might be org-read-only for identities — fall
-          // through to the legacy lane and record why.
-          notes.push(`${spec.local}: v1 identity create refused (${res.status}) — trying legacy inbox`);
+          // through to the legacy lane and record why (body preview gives
+          // the platform's own refusal reason: reserved name vs quota vs
+          // org-claim — the 2026-12-23 run #11 evidence needed exactly this).
+          notes.push(`${spec.local}: v1 identity create refused (${res.status}) ${
+            bodyPreview(res.data, 200) || res.text.slice(0, 160)
+          } — trying legacy inbox`);
         } else {
           item.method = "v1-identity";
           item.state = "failed";
