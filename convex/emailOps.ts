@@ -294,7 +294,14 @@ export const provisionWooshAliases = internalAction({
               body: JSON.stringify({
                 kind: "mailbox",
                 localPart: spec.local,
-                domain: mailDomain,
+                // 2026-12-23 run #9 evidence: an explicit `domain` here is
+                // refused with 404 for ALL six aliases. The shared platform
+                // domain row belongs to the platform-owner org (probe:
+                // domains[].org_id ≠ whoami org.id), and this org owns no
+                // domain row — so an org-scoped domain lookup 404s. The v1
+                // spec marks `domain` "optional; platform domain by
+                // default"; the org's existing mailboxes prove creation on
+                // the platform default works. Omit the field.
                 displayName: spec.displayName,
                 storageEnabled: true,
               }),
