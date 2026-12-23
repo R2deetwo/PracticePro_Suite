@@ -8,6 +8,7 @@ import { useCoreState } from '../contexts/CoreContext';
 import { useDataActions } from '../contexts/DataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
+import { useProduct } from '../contexts/ProductContext';
 import Fuse from 'fuse.js';
 
 const ArchiveView: React.FC = () => {
@@ -15,6 +16,7 @@ const ArchiveView: React.FC = () => {
   const { handleRestoreItem, handlePermanentDeleteFromArchive } = useDataActions();
   const { openModal, closeModal, addToast } = useUI();
   const { currentUser, bearerToken } = useAuth();
+  const { isProperty, isUnified } = useProduct();
   const archive = coreState.archive;
   const firmId = (coreState.firmDetails as any)?.id || currentUser?.firmId || '';
 
@@ -103,14 +105,21 @@ const ArchiveView: React.FC = () => {
   }, [archive, searchTerm, dateFilter]);
 
   const groupedArchive = useMemo(() => {
-    // Group by itemType (Matter, Task, Document, Contact) instead of by matter
+    // Group by itemType, labelled in the product's own vocabulary.
+    const typeLabel = (typeKey: string) => {
+      if (typeKey === 'matters') return isProperty ? 'Properties' : isUnified ? 'Properties & Matters' : 'Matters';
+      if (typeKey === 'documents') return 'Documents';
+      if (typeKey === 'tasks') return 'Tasks';
+      if (typeKey === 'contacts') return 'Contacts';
+      return typeKey.charAt(0).toUpperCase() + typeKey.slice(1) + 's';
+    };
     const grouped = new Map<string, { matterTitle: string; items: ArchivedItem[] }>();
     const noMatterItems: ArchivedItem[] = [];
 
     filteredArchive.forEach((item: ArchivedItem) => {
         const typeKey = item.itemType || 'Other';
         if (!grouped.has(typeKey)) {
-            grouped.set(typeKey, { matterTitle: typeKey.charAt(0).toUpperCase() + typeKey.slice(1) + 's', items: [] });
+            grouped.set(typeKey, { matterTitle: typeLabel(typeKey), items: [] });
         }
         grouped.get(typeKey)!.items.push(item);
     });
@@ -118,7 +127,7 @@ const ArchiveView: React.FC = () => {
     const sortedGroups = Array.from(grouped.values()).sort((a, b) => a.matterTitle.localeCompare(b.matterTitle));
 
     return { sortedGroups, noMatterItems };
-  }, [filteredArchive]);
+  }, [filteredArchive, isProperty, isUnified]);
 
   return (
     <div className="h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-32">
@@ -164,8 +173,8 @@ const ArchiveView: React.FC = () => {
                     </div>
                 ))}
             </div>
-            <p className="text-xs text-slate-400 dark:text-zinc-500 mt-2">
-                Archived contacts keep working with their existing matters and properties — restoring re-shows them in Contacts.
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-2">
+                Archived contacts keep working with their existing {isProperty ? 'properties' : isUnified ? 'properties and matters' : 'matters'} — restoring re-shows them in Contacts.
             </p>
         </div>
       )}
@@ -177,13 +186,13 @@ const ArchiveView: React.FC = () => {
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search by name, type, matter..."
-                className="w-full sm:w-2/3 px-4 py-2 bg-white dark:bg-dim-700 text-slate-900 dark:text-dim-300 border border-slate-300 dark:border-dim-600 rounded-lg focus:ring-primary-500 focus:border-primary-500"
+                placeholder={isProperty ? 'Search by name, type, property...' : 'Search by name, type, matter...'}
+                className="w-full sm:w-2/3 px-4 py-2 bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-300 border border-slate-300 dark:border-zinc-600 rounded-lg focus:ring-primary-500 focus:border-primary-500"
             />
              <select
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
-                className="w-full sm:w-1/3 px-4 py-2 bg-white dark:bg-dim-700 text-slate-900 dark:text-dim-300 border border-slate-300 dark:border-dim-600 rounded-lg focus:ring-primary-500 focus:border-primary-500"
+                className="w-full sm:w-1/3 px-4 py-2 bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-300 border border-slate-300 dark:border-zinc-600 rounded-lg focus:ring-primary-500 focus:border-primary-500"
              >
                 <option value="all">All Time</option>
                 <option value="7">Last 7 Days</option>
@@ -193,11 +202,11 @@ const ArchiveView: React.FC = () => {
         </div>
         <div className="space-y-6">
             {groupedArchive.sortedGroups.map(({ matterTitle, items }) => (
-                <div key={matterTitle} className="bg-white dark:bg-dim-800 rounded-lg shadow-md overflow-hidden">
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-dim-700/50 px-6 py-3 border-b border-slate-200 dark:border-dim-700">{matterTitle}</h3>
+                <div key={matterTitle} className="bg-white dark:bg-zinc-800 rounded-lg shadow-sm border border-slate-200 dark:border-zinc-700 overflow-hidden">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-zinc-900/50 px-6 py-3 border-b border-slate-200 dark:border-zinc-700">{matterTitle}</h3>
                     <div className="overflow-x-auto">
                         <table className="min-w-full">
-                            <tbody className="divide-y divide-slate-200 dark:divide-dim-700">
+                            <tbody className="divide-y divide-slate-200 dark:divide-zinc-700">
                                 {items.map(item => <ArchiveRow key={item.id} item={item} onRestore={onRestore} onPermanentDelete={onPermanentDelete} openModal={openModal} />)}
                             </tbody>
                         </table>
@@ -205,11 +214,11 @@ const ArchiveView: React.FC = () => {
                 </div>
             ))}
              {groupedArchive.noMatterItems.length > 0 && (
-                <div className="bg-white dark:bg-dim-800 rounded-lg shadow-md overflow-hidden">
-                     <h3 className="text-lg font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-dim-700/50 px-6 py-3 border-b border-slate-200 dark:border-dim-700">Unassociated Items</h3>
+                <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-sm border border-slate-200 dark:border-zinc-700 overflow-hidden">
+                     <h3 className="text-lg font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-zinc-900/50 px-6 py-3 border-b border-slate-200 dark:border-zinc-700">Unassociated Items</h3>
                     <div className="overflow-x-auto">
                         <table className="min-w-full">
-                            <tbody className="divide-y divide-slate-200 dark:divide-dim-700">
+                            <tbody className="divide-y divide-slate-200 dark:divide-zinc-700">
                                 {groupedArchive.noMatterItems.map(item => <ArchiveRow key={item.id} item={item} onRestore={onRestore} onPermanentDelete={onPermanentDelete} openModal={openModal} />)}
                             </tbody>
                         </table>
@@ -219,10 +228,16 @@ const ArchiveView: React.FC = () => {
         </div>
         </>
       ) : (
-        <div className="text-center py-16 bg-white dark:bg-dim-800 rounded-lg shadow-md">
-          <ArchiveIcon className="mx-auto h-12 w-12 text-dim-400" />
-          <h3 className="mt-2 text-lg font-medium text-slate-900 dark:text-white">The Archive is Empty</h3>
-          <p className="mt-1 text-sm text-slate-500 dark:text-dim-400">When you archive matters, contacts, or other items, they will appear here.</p>
+        <div className="text-center py-16 bg-white dark:bg-zinc-800 rounded-lg border border-slate-200 dark:border-zinc-700 shadow-sm">
+          <ArchiveIcon className={`mx-auto h-12 w-12 ${isProperty ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`} />
+          <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">The Archive is Empty</h3>
+          <p className="mt-2 text-sm text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
+            {isProperty
+              ? 'When you archive properties, units, residents, contacts or other items, they will appear here. Archiving a property keeps its units and residents with it.'
+              : isUnified
+                ? 'When you archive properties, matters, clients, contacts or other items, they will appear here.'
+                : 'When you archive matters, clients, contacts, documents or other items, they will appear here.'}
+          </p>
         </div>
       )}
             </div>
@@ -237,20 +252,29 @@ interface ArchiveRowProps {
     openModal: (type: ModalType, id?: string | null, context?: any) => void;
 }
 
-const ArchiveRow: React.FC<ArchiveRowProps> = ({ item, onRestore, onPermanentDelete, openModal }) => (
-    <tr className="hover:bg-slate-50 dark:hover:bg-dim-700/50 transition-transform duration-200 hover:-translate-y-px">
+const ArchiveRow: React.FC<ArchiveRowProps> = ({ item, onRestore, onPermanentDelete, openModal }) => {
+    const { isProperty, isUnified } = useProduct();
+    const typeLabel = (type: string) => {
+        if (type === 'matters') return isProperty ? 'Property' : isUnified ? 'Property / Matter' : 'Matter';
+        if (type === 'documents') return 'Document';
+        if (type === 'tasks') return 'Task';
+        if (type === 'contacts') return 'Contact';
+        return type;
+    };
+    return (
+    <tr className="hover:bg-slate-50 dark:hover:bg-zinc-800/50 transition-transform duration-200 hover:-translate-y-px">
         <td className="px-6 py-4 whitespace-nowrap">
             <p className="text-sm font-medium text-slate-900 dark:text-white">{item.itemName}</p>
-            <p className="text-xs text-slate-500 dark:text-dim-400">{item.itemType}</p>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">{typeLabel(item.itemType)}</p>
         </td>
-        <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 dark:text-dim-300">{item.archiverName}</td>
-        <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 dark:text-dim-300">{new Date(item.archivedAt).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+        <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 dark:text-zinc-300">{item.archiverName}</td>
+        <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 dark:text-zinc-300">{new Date(item.archivedAt).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
         <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-4">
             <button onClick={() => onRestore(item)} className="text-primary-600 hover:text-primary-800 dark:text-primary-400 dark:hover:text-primary-300 font-semibold">Restore</button>
             <button onClick={() => openModal('deleteConfirmation', item.id, {
                 title: `Permanently delete "${item.itemName}"?`,
                 message: item.itemType === 'matters'
-                    ? 'This permanently deletes the matter and its tasks, documents, events and notes. Matters with invoices, trust money or billed time are NEVER deleted — those records are part of the financial ledger.'
+                    ? `This permanently deletes the ${isProperty ? 'property' : isUnified ? 'property or matter' : 'matter'} and its linked tasks, documents, events and notes. Records with invoices, trust money or billed time are NEVER deleted — those records are part of the financial ledger.`
                     : 'This action cannot be undone. The item will be permanently removed from the archive.',
                 onConfirm: () => { onPermanentDelete(item); },
                 confirmText: 'Delete Permanently',
@@ -258,6 +282,7 @@ const ArchiveRow: React.FC<ArchiveRowProps> = ({ item, onRestore, onPermanentDel
             })} className="text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300 font-semibold">Delete</button>
         </td>
     </tr>
-);
+    );
+};
 
 export default ArchiveView;

@@ -116,20 +116,22 @@ describe('Settings redesign — reusable primitives + slim form factor (Chunk 5)
         expect(portal).not.toMatch(/className="[^"]*space-y-8/);
     });
 
-    it('Security & Access: Settings keeps the controls; the pillar reference lives in the Help Center', () => {
+    it('Security & Access: Settings keeps the controls; the customer reference lives in Help', () => {
         // Owner brief 2026-12-15 (second pass): SecurityAccessView carries
-        // ONLY the four actionable DisclosureGroups — the pillar/rollout
-        // reference moved to HelpView (Security & Access Architecture, the
-        // LAST Help topic), pinned by browserPwaHandoff.test.ts.
+        // ONLY the four actionable DisclosureGroups. The Help article now
+        // documents the user-visible visitor-access workflow — the private
+        // backend architecture (Code Generation / Verification internals,
+        // Data Isolation, Product Shipping) was removed from customer docs
+        // in the 2026-12-22 documentation isolation round.
         const sav = read('src/components/SecurityAccessView.tsx');
         expect(sav).toContain('DisclosureGroup');
         expect(sav).not.toContain('<Accordion');
-        // Code Generation / Code Verification / Data Isolation are pillar
-        // sections — in the HELP article now.
         const help = read('src/components/HelpView.tsx');
-        expect(help).toContain('Code Generation (Production-Ready)');
-        expect(help).toContain('Code Verification (Production-Ready)');
-        expect(help).toContain('Data Isolation (Always Active)');
+        expect(help).toContain('How visitor passes work');
+        expect(help).toContain('Turning visitor access on');
+        expect(help).not.toContain('Code Generation (Production-Ready)');
+        expect(help).not.toContain('Code Verification (Production-Ready)');
+        expect(help).not.toContain('Data Isolation (Always Active)');
     });
 });
 

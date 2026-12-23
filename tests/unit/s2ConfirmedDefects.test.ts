@@ -89,10 +89,12 @@ describe('S2 — the Help card count is derived, never hardcoded', () => {
     });
 
     it('helpArticleCount follows the product boundary exactly like the Help index', () => {
-        // 27 articles total; legalOnly and propertyOnly never cross products.
-        expect(helpArticleCount({ hasLegalFeatures: true, hasPropertyFeatures: true })).toBe(27);
-        expect(helpArticleCount({ hasLegalFeatures: true, hasPropertyFeatures: false })).toBe(21);
-        expect(helpArticleCount({ hasLegalFeatures: false, hasPropertyFeatures: true })).toBe(19);
+        // 25 articles total; legalOnly and propertyOnly never cross products.
+        // The cross-product comparison article and the internal delivery-testing
+        // article were removed from the customer-facing catalogue (2026-12-22).
+        expect(helpArticleCount({ hasLegalFeatures: true, hasPropertyFeatures: true })).toBe(25);
+        expect(helpArticleCount({ hasLegalFeatures: true, hasPropertyFeatures: false })).toBe(19);
+        expect(helpArticleCount({ hasLegalFeatures: false, hasPropertyFeatures: true })).toBe(17);
     });
 
     it('Settings loads the count lazily (HelpView never bundles into Settings)', () => {

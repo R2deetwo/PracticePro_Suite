@@ -233,12 +233,16 @@ describe("Security & Access — Settings keeps the controls, Help owns the archi
         // The article renders as the last AccordionItem, property-gated.
         expect(help).toContain('id="security-architecture"');
         expect(help.indexOf('id="apk-updates"')).toBeLessThan(help.indexOf('id="security-architecture"'));
-        // The reference content lives in Help now (pillar prose, rollout,
-        // privacy, platform architecture).
-        expect(help).toContain("Security Pillars");
-        expect(help).toContain("Rollout — how an estate turns this on");
+        // The reference content lives in Help now — customer-facing workflow
+        // prose only. The private backend architecture is NOT documented here.
+        expect(help).toContain("How visitor passes work");
+        expect(help).toContain("Turning visitor access on");
         expect(help).toContain("Privacy &amp; Data Protection");
-        expect(help).toContain("Platform Architecture");
+        expect(help).not.toContain("Security Pillars");
+        expect(help).not.toContain("Platform Architecture");
+        expect(help).not.toContain("Backend Security");
+        expect(help).not.toContain("Product Shipping");
+        expect(help).not.toContain("crypto-secure");
         // …with a concise cross-link back to the Settings controls.
         expect(help).toContain("settingsTargetId: 'security-access'");
     });

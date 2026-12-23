@@ -51,7 +51,7 @@ export const PRODUCTS: Record<ProductId, ProductDef> = {
     tagline: 'Property Management',
     description: 'Rent collection, resident portals, maintenance tickets, and Sentry Pass visitor management for Nigerian property managers.',
     icon: '🏢',
-    color: 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400',
+    color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
     landingPageSection: 'Property For Estate Managers',
   },
   komplete: {

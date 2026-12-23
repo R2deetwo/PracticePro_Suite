@@ -167,7 +167,7 @@ export const PRODUCT_SURFACES: Record<SurfaceId, ProductSurfaceConfig> = {
         manifestId: '/atrium',
         startUrl: '/atrium?shell=atrium',
         startMarker: 'shell=atrium',
-        themeColor: '#059669',
+        themeColor: '#D97706',
         appleTitle: 'Atrium',
         authLanding: {
             title: 'PracticePro Atrium',
@@ -183,7 +183,7 @@ export const PRODUCT_SURFACES: Record<SurfaceId, ProductSurfaceConfig> = {
                 id: 'residents-portal',
                 label: "Residents' Portal",
                 destination: '/portal/tenant/login',
-                tone: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+                tone: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
             },
         ],
         behindWorkspaceGate: true,

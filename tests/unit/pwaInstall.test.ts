@@ -220,7 +220,7 @@ describe("manifest assets — everything a variant advertises exists on disk", (
     const client = JSON.parse(readFileSync(join(PUB, "/brand/vega/manifest-client.webmanifest"), "utf8"));
     expect(resident.id).toBe("/portal/tenant/");
     expect(resident.name).toBe("Residents' Portal | Atrium");
-    expect(resident.theme_color).toBe("#059669"); // Atrium emerald — brand guardrail
+    expect(resident.theme_color).toBe("#D97706"); // Atrium amber/gold — brand guardrail
     expect(client.id).toBe("/portal/client/");
     expect(client.name).toBe("Clients' Portal | Vega");
     expect(client.theme_color).toBe("#1E3A8A"); // Vega royal blue — brand guardrail

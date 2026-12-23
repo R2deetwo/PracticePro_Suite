@@ -13,20 +13,23 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 describe("Help Center packaging", () => {
   const help = read("src/components/HelpView.tsx");
 
-  it("six new topics exist with the right product scoping", () => {
+  it("the product-scoped Help topics exist with the right scoping", () => {
     expect(help).toContain("{ id: 'notes-research',");
     expect(help).toContain("{ id: 'operations-cadence', propertyOnly: true,");
     expect(help).toContain("{ id: 'units-workflows', propertyOnly: true,");
     expect(help).toContain("{ id: 'pwa-updates-push',");
-    expect(help).toContain("{ id: 'product-scope',");
     expect(help).toContain("{ id: 'gate-log-retention', propertyOnly: true,");
+    // 2026-12-22 documentation isolation: the cross-product comparison
+    // article and the internal delivery-testing article are gone.
+    expect(help).not.toContain("{ id: 'product-scope',");
+    expect(help).not.toContain("{ id: 'comms-testing',");
     // Product boundaries hold in Help too: legal-only articles never surface
     // for pure Atrium and vice versa (existing filter, extended by the new
     // propertyOnly entries above).
     expect(help).toContain("!(s.propertyOnly && !hasPropertyFeatures)");
   });
 
-  it("Security & Access Architecture remains the LAST topic (owner brief)", () => {
+  it("the visitor-access reference remains the LAST topic (owner brief)", () => {
     const ids = [...help.matchAll(/\{ id: '([a-z-]+)',/g)].map(m => m[1]);
     const lastDeclared = ids[ids.length - 1];
     expect(lastDeclared).toBe("security-architecture");
@@ -34,20 +37,17 @@ describe("Help Center packaging", () => {
     expect(ids[ids.length - 2]).toBe("gate-log-retention");
   });
 
-  it("the articles carry the operative content (duties, retention, licensing)", () => {
+  it("the articles carry the operative content (duties, retention)", () => {
     // 2026-12-16 (owner direction): the Operations article was rewritten in
     // plain words to match the rebuilt page (work first, reference collapsed).
     expect(help).toContain("no separate PM and FM pages");
     expect(help).toContain("Lagos State Tenancy Law 2011");
     expect(help).toContain("90 days by default");
     expect(help).toContain("never deletes or edits the estate's security log");
-    expect(help).toContain("flat per-estate rate");
-    expect(help).toContain("No cross-estate bundling, no free riders");
     expect(help).toContain('id="notes-research"');
     expect(help).toContain('id="operations-cadence"');
     expect(help).toContain('id="units-workflows"');
     expect(help).toContain('id="pwa-updates-push"');
-    expect(help).toContain('id="product-scope"');
     expect(help).toContain('id="gate-log-retention"');
   });
 });

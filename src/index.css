@@ -4466,3 +4466,80 @@ nav,
   }
   .w9-tour-progress-fill { width: 100%; }
 }
+
+/* ── Help Center article prose (2026-12-22, documentation isolation round) ──
+   A semantic role layer for Help article content. The Help accordion carries
+   `help-article`; every element below resolves its colour from the SAME
+   theme-aware tokens the rest of the design system uses, so light and dark
+   both get a deliberate hierarchy instead of inherited raw slate/zinc
+   classes. Specificity (class + element) deliberately outranks the raw
+   utility classes still present in the article markup. */
+.help-article { color: rgb(var(--text-body)); }
+.help-article h1,
+.help-article h2,
+.help-article h3,
+.help-article h4,
+.help-article h5,
+.help-article h6 { color: rgb(var(--text-strong)); }
+.help-article p:not([class*="text-"]),
+.help-article li:not([class*="text-"]),
+.help-article ul:not([class*="text-"]),
+.help-article ol:not([class*="text-"]) { color: rgb(var(--text-body)); }
+/* In dark themes, a light-only text class (e.g. text-slate-600 with no
+   dark:text-* partner) would paint dark-on-dark. Rescue it to the body role;
+   explicit dark:text-* partners keep their intended hierarchy. */
+.dark .help-article [class*="text-slate-"]:not([class*="dark:text-"]),
+.dark .help-article [class*="text-dim-"]:not([class*="dark:text-"]) {
+  color: rgb(var(--text-body));
+}
+.help-article li::marker { color: rgb(var(--text-muted)); }
+.help-article strong,
+.help-article b { color: rgb(var(--text-strong)); }
+.help-article em { color: rgb(var(--text-body)); font-style: italic; }
+.help-article a {
+  color: rgb(var(--color-primary-700));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.help-article a:hover { opacity: 0.8; }
+.dark .help-article a { color: rgb(var(--color-primary-300)); }
+.help-article code {
+  background: rgb(var(--bg-surface-2));
+  color: rgb(var(--text-strong));
+  padding: 0.1em 0.35em;
+  border-radius: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+.help-article pre {
+  background: rgb(var(--bg-surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+}
+.help-article pre code { background: transparent; padding: 0; }
+.help-article blockquote {
+  border-left: 3px solid rgb(var(--border-strong));
+  padding-left: 1rem;
+  color: rgb(var(--text-muted));
+}
+.help-article hr { border-color: rgb(var(--border-subtle)); }
+.help-article table { width: 100%; border-collapse: collapse; }
+.help-article th,
+.help-article td {
+  border: 1px solid rgb(var(--border-subtle));
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.help-article th { background: rgb(var(--bg-surface-2)); color: rgb(var(--text-strong)); }
+.help-article small,
+.help-article figcaption { color: rgb(var(--text-muted)); }
+/* Metadata labels in the article used slate-400/zinc-500 — legible but below
+   the 4.5:1 AA threshold for normal text. Lift them to the muted role in both
+   themes (the dark rule above would otherwise promote them to body). */
+.help-article .text-slate-400,
+.help-article .text-zinc-500 { color: rgb(var(--text-muted)); }
+.dark .help-article .text-slate-400,
+.dark .help-article .text-zinc-500 { color: rgb(var(--text-muted)); }
+
