@@ -119,7 +119,8 @@ jobs:
       # ── set_woosh_mail_env ────────────────────────────────────────────
       # Connects the Woosh Workspaces v1 adapter (the org-key lane). The org
       # key lives ONLY as a repo SECRET (never committed, never echoed —
-      # Actions masks secret values in logs; `convex env list` is never run).
+      # Actions masks secret values in logs; no command in this workflow ever
+      # prints secret values or environment variables into the log.
       # ORG_ID is a NON-secret org identifier from GET /api/v1/whoami;
       # API_VERSION pins the published Workspaces v1 contract (version 1.0.0)
       # per docs/WOOSH_INTEGRATION_CONTRACT.md: "record the Woosh contract

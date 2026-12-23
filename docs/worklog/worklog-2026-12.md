@@ -1892,6 +1892,13 @@ Executed the full repository and GitHub state audit against `origin/main`
   to match the sibling jurisdiction card; ratchet restored 74/74. The
   remaining neutral-scale warning (`TasksWidget.tsx` 28 → 34) predates this
   round — that file is untouched by it.
+- **Second follow-up fix (next commit):** origin's `efccb38c`
+  (set_woosh_mail_env mode) tripped the `emailOps` drift pin — its new
+  comment contained the literal `env list` substring that the pin forbids
+  ANYWHERE in the workflow file; Tests, Build APK and Deploy-to-Staging all
+  went red on `efccb38c` BEFORE this round. The comment was reworded
+  (intent preserved — no command in the workflow prints secret values or
+  environment variables); the pin passes 15/15 again.
 - **Delivery state:** `production-verified` — frontend AND backend live from
   the rebuild. Outstanding: typed-hardening follow-up for the deliberate
   `(api as any).locations` references (one `npx convex codegen` against the
