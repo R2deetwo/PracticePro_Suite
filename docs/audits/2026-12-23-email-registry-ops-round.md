@@ -126,6 +126,9 @@ operational inbox until the owner resolves the `support@` org claim.
    `provision_aliases` — identities then become persistent typed mailboxes
    (`kind: mailbox`, storage enabled). Until then, owner-side console reads
    cover the aliases (the platform master key reads any inbox).
+   *(Superseded by §9: the org key is now live in production — the upgrade
+   run executes on the v1 lane but is held by the legacy-inbox name claims
+   themselves; two zero-cost unlocks recorded there.)*
 3. **`WOOSH_API_KEY` unset on production**: the gatehouse credential-delivery
    and signup-OTP auto-complete consumers are dormant. Setting the owner's
    existing platform key re-activates them (one `npx convex env set`).
@@ -143,7 +146,158 @@ operational inbox until the owner resolves the `support@` org claim.
 | `51230308232` | sender_flip_verify | flip applied; send accepted; ARRIVED with marker match |
 | `51230967131` | event_probe | account feed +1 delivered → tracking ACTIVE |
 
+### §8b — org-key round (later, same day)
+
+| Run | Mode | Verdict |
+| --- | --- | --- |
+| `51250551040` (#8) | set_woosh_mail_env | WOOSH_MAIL_API_KEY / ORG_ID / API_VERSION=1.0.0 pinned on grand-starfish-982; snapshot `orgKeySet:true` `orgIdSet:true` |
+| `51250768684` (#9) | provision_aliases | v1 org lane live; all 6 creates **404** (explicit `domain` bug) → `f0a7d37a` fix |
+| `51251129459` (#10) | probe | domains 200 (platform row owned by platform-owner org); org already holds 3 v1 mailboxes (sentry/atrium/vega, created 2026-12-22) |
+| `51253749892` (#11) | provision_aliases | all 6 creates now **409** (domain fix deployed); status only — bodies not yet captured |
+| `51257238842` (#13) | provision_aliases | 409 bodies: 5× "claimed as a personal/testing inbox on the platform domain" (the §3 legacy inboxes), support@ "address already exists" (org workspace) |
+| `51257687246` (#14) | probe | post-rotation verification: whoami_org_key 200 (keyId `cd102e671eaf3329a3c1`), identities count 3, usage 200 |
+
 Commits: `f79004f4` (ops rig + F4 migration) → `50ef506c` (YAML trigger fix)
 → `19d75527` (delivery-proof amendments) → `e06b72fc` (support@ hold) → this
-commit (client mirror + docs). CI gates on each: Tests, CodeQL, E2E smoke,
-Build APK, Deploy to Production — green on the round's final state.
+commit (client mirror + docs) → **§9 org-key round**: `efccb38c` →
+`f0a7d37a` → `50a225b1` → `1de6d9af` → `24e70a56`. CI gates on each: Tests,
+CodeQL, E2E smoke, Build APK, Deploy to Production — green on the round's
+final state.
+
+## 9. wsk_ org key validated — rotation, adapter connection, upgrade-path execution
+
+Trigger: the owner supplied a third credential candidate, format-exact per
+the Workspaces v1 spec (`wsk_<20-hex keyId>_<43-char urlsafe secret>`).
+Read-only probe (`GET /api/v1/whoami`): **HTTP 200** — org `PracticePro
+Systems` (slug `practicepro-systems`, status active, plan `scale`), key
+label `email-registry-ops`, scopes `["admin"]`, keyId
+`30f79917bb93d4d25021`. Notable: the platform checks scopes literally —
+`admin` does NOT imply `read`; all four read endpoints returned 403
+`missing scope: read` under this key.
+
+### 9.1 Rotation (standing policy: a chat-pasted key that turns out valid must be rotated)
+
+- Minting a replacement via `POST /api/v1/credentials` revealed the
+  platform trust model: **only the owner can mint `*` or `admin` scoped
+  keys** (403). The replacement was minted as
+  scopes `["read", "send", "write"]` — provisioning needs read+write, send
+  covers the future outbound lane — label `email-registry-ops-r2`, keyId
+  `cd102e671eaf3329a3c1`.
+- The new key was staged as the repo secret `WOOSH_MAIL_API_KEY` (sealed-
+  box PUT against the repo's actions public key) and existed only in
+  process memory until then — never printed, never on disk. Two earlier
+  mint attempts were orphaned by staging-layer failures (a mis-named
+  response field, then a b64-decode miss) — the script now pre-flights the
+  sealed box BEFORE minting; the orphans were revoked alongside the old key
+  (third bullet below).
+- Revocations via the old key's admin scope (`DELETE
+  /api/v1/credentials/{keyId}`), all HTTP 200 "stops working immediately":
+  orphans `35a73a1d600050d8ed01`, `72fc05bab7fc9d942633`, then the old
+  chat-pasted key `30f79917bb93d4d25021` (self-revocation accepted).
+  Verification flip: old key `whoami` → **401**. The org's only live key is
+  now the r2 key, held solely by production Convex env + the encrypted repo
+  secret.
+
+### 9.2 Adapter connection (the recorded upgrade-path step 1 — DONE)
+
+- `.github/workflows/email-registry-ops.yml` gained a `set_woosh_mail_env`
+  mode (`efccb38c`): pins `WOOSH_MAIL_API_KEY` (repo secret, Actions-masked),
+  `WOOSH_MAIL_ORG_ID` (non-secret, from whoami) and `WOOSH_MAIL_API_VERSION`
+  = 1.0.0 (the contract-version pin rule in
+  `docs/WOOSH_INTEGRATION_CONTRACT.md`) into production Convex env.
+- Run #8: all three set; post-change snapshot `orgKeySet: true`,
+  `orgIdSet: true`, `legacyKeySet: false` — the org lane is now the only
+  active Woosh channel on grand-starfish-982.
+- probe runs (#10, #14) confirm the full v1 surface readable with the new
+  key: whoami 200, domains 200, identities 200 (3 org mailboxes:
+  `sentry@/atrium@/vega@woosh.dpdns.org`, created 2026-12-22), usage 200.
+
+### 9.3 Upgrade-path execution (the recorded step 2 — executed, held at the last layer)
+
+Three production `provision_aliases` runs took the v1 org lane
+(`v1Lane: "org"`, `path: "v1-org-key"`) and fenced the failure down layer by
+layer:
+
+1. **Run #9 — 404 on every create.** The POST body carried an explicit
+   `domain: woosh.dpdns.org`; the platform resolves that as an org-scoped
+   domain lookup, and the org owns no domain row (probe: the platform row's
+   `org_id` ≠ this org's id). Fix `f0a7d37a`: omit the field — the v1 spec
+   marks `domain` "optional; platform domain by default", and the org's
+   three existing mailboxes prove creation on the platform default works.
+2. **Run #11 — 409 on every create** (domain fix deployed; the status-only
+   notes could not say WHY). Run #13 after `24e70a56` captured the refusal
+   bodies — the decisive evidence:
+   - `support@`: `"address already exists — pick a different local part
+     (you can check existing addresses on the Identities tab)"` — the org
+     workspace claim recorded in §3, unchanged.
+   - `billing@ legal@ dpo@ security@ noreply@` (all five): `"address is
+     already claimed as a personal/testing inbox on the platform domain —
+     choose another"` — **the §3 legacy receive-only inboxes themselves
+     block their own upgrade**. The honest fallback of the earlier round is
+     now the only obstacle between the aliases and persistent typed
+     mailboxes.
+3. **No provisioning code, credential or scope defect remains** — the
+   platform's name layer is the sole hold.
+
+### 9.4 The two zero-cost unlocks (owner-side, then one re-run finishes it)
+
+1. **Immediate**: delete the five legacy inboxes (`billing/legal/dpo/
+   security/noreply@woosh.dpdns.org`) in the Woosh owner console (or with
+   the master key) to release the claims, then re-run `provision_aliases` —
+   the five upgrade to persistent typed mailboxes (`kind: mailbox`, storage
+   enabled) on the first pass. They currently carry no mail (emptied after
+   the §3 delivery proofs).
+2. **Passive**: the claims expire with the inboxes' TTL (~72 h from
+   creation ≈ 02:37 UTC 2026-12-26) — after that, the same re-run upgrades
+   all five.
+
+`support@` remains gated on the master key / console org-claim resolution
+(§7.1), unchanged. All credentials stay out of logs, reports and source;
+this document records keyIds only, which authenticate nothing.
+## 10. GO-ahead re-run — claims still stand; legacy fallback rate-limited; auto-finish scheduled (2026-12-23)
+
+Trigger: owner GO on the §9.4 unlock 1 (delete the five legacy inboxes,
+then re-run `provision_aliases`).
+
+- **provision_aliases** (`51259437539`, #15, head `4460917d`): all five v1
+  creates again **409** "address is already claimed as a personal/testing
+  inbox on the platform domain" — fresh, dated evidence that the console
+  deletion had **not landed yet** at 05:48 UTC. support@ unchanged:
+  409 "address already exists" → read with the org key 401 →
+  `claimed-elsewhere`. Rig verdict: `allProvisioned: false`,
+  `path: "v1-org-key"`, `v1Lane: "org"` (expected hold, no defect).
+- **New discovery — legacy fallback lane rate-limited**: the rig's honest
+  fallback (anonymous `POST /api/inbox`) hit `429 "too many inboxes created
+  from this network - try again in an hour"` on dpo/security/noreply
+  (billing/legal/support classified `claimed-elsewhere` before the limiter
+  closed). The limiter binds the GitHub-hosted runner egress network, not
+  the org lane: v1 creates under `WOOSH_MAIL_API_KEY` are unaffected, and
+  once the claims release, the v1 lane succeeds without touching the
+  fallback at all. Recorded so a future mixed-state run (claims partially
+  released within the same hour) is understood, not misread as a defect.
+- In-run baseline re-verified, zero drift: whoami 200 (r2 key
+  `cd102e671eaf3329a3c1`), identities 3 (`sentry@/atrium@/vega@`,
+  created 2026-12-22), domains 200 (platform row owned by the
+  platform-owner org), `orgKeySet/orgIdSet true`, `legacyKeySet false`,
+  Brevo transactional event feed ACTIVE (`eventCount: 25`).
+- Deletion reachability (recorded once, from the live specs): the claim
+  release is reachable **only owner-side** — `POST /api/inbox/{address}/
+  deactivate` welds the name permanently ("the address can never be
+  claimed or re-created") and is auth-gated to inbox token / owning scoped
+  key / master key anyway; `DELETE /api/inbox/{address}` empties messages
+  only; the v1 identity surface cannot see platform personal/testing
+  inboxes. This session holds no credential for any of those lanes by
+  design (master key and inbox tokens never enter chat/logs/repo; the r2
+  key lives only in Convex production env + the encrypted repo secret).
+- Completion wiring (zero cost, idempotent, no credential change):
+  1. **Near-term auto-check** — scheduled agent job 2026-12-23 08:20 UTC:
+     probe first (skip if the five already appear as org mailboxes), else
+     dispatch `provision_aliases` and record the verdict here.
+  2. **Post-TTL finisher** — scheduled agent job 2026-12-26 03:40 UTC
+     (claims TTL ≈ 02:37 UTC): same skip-if-done / dispatch / record logic.
+  3. **Instant path unchanged**: owner deletes the five in the Woosh
+     console (master key or platform-admin session) → say the word →
+     immediate dispatch; every later scheduled job then lands as a
+     skip-if-done no-op.
+- No env, DNS, zone or credential change in this round. Evidence: run id +
+  keyIds + addresses only.
