@@ -45,7 +45,13 @@
     "eval:agent-system": "node --experimental-strip-types scripts/agent-system-eval.ts",
     "eval:skills": "node --experimental-strip-types scripts/skill-eval.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e:atrium": "playwright test --config=playwright.atrium.config.ts",
+    "test:e2e:atrium:readonly": "playwright test --config=playwright.atrium.config.ts --project=atrium-readonly",
+    "test:e2e:atrium:report": "playwright show-report playwright-report/atrium",
+    "test:e2e:atrium:finalize": "node scripts/finalize-atrium-run.mjs",
+    "test:e2e:atrium:export": "node scripts/export-atrium-qa-ledger.mjs",
+    "test:e2e:vega:draft": "echo 'NOT RUN BY DESIGN — see docs/testing/VEGA_E2E_DRAFT_NOT_RUN.md (execution gated behind an owner decision + isolated Vega staging)' && exit 3"
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^10.0.0",

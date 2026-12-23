@@ -54,6 +54,19 @@ import { verifyReplyToken } from "./pushReplyAuth";
 import { resolveUserBySessionToken } from "./sessions";
 import { handleLandingChat } from "./landingChat";
 import { sha256Hex } from "./sha256";
+// QA TEST HARNESS (Atrium E2E programme, 2026-12-24) — staging-only,
+// x-qa-seed-key gated routes for the deterministic fixture seed, the
+// run/event ledger and the owner-facing export. QA_SEED_KEY must exist
+// ONLY on the staging deployment; never set it in production.
+import {
+  qaSeedHandler,
+  qaRunHandler,
+  qaEventsHandler,
+  qaFinalizeHandler,
+  qaGetRunHandler,
+  qaResetHandler,
+  qaOptionsHandler,
+} from "./qaTestHarness";
 
 const http = httpRouter();
 
@@ -765,3 +778,17 @@ http.route({
   method: "GET",
   handler: handleSecureFileDownload,
 });
+
+// ─── QA TEST HARNESS ROUTES (staging-only, key-gated — see qaTestHarness.ts) ─
+http.route({ path: "/qa/seed", method: "POST", handler: qaSeedHandler });
+http.route({ path: "/qa/seed", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/runs", method: "POST", handler: qaRunHandler });
+http.route({ path: "/qa/runs", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/events", method: "POST", handler: qaEventsHandler });
+http.route({ path: "/qa/events", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/runs/:runId/finalize", method: "POST", handler: qaFinalizeHandler });
+http.route({ path: "/qa/runs/:runId/finalize", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/run/:runId", method: "GET", handler: qaGetRunHandler });
+http.route({ path: "/qa/run/:runId", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/reset", method: "POST", handler: qaResetHandler });
+http.route({ path: "/qa/reset", method: "OPTIONS", handler: qaOptionsHandler });

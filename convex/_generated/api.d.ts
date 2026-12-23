@@ -113,6 +113,7 @@ import type * as propertyRelationships from "../propertyRelationships.js";
 import type * as pushNotifications from "../pushNotifications.js";
 import type * as pushNotificationsNode from "../pushNotificationsNode.js";
 import type * as pushReplyAuth from "../pushReplyAuth.js";
+import type * as qaTestHarness from "../qaTestHarness.js";
 import type * as queryMetrics from "../queryMetrics.js";
 import type * as receipts from "../receipts.js";
 import type * as reconciliationWorkflow from "../reconciliationWorkflow.js";
@@ -354,6 +355,7 @@ declare const fullApi: ApiFromModules<{
   shortletServices: typeof shortletServices;
   shortletStatements: typeof shortletStatements;
   shortletTiers: typeof shortletTiers;
+  qaTestHarness: typeof qaTestHarness;
   skillDirectory: typeof skillDirectory;
   taxCompliance: typeof taxCompliance;
   taxComplianceEngine: typeof taxComplianceEngine;

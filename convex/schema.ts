@@ -6152,4 +6152,71 @@ export default defineSchema({
   })
     .index("by_submission", ["submissionId"]),
 
+  // ─── QA TEST HARNESS (Atrium E2E programme, owner master brief §6) ──────
+  // Structured test-run + interaction-event ledger. Written ONLY by
+  // convex/qaTestHarness.ts routes, which are fail-closed on the
+  // x-qa-seed-key header (QA_SEED_KEY exists on the staging deployment
+  // ONLY — never on production). Runs hold run-level metadata; events hold
+  // per-interaction records with pre-redacted input summaries (brief
+  // §6.3: never persist passwords, bearer tokens, cookies, OTPs or real
+  // resident KYC). Fixture aliases only — no real person names.
+  qa_test_runs: defineTable({
+    runId: v.string(),
+    product: v.string(),
+    environment: v.string(),
+    commitSha: v.optional(v.string()),
+    appVersion: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    status: v.union(
+      v.literal("running"),
+      v.literal("passed"),
+      v.literal("failed"),
+      v.literal("aborted"),
+    ),
+    totals: v.optional(v.any()),
+    personas: v.optional(v.array(v.string())),
+    fixtureAliases: v.optional(v.any()),
+    reportRef: v.optional(v.string()),
+    summary: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_run", ["runId"]),
+
+  qa_interaction_events: defineTable({
+    runId: v.string(),
+    testCaseId: v.string(),
+    eventId: v.string(),
+    seq: v.number(),
+    actorAlias: v.optional(v.string()),
+    actorRole: v.optional(v.string()),
+    actorLens: v.optional(v.string()),
+    portalType: v.optional(v.string()),
+    page: v.optional(v.string()),
+    control: v.optional(v.string()),
+    label: v.optional(v.string()),
+    eventType: v.string(),
+    inputSummary: v.optional(v.string()),
+    backendFunction: v.optional(v.string()),
+    correlationId: v.optional(v.string()),
+    startedAt: v.number(),
+    endedAt: v.optional(v.number()),
+    durationMs: v.optional(v.number()),
+    expectedState: v.optional(v.string()),
+    actualState: v.optional(v.string()),
+    result: v.union(
+      v.literal("pass"),
+      v.literal("fail"),
+      v.literal("blocked"),
+      v.literal("needs_product_decision"),
+      v.literal("not_implemented"),
+      v.literal("info"),
+    ),
+    errorClass: v.optional(v.string()),
+    artifacts: v.optional(v.array(v.string())),
+    disposition: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_run", ["runId"])
+    .index("by_run_case", ["runId", "testCaseId"])
+    .index("by_event", ["eventId"]),
 }, { schemaValidation: false });

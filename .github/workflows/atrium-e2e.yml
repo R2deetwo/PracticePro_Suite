@@ -1,0 +1,92 @@
+name: Atrium E2E (staging only)
+
+# Owner master brief §3: role-based, mutating Atrium E2E runs ONLY against
+# the approved isolated Atrium staging deployment. Dispatch-only — never on
+# push, never against production, and the Vega draft
+# (docs/testing/VEGA_E2E_DRAFT_NOT_RUN.md) is NOT wired here by design.
+#
+# Required secrets (repository-level, never committed):
+#   ATRIUM_E2E_BASE_URL       — approved Atrium staging origin (https)
+#   ATRIUM_E2E_CONVEX_URL     — STAGING Convex deployment hosting the QA harness
+#   ATRIUM_E2E_QA_KEY         — QA_SEED_KEY value set on the STAGING deployment only
+#   ATRIUM_E2E_TEST_PASSWORD  — synthetic staging credential for QA fixtures
+#   ATRIUM_E2E_FIRM_A_ID / ATRIUM_E2E_FIRM_B_ID — fixture anchors (brief §3.1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Optional stable runId (defaults to a timestamped id; reuse to exercise idempotent seeding)"
+        required: false
+        type: string
+
+concurrency:
+  group: atrium-e2e-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  atrium-e2e:
+    name: Atrium role-based E2E (staging)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ATRIUM_E2E_ENV: staging
+      ATRIUM_E2E_BASE_URL: ${{ secrets.ATRIUM_E2E_BASE_URL }}
+      ATRIUM_E2E_CONVEX_URL: ${{ secrets.ATRIUM_E2E_CONVEX_URL }}
+      ATRIUM_E2E_QA_KEY: ${{ secrets.ATRIUM_E2E_QA_KEY }}
+      ATRIUM_E2E_TEST_PASSWORD: ${{ secrets.ATRIUM_E2E_TEST_PASSWORD }}
+      ATRIUM_E2E_FIRM_A_ID: ${{ secrets.ATRIUM_E2E_FIRM_A_ID }}
+      ATRIUM_E2E_FIRM_B_ID: ${{ secrets.ATRIUM_E2E_FIRM_B_ID }}
+      GITHUB_SHA: ${{ github.sha }}
+    steps:
+      - name: Fail fast if staging secrets are absent
+        run: |
+          if [ -z "$ATRIUM_E2E_BASE_URL" ] || [ -z "$ATRIUM_E2E_CONVEX_URL" ] || [ -z "$ATRIUM_E2E_QA_KEY" ]; then
+            echo "::error::ATRIUM_E2E_* staging secrets are not configured. The suite is fail-closed and will refuse to run."
+            exit 1
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the Atrium suite (fail-closed config guard runs first)
+        env:
+          ATRIUM_E2E_RUN_ID: ${{ inputs.run_id }}
+        run: npx playwright test --config=playwright.atrium.config.ts
+
+      - name: Finalize the QA run in the ledger
+        if: always()
+        env:
+          ATRIUM_E2E_RUN_ID: ${{ inputs.run_id }}
+        run: node scripts/finalize-atrium-run.mjs
+
+      - name: Export the interaction ledger for the owner
+        if: always()
+        env:
+          ATRIUM_E2E_RUN_ID: ${{ inputs.run_id }}
+        run: node scripts/export-atrium-qa-ledger.mjs test-results/atrium/ledger-export
+
+      - name: Upload test artifacts (traces, videos, reports, ledger export)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: atrium-e2e-artifacts
+          path: |
+            test-results/atrium/
+            playwright-report/atrium/
+          retention-days: 30

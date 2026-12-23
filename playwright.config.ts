@@ -19,6 +19,11 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: 'tests/e2e',
+  // The Atrium programme (playwright.atrium.config.ts) and the Vega draft
+  // scaffold (tests/e2e/vega-draft/, playwright.vega.draft.config.ts) are
+  // SEPARATE configs with their own fail-closed guards — this default Vega
+  // smoke config must never discover them.
+  testIgnore: ['atrium/**', 'vega-draft/**'],
   fullyParallel: false, // sequential: account flows must not race each other
   retries: process.env.CI ? 1 : 0,
   workers: 1,
