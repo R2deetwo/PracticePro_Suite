@@ -1851,3 +1851,51 @@ Executed the full repository and GitHub state audit against `origin/main`
   pipeline (quality gate → Convex `grand-starfish-982` code deploy → Vercel
   production frontend → live verification). A `git bundle` of the unpushed
   range is archived outside the repo as a durability copy.
+
+## 2026-12-23 — Rebuild round deployed to production (restore → rebase → push → CI deploy → live verification)
+
+- **Round:** the 2026-12-23 rebuild (previous entry, state
+  `committed — NOT pushed`) was restored from the durability bundle after a
+  second sandbox recycle wiped the local checkout (bundle
+  `practicepro-main-unpushed.bundle` + three patches survived in the custody
+  store; `git bundle verify` clean against the prerequisite base). The owner
+  supplied a GitHub PAT in-chat — Option A of the delivery handoff.
+- **Integration:** `origin/main` had advanced twice during the cycle
+  (`47cbe3b` → `4654a716` portability/email/telemetry rounds, → `ac04d878`
+  design-token + APK-bump rounds). The three rebuild commits were rebased
+  onto the moving tip (twice, as automated bump commits kept landing).
+  One real conflict: `updateItem` args — origin added `expectedUpdatedAt`
+  (optimistic concurrency) while the rebuild added the optional `location`
+  arg; resolved as a UNION (both kept), with the handler verified to carry
+  both paths (location whitelist normalization on createItem/updateItem AND
+  the expected-revision conflict check).
+- **Gates (local, on the rebased tree):** root `tsc --noEmit` 0 errors;
+  eslint 0 errors (85 warnings); UI-primitives ratchet + all 7 sole-writer
+  guards green; design-token gate `rounded-xl 74/74`; vitest **8176 passed /
+  1 skipped** across 432 files (up from 8009 — origin's new suites included);
+  consumer PWA build green; Founder admin build green.
+- **Push:** `ac04d878..e2c45af4` fast-forward to `main` (rebased commits
+  `33ac212e` security, `664c420c` rebuild, `e2c45af4` worklog).
+- **CI (run 51247366476 "Deploy to Production", sha `e2c45af4`):** quality
+  gate SUCCESS; **Convex production backend `grand-starfish-982` deploy
+  SUCCESS** — the `CONVEX_CONTINUATION_DEPLOY_KEY` secret was minted by the
+  owner between rounds and the backend step is no longer skipped; Vercel
+  production frontend deploy + "healthy and serves the deployed commit"
+  verification SUCCESS; Cloudflare mirror SUCCESS. Same sha: staging deploy,
+  E2E smoke, Admin APK build, CodeQL all green.
+- **Live probe:** `version.json` → sha `e2c45af4…`, branch `main`,
+  `backend: grand-starfish-982`, `status: healthy`,
+  `markedHealthyAt 2026-12-23T04:37:52Z`.
+- **Follow-up fix (this commit):** the standalone Tests workflow's
+  design-token gate flagged the new Atrium relationship option card for the
+  deprecated `rounded-xl` (repo-wide 74 → 75). Converted to `rounded-2xl`
+  to match the sibling jurisdiction card; ratchet restored 74/74. The
+  remaining neutral-scale warning (`TasksWidget.tsx` 28 → 34) predates this
+  round — that file is untouched by it.
+- **Delivery state:** `production-verified` — frontend AND backend live from
+  the rebuild. Outstanding: typed-hardening follow-up for the deliberate
+  `(api as any).locations` references (one `npx convex codegen` against the
+  deployed backend, then tighten); `TasksWidget` semantic-token drift
+  (pre-existing, owner round); Thread A legacy-data import
+  (`gregarious-malamute-537` → `grand-starfish-982`) still
+  `blocked-by-owner-decision:credentials` and unrelated to this round.
