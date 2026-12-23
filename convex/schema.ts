@@ -1754,11 +1754,29 @@ export default defineSchema({
     event: v.string(),
     properties: v.any(),
     timestamp: v.number(),
+    // Unified-telemetry foundation (2026-12-23, intelligence round) — ALL
+    // additive/optional so every pre-existing row and reader is untouched:
+    //   product — server-derived firm product ('vega' | 'atrium' |
+    //     'komplete' | 'public'), resolved from the firms record at write
+    //     time. Never trusted from the client.
+    //   source — which emitter produced the row ('usageTelemetry' batch
+    //     client, 'pageView', 'legacy', 'adminAction', ...). Diagnostic
+    //     lineage for the three-layer data architecture.
+    //   clientEventId — caller-generated idempotency key. The batch
+    //     ingestion (analytics:trackEvents) looks this up via by_client_event
+    //     and silently skips duplicates, so client retries and
+    //     pagehide/timer double-flushes can never double-count adoption
+    //     signal. Rows without one are simply inserted (legacy writers).
+    product: v.optional(v.string()),
+    source: v.optional(v.string()),
+    clientEventId: v.optional(v.string()),
   })
     .index("by_firm", ["firmId"])
     .index("by_user", ["userId"])
     .index("by_event", ["event"])
-    .index("by_timestamp", ["timestamp"]),
+    .index("by_timestamp", ["timestamp"])
+    .index("by_client_event", ["clientEventId"])
+    .index("by_firm_event", ["firmId", "event"]),
 
   usage_snapshots: defineTable({
     date: v.string(),
@@ -1766,6 +1784,15 @@ export default defineSchema({
     totalMatters: v.number(),
     activeUsers: v.number(),
     revenueToDate: v.number(),
+    // Daily operational-activity counters derived from the EXISTING
+    // operational records (workflow_events ledger, visitor_tokens gate
+    // activity, securityEvents, analytics_events) by aggregateDailyMetrics.
+    // Shape (all optional, all plain counts — never record content):
+    //   moduleOpens, workflow: { matterCreated, invoiceIssued,
+    //     documentUploaded, taskCompleted, tenancyAllocated|Renewed|Ended },
+    //   sentry: { gateCheckIns, gateCheckOuts, deniedEntries, rejectedPasses }
+    // Additive; rows from before this field have telemetry === undefined.
+    telemetry: v.optional(v.any()),
   }).index("by_firm_date", ["firmId", "date"]),
 
   firm_health_scores: defineTable({
@@ -4237,13 +4264,23 @@ export default defineSchema({
   // failure. Written ONLY by internal mutations (observability.ts);
   // read by the founder dashboard. 30-day retention via cron.
   error_events: defineTable({
-    scope: v.string(),         // 'cron' | 'webhook' | 'action' | 'http'
+    scope: v.string(),         // 'cron' | 'webhook' | 'action' | 'http' | 'client'
     name: v.string(),          // e.g. 'crons:runSubscriptionDunning'
     message: v.string(),
     stack: nullableString,
     context: nullableString,   // JSON string with extra detail
     severity: v.string(),      // 'error' | 'warning'
     timestamp: v.number(),
+    // Client error capture (intelligence round, 2026-12-23) — additive and
+    // optional so every pre-existing backend row and reader is untouched.
+    // fingerprint — stable client-supplied hash of name+message, the dedupe
+    //   key inside reportClientError's 5-minute suppression window.
+    // firmId / userId — session-derived attribution (the caller's own firm;
+    //   never client-supplied), so the founder can see WHICH workspace an
+    //   error storm is coming from without any content exposure.
+    fingerprint: v.optional(v.string()),
+    firmId: v.optional(v.string()),
+    userId: v.optional(v.string()),
   }).index("by_timestamp", ["timestamp"])
     .index("by_scope", ["scope"])
     .index("by_name", ["name"]),

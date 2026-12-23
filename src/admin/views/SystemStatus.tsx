@@ -26,6 +26,7 @@ const SCOPE_BADGE: Record<string, string> = {
     webhook: 'bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300',
     action: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300',
     http: 'bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300',
+    client: 'bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300',
 };
 
 const SEV_BADGE: Record<string, string> = {
@@ -51,6 +52,11 @@ export const SystemStatus: React.FC = () => {
         tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined } : "skip");
     const backupDiag = useQuery(api.backups.getBackupDiagnostics,
         tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined } : "skip");
+    // Intelligence round (2026-12-23): the weekly table-size recording
+    // (recordTableSizes, running since the Item 4 round) finally gets its
+    // surface — bounding-pass caps become visible before any cap is hit.
+    const sizeHistory = useQuery(api.queryMetrics.getTableSizeHistory,
+        tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined, weeks: 8 } : "skip");
     const triggerBackupNow = useAction(api.backups.runManualBackupNow);
 
     const handleRunBackupNow = async () => {
@@ -121,6 +127,35 @@ export const SystemStatus: React.FC = () => {
                             {runningBackup ? 'Running Backup…' : 'Run Backup Now'}
                         </button>
                     </div>
+                </div>
+
+                {/* ─── Data growth (weekly table sizes, intelligence round) ─── */}
+                <div className={CARD}>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Data Growth (weekly table sizes)</h3>
+                    <p className="text-2xs text-slate-400 dark:text-zinc-500 mt-0.5 mb-3">
+                        Bounding-pass caps made visible — the record runs every Sunday 03:20 UTC.
+                    </p>
+                    {sizeHistory === undefined ? (
+                        <p className="text-xs text-slate-400 py-2">Loading growth history…</p>
+                    ) : sizeHistory.records.length === 0 ? (
+                        <p className="text-xs text-slate-400 py-2">No weekly recording has landed yet — visible after the first Sunday run.</p>
+                    ) : (
+                        <div className="space-y-2">
+                            {sizeHistory.records.slice(0, 4).map((rec: any, idx: number) => (
+                                <div key={rec.weekOf || idx} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                    <span className="text-2xs font-bold text-slate-500 dark:text-zinc-400 w-24">{rec.weekOf || rec.recordedAt?.slice(0, 10)}</span>
+                                    <span className="text-2xs font-black text-slate-700 dark:text-zinc-200">
+                                        {rec.totalRows?.toLocaleString()} rows · {rec.monitoredCount} tables
+                                    </span>
+                                    {idx === 0 && rec.topTables?.length > 0 && (
+                                        <span className="text-2xs text-slate-400 dark:text-zinc-500">
+                                            largest: {rec.topTables.slice(0, 3).map((t: any) => `${t.table} (${t.rowCount.toLocaleString()}${t.capped ? '+, capped' : ''})`).join(', ')}
+                                        </span>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
 
                 {isLoading ? (

@@ -409,7 +409,11 @@ describe('D8 — the dead/dangerous orphan sweep (62 publics across 24 modules)'
     'convex/migrations.ts': ['reportUnlinkedServiceCharges', 'reportNotificationTimestamps'],
     'convex/observability.ts': ['getRecentErrorEvents'],
     'convex/portals.ts': ['completePortalTask', 'getPendingScheduledMessages', 'markPortalMessageRead', 'getPortalAccessToken'],
-    'convex/queryMetrics.ts': ['getTableSizeHistory'],
+    // getTableSizeHistory was REMOVED from this sweep by the intelligence
+    // round (2026-12-23) — REVERSAL RECORD: it is reinstated with a real
+    // founder surface (SystemStatus data-growth card). The D8 deletion
+    // record in queryMetrics.ts documents both the original removal and
+    // the reversal; the founder-gated query is no longer an orphan.
     'convex/retainerBilling.ts': ['stageRetainerInvoiceManually'],
     'convex/trustAccount.ts': ['getTrustBalancesByMatter'],
   };
@@ -424,7 +428,7 @@ describe('D8 — the dead/dangerous orphan sweep (62 publics across 24 modules)'
       }
       expect(src).toContain('ROUND D (D8) — DELETION RECORD');
     }
-    expect(checked).toBe(61);
+    expect(checked).toBe(60);
   });
 
   it('the dead dumpAll probes are gone too (scripts/checkDB*.ts)', () => {

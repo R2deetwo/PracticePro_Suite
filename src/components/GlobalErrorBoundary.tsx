@@ -7,6 +7,11 @@
 
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { captureError } from '../utils/sentry';
+// Intelligence round (2026-12-23): render crashes reach error_events
+// scope 'client' alongside window/unhandledrejection reports — the
+// first time frontend failures are visible to the founder without a
+// vendor DSN.
+import { reportClientError } from '../utils/clientErrorTelemetry';
 
 import { Z_CLASS } from '../overlays/constants';
 import { boundaryDiagnostics } from '../utils/backendErrors';
@@ -37,6 +42,11 @@ class GlobalErrorBoundary extends Component<Props, State> {
   public componentDidCatch(error: any, errorInfo: ErrorInfo) {
     console.error('[GlobalErrorBoundary] Uncaught error:', error, errorInfo);
     captureError(error, { componentStack: errorInfo?.componentStack });
+    reportClientError('GlobalErrorBoundary', error, {
+      componentStack: typeof errorInfo?.componentStack === 'string'
+        ? errorInfo.componentStack.slice(0, 400)
+        : undefined,
+    });
     this.setState({ errorInfo: errorInfo?.componentStack || '' });
   }
 

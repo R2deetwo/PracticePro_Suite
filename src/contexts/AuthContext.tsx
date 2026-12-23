@@ -8,6 +8,7 @@ import { identifyUser, resetUser as resetAnalyticsUser, initPostHog, markAnalyti
 // D15 minimal usage telemetry (doc 04 §10): binds the module-open tracker
 // to the signed-in staff session (same identity/bearer every query uses).
 import { configureUsageTelemetry, clearUsageTelemetry } from '../utils/usageTelemetry';
+import { configureClientErrorTelemetry, clearClientErrorTelemetry } from '../utils/clientErrorTelemetry';
 import { removeAllBeforeUnloadGuards } from '../utils/tabNavigation';
 import { setInMemoryApiKey, peekInMemoryApiKey, inMemoryKeyRecentlyExplicit } from '../utils/aiUtils';
 import { bootGraceMs, buildOfflineFallbackUser, readCachedUserRecord } from '../utils/offlineBoot';
@@ -1578,11 +1579,18 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 userId: currentUser.id,
                 sessionToken: bearerToken ?? undefined,
             });
+            // Intelligence round (2026-12-23): client failures ride the same
+            // verified session into error_events scope 'client' — the founder
+            // SystemStatus board shows frontend errors for the first time.
+            if (bearerToken) {
+                configureClientErrorTelemetry({ sessionToken: bearerToken });
+            }
         } else {
             clearSentryUser();
             clearAnalyticsAuthenticated();
             resetAnalyticsUser();
             clearUsageTelemetry();
+            clearClientErrorTelemetry();
         }
     }, [currentUser, bearerToken]);
 

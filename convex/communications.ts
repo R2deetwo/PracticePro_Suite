@@ -1708,3 +1708,39 @@ export const retryFailedWhatsApp = action({
     return { attempted, succeeded, stillFailed, errors: errors.slice(0, 5) };
   },
 });
+
+/**
+ * internalMutation: purgeOldEmailDeliveries — retention for the delivery
+ * audit trail (intelligence round, 2026-12-23).
+ *
+ * The audit found email_deliveries growing UNBOUNDED (one row per
+ * sendEmailCore attempt, forever). One year of delivery records is ample
+ * for provider troubleshooting, delivery audits and the founder
+ * Environment panel; NDPA storage limitation says older rows should not
+ * sit in the database indefinitely. Telescoping capped delete (20 batches
+ * × 300 rows per daily run) — the purge itself can never become a load
+ * event. Rows carry recipient address + status only (never message
+ * bodies), so the deletion is a retention operation, not a content loss.
+ */
+export const EMAIL_DELIVERY_RETENTION_DAYS = 365;
+
+export const purgeOldEmailDeliveries = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const cutoff = Date.now() - EMAIL_DELIVERY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+    let deleted = 0;
+    for (let i = 0; i < 20; i++) {
+      const stale = await ctx.db
+        .query("email_deliveries")
+        .withIndex("by_created", (q: any) => q.lt("createdAt", cutoff))
+        .order("asc")
+        .take(300);
+      if (stale.length === 0) break;
+      for (const row of stale) {
+        await ctx.db.delete(row._id);
+        deleted++;
+      }
+    }
+    return { deleted, cutoff };
+  },
+});

@@ -2633,3 +2633,136 @@ export const getModuleUsageSummary = query({
     };
   },
 });
+
+/**
+ * getProductActivityDigest — founder-gated daily operational-activity
+ * digest across ALL THREE PRODUCTS (intelligence round, 2026-12-23).
+ *
+ * Reads ONLY the derived layer (usage_snapshots.telemetry — the plain
+ * counters aggregateDailyMetrics computes nightly from the existing
+ * operational records). No operational documents are read here, no record
+ * content, no ids — this is exactly the aggregation boundary the
+ * three-layer architecture mandates: founder intelligence consumes
+ * rollups, never customer records.
+ *
+ * Answers, with measured facts (not estimates):
+ *   - which firms showed product activity yesterday / this week
+ *   - VEGA workflow volume (matters created, invoices issued, documents
+ *     uploaded, tasks completed)
+ *   - Atrium tenancy flow (allocations / renewals / endings)
+ *   - Sentry gate pressure (check-ins, check-outs, denied entries,
+ *     rejected passes)
+ *   - adoption signal (module opens) per product
+ */
+export const getProductActivityDigest = query({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+    days: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const days = Math.min(Math.max(args.days ?? 7, 1), 30);
+
+    // Window: the last N UTC days (inclusive of today's partial snapshot).
+    const dayKeys: string[] = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
+      dayKeys.push(d.toISOString().slice(0, 10));
+    }
+
+    // Firm product identity — one bounded read, mirrors getFounderMetrics.
+    const firms = await ctx.db.query("firms").take(500);
+    const firmProduct = new Map<string, string>();
+    for (const f of firms as any[]) {
+      const raw = String(f.product || 'unknown');
+      const norm = raw === 'legal' || raw === 'vega' ? 'vega'
+        : raw === 'property' || raw === 'atrium' ? 'atrium'
+        : raw === 'unified' || raw === 'komplete' ? 'komplete'
+        : raw;
+      firmProduct.set(String(f._id), norm);
+    }
+
+    // Snapshot reads are bounded per firm per day (compound index).
+    const totals = {
+      moduleOpens: 0,
+      matterCreated: 0, invoiceIssued: 0, documentUploaded: 0, taskCompleted: 0,
+      tenancyAllocated: 0, tenancyRenewed: 0, tenancyEnded: 0,
+      gateCheckIns: 0, gateCheckOuts: 0, deniedEntries: 0, rejectedPasses: 0,
+    };
+    const byProduct: Record<string, { firms: number; moduleOpens: number; operationalEvents: number }> = {};
+    const perDay: { date: string; moduleOpens: number; operationalEvents: number }[] = dayKeys.map((date) => ({
+      date, moduleOpens: 0, operationalEvents: 0,
+    }));
+    const dayIndex = new Map(dayKeys.map((d, i) => [d, i]));
+    const activeFirms = new Set<string>();
+    let snapshotsRead = 0;
+
+    for (const firm of firms as any[]) {
+      for (const date of dayKeys) {
+        const snap = await ctx.db
+          .query("usage_snapshots")
+          .withIndex("by_firm_date", (q: any) =>
+            q.eq("firmId", String(firm._id)).eq("date", date))
+          .first();
+        if (!snap) continue;
+        snapshotsRead++;
+        const t: any = snap.telemetry;
+        if (!t) continue;
+        activeFirms.add(String(firm._id));
+
+        const moduleOpens = Number(t.moduleOpens || 0);
+        const operational = Number(t.workflow?.matterCreated || 0)
+          + Number(t.workflow?.invoiceIssued || 0)
+          + Number(t.workflow?.documentUploaded || 0)
+          + Number(t.workflow?.taskCompleted || 0)
+          + Number(t.workflow?.tenancyAllocated || 0)
+          + Number(t.workflow?.tenancyRenewed || 0)
+          + Number(t.workflow?.tenancyEnded || 0)
+          + Number(t.sentry?.gateCheckIns || 0)
+          + Number(t.sentry?.gateCheckOuts || 0)
+          + Number(t.sentry?.deniedEntries || 0)
+          + Number(t.sentry?.rejectedPasses || 0);
+
+        totals.moduleOpens += moduleOpens;
+        totals.matterCreated += Number(t.workflow?.matterCreated || 0);
+        totals.invoiceIssued += Number(t.workflow?.invoiceIssued || 0);
+        totals.documentUploaded += Number(t.workflow?.documentUploaded || 0);
+        totals.taskCompleted += Number(t.workflow?.taskCompleted || 0);
+        totals.tenancyAllocated += Number(t.workflow?.tenancyAllocated || 0);
+        totals.tenancyRenewed += Number(t.workflow?.tenancyRenewed || 0);
+        totals.tenancyEnded += Number(t.workflow?.tenancyEnded || 0);
+        totals.gateCheckIns += Number(t.sentry?.gateCheckIns || 0);
+        totals.gateCheckOuts += Number(t.sentry?.gateCheckOuts || 0);
+        totals.deniedEntries += Number(t.sentry?.deniedEntries || 0);
+        totals.rejectedPasses += Number(t.sentry?.rejectedPasses || 0);
+
+        const product = firmProduct.get(String(firm._id)) || 'unknown';
+        if (!byProduct[product]) byProduct[product] = { firms: 0, moduleOpens: 0, operationalEvents: 0 };
+        byProduct[product].moduleOpens += moduleOpens;
+        byProduct[product].operationalEvents += operational;
+
+        const di = dayIndex.get(date);
+        if (di !== undefined) {
+          perDay[di].moduleOpens += moduleOpens;
+          perDay[di].operationalEvents += operational;
+        }
+      }
+    }
+    for (const [product, stats] of Object.entries(byProduct)) {
+      stats.firms = (firms as any[]).filter((f) => (firmProduct.get(String(f._id)) || 'unknown') === product).length;
+    }
+
+    return {
+      days,
+      snapshotsRead,
+      activeFirmsWithTelemetry: activeFirms.size,
+      totals,
+      byProduct,
+      perDay,
+      // Honest-truncation contract: the digest reads capped snapshots, so
+      // large platforms see a documented bound, never a silent partial.
+      bounded: { firmsCap: 500, daysCap: 30 },
+    };
+  },
+});

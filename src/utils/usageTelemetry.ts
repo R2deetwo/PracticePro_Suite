@@ -49,11 +49,27 @@ interface TelemetryConfig {
 }
 
 let config: TelemetryConfig | null = null;
-const queue: { event: string; properties: Record<string, unknown> }[] = [];
+const queue: { event: string; properties: Record<string, unknown>; clientEventId: string }[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let clientEventSeq = 0;
 
 const FLUSH_DELAY_MS = 8_000;
 const MAX_QUEUE = 25;
+
+/** Stable per-event idempotency key — the server (analytics:trackEvents)
+ *  skips any event whose clientEventId it has already stored, so a retry
+ *  or a pagehide+timer double-flush can never double-count adoption
+ *  signal. crypto.randomUUID with a monotonic fallback (test/old-webview
+ *  environments). */
+function nextClientEventId(): string {
+    clientEventSeq++;
+    try {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return `u-${crypto.randomUUID()}`;
+        }
+    } catch { /* non-secure context */ }
+    return `u-${Date.now().toString(36)}-${clientEventSeq.toString(36)}`;
+}
 
 /** Bind the tracker to the current signed-in staff session. Called from
  *  AuthContext's identity effect; cleared on sign-out. */
@@ -86,7 +102,7 @@ export function trackModuleOpen(module: string): void {
     if (typeof module !== 'string' || module.length === 0 || module.length > 64) return;
     if (module.includes('.') ? !/^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/.test(module) : !MODULE_OPEN_VIEWS.includes(module)) return;
 
-    queue.push({ event: 'module_open', properties: { module } });
+    queue.push({ event: 'module_open', properties: { module }, clientEventId: nextClientEventId() });
     if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
 
     if (!flushTimer) {
@@ -109,28 +125,36 @@ function flushQueue(): void {
     // Production gate sits on the SEND, not the queue, so the queueing
     // behaviour stays unit-testable in every environment.
     if (!IS_PRODUCTION) return;
-    for (const item of batch) {
-        try {
-            // Fire-and-forget — exactly the posture App.tsx's page_view
-            // tracker uses. Silent fail: analytics must never break the app.
-            fetch(`${CONVEX_URL}/api/mutation`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    path: 'analytics:trackEvent',
-                    args: {
-                        firmId: config.firmId,
-                        userId: config.userId,
-                        sessionToken: config.sessionToken,
+    try {
+        // ONE batched call per flush (intelligence round, 2026-12-23): the
+        // analytics:trackEvents mutation resolves the caller once, applies
+        // the telemetry-catalog gates and clientEventId idempotency
+        // server-side, and attributes product from the firm record. This
+        // replaces one HTTP round-trip + mutation execution PER EVENT with
+        // a single round-trip for the whole flush window.
+        // Fire-and-forget — exactly the posture App.tsx's page_view
+        // tracker uses. Silent fail: analytics must never break the app.
+        fetch(`${CONVEX_URL}/api/mutation`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                path: 'analytics:trackEvents',
+                args: {
+                    firmId: config.firmId,
+                    userId: config.userId,
+                    sessionToken: config.sessionToken,
+                    source: 'usageTelemetry',
+                    events: batch.map((item) => ({
                         event: item.event,
                         properties: item.properties,
-                    },
-                }),
-                keepalive: true,
-            }).catch(() => {});
-        } catch {
-            /* never surface telemetry failures */
-        }
+                        clientEventId: item.clientEventId,
+                    })),
+                },
+            }),
+            keepalive: true,
+        }).catch(() => {});
+    } catch {
+        /* never surface telemetry failures */
     }
 }
 

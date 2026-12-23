@@ -4,10 +4,35 @@ import { internal } from "./_generated/api";
 const crons = cronJobs();
 
 crons.daily(
-  "aggregateDailyMetrics", 
-  { hourUTC: 0, minuteUTC: 0 }, 
+  "aggregateDailyMetrics",
+  { hourUTC: 0, minuteUTC: 0 },
   internal.analytics.aggregateDailyMetrics,
-  { date: new Date().toISOString().split('T')[0] }
+  // DATE FIX (intelligence round, 2026-12-23): this used to pass
+  // `{ date: new Date().toISOString()... }` — evaluated once at DEPLOY
+  // time, so every nightly run stamped the same deploy date into
+  // usage_snapshots and the daily growth/health history collapsed onto a
+  // handful of calendar days. The function now computes the current UTC
+  // day inside the run when the arg is omitted.
+  {}
+);
+
+// NDPA storage-limitation retention: the raw telemetry ledger
+// (analytics_events) is purged after 180 days; the durable intelligence
+// lives in the derived layer (usage_snapshots / firm_health_scores).
+crons.daily(
+  "purgeOldAnalyticsEvents",
+  { hourUTC: 3, minuteUTC: 40 },
+  internal.analytics.purgeOldAnalyticsEvents,
+  {}
+);
+
+// email_deliveries grew unbounded (audit finding 2026-12-23); one year of
+// delivery records is ample for provider troubleshooting and audit trails.
+crons.daily(
+  "purgeOldEmailDeliveries",
+  { hourUTC: 3, minuteUTC: 50 },
+  internal.communications.purgeOldEmailDeliveries,
+  {}
 );
 
 crons.daily(

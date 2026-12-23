@@ -55,6 +55,19 @@ export const AnalyticsView: React.FC = () => {
     const alerts = useQuery(api.founderMetrics.getFounderAlerts,
         tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined } : "skip");
 
+    // Intelligence round (2026-12-23): the two connected-but-never-surfaced
+    // intelligence queries finally get their product surface.
+    //  1. module adoption — getModuleUsageSummary existed since the D15
+    //     round with zero callers; this is its first real consumer.
+    //  2. daily product activity — getProductActivityDigest reads the
+    //     usage_snapshots.telemetry counters aggregateDailyMetrics now
+    //     writes nightly from the EXISTING operational records.
+    const moduleUsage = useQuery(api.founderMetrics.getModuleUsageSummary,
+        tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined, days: 30 } : "skip");
+
+    const productDigest = useQuery(api.founderMetrics.getProductActivityDigest,
+        tokenIdentifier && bearerToken ? { tokenIdentifier, sessionToken: bearerToken ?? undefined, days: 7 } : "skip");
+
     if (metrics === undefined) {
         return (
             <div className="h-full flex items-center justify-center bg-slate-50 dark:bg-zinc-900">
@@ -138,6 +151,77 @@ export const AnalyticsView: React.FC = () => {
                         <p className={LABEL}>Platform MRR</p>
                         <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1"><NairaSymbol />{formatCompact(monthlyRecurringRevenue)}</p>
                     </div>
+                </div>
+
+                {/* ─── Module adoption (connected intelligence, now surfaced) ── */}
+                <div className={CARD}>
+                    <div className="flex items-center justify-between mb-3">
+                        <p className={SECTION_TITLE + ' mb-0'}>Module Adoption (staff navigation, 30 days)</p>
+                        {moduleUsage && (
+                            <span className="text-2xs font-bold text-slate-400">
+                                {moduleUsage.totalModuleOpens} opens · {moduleUsage.distinctFirms} firms
+                                {moduleUsage.truncated ? ' · sampled' : ''}
+                            </span>
+                        )}
+                    </div>
+                    {!moduleUsage ? (
+                        <p className="text-xs text-slate-400 text-center py-6">Loading adoption signal…</p>
+                    ) : moduleUsage.topModules.length === 0 ? (
+                        <p className="text-xs text-slate-400 text-center py-6">No module_open events recorded in the window yet.</p>
+                    ) : (
+                        <div className="space-y-1.5">
+                            {moduleUsage.topModules.slice(0, 10).map((m: any) => {
+                                const max = moduleUsage.topModules[0]?.opens || 1;
+                                return (
+                                    <div key={m.module} className="flex items-center gap-2">
+                                        <span className="text-2xs font-bold text-slate-600 dark:text-zinc-300 w-40 truncate font-mono">{m.module}</span>
+                                        <div className="flex-1 h-2 bg-slate-100 dark:bg-zinc-700 rounded-full overflow-hidden">
+                                            <div className="h-full bg-primary-500 rounded-full" style={{ width: `${Math.max(4, Math.round((m.opens / max) * 100))}%` }} />
+                                        </div>
+                                        <span className="text-2xs font-black text-slate-500 dark:text-zinc-400 w-10 text-right">{m.opens}</span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+
+                {/* ─── Product activity digest (daily operational counters) ── */}
+                <div className={CARD}>
+                    <div className="flex items-center justify-between mb-3">
+                        <p className={SECTION_TITLE + ' mb-0'}>Product Activity (7-day operational rollups)</p>
+                        {productDigest && (
+                            <span className="text-2xs font-bold text-slate-400">
+                                {productDigest.activeFirmsWithTelemetry} firms with activity
+                            </span>
+                        )}
+                    </div>
+                    {!productDigest ? (
+                        <p className="text-xs text-slate-400 text-center py-6">Loading product activity…</p>
+                    ) : (
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                                <p className={LABEL}>VEGA — matters created</p>
+                                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.matterCreated}</p>
+                                <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.invoiceIssued} invoices · {productDigest.totals.documentUploaded} docs</p>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                                <p className={LABEL}>Atrium — tenancy flow</p>
+                                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.tenancyAllocated}</p>
+                                <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.tenancyRenewed} renewed · {productDigest.totals.tenancyEnded} ended</p>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                                <p className={LABEL}>Sentry — gate movement</p>
+                                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.gateCheckIns}</p>
+                                <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.deniedEntries} denied · {productDigest.totals.rejectedPasses} rejected</p>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 p-3">
+                                <p className={LABEL}>Adoption — module opens</p>
+                                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{productDigest.totals.moduleOpens}</p>
+                                <p className="text-2xs text-slate-400 mt-1">{productDigest.totals.taskCompleted} tasks completed</p>
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* ─── Growth Chart (30-day matters created) ───────────── */}

@@ -20,13 +20,18 @@
  *   - `captureWebhookError(...)` — called from http.ts webhook handlers.
  *   - Actions (node runtime) can call `reportToSentry` directly.
  *
- * RETENTION: 30 days via the purgeOldErrorEvents cron (crons.ts). The
- * table is append-only for clients: only internal mutations write.
+ * RETENTION: 30 days via the purgeOldErrorEvents cron (crons.ts).
+ * WRITE PATHS: backend scopes are written only by internal mutations;
+ * the single exception is the 'client' scope (reportClientError below) —
+ * a verified-session public mutation added by the intelligence round so
+ * frontend failures finally reach the same dashboard without a vendor
+ * crash-reporting DSN.
  */
-import { internalMutation, internalQuery, query, internalAction } from "./_generated/server";
+import { internalMutation, internalQuery, query, internalAction, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { requireFounder } from "./founderMetrics";
+import { resolveCaller } from "./callerAuth";
 
 export const ERROR_RETENTION_DAYS = 30;
 
@@ -352,5 +357,87 @@ export const simulateErrorEvent = internalAction({
     });
     await reportToSentry("action", name, "Simulated failure (Round 17 drill)");
     return { simulated: true };
+  },
+});
+
+// ─── Client error capture (intelligence round, 2026-12-23) ─────────────────
+
+/**
+ * CONTRACT CHANGE (deliberate, scoped): this table was "append-only for
+ * clients — only internal mutations write" since Round 17. That kept the
+ * FRONTEND silent, though: with no VITE_SENTRY_DSN configured (and the
+ * platform's decision to keep crash reporting vendor-free), production
+ * client errors die in the browser console and nothing else ever sees
+ * them. reportClientError gives the frontend a bounded, authenticated,
+ * content-free path into the SAME dashboard the backend already feeds
+ * (founder SystemStatus reads error_events for every scope). The contract
+ * is now: only internal mutations write backend scopes; a single public
+ * mutation writes scope 'client' — verified-session-gated, hard-truncated,
+ * server-side deduplicated, subject to the same 30-day purge.
+ *
+ * What must NEVER arrive here: message/document/matter content, visitor or
+ * resident personal data, bearer tokens, full page URLs with query params
+ * (the client strips to pathname), free-text user input. The client
+ * reporter (src/utils/clientErrorTelemetry.ts) enforces the same envelope
+ * before sending; the server enforces it again below.
+ */
+export const CLIENT_ERROR_DEDUPE_WINDOW_MS = 5 * 60 * 1000;
+export const MAX_CLIENT_ERRORS_PER_WINDOW = 50;
+
+export const reportClientError = mutation({
+  args: {
+    sessionToken: v.string(),
+    name: v.string(),                 // e.g. 'GlobalErrorBoundary' | 'window.error' | 'unhandledrejection'
+    message: v.string(),              // error message (truncated server-side)
+    stack: v.optional(v.string()),    // truncated stack (code paths, not content)
+    context: v.optional(v.string()),  // pre-serialized JSON, ≤800 chars client-side
+    severity: v.optional(v.string()), // 'error' (default) | 'warning'
+    fingerprint: v.optional(v.string()), // stable hash of name+message — the dedupe key
+  },
+  handler: async (ctx, args) => {
+    // Verified session required — anonymous error spam is rejected outright.
+    // Portal identities that do not resolve as users simply fail here; staff
+    // error visibility is the goal of this round.
+    const caller = await resolveCaller(ctx, { sessionToken: args.sessionToken });
+
+    // Server-side envelope: hard truncation before anything is stored.
+    const name = args.name.slice(0, 120);
+    const message = args.message.slice(0, 600);
+    const stack = args.stack?.slice(0, 1500);
+    const context = args.context?.slice(0, 800);
+    const severity = args.severity === 'warning' ? 'warning' : 'error';
+    const fingerprint = args.fingerprint?.slice(0, 80);
+
+    // Dedupe: identical fingerprint inside the window is suppressed (a
+    // render-loop error can fire dozens of times per minute; the first
+    // report is the signal, the rest is noise). Bounded scan of recent
+    // client-scope rows via the by_scope index.
+    const now = Date.now();
+    if (fingerprint) {
+      const recent = await ctx.db
+        .query("error_events")
+        .withIndex("by_scope", (q: any) => q.eq("scope", "client"))
+        .order("desc")
+        .take(MAX_CLIENT_ERRORS_PER_WINDOW);
+      const seen = recent.some((e: any) =>
+        e.fingerprint === fingerprint &&
+        e.timestamp >= now - CLIENT_ERROR_DEDUPE_WINDOW_MS);
+      if (seen) return { recorded: false, deduped: true };
+    }
+
+    await ctx.db.insert("error_events", {
+      scope: 'client',
+      name,
+      message,
+      stack,
+      context,
+      severity,
+      timestamp: now,
+      // additive fields on error_events — see schema note
+      fingerprint,
+      firmId: caller.firmId || undefined,
+      userId: caller._id ? String(caller._id) : undefined,
+    } as any);
+    return { recorded: true };
   },
 });

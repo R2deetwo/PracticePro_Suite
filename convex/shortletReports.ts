@@ -4,6 +4,18 @@
  * ALL figures are computed from the reservation/night/payment records inside
  * Convex. The browser never computes financial truth. Deposits are reported
  * separately from revenue; refunds reduce revenue; they are never merged.
+ *
+ * BOUNDING POLICY (intelligence round, 2026-12-23): the reservations,
+ * payments and availability-nights reads here are deliberately NOT
+ * take-capped — every figure they feed is financial or occupancy truth,
+ * and a silent cap would corrupt sums the product reports to owners.
+ * Capping those requires period/compound indexes first (registered as the
+ * follow-up in docs/intelligence/06-convex-cost-optimisation.md). The
+ * listings read IS capped: a firm's shortlet listings are a bounded
+ * directory (tens, not thousands), so take(500) is truncation only in a
+ * pathological future, and it feeds counts (denominators) that a
+ * 500-listing firm would already be reporting as broken in every other
+ * surface.
  */
 
 import { query } from "./_generated/server";
@@ -19,7 +31,7 @@ export const getShortletOverview = query({
     const listings = await ctx.db
       .query("shortlet_listings")
       .withIndex("by_firm", (q: any) => q.eq("firmId", staff.firmId))
-      .collect();
+      .take(500);
     const reservations = await ctx.db
       .query("shortlet_reservations")
       .withIndex("by_firm", (q: any) => q.eq("firmId", staff.firmId))
@@ -127,7 +139,7 @@ export const getPeriodReport = query({
     const listings = await ctx.db
       .query("shortlet_listings")
       .withIndex("by_firm", (q: any) => q.eq("firmId", staff.firmId))
-      .collect();
+      .take(500);
     const reservations = await ctx.db
       .query("shortlet_reservations")
       .withIndex("by_firm", (q: any) => q.eq("firmId", staff.firmId))

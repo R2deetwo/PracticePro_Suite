@@ -75,3 +75,50 @@ export const recordTableSizes = internalMutation({
  *
  * getTableSizeHistory removed: founder-gated orphan with zero product callers.
  */
+
+/**
+ * getTableSizeHistory — REINSTATED (intelligence round, 2026-12-23).
+ *
+ * REVERSAL RECORD: the D8 deletion (above) removed this reader as an
+ * orphan because no product surface called it. The platform-intelligence
+ * mandate reinstates it with a REAL caller: the founder APK SystemStatus
+ * view now renders the weekly data-growth trendline, so the bounding-pass
+ * caps are visible before any cap is ever hit (the original Item 4 intent:
+ * "truncation is only honest if someone can SEE the table approaching its
+ * cap"). The write path (recordTableSizes) never stopped running, so the
+ * first render already has history.
+ *
+ * Founder-gated (requireFounder), bounded: at most the last `weeks` weekly
+ * records, never the full table.
+ */
+export const getTableSizeHistory = query({
+  args: {
+    tokenIdentifier: v.string(),
+    sessionToken: v.optional(v.string()),
+    weeks: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireFounder(ctx, args.tokenIdentifier, args.sessionToken);
+    const weeks = Math.min(Math.max(args.weeks ?? 12, 1), 52);
+    const rows = await ctx.db
+      .query("table_size_records" as any)
+      .withIndex("by_recorded_at" as any)
+      .order("desc")
+      .take(weeks);
+    return {
+      weeks: rows.length,
+      records: rows.map((r: any) => ({
+        recordedAt: r.recordedAt ?? null,
+        weekOf: r.weekOf ?? null,
+        totalRows: r.totalRows ?? null,
+        monitoredCount: r.monitoredCount ?? null,
+        sizes: r.sizes ?? [],
+        topTables: (r.sizes ?? [])
+          .slice()
+          .sort((a: any, b: any) => (b.rowCount || 0) - (a.rowCount || 0))
+          .slice(0, 10)
+          .map((s: any) => ({ table: s.table, rowCount: s.rowCount, capped: !!s.capped })),
+      })),
+    };
+  },
+});

@@ -13,6 +13,7 @@ import GlobalErrorBoundary from './components/GlobalErrorBoundary';
 import ConvexErrorBoundary from './components/ConvexErrorBoundary';
 import App from './components/App';
 import { initSentry } from './utils/sentry';
+import { installClientErrorTelemetry } from './utils/clientErrorTelemetry';
 import { installNativeSafeAreaGuard } from './utils/nativeSafeAreaGuard';
 import { installAppHeightPublisher } from './utils/appHeight';
 // 2026-12-21 resource round: ONE Convex URL resolver app-wide. A missing
@@ -31,6 +32,14 @@ import { registerServiceWorker } from './utils/serviceWorkerRegistration';
 // initialises it in AuthContext (ToS + Privacy accepted at signup), a public
 // visitor initialises it by acknowledging the cookie bar (CookieConsent).
 initSentry();
+
+// ─── Client error telemetry (intelligence round, 2026-12-23) ──────────
+// window.error + unhandledrejection flow into error_events scope 'client'
+// (verified-session-gated, truncated, deduplicated) so the founder's
+// SystemStatus board sees frontend failures even without a vendor DSN.
+// Production-only sends; report-before-session errors are dropped by the
+// binding check until the staff session binds in AuthContext.
+installClientErrorTelemetry();
 
 // ─── Native safe-area guard (APK layout fix 2026-11-29) ─────────────────
 // Clamps impossibly large --native-safe-* values (physical-px bug class)
