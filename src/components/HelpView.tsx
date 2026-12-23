@@ -417,24 +417,26 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                     <nav aria-label="Help categories" className="max-w-[860px] mx-auto mb-4">
                         <div className="hidden md:flex flex-wrap gap-2">
                             {categoryNav.map((c) => (
-                                <button
+                                <Button
                                     key={c.category}
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => handleCardClick(c.firstId)}
-                                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 dark:border-zinc-700 bg-surface dark:bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:border-primary-300 dark:hover:border-primary-700 hover:text-primary-700 dark:hover:text-primary-300 transition-colors"
+                                    className="bg-surface dark:bg-zinc-800"
                                 >
                                     {c.category}
                                     <span className="text-slate-400 dark:text-zinc-500">({c.count})</span>
-                                </button>
+                                </Button>
                             ))}
                         </div>
                         <details className="md:hidden rounded-lg border border-slate-200 dark:border-zinc-700 bg-surface dark:bg-zinc-800 px-4 py-3">
                             <summary className="text-sm font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer">Browse categories</summary>
-                            <div className="mt-3 flex flex-col gap-1.5">
+                            <div className="mt-3 flex flex-col gap-1">
                                 {categoryNav.map((c) => (
-                                    <button key={c.category} onClick={() => handleCardClick(c.firstId)} className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm text-slate-700 dark:text-zinc-200 hover:bg-surface-2 dark:hover:bg-zinc-700 text-left">
-                                        <span>{c.category}</span>
+                                    <div key={c.category} className="flex items-center justify-between rounded-md">
+                                        <Button variant="ghost" size="sm" onClick={() => handleCardClick(c.firstId)}>{c.category}</Button>
                                         <span className="text-slate-400 dark:text-zinc-500">{c.count}</span>
-                                    </button>
+                                    </div>
                                 ))}
                             </div>
                         </details>
