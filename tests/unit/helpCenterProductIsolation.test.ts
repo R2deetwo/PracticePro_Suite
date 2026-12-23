@@ -294,3 +294,237 @@ describe('WCAG 2.2 AA — computed semantic token contrast', () => {
         expect(contrast(zinc100, zinc900)).toBeGreaterThanOrEqual(3);
     });
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+// 2026-12-23 — DARK-MODE COLLAPSED ACCORDION HEADERS, ARTICLE TYPOGRAPHY AND
+// SCROLL STABILITY round (owner report: unreadable collapsed rows, dark-grey
+// body copy escaped the semantic layer via text-sm, headings clipped beneath
+// the sticky header after opening an accordion below an open one).
+// ════════════════════════════════════════════════════════════════════════════
+
+describe('Help Center — dark-mode collapsed accordion headers', () => {
+    const accordion = read('src/components/Accordion.tsx');
+
+    it('collapsed titles use the semantic STRONG role in dark and never the inverted dim ramp', () => {
+        // --color-dim-200 flips to 63 63 70 (zinc-700) in .dark — the old
+        // dark:text-dim-200 painted #3F3F46 onto the #18181B card (≈1.55:1):
+        // collapsed rows looked disabled and unreadable.
+        expect(accordion).not.toContain('dark:text-dim-200');
+        expect(accordion).toContain('dark:text-strong');
+        // Light-mode appearance preserved.
+        expect(accordion).toContain('text-dim-800 dark:text-strong');
+        // Never disabled-looking: the collapsed branch keeps the semibold
+        // weight and size.
+        expect(accordion).toMatch(/font-semibold text-lg transition-colors/);
+    });
+
+    it('the expanded state keeps the product accent and the heading stays legible', () => {
+        expect(accordion).toContain("isOpen ? 'text-primary-600 dark:text-primary-400'");
+    });
+
+    it('chevrons are discernible in dark, keep hover/expanded accents and the rotation transition', () => {
+        expect(accordion).toContain('dark:text-muted');            // zinc-400 in dark
+        expect(accordion).toContain('group-hover:text-primary-500');
+        expect(accordion).toContain('dark:group-hover:text-primary-400');
+        expect(accordion).toContain('rotate-180');                 // rotation retained
+        expect(accordion).toContain('transition-[transform,color] duration-300');
+        expect(accordion).toContain('text-dim-400');               // light mode unchanged
+    });
+
+    it('rows answer hover with a restrained dark-only surface and a clear focus-visible ring', () => {
+        expect(accordion).toContain('dark:hover:bg-zinc-800/60');
+        // No LIGHT-mode surface response may sneak in (light styling unchanged).
+        expect(accordion).not.toMatch(/(?<!dark:)hover:bg-/);
+        expect(accordion).toContain('focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500');
+        expect(accordion).toContain('rounded-md');
+        // Visible separation between rows is retained.
+        expect(accordion).toContain('border-b border-slate-200 dark:border-dim-700');
+    });
+
+    it('article body copy inherits the semantic BODY role, never the dark dim ramp', () => {
+        expect(accordion).not.toContain('dark:text-dim-300');
+        expect(accordion).toContain('dark:text-body');
+        expect(accordion).toContain('text-slate-600 dark:text-body'); // light unchanged
+    });
+});
+
+describe('Help Center — semantic typography covers size-only elements', () => {
+    const css = read('src/index.css');
+    const help = read('src/components/HelpView.tsx');
+    const sections = buildHelpSections('ALOA');
+
+    /** The colour families the fixed CSS guard excludes — MUST mirror index.css. */
+    const COLOR_FAMILIES = [
+        'text-slate-', 'text-zinc-', 'text-dim-', 'text-primary-', 'text-amber-',
+        'text-blue-', 'text-emerald-', 'text-green-', 'text-red-', 'text-indigo-',
+        'text-purple-', 'text-white', 'text-status-', 'text-strong', 'text-body',
+        'text-muted', 'text-subtle',
+    ];
+    const SIZE_RE = /\btext-(3xs|2xs|xs|sm|base|lg|xl|2xl|3xl)\b/;
+
+    it('the blanket text- exclusion is gone; only colour classes are excluded', () => {
+        expect(css).not.toContain(':not([class*="text-"])');
+        for (const family of COLOR_FAMILIES) {
+            expect(css).toContain(`[class*="${family}"]`);
+        }
+    });
+
+    it('every size-only paragraph/list inside the articles is covered by the semantic body role', () => {
+        const region = help.slice(help.indexOf('<Accordion>'), help.indexOf('</Accordion>'));
+        const tagRe = /<(p|li|ul|ol)\b([^>]*)>/g;
+        let sizeOnly = 0;
+        let escapedOld = 0;
+        let colorCarrying = 0;
+        for (const m of region.matchAll(tagRe)) {
+            const cm = m[2].match(/className="([^"]*)"/);
+            const classes = cm ? cm[1] : '';
+            const hasColor = COLOR_FAMILIES.some(f => classes.includes(f));
+            const hasSize = SIZE_RE.test(classes);
+            if (hasColor) colorCarrying += 1;
+            else if (hasSize) {
+                sizeOnly += 1;
+                // The OLD blanket guard excluded every one of these (the defect).
+                if (classes.includes('text-')) escapedOld += 1;
+            }
+        }
+        // The defect was real and is now covered: every size-only element that
+        // the old guard escaped now resolves through the semantic body role.
+        expect(sizeOnly).toBeGreaterThan(80);
+        expect(escapedOld).toBe(sizeOnly);
+        // Intentional colours stay excluded from the override.
+        expect(colorCarrying).toBeGreaterThan(40);
+    });
+
+    it('all catalogue anchors render and every named article exists in its product scope', () => {
+        const region = help.slice(help.indexOf('<Accordion>'), help.indexOf('</Accordion>'));
+        const anchors = [...region.matchAll(/<AccordionItem\s+id="([a-z0-9-]+)"/g)].map(m => m[1]);
+        const ids = sections.map(s => s.id);
+        expect(anchors).toEqual(ids);
+        // The 12 named articles (prompt §4) plus the rest of the catalogue:
+        for (const id of [
+            'aloa-tips', 'notifications-reminders', 'admin-guide', 'security-2fa',
+            'apk-updates', 'pwa-updates-push', 'gate-log-retention', 'notes-research',
+            'revenue-engine', 'notes-backlinks', 'portals', 'operations-cadence',
+            'security-architecture', 'getting-started', 'property-management', 'messaging',
+            'units-workflows', 'litigation-tracking', 'trust-accounting',
+            'enterprise-jurisdiction', 'quick-capture-voice', 'draftpro-editor',
+            'research-guide', 'aldia-analysis', 'ai-research-mode',
+        ]) {
+            expect(ids, `${id} must exist`).toContain(id);
+        }
+        // Nested subsections called out in the audit (Biometric Login and
+        // Content Protection live INSIDE Security & 2FA; the AI assistant
+        // article title resolves per product — "ARIA — Your AI Assistant").
+        expect(region).toContain('Biometric');
+        expect(region).toContain('Content Protection');
+        expect(region).toContain('Gate Log');
+        expect(sections.find(s => s.id === 'aloa-tips')!.title).toContain('— Your AI Assistant');
+        expect(sections.find(s => s.id === 'notes-research')!.title).toBe('Practice Notes & AI Notes');
+        expect(sections.find(s => s.id === 'revenue-engine')!.title).toBe('Revenue Monitor (Atrium)');
+    });
+
+    it('tables, quotes, code, metadata and the dark rescue keep their roles', () => {
+        expect(css).toContain('.help-article th');
+        expect(css).toContain('.help-article td');
+        expect(css).toContain('.help-article blockquote');
+        expect(css).toContain('.help-article pre');
+        expect(css).toContain('.help-article small');
+        expect(css).toContain('.help-article li::marker');
+        expect(css).toContain('.dark .help-article [class*="text-slate-"]');
+        expect(css).toContain('.dark .help-article a');
+    });
+});
+
+describe('WCAG 2.2 — collapsed accordion rows and article body (2026-12-23 matrix)', () => {
+    // Actual resolved values from index.css: light dim-800 = #1F2937, light
+    // slate-600 wrapper = #475569, semantic body light = slate-700 #334155;
+    // dark card = zinc-900 #18181B, strong = zinc-100 #F4F4F5 (inside the
+    // required #E4E4E7–#F4F4F5 target band), muted = zinc-400 #A1A1AA,
+    // body = zinc-300 #D4D4D8.
+    const cardLight: [number, number, number] = [255, 255, 255];
+    const titleLight: [number, number, number] = [31, 41, 55];    // dim-800 light
+    const bodyLight: [number, number, number] = [51, 65, 85];     // slate-700
+    const zinc900: [number, number, number] = [24, 24, 27];       // dark card
+    const titleDark: [number, number, number] = [244, 244, 245];  // zinc-100
+    const chevronDark: [number, number, number] = [161, 161, 170]; // zinc-400
+    const bodyDark: [number, number, number] = [212, 212, 216];   // zinc-300
+    // The DEFECTS this round fixed (documented, must never come back):
+    const oldTitleDark: [number, number, number] = [63, 63, 70];   // dark:text-dim-200
+    const oldBodyDark: [number, number, number] = [82, 82, 91];    // dark:text-dim-300
+
+    it('the dark collapsed title sits inside the #E4E4E7–#F4F4F5 target band and clears AA+', () => {
+        const [r, g, b] = titleDark;
+        expect(r).toBeGreaterThanOrEqual(228); // ≥ #E4...
+        expect(r).toBeLessThanOrEqual(244);    // ≤ #F4...
+        expect(contrast(titleDark, zinc900)).toBeGreaterThanOrEqual(7); // AAA for large text
+    });
+
+    it('dark collapsed rows: title, chevron and body all clear AA on the zinc-900 card', () => {
+        expect(contrast(titleDark, zinc900)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(chevronDark, zinc900)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(bodyDark, zinc900)).toBeGreaterThanOrEqual(4.5); // ≈11.5:1, AAA body
+    });
+
+    it('light mode is unchanged and still clears AA', () => {
+        expect(contrast(titleLight, cardLight)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(bodyLight, cardLight)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('the old inverted-dim values FAIL AA — pinned so the defect cannot return silently', () => {
+        expect(contrast(oldTitleDark, zinc900)).toBeLessThan(3);
+        expect(contrast(oldBodyDark, zinc900)).toBeLessThan(3);
+    });
+});
+
+describe('Help Center — scroll stability (measured sticky offset, one coordinated scroll)', () => {
+    const help = read('src/components/HelpView.tsx');
+    const css = read('src/index.css');
+    const accordion = read('src/components/Accordion.tsx');
+
+    it('the scroll container is scoped: overflow-anchor none on the Help container only', () => {
+        expect(css).toContain('.help-scroll-container { overflow-anchor: none; }');
+        // Never a global override.
+        expect(css).not.toMatch(/\*\s*\{[^}]*overflow-anchor/s);
+        expect(css).not.toMatch(/(^|\n)\s*(html|body)\s*\{[^}]*overflow-anchor/s);
+        expect(help).toContain('help-scroll-container');
+    });
+
+    it('the sticky header is measured (ResizeObserver, responsive-safe) and published as a CSS property', () => {
+        expect(help).toContain('scrollContainerRef');
+        expect(help).toContain('stickyHeaderRef');
+        expect(help).toContain('new ResizeObserver(apply)');
+        expect(help).toContain('applyStickyAnchorVar(container, stickyHeaderRef.current)');
+        expect(help).toContain('ref={stickyHeaderRef}');
+        expect(help).toContain('ref={scrollContainerRef}');
+        // Breathing room stays in the 12–16px band.
+        expect(help).toContain("from '../utils/helpScroll'");
+    });
+
+    it('every navigation action routes through the ONE coordinator', () => {
+        expect(help).toContain('scrollToHelpSection({');
+        // Direct accordion clicks: open routes through the coordinator…
+        expect(help).toMatch(/setActiveSection\(sectionId\);\n[\s\S]*?scrollToSection\(sectionId\);/);
+        // …collapsing never issues a scroll.
+        expect(help).toMatch(/setActiveSection\(null\);\s*return;/);
+        // Search results and deep links no longer use the fragile delays.
+        expect(help).not.toContain('window.setTimeout(() => scrollToSection(sectionId), 150)');
+        expect(help).not.toContain('window.setTimeout(scroll, 380)');
+        expect(help).not.toContain('scrollIntoView');
+        expect(help).not.toContain('window.scrollTo');
+    });
+
+    it('accordion anchors follow the measured offset, not a hard-coded scroll-mt-24', () => {
+        expect(accordion).toContain('scroll-mt-[var(--help-sticky-top,6rem)]');
+        expect(accordion).not.toContain('scroll-mt-24');
+    });
+
+    it('the coordinator module exposes the documented behaviour surface', () => {
+        const mod = read('src/utils/helpScroll.ts');
+        expect(mod).toContain('HELP_STICKY_BREATHING_ROOM_PX = 14'); // 12–16px band
+        expect(mod).toContain('HELP_SETTLE_FALLBACK_MS = 380');
+        expect(mod).toContain('HELP_SETTLE_CAP_MS = 650');
+        expect(mod).toContain('prefers-reduced-motion: reduce');
+        expect(mod).toContain('container.scrollTo(');
+        expect(mod).not.toContain('window.scrollTo');
+    });
+});

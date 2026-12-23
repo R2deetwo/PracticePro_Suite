@@ -10,6 +10,10 @@ import { useProduct } from '../contexts/ProductContext';
 import { getAssistantName, getAssistantFullName } from '../utils/assistantIdentity';
 // D15 minimal usage telemetry (Help section opens — the section id only).
 import { trackModuleOpen } from '../utils/usageTelemetry';
+// HELP CENTER SCROLL STABILITY (2026-12-23): the one sticky-aware scroll
+// coordinator shared by every navigation action (accordion headers, quick
+// cards, category nav, search results, deep links).
+import { scrollToHelpSection, applyStickyAnchorVar } from '../utils/helpScroll';
 
 interface HelpViewProps {
     /** Section ID deep-linked from the URL path (/help/<sectionId>). Set by
@@ -155,6 +159,11 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
             hover: 'group-hover:text-blue-700 dark:group-hover:text-blue-300',
         };
     const accordionRef = useRef<HTMLDivElement>(null);
+    // The actual Help Center scroll container and the sticky header — measured
+    // live (ResizeObserver) so anchor offsets follow responsive header changes.
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const stickyHeaderRef = useRef<HTMLElement>(null);
+    const cancelScrollRef = useRef<(() => void) | null>(null);
 
     // Section metadata: id + title + subtitle + category + keywords for search matching.
     // HELP CENTER REORG (owner direction 2026-11-22): sections are grouped into
@@ -178,23 +187,53 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
         if (activeSection) trackModuleOpen(`help.${String(activeSection).slice(0, 48)}`);
     }, [activeSection]);
 
-    // HELP CENTER SCROLL FIX (owner report 2026-11-22): clicking a card
-    // opened the target section while the section ABOVE it simultaneously
-    // collapsed — scrollIntoView grabbed a position mid-animation and the
-    // viewport ended up scrolled PAST the target's start ("when I hit Allora
-    // tips, it kind of scrolls past the Allora tips itself"). Two-stage
-    // scroll: an immediate pass, then a corrective pass AFTER the
-    // accordion's 300ms height transition settles. Combined with the
-    // AccordionItem's scroll-mt (sticky-header clearance) the section
-    // heading always lands at the true top of the viewport.
+    // HELP CENTER SCROLL STABILITY (owner report 2026-12-23, replaces the
+    // 2026-11-22 two-stage fix): opening a section while the one above it
+    // collapses made the old immediate-pass + fixed-380ms-retry scroll measure
+    // mid-animation and issue two competing smooth scrolls. The coordinator
+    // (src/utils/helpScroll.ts) waits for the accordion height transitions to
+    // settle (debounced transitionend + fallback timer + hard cap), measures
+    // ONCE on the settled layout with the LIVE sticky-header height, and
+    // issues at most ONE scroll — only when the heading is not already
+    // properly visible below the sticky band. It always scrolls the actual
+    // Help scroll container (never the window) and honours
+    // prefers-reduced-motion.
     const scrollToSection = (sectionId: string) => {
-        const scroll = () => {
-            const element = document.getElementById(sectionId);
-            if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        };
-        scroll();
-        window.setTimeout(scroll, 380);
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        cancelScrollRef.current?.();
+        cancelScrollRef.current = scrollToHelpSection({
+            container,
+            header: stickyHeaderRef.current,
+            sectionId,
+        });
     };
+    useEffect(() => () => { cancelScrollRef.current?.(); }, []);
+
+    // STICKY-AWARE ANCHOR OFFSET: measure the sticky Help header (it changes
+    // with the responsive text/padding scales) and publish the offset — header
+    // height + breathing room — as the --help-sticky-top custom property on
+    // the scroll container. The accordion anchors consume it as their
+    // scroll-margin-top, so native anchor positioning can never tuck a
+    // heading beneath the sticky banner on any viewport. A window-resize
+    // listener covers environments without ResizeObserver.
+    useEffect(() => {
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        const apply = () => { applyStickyAnchorVar(container, stickyHeaderRef.current); };
+        apply();
+        let ro: ResizeObserver | undefined;
+        if (typeof ResizeObserver === 'function') {
+            ro = new ResizeObserver(apply);
+            if (stickyHeaderRef.current) ro.observe(stickyHeaderRef.current);
+        } else {
+            window.addEventListener('resize', apply);
+        }
+        return () => {
+            ro?.disconnect();
+            window.removeEventListener('resize', apply);
+        };
+    }, []);
 
     React.useEffect(() => {
         const requested = currentHistoryEntry.context?.activeSection;
@@ -266,19 +305,33 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
 
     const handleSectionToggle = (sectionId: string) => {
         if (hasSearch) return;
-        setActiveSection(activeSection === sectionId ? null : sectionId);
+        if (activeSection === sectionId) {
+            // Collapse: the closing panel's own heading stays put, nothing
+            // below is open — no scroll is needed (and none is issued).
+            setActiveSection(null);
+            return;
+        }
+        setActiveSection(sectionId);
+        // Direct accordion click: the section above collapses while this one
+        // expands. The coordinator settles BOTH transitions, then adjusts
+        // once — only if the clicked heading ended up beneath the sticky
+        // header. Already-visible headings are left untouched.
+        scrollToSection(sectionId);
     };
 
     // Click a search result to jump to that section
     const handleResultClick = (sectionId: string) => {
         setActiveSection(sectionId);
         setSearchQuery(''); // Clear search so the accordion returns to normal mode
-        window.setTimeout(() => scrollToSection(sectionId), 150);
+        // The search-clear swap (all-visible-open → single-open) animates the
+        // panels; the coordinator's settle window rides those transitions —
+        // the old fixed 150ms + 380ms double scroll is gone.
+        scrollToSection(sectionId);
     };
 
     return (
-        <div className="h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-32">
-            <header className="sticky top-0 z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-10">
+        <div ref={scrollContainerRef} className="help-scroll-container h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-32">
+            <header ref={stickyHeaderRef} className="sticky top-0 z-30 glass flex-shrink-0 py-4 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex justify-between items-center mb-10">
                 <div>
                     <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Help Center</h2>
                     <p className="text-xs font-medium text-slate-500 dark:text-zinc-400 mt-1">Find answers and master workflows.</p>

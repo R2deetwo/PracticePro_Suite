@@ -4467,6 +4467,14 @@ nav,
   .w9-tour-progress-fill { width: 100%; }
 }
 
+/* ── Help Center scroll container (2026-12-23, scroll stability round) ──
+   The Help container opts OUT of the browser's native scroll anchoring: the
+   coordinator in src/utils/helpScroll.ts owns anchor positioning, and a
+   collapse above an open section would otherwise fight the measured
+   adjustment (the reported abrupt upward jump). Deliberately scoped to the
+   Help Center container — never a global override. */
+.help-scroll-container { overflow-anchor: none; }
+
 /* ── Help Center article prose (2026-12-22, documentation isolation round) ──
    A semantic role layer for Help article content. The Help accordion carries
    `help-article`; every element below resolves its colour from the SAME
@@ -4481,10 +4489,20 @@ nav,
 .help-article h4,
 .help-article h5,
 .help-article h6 { color: rgb(var(--text-strong)); }
-.help-article p:not([class*="text-"]),
-.help-article li:not([class*="text-"]),
-.help-article ul:not([class*="text-"]),
-.help-article ol:not([class*="text-"]) { color: rgb(var(--text-body)); }
+/* Body copy: every paragraph and list gets the semantic BODY role unless the
+   element itself carries an intentional COLOUR utility. The old blanket
+   [class*="text-"] guard excluded ANY paragraph with a text- class —
+   including pure SIZING classes such as text-sm/text-xs — so 93 size-only
+   paragraphs, lists and callout divs fell through to the wrapper's dark
+   foreground (text-dim-300 → #52525B on #18181B ≈ 2.2:1: dark grey body copy
+   on a near-black surface). The guard now excludes only the colour-carrying
+   families, so text-sm/text-xs typography joins the hierarchy while coloured
+   warnings, badges, product accents and highlighted text keep their own
+   colours in BOTH themes. */
+.help-article p:not([class*="text-slate-"], [class*="text-zinc-"], [class*="text-dim-"], [class*="text-primary-"], [class*="text-amber-"], [class*="text-blue-"], [class*="text-emerald-"], [class*="text-green-"], [class*="text-red-"], [class*="text-indigo-"], [class*="text-purple-"], [class*="text-white"], [class*="text-status-"], [class*="text-strong"], [class*="text-body"], [class*="text-muted"], [class*="text-subtle"]),
+.help-article li:not([class*="text-slate-"], [class*="text-zinc-"], [class*="text-dim-"], [class*="text-primary-"], [class*="text-amber-"], [class*="text-blue-"], [class*="text-emerald-"], [class*="text-green-"], [class*="text-red-"], [class*="text-indigo-"], [class*="text-purple-"], [class*="text-white"], [class*="text-status-"], [class*="text-strong"], [class*="text-body"], [class*="text-muted"], [class*="text-subtle"]),
+.help-article ul:not([class*="text-slate-"], [class*="text-zinc-"], [class*="text-dim-"], [class*="text-primary-"], [class*="text-amber-"], [class*="text-blue-"], [class*="text-emerald-"], [class*="text-green-"], [class*="text-red-"], [class*="text-indigo-"], [class*="text-purple-"], [class*="text-white"], [class*="text-status-"], [class*="text-strong"], [class*="text-body"], [class*="text-muted"], [class*="text-subtle"]),
+.help-article ol:not([class*="text-slate-"], [class*="text-zinc-"], [class*="text-dim-"], [class*="text-primary-"], [class*="text-amber-"], [class*="text-blue-"], [class*="text-emerald-"], [class*="text-green-"], [class*="text-red-"], [class*="text-indigo-"], [class*="text-purple-"], [class*="text-white"], [class*="text-status-"], [class*="text-strong"], [class*="text-body"], [class*="text-muted"], [class*="text-subtle"]) { color: rgb(var(--text-body)); }
 /* In dark themes, a light-only text class (e.g. text-slate-600 with no
    dark:text-* partner) would paint dark-on-dark. Rescue it to the body role;
    explicit dark:text-* partners keep their intended hierarchy. */
