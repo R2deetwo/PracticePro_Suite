@@ -12,6 +12,13 @@ name: Email E2E Test (Woosh live inbox)
 # Same trust model as round54-live-test.yml: INTERNAL functions run with the
 # production deploy key — nothing is client-invocable.
 #
+# DEPLOYMENT TARGET (2026-12-23): grand-starfish-982 (the owner-approved
+# production backend). The workflow reads secrets.CONVEX_CONTINUATION_DEPLOY_
+# KEY — the grand-starfish-982 deploy key, the same trust shape as
+# convex-receipt-audit.yml / convex-tenancy-reconcile.yml. The retired
+# gregarious-malamute-537 deployment is free-plan-DISABLED and must never be
+# a target.
+#
 # Usage (GitHub UI → Actions → Email E2E Test → Run workflow):
 #   to_email: the Woosh inbox to target (e.g. pp-vega-e2e-1@woosh.dpdns.org)
 #   check_message_id: (optional) an EXISTING Brevo messageId to diagnose —
@@ -75,7 +82,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      # 2026-12-23: grand-starfish-982 (production) deploy key. The old
+      # secrets.CONVEX_DEPLOY_KEY binds to the RETIRED, free-plan-DISABLED
+      # gregarious-malamute-537 deployment — every run against it failed
+      # with "You have exceeded the free plan limits".
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
