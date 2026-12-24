@@ -279,15 +279,24 @@ describe('QA §4 estate ops — work-order lifecycle through real handlers', () 
         expect(ticket.status).toBe('resolved');
         expect(ticket.resolution).toContain('U-bend');
 
-        // Close (admin)
+        // Close (admin). D9 (2026-12-24): the SERVER enforces the resolution
+        // note on "closed" as well — a bare close is rejected, and the
+        // compliant close must carry the final note (negative + positive).
         const ctx2 = makeCtx(tables).ctx;
-        await call(updateMaintenanceTicketStatus, ctx2, {
+        await expect(call(updateMaintenanceTicketStatus, ctx2, {
             sessionToken: ADMIN_SESSION,
             ticketId, status: 'closed',
+        })).rejects.toThrow(/resolution note is required/);
+        expect(tables.maintenance_tickets.find((t) => t._id === ticketId)!.status).toBe('resolved');
+        const ctx3 = makeCtx(tables).ctx;
+        await call(updateMaintenanceTicketStatus, ctx3, {
+            sessionToken: ADMIN_SESSION,
+            ticketId, status: 'closed', resolution: 'Final close: U-bend replaced, leak verified dry with the resident.',
         });
         ticket = tables.maintenance_tickets.find((t) => t._id === ticketId);
         if (!ticket) throw new Error(`maintenance ticket ${ticketId} not found`);
         expect(ticket.status).toBe('closed');
+        expect(ticket.resolution).toContain('Final close');
     });
 
     it('an anonymous caller cannot move a ticket (status writes are staff-gated)', async () => {
@@ -363,15 +372,20 @@ describe('QA §4 estate ops — the end-to-end walk', () => {
         await call(updateMaintenanceTicketStatus, ctxB, {
             sessionToken: ADMIN_SESSION, ticketId, status: 'resolved', resolution: 'Done.',
         });
+        // D9: a bare close is rejected server-side; the walk closes WITH the note.
         const ctxC = makeCtx(tables).ctx;
-        await call(updateMaintenanceTicketStatus, ctxC, {
+        await expect(call(updateMaintenanceTicketStatus, ctxC, {
             sessionToken: ADMIN_SESSION, ticketId, status: 'closed',
+        })).rejects.toThrow(/resolution note is required/);
+        const ctxD = makeCtx(tables).ctx;
+        await call(updateMaintenanceTicketStatus, ctxD, {
+            sessionToken: ADMIN_SESSION, ticketId, status: 'closed', resolution: 'Done. Verified with the resident.',
         });
 
         const ticket = tables.maintenance_tickets.find((t) => t._id === ticketId);
         if (!ticket) throw new Error(`maintenance ticket ${ticketId} not found`);
         expect([ticket.status, ticket.assignedTo, ticket.resolution])
-            .toEqual(['closed', STAFF_ID, 'Done.']);
+            .toEqual(['closed', STAFF_ID, 'Done. Verified with the resident.']);
         // Exactly one ticket existed all along — no duplicates anywhere.
         expect(tables.maintenance_tickets.length).toBe(1);
     });
