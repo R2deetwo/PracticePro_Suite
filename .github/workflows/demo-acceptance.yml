@@ -1,0 +1,71 @@
+# Demo Acceptance Execution (Phase 4/WP15–18 + Phase 7, Master Remediation
+# Programme).
+#
+# Owner-triggered (workflow_dispatch) execution of the three-product
+# acceptance suite (tests/e2e/demo/) against the DEPLOYED application using
+# the PROVISIONED demo identities.
+#
+# PREREQUISITES (all owner actions):
+#   1. Run "Demo Environment Provisioning" once (creates the demo orgs).
+#   2. Open the Founder App → Demo Environments, reset each identity you
+#      will test with, and copy the one-time passwords.
+#   3. Store them as repository SECRETS (masked in logs, never public):
+#      DEMO_ACCEPTANCE_BASE_URL, DEMO_ATRIUM_OWNER_EMAIL,
+#      DEMO_ATRIUM_OWNER_PASSWORD, DEMO_VEGA_PARALEGAL_EMAIL,
+#      DEMO_VEGA_PARALEGAL_PASSWORD, DEMO_SENTRY_CSO_EMAIL.
+#
+# The suite is FAIL-CLOSED: without those inputs the config throws before
+# any browser launches. Results land in the run artifacts + HTML report.
+
+name: Demo Acceptance Suite
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: demo-acceptance
+  cancel-in-progress: false
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Playwright browsers
+        run: npx playwright install chromium --with-deps
+
+      - name: Run the demo acceptance suite (fail-closed)
+        env:
+          DEMO_ACCEPTANCE_ENV: production
+          DEMO_ACCEPTANCE_BASE_URL: ${{ secrets.DEMO_ACCEPTANCE_BASE_URL }}
+          DEMO_ATRIUM_OWNER_EMAIL: ${{ secrets.DEMO_ATRIUM_OWNER_EMAIL }}
+          DEMO_ATRIUM_OWNER_PASSWORD: ${{ secrets.DEMO_ATRIUM_OWNER_PASSWORD }}
+          DEMO_VEGA_PARALEGAL_EMAIL: ${{ secrets.DEMO_VEGA_PARALEGAL_EMAIL }}
+          DEMO_VEGA_PARALEGAL_PASSWORD: ${{ secrets.DEMO_VEGA_PARALEGAL_PASSWORD }}
+          DEMO_SENTRY_CSO_EMAIL: ${{ secrets.DEMO_SENTRY_CSO_EMAIL }}
+        run: npx playwright test --config=playwright.demo.config.ts
+
+      - name: Archive the acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-acceptance-report
+          path: |
+            test-results/demo/
+            playwright-report/demo/
+          retention-days: 30
