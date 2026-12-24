@@ -434,6 +434,33 @@ describe('sentry incidents — reads are scoped', () => {
     expect(resolvedOnly).toHaveLength(0);
   });
 
+  // 2026-12-24 defect closure: the admin console sends its firmId with the
+  // read (every other panel does). The validator must ACCEPT it, cross-check
+  // it against the session's firm, and never let it change the scoping.
+  it('listIncidentsForFirm accepts the console firmId, cross-checks it, still scopes by session', async () => {
+    const tables = structuredClone(BASE);
+    firmSessions(tables, ['admin@estate.test']);
+    const { ctx } = makeCtx(tables);
+    await h(createIncident)(ctx, {
+      propertyId: 'prop-1', category: 'disturbance', severity: 'low',
+      title: 'Console read incident', description: 'console read', ...adminArgs,
+    });
+
+    // The exact shape the Sentry admin console sends (SentryIncidentsPanel).
+    const mine = await h(listIncidentsForFirm)(ctx, {
+      firmId: 'firm-1', userEmail: 'admin@estate.test',
+      sessionToken: 'tok-admin@estate.test', limit: 100,
+    });
+    expect(mine).toHaveLength(1);
+
+    // A foreign firmId is refused even with a valid session — the session's
+    // firm remains the only scoping authority.
+    await expect(h(listIncidentsForFirm)(ctx, {
+      firmId: 'firm-2', userEmail: 'admin@estate.test',
+      sessionToken: 'tok-admin@estate.test', limit: 100,
+    })).rejects.toThrow(/firm mismatch/i);
+  });
+
   it('the gate awareness feed is scoped to the operator estate and projects minimal fields', async () => {
     const tables = structuredClone(BASE);
     firmSessions(tables, ['admin@estate.test']);

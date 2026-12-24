@@ -215,9 +215,16 @@ export const createIncident = mutation({
 
 // ─── listIncidentsForFirm (query) ───────────────────────────────────────────
 // Admin-console read: the caller's own firm only, newest first, optional
-// status/estate filters. Server-scoped — the firmId comes from the session.
+// status/estate filters. Server-scoped — the firmId ALWAYS comes from the
+// session; the optional client-supplied firmId (the admin console passes it
+// for consistency with its other panels) is only CROSS-CHECKED, never used
+// for scoping. (2026-12-24 defect closure: the validator did not accept the
+// firmId the Sentry admin console sends, so every mount of the incidents
+// panel threw ArgumentValidationError and took the whole /sentry/admin
+// surface into the error boundary — ERR-SVC-503 refresh loop.)
 export const listIncidentsForFirm = query({
   args: {
+    firmId: v.optional(v.string()),
     userEmail: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
     status: v.optional(v.string()),
@@ -226,6 +233,9 @@ export const listIncidentsForFirm = query({
   },
   handler: async (ctx, args) => {
     const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    if (args.firmId && args.firmId !== firmId) {
+      throw new Error("Not authorized: firm mismatch.");
+    }
     await assertVmsEntitlementReadOnly(ctx, firmId);
 
     const take = Math.min(Math.max(args.limit ?? 100, 1), 200);
