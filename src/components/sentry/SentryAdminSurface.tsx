@@ -1,61 +1,64 @@
 /**
  * SentryAdminSurface — the STANDALONE Sentry admin console
- * (Sentry standalone productisation Phase 1; brief §14-PH1 "standalone admin
- * surface extraction" + Phase 2 functional completion, brief §14-PH2).
+ * (Sentry standalone productisation Phase 1, brief §14-PH1 "standalone admin
+ * surface extraction" + Phase 2 functional completion, brief §14-PH2;
+ * 2026-12-24 programme brief Part D — Action Centre regrouping).
  * ═══════════════════════════════════════════════════════════════════════
  *
  * Route: /sentry/admin (App.tsx, firm-session required — never public).
  *
- * This is the Sentry estate admin, extracted from the Atrium workspace
- * shell: the Sentry panels that used to live only inside
- * SecurityAccessView (behind the workspace Sidebar/Settings) render here
- * under SENTRY chrome — the Gatehouse dark header, the product's own mark,
- * the organisation name — with no Atrium nav, no workspace sidebar and no
- * billing/legal surfaces. The panels themselves are REUSED, never copied:
- *   • SentryPlansPanel (Phase 4) — the SELF-SERVE commercial surface: the
- *                             current entitlement state, every published tier
- *                             with its catalogue price, subscribe / paid
- *                             upgrade / free downgrade, cancel at period end
- *                             — the in-app answer to the landing page's
- *                             "start a trial, subscribe in-app" promise
+ * PART D (2026-12-24) — the Action Centre increment: the nine panels used to
+ * render as one long vertically-stacked page (exactly what the brief's §D.6
+ * tells us to avoid). They are now GROUPED under security-operations
+ * headings (brief §D.2, adapted to IMPLEMENTED functionality — no empty
+ * groups, no invented pages) with ONE section visible at a time, and
+ * LIVE OPERATIONS as the primary landing view (brief §D.3), composed only
+ * from the real entitlement-gated report endpoints (SentryLiveOpsPanel).
+ *
+ *   OPERATIONS       Live Operations · Visitor authorisation & walk-ins ·
+ *                    Gatehouse stations (gates)
+ *   PEOPLE           Hosts — residents & authorised persons · Staff passes
+ *   INTELLIGENCE     Reports
+ *   ADMINISTRATION   Facilities & credentials · Plans & billing ·
+ *                    Plan & usage · Data requests
+ *
+ * Groups the brief proposes that have NO implemented capability yet are
+ * deliberately absent (SECURITY: incidents/exceptions; INFRASTRUCTURE:
+ * devices/cameras/integrations) — nothing is faked to populate navigation.
+ *
+ * The panels themselves are REUSED, never copied (unchanged composition):
+ *   • SentryPlansPanel (Phase 4) — the SELF-SERVE commercial surface
  *   • SentryPrivacyPanel (Phase 5) — the NDPA-aware subject export/erasure
- *                             workflow: look a visitor up, request erasure
- *                             (a HASH in the ledger), apply it (personal data
- *                             removed, passes revoked, gate-log facts kept) or
- *                             refuse with a retention hold
- *   • SentryPlanUsagePanel (Phase 3) — the plan & usage surface: the
- *                             organisation's tier, the four usage counters
- *                             vs their caps, the downgrade flags and the
- *                             retention ceiling — read from the
- *                             server-authoritative usage query (no prices,
- *                             the publication rule holds)
+ *                             workflow
+ *   • SentryPlanUsagePanel (Phase 3) — the plan & usage surface
  *   • SentryCsoPanel        — estates, CSO assignments, credential rotation,
  *                             estate onboarding (create estate / roster)
  *   • SentryHostDirectoryPanel (Phase 2) — the standalone host / resident /
- *                             authorised-person directory: add, edit,
- *                             search, deactivate / reactivate — no tenant
- *                             portal needed
- *   • SentryVisitorAuthorisationPanel (Phase 2) — admin pre-authorisation of
- *                             a visitor for a directory host + the estate's
- *                             walk-in gate switch
+ *                             authorised-person directory
+ *   • SentryVisitorAuthorisationPanel (Phase 2) — admin pre-authorisation +
+ *                             the estate's walk-in gate switch
  *   • GatehouseAccountsPanel — guard stations + PINs, /gatehouse terminal
  *   • StaffPassesPanel      — staff passes + attendance
  *   • SentryReportsPanel    — daily / on-site / historical / security reports
+ *
+ * IA mechanics: every section stays MOUNTED with its historical
+ * `sentry-admin-<id>` anchor id and `sentry-admin-section-<id>` testid; the
+ * inactive ones are `hidden` (deep links like #sentry-admin-reports keep
+ * working and are honoured on load). Nothing is unmounted, so no panel
+ * state or query behaviour changes versus the stacked page.
  *
  * Entitlement: the whole body sits behind the SAME VmsAccessGate the
  * workspace uses (exported from SecurityAccessView) — the signup trial
  * grants access; expiry shows the same honest screens. Server enforcement
  * is unchanged (assertVmsEntitlementCore on every mutation the panels call).
- *
- * PHASE 4 note: plans and prices are published and purchasable here — read
- * from the server-authoritative catalogue, never from a literal.
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { SentryMark } from '../marketing/brand/ProductMarks';
 import { VmsAccessGate } from '../SecurityAccessView';
+import { SentryLiveOpsPanel } from './SentryLiveOpsPanel';
 import { SentryPlanUsagePanel } from './SentryPlanUsagePanel';
 import { SentryPlansPanel } from './SentryPlansPanel';
 import { SentryPrivacyPanel } from './SentryPrivacyPanel';
@@ -67,23 +70,36 @@ import { SentryHostDirectoryPanel } from './SentryHostDirectoryPanel';
 import { SentryVisitorAuthorisationPanel } from './SentryVisitorAuthorisationPanel';
 import { Button } from '../ui';
 
+const SECTION_GROUPS = ['Operations', 'People', 'Intelligence', 'Administration'] as const;
+
 const SECTIONS = [
-    { id: 'plan', label: 'Plans & billing', panel: <SentryPlansPanel /> },
-    { id: 'usage', label: 'Plan & usage', panel: <SentryPlanUsagePanel /> },
-    { id: 'privacy', label: 'Data requests', panel: <SentryPrivacyPanel /> },
-    { id: 'facilities', label: 'Facilities & credentials', panel: <SentryCsoPanel /> },
-    { id: 'directory', label: 'Hosts — residents & authorised persons', panel: <SentryHostDirectoryPanel /> },
-    { id: 'authorisation', label: 'Visitor authorisation & walk-ins', panel: <SentryVisitorAuthorisationPanel /> },
-    { id: 'gatehouse', label: 'Gatehouse stations (gates)', panel: <GatehouseAccountsPanel /> },
-    { id: 'staff', label: 'Staff passes', panel: <StaffPassesPanel /> },
-    { id: 'reports', label: 'Reports', panel: <SentryReportsPanel /> },
+    { id: 'liveops', label: 'Live Operations', hint: 'The current security picture, pulled on demand', group: 'Operations', panel: <SentryLiveOpsPanel /> },
+    { id: 'authorisation', label: 'Visitor authorisation & walk-ins', hint: 'Pre-authorise a visitor; the estate walk-in switch', group: 'Operations', panel: <SentryVisitorAuthorisationPanel /> },
+    { id: 'gatehouse', label: 'Gatehouse stations (gates)', hint: 'Guard stations, PINs, the /gatehouse terminal', group: 'Operations', panel: <GatehouseAccountsPanel /> },
+    { id: 'directory', label: 'Hosts — residents & authorised persons', hint: 'The standalone directory: add, edit, search, deactivate', group: 'People', panel: <SentryHostDirectoryPanel /> },
+    { id: 'staff', label: 'Staff passes', hint: 'Worker passes and attendance', group: 'People', panel: <StaffPassesPanel /> },
+    { id: 'reports', label: 'Reports', hint: 'Daily / on-site / historical / security', group: 'Intelligence', panel: <SentryReportsPanel /> },
+    { id: 'facilities', label: 'Facilities & credentials', hint: 'Estates, CSO rotation, sync credentials, estate onboarding', group: 'Administration', panel: <SentryCsoPanel /> },
+    { id: 'plan', label: 'Plans & billing', hint: 'Tiers, subscribe, upgrade, cancel', group: 'Administration', panel: <SentryPlansPanel /> },
+    { id: 'usage', label: 'Plan & usage', hint: 'Usage counters vs caps, downgrade flags', group: 'Administration', panel: <SentryPlanUsagePanel /> },
+    { id: 'privacy', label: 'Data requests', hint: 'NDPA subject export / erasure', group: 'Administration', panel: <SentryPrivacyPanel /> },
 ] as const;
+
+const DEFAULT_SECTION = 'liveops';
 
 export const SentryAdminSurface: React.FC = () => {
     const { currentUser, bearerToken, logout } = useAuth();
     const firmId = currentUser?.firmId || '';
     const sessionToken = bearerToken ?? undefined;
     const userEmail = currentUser?.email;
+
+    const [active, setActive] = useState<string>(DEFAULT_SECTION);
+
+    // Old deep links (#sentry-admin-<id>) still land on their section.
+    useEffect(() => {
+        const m = window.location.hash.match(/^#sentry-admin-([a-z]+)$/);
+        if (m && SECTIONS.some((s) => s.id === m[1])) setActive(m[1]);
+    }, []);
 
     // The organisation name — the firm record (getFirmBasicInfo returns the
     // caller's own firm doc, session-scoped).
@@ -122,21 +138,61 @@ export const SentryAdminSurface: React.FC = () => {
                         )}
                     </nav>
                 </div>
+                {/* ── Grouped section navigation (brief Part D §2) — one row per
+                    group, horizontally scrollable on small screens ── */}
+                <nav
+                    className="max-w-6xl mx-auto px-4 sm:px-6 pb-3 space-y-1.5 overflow-x-auto"
+                    aria-label="Sentry admin sections"
+                    data-testid="sentry-admin-nav"
+                >
+                    {SECTION_GROUPS.map((group) => (
+                        <div key={group} className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+                            <span className="text-2xs uppercase tracking-[0.14em] font-bold text-slate-500 w-28 shrink-0">{group}</span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                                {SECTIONS.filter((s) => s.group === group).map((s) => (
+                                    <Button
+                                        key={s.id}
+                                        type="button"
+                                        size="sm"
+                                        variant="dark"
+                                        title={s.hint}
+                                        aria-pressed={active === s.id}
+                                        aria-controls={`sentry-admin-${s.id}`}
+                                        onClick={() => setActive(s.id)}
+                                        data-testid={`sentry-admin-nav-${s.id}`}
+                                        className={`!rounded-full !px-2.5 !py-1 !text-2xs whitespace-nowrap !shadow-none ${
+                                            active === s.id
+                                                ? '!bg-white !text-slate-950 border !border-white hover:!bg-slate-100'
+                                                : '!bg-slate-900 !text-slate-300 border !border-white/10 hover:!bg-slate-800 hover:!text-white'
+                                        }`}
+                                    >
+                                        {s.label}
+                                    </Button>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </nav>
             </header>
 
-            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-10">
-                <div className="bg-white rounded-2xl shadow-2xl border border-slate-900/10 overflow-hidden">
-                    <VmsAccessGate>
-                        <div className="divide-y divide-slate-100">
-                            {SECTIONS.map((s) => (
-                                <section key={s.id} id={`sentry-admin-${s.id}`} className="p-4 sm:p-6" data-testid={`sentry-admin-section-${s.id}`}>
-                                    <h2 className="text-2xs uppercase tracking-[0.14em] font-bold text-slate-400 mb-3">{s.label}</h2>
-                                    {s.panel}
-                                </section>
-                            ))}
-                        </div>
-                    </VmsAccessGate>
-                </div>
+            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+                <VmsAccessGate>
+                    {/* One section visible at a time; every section stays
+                        mounted with its anchor id + testid (hidden ≠ removed). */}
+                    {SECTIONS.map((s) => (
+                        <section
+                            key={s.id}
+                            id={`sentry-admin-${s.id}`}
+                            hidden={active !== s.id}
+                            data-active={active === s.id}
+                            className="bg-white rounded-2xl shadow-2xl border border-slate-900/10 overflow-hidden p-4 sm:p-6"
+                            data-testid={`sentry-admin-section-${s.id}`}
+                        >
+                            <h2 className="text-2xs uppercase tracking-[0.14em] font-bold text-slate-400 mb-3">{s.label}</h2>
+                            {s.panel}
+                        </section>
+                    ))}
+                </VmsAccessGate>
 
                 <p className="text-center text-2xs text-slate-500 pb-6">
                     Sentry — visitor management and access control. A PracticePro product.

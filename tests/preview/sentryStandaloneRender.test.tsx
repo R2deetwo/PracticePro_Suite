@@ -191,3 +191,43 @@ describe('SentryOnboarding (standalone organisation + facility journey, Phase 1)
         expect(html).not.toContain('Choose your plan');
     });
 });
+
+describe('SentryAdminSurface — Part D Action Centre regrouping (2026-12-24 programme brief)', () => {
+    const html = renderToStaticMarkup(<SentryAdminSurface />);
+
+    it('Live Operations is the primary landing section and every historical section id survives', () => {
+        // the new landing section renders ACTIVE (mounted, not hidden), while
+        // the historical sections stay mounted but hidden — old anchors and
+        // testids keep working (#sentry-admin-<id> is honoured on load).
+        expect(html).toMatch(/data-active="true"[^>]*data-testid="sentry-admin-section-liveops"/);
+        for (const id of ['authorisation', 'gatehouse', 'directory', 'staff', 'reports', 'facilities', 'plan', 'usage', 'privacy']) {
+            expect(html).toMatch(new RegExp(`data-active="false"[^>]*data-testid="sentry-admin-section-${id}"`));
+        }
+    });
+
+    it('navigation is grouped into security-operations headings — only groups with implemented capability', () => {
+        expect(html).toContain('sentry-admin-nav');
+        // the brief's §D.2 groups, adapted: no SECURITY/INFRASTRUCTURE stub
+        // groups are rendered because no incidents/exception or device/
+        // camera capability exists yet (nothing is faked into navigation).
+        expect(html).toContain('>Operations</span>');
+        expect(html).toContain('>People</span>');
+        expect(html).toContain('>Intelligence</span>');
+        expect(html).toContain('>Administration</span>');
+        expect(html).not.toContain('>Security</span>');
+        expect(html).not.toContain('>Infrastructure</span>');
+        // the Live Operations chip is first-class navigation
+        expect(html).toContain('sentry-admin-nav-liveops');
+        expect(html).toContain('Live Operations');
+    });
+
+    it('the Live Operations panel renders for real — honest pull language, no fake device state', () => {
+        expect(html).toContain('sentry-liveops');
+        expect(html).toContain('Refresh live state');
+        expect(html).toContain('All estates');
+        // point-in-time + audit-logged, not "live streaming" it cannot do
+        expect(html).toContain('A point-in-time pull of the current security state');
+        // the brief's honesty rule: un-instrumented facts are stated, not faked
+        expect(html).toContain('Not instrumented yet');
+    });
+});
