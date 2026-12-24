@@ -272,7 +272,7 @@ export const SentryIncidentsPanel: React.FC = () => {
             </div>
 
             {formOpen && (
-                <form onSubmit={submitCreate} className="grid gap-3 sm:grid-cols-2 mb-5 rounded-xl border border-slate-200 dark:border-zinc-700 p-4" data-testid="sentry-incidents-form">
+                <form onSubmit={submitCreate} className="grid gap-3 sm:grid-cols-2 mb-5 rounded-2xl border border-slate-200 dark:border-zinc-700 p-4" data-testid="sentry-incidents-form">
                     <Select label="Estate" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} options={estateOptions} required />
                     <Select label="Category" value={category} onChange={(e) => setCategory(e.target.value)} options={CATEGORIES.map((c) => ({ value: c.value, label: c.label }))} />
                     <Select label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITIES.map((s) => ({ value: s.value, label: s.label }))} />
@@ -299,7 +299,7 @@ export const SentryIncidentsPanel: React.FC = () => {
             {list === undefined ? (
                 <p className="text-2xs text-slate-500 dark:text-zinc-400" aria-busy="true">Loading incidents…</p>
             ) : list.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 dark:border-zinc-700 p-6 text-center" data-testid="sentry-incidents-empty">
+                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-zinc-700 p-6 text-center" data-testid="sentry-incidents-empty">
                     <p className="text-sm font-bold text-slate-700 dark:text-zinc-200">No incidents logged</p>
                     <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
                         {statusFilter
@@ -310,7 +310,7 @@ export const SentryIncidentsPanel: React.FC = () => {
             ) : (
                 <ul className="space-y-3" data-testid="sentry-incidents-list">
                     {list.map((r) => (
-                        <li key={r._id} className="rounded-xl border border-slate-200 dark:border-zinc-700 p-4" data-testid="sentry-incidents-row">
+                        <li key={r._id} className="rounded-2xl border border-slate-200 dark:border-zinc-700 p-4" data-testid="sentry-incidents-row">
                             <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-1.5">
