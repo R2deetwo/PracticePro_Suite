@@ -4463,6 +4463,38 @@ export default defineSchema({
     .index("by_firm", ["firmId"])
     .index("by_created", ["createdAt"]),
 
+  // ─── Denormalised unread counters (Delivery 3, 2026-12-24) ──────────────
+  // getUnreadNotificationCount is subscribed by every signed-in user and used
+  // to collect every unread app_notifications row just to return .length.
+  // The exact count is maintained per userId on every write path. The key is
+  // userId (the same field the legacy query indexed) — NOT firmId — because
+  // the unread definition is user-scoped and app_notifications may have a null
+  // firmId (system/test notifications). A global state row gates activation so
+  // the header never trusts an incomplete counter during backfill.
+  app_notification_unread_counters: defineTable({
+    userId: v.string(),
+    unreadCount: v.number(),          // never negative
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"]),
+
+  app_notification_counter_state: defineTable({
+    key: v.string(),                  // "global" singleton
+    ready: v.boolean(),               // false until backfill + reconcile pass
+    backfillStartedAt: v.optional(v.number()),
+    backfillCompletedAt: v.optional(v.number()),
+    backfillCursor: v.optional(v.string()),
+    reconcileStartedAt: v.optional(v.number()),
+    reconcileCompletedAt: v.optional(v.number()),
+    reconcileCursor: v.optional(v.string()),
+    reconcileDriftTotal: v.optional(v.number()),
+    lastReconciledAt: v.optional(v.number()),
+    lastDriftCount: v.optional(v.number()),
+    activatedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_key", ["key"]),
+
   // ─── IMPERSONATION TOKENS (B1 SHIP-BLOCKER FIX) ───────────────────────
   // Replaces the unsigned ?impersonate=email URL param that accepted any
   // email with no server verification. Now: founder calls createImpersonationToken

@@ -33,6 +33,13 @@ import { mutation, query, internalQuery, internalMutation } from "./_generated/s
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { resolveCaller, assertSameFirm, requireFounderCaller } from "./callerAuth";
+import {
+  createUnreadNotification,
+  getCounterState,
+  getUnreadCounter,
+  markAllUnreadNotificationsReadForUser,
+  markAppNotificationRead,
+} from "./notificationCounters";
 
 // ─── Token Registration ──────────────────────────────────────────────────────
 
@@ -178,6 +185,16 @@ export const getUnreadNotificationCount = query({
       console.error(`[SECURITY] getUnreadNotificationCount: userId does not match the session caller — rejected`);
       return 0;
     }
+    // Delivery 3: the counter is keyed by the same userId the legacy query used.
+    // Until the global state row is ready, keep the exact legacy count so the
+    // badge cannot trust a partially backfilled counter. Once ready, the badge
+    // is one indexed lookup (and reactive to counter patches).
+    const state = await getCounterState(ctx);
+    if (state && state.ready) {
+      const counter = await getUnreadCounter(ctx, args.userId);
+      return Math.max(0, Number(counter && counter.unreadCount) || 0);
+    }
+
     const unread = await ctx.db
       .query("app_notifications")
       .withIndex("by_user_read", (q: any) =>
@@ -230,10 +247,9 @@ export const markNotificationRead = mutation({
       return { success: false, error: "Not authorized to mark this notification" };
     }
 
-    await ctx.db.patch(args.notificationId, {
-      isRead: true,
-      readAt: Date.now(),
-    });
+    // Delivery 3: unread→read is the only transition that decrements. An
+    // already-read notification is a no-op (idempotent retry).
+    await markAppNotificationRead(ctx, notification, Date.now());
     return { success: true };
   },
 });
@@ -266,22 +282,10 @@ export const markAllNotificationsRead = mutation({
       return { success: false, count: 0, error: "Not authorized to mark notifications for this user" };
     }
 
-    const unread = await ctx.db
-      .query("app_notifications")
-      .withIndex("by_user_read", (q: any) =>
-        q.eq("userId", args.userId).eq("isRead", false)
-      )
-      .collect();
-
-    const now = Date.now();
-    for (const notif of unread) {
-      await ctx.db.patch(notif._id, {
-        isRead: true,
-        readAt: now,
-      });
-    }
-
-    return { success: true, count: unread.length };
+    // Delivery 3: one transaction marks every unread row read and sets the
+    // counter to the exact value (0). Repeated calls are idempotent.
+    const count = await markAllUnreadNotificationsReadForUser(ctx, args.userId, Date.now());
+    return { success: true, count };
   },
 });
 
@@ -319,7 +323,7 @@ export const notifyAppUpdate = mutation({
 
     for (const user of allUsers) {
       // Create in-app notification
-      await ctx.db.insert("app_notifications", {
+      await createUnreadNotification(ctx, {
         userId: String(user._id),
         firmId: user.firmId,
         title: `New App Update Available (v${args.version})`,
@@ -589,7 +593,7 @@ export const recordInAppNotification = internalMutation({
     type: v.string(),
   },
   handler: async (ctx, args) => {
-    await ctx.db.insert("app_notifications", {
+    await createUnreadNotification(ctx, {
       userId: args.userId,
       firmId: undefined,
       title: args.title,

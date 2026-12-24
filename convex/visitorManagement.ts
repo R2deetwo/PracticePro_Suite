@@ -36,6 +36,7 @@
 import { mutation, query, internalMutation, internalQuery, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { resolveCaller } from "./callerAuth";
+import { createUnreadNotification } from "./notificationCounters";
 import { api, internal } from "./_generated/api";
 import { paddedDigitCode, codeFromCharset } from "./secureRandom";
 import { checkRateLimit } from "./securityHelpers";
@@ -1912,7 +1913,7 @@ export const checkInVisitor = mutation({
         const isStaff = token.passCategory === "staff";
         const gatekeeper = args.gatekeeperName || args.gatekeeperId || "the gatehouse";
         try {
-          await ctx.db.insert("app_notifications", {
+          await createUnreadNotification(ctx, {
             userId: String(token.residentId),
             firmId: token.firmId,
             title: isStaff ? "Worker checked in" : "Your visitor has arrived",
