@@ -653,6 +653,97 @@ export default defineSchema({
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]),
 
+  // ─── PROCEDURAL BUNDLE PERSISTENCE (VEGA, owner brief 2026-12-24 Part A) ──
+  // The deterministic planner (src/legal/proceduralBundle.ts) is explicitly
+  // storage-agnostic — "the caller owns persistence". These two tables are
+  // that owner: a bundle is a first-class, resumable Convex workflow scoped
+  // to a firm AND its matter (ownership is re-checked server-side on EVERY
+  // read/write — a caller can never touch another firm's bundle by
+  // supplying its id). The plan JSON is the planner's own output, stored as
+  // the reviewed snapshot; per-document lifecycle rows carry the lawyer
+  // workflow. Rules of record live in src/legal/bundleWorkflow.ts.
+  procedural_bundles: defineTable({
+    firmId: v.string(),
+    /** The owning matter — bundle rows never duplicate matter records, they point at them. */
+    matterId: v.string(),
+    /** The matter's legacy `id` mirror (frontend identity), when present. */
+    matterRef: nullableString,
+    title: nullableString,
+    description: nullableString,
+    legalObjective: v.string(),
+    proceedingType: v.string(),
+    courtId: v.string(),
+    courtLabel: nullableString,
+    judicialDivision: nullableString,
+    ruleset: nullableString,
+    /** The planner's full ProceduralBundlePlan — the reviewed snapshot. */
+    plan: v.optional(v.any()),
+    /** Planner version tag at generation time (provenance of the snapshot). */
+    plannerVersion: nullableString,
+    status: v.string(), // 'active' | 'completed' — DERIVED from completion, never declared
+    /** The persistent BundleCompletionSnapshot (counts, missing, exclusions). */
+    completion: v.optional(v.any()),
+    /** Last stored bundle QC result (reviewProceduralBundle) + its version. */
+    qc: v.optional(v.any()),
+    qcVersion: v.optional(v.number()),
+    qcStale: v.optional(v.boolean()),
+    createdById: v.string(),
+    createdByName: nullableString,
+    lastReviewedAt: nullableNumber,
+    lastReviewedBy: nullableString,
+    completedAt: nullableNumber,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_firm", ["firmId"])
+    .index("by_matter", ["firmId", "matterId"])
+    .index("by_status", ["firmId", "status"])
+    .index("by_created", ["createdAt"]),
+
+  procedural_bundle_documents: defineTable({
+    bundleId: v.id("procedural_bundles"),
+    /** Denormalised for fail-closed ownership checks on every row-level write. */
+    firmId: v.string(),
+    matterId: v.string(),
+    /** Stable plan key (dependency targets use these). */
+    docKey: v.string(),
+    documentType: nullableString,
+    title: nullableString,
+    /** Procedural position: production order (topological) and filing/service order — never conflated. */
+    productionPosition: v.optional(v.number()),
+    filingPosition: v.optional(v.number()),
+    requirement: v.string(), // 'required' | 'conditional' | 'optional'
+    /** Why the document exists (the planner's honesty basis, verbatim). */
+    basis: v.optional(v.any()),
+    condition: nullableString,
+    dependsOn: v.optional(v.array(v.string())),
+    /** Canonical lifecycle: pending_generation | generating | generated | awaiting_review | approved | excluded | needs_revision. */
+    status: v.string(),
+    generationStatus: v.string(), // not_started | queued | in_progress | generated | failed
+    version: v.optional(v.number()),
+    /** Link to the generated document row in the EXISTING documents table — never a copy. */
+    documentId: nullableString,
+    draftKey: nullableString,
+    approvedBy: nullableString,
+    approvedById: nullableString,
+    approvedAt: nullableNumber,
+    excludedBy: nullableString,
+    excludedById: nullableString,
+    excludedAt: nullableNumber,
+    exclusionReason: nullableString,
+    /** Required-only: the recorded lawyer override justification (completeness NEVER satisfies). */
+    overrideJustification: nullableString,
+    revisionNote: nullableString,
+    revisionHistory: v.optional(v.array(v.any())),
+    /** QC version this document was last validated at (stale detection). */
+    qcVersionAtReview: nullableNumber,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_bundle", ["bundleId"])
+    .index("by_bundle_status", ["bundleId", "status"])
+    .index("by_firm", ["firmId"])
+    .index("by_document", ["documentId"])
+    .index("by_bundle_key", ["bundleId", "docKey"]),
+
   workflows: defineTable({
     firmId: nullableString,
     type: nullableString,
@@ -1905,8 +1996,25 @@ export default defineSchema({
     error: v.optional(v.string()),   // provider error, truncated — never message bodies
     attempts: v.optional(v.number()),
     createdAt: v.number(),
+    // ─── 2026-12-24 monitoring round (all optional — additive, never a body
+    // or a secret): the caller-declared message category, the sender
+    // identity used, the auditable provider-selection reason, the
+    // provider's OWN submission status (verbatim), the submission
+    // timestamp, and the RECORDED Brevo fallback fields for a
+    // woosh-selected category that could not ride Woosh.
+    category: v.optional(v.string()),
+    senderEmail: v.optional(v.string()),
+    deliveryStatus: v.optional(v.string()),  // queued | provider_accepted | failed | bounced | rejected
+    providerStatus: v.optional(v.string()),  // the provider's own status verbatim
+    submittedAt: v.optional(v.number()),
+    selectionReason: v.optional(v.string()),
+    fallbackFrom: v.optional(v.string()),
+    fallbackReason: v.optional(v.string()),
   }).index("by_key", ["key"])
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    // 2026-12-24 monitoring round: the signed Woosh webhook annotates a
+    // delivery row by the provider's message id — seek, never scan.
+    .index("by_message_id", ["messageId"]),
 
 
   // ─── ORGANIZATION PAYOUT DETAILS ───────────────────────────────────

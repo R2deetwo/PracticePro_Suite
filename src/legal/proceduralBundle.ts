@@ -90,6 +90,13 @@ export const PROCEEDING_TYPE_LABELS: Record<BundleProceedingType, string> = {
 
 export type DocumentRequirement = 'required' | 'conditional' | 'optional';
 
+/**
+ * The planner's version tag — recorded on every PERSISTED bundle so a
+ * stored plan snapshot carries the provenance of the logic that produced
+ * it (pure additive metadata; the planning logic itself is untouched).
+ */
+export const PLANNER_VERSION = '2026-12-24.1';
+
 export type BundleRelationType =
   | 'originates'     // the process that commences/constitutes the proceeding
   | 'accompanies'    // must travel with the process it accompanies
@@ -167,12 +174,6 @@ export interface BundleLawyerApprovalItem {
   reason: string;
 }
 
-/** Why a rule entry is on the register — provenance of the register row itself. */
-const OWNER_INSTRUCTION_SOURCE: RequirementBasisSource = {
-  name: 'Owner instruction 2026-12-23',
-  consultedOn: '2026-12-23',
-};
-
 /**
  * The BUNDLE RULES register — per court, what an originating process MUST
  * travel with. Every entry is `instrument_identified` (the provision
@@ -200,21 +201,24 @@ export const BUNDLE_RULES: Record<string, CourtBundleRules> = {
     writAccompaniment: {
       provision: 'Order 5 Rule 1(2)-(3)',
       summary:
-        'A writ of summons is filed with (accompanied by) the statement of claim — the writ without the statement of claim is incomplete for filing.',
+        'VERIFIED against a verbatim transcription of the Rules consulted 2026-12-24: a writ of summons is filed with (accompanied by) a list and copies of (a) the statement of claim, (b) the list of witnesses, (c) the witnesses\' written statements on oath, (d) copies of every document to be relied on at trial, and (e) Pre-Action Protocol Form 01 with its necessary documents; failure to comply NULLIFIES the action.',
     },
     osAccompaniments: {
-      provision: 'Order 5 Rule 5',
+      provision: 'Order 5 Rule 4 (sub-rule unconfirmed — flagged for legal verification)',
       documents: ['supporting_affidavit', 'list_of_documents'],
       summary:
-        'An originating summons is accompanied by a supporting affidavit and the list of documents to be relied on.',
+        'An originating summons is accompanied by a supporting affidavit and the list of documents to be relied on. VERIFICATION FLAG (2026-12-24): consulted sources CONFLICT on the sub-rule number (one summary cites Order 5 Rule 4; another Order 5 Rule 5(4); this register previously carried Order 5 Rule 5, whose title in the consulted transcription is "Form of Originating Summons") and the authoritative rule text could not be retrieved this session — counsel MUST confirm the provision against the official gazetted Rules before filing.',
     },
     frontloading: {
-      provision: 'Order 3 Rule 2',
+      provision: 'Order 5 Rule 1(2) (writ proceedings) — prior Order 3 Rule 2 attribution NOT verified for the 2019 edition',
       documents: ['witness_statement_on_oath', 'list_of_witnesses', 'list_of_documents'],
       summary:
-        'Frontloading: the witness statements on oath, the list of witnesses and the list of documents are filed together with the originating process.',
+        'Frontloading: the witness statements on oath, the list of witnesses and the list of documents are filed together with the originating process — for writ proceedings this is exactly Order 5 Rule 1(2)\'s accompaniment list (verified 2026-12-24, see above). VERIFICATION FLAG (2026-12-24): the register previously attributed frontloading to "Order 3 Rule 2"; in the consulted 2019 transcription Order 3 is "Applications" and its Rule 2 is a substantial-justice clause — that attribution matches the 2012-edition numbering and could NOT be verified for the 2019 edition. Flagged for legal verification against the official gazetted Rules; never presented as settled.',
     },
-    source: OWNER_INSTRUCTION_SOURCE,
+    source: {
+      name: 'Owner instruction 2026-12-23; provision verification round 2026-12-24 (LawGlobal Hub verbatim transcription of Order 5, consulted 2026-12-24)',
+      consultedOn: '2026-12-24',
+    },
   },
 };
 

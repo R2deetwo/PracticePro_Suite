@@ -23,6 +23,10 @@ export const useMatters = (appState: any, actions: any) => {
     const setMatterContactsMutation = useMutation(api.matterLifecycle.setMatterAssociatedContacts);
     const mergeContactsMutation = useMutation(api.contactIntegrity.mergeContacts);
     const convertLeadMutation = useMutation(api.leadConversion.convertLeadToMatter);
+    // Procedural bundle persistence (2026-12-24): a DraftPro save of a bundle
+    // draft links the produced documents row to its bundle document (same
+    // generic documents writer — the link is additive metadata, never a copy).
+    const linkGeneratedDocumentMutation = useMutation((api as any).proceduralBundles.linkGeneratedDocument);
     const authArgs = useCallback(() => ({
         userEmail: currentUser?.email,
         sessionToken: (bearerToken ?? undefined),
@@ -196,6 +200,20 @@ export const useMatters = (appState: any, actions: any) => {
      */
     const handleAddDocumentAndAnalyze = useCallback(async (docData: any) => {
         const doc = await actions.addItem('documents', { ...docData, analysisState: 'pending' }, 'Document');
+        
+        // PROCEDURAL BUNDLE PERSISTENCE (2026-12-24): when this save came
+        // from a bundle draft session (the DraftPro editor carries its
+        // draftKey), link the new documents row into the bundle's document
+        // lifecycle — best-effort; an ordinary save is untouched.
+        if (docData?.draftKey && doc?.id) {
+            try {
+                await linkGeneratedDocumentMutation({
+                    ...authArgs(),
+                    draftKey: String(docData.draftKey),
+                    documentId: String(doc.id),
+                });
+            } catch { /* non-fatal — the bundle refresh re-resolves links */ }
+        }
         
         // Background analysis
         try {
