@@ -1286,8 +1286,12 @@ export function walkInAllowed(settingsRow: any): boolean {
  * a pass at the gate is never an unauthenticated write, even on an estate
  * that never provisioned a station. `touch` refreshes lastSeenAt (mutations
  * only — queries cannot write).
+ *
+ * EXPORTED for the incident module (sentryIncidents.ts, 2026-12-24): gate
+ * operators report incidents with the SAME authorisation proof as walk-ins —
+ * one operator definition, never a second one.
  */
-async function requireGatehouseOperator(
+export async function requireGatehouseOperator(
   ctx: any,
   propertyId: string,
   stationToken?: string,

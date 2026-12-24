@@ -54,6 +54,13 @@ export function resolveEmailAction(action: string | null | undefined): EmailActi
 export const SAFE_ACTION_REDIRECTS: readonly string[] = [
   '/properties?action=new_property',
   '/matters?action=new_matter',
+  // SENTRY DECOUPLING (2026-12-24): a signed-out visitor deep-linking the
+  // standalone Sentry console parks the destination and completes the handoff
+  // after sign-in — the authentication redirect must PRESERVE Sentry context,
+  // not strand the user on the marketing page and then the workspace home.
+  // EXACT match only, and the workspace deep-link validator still refuses any
+  // query string on it (e.g. a stale /sentry/admin?app=vega is NOT parked).
+  '/sentry/admin',
 ];
 
 // ─── WORKSPACE DEEP-LINK PATTERNS (owner spec 2026-12-13) ─────────────────────

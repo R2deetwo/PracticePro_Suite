@@ -4158,6 +4158,69 @@ export default defineSchema({
     .index("by_firm_status", ["firmId", "status"])
     .index("by_firm_subject", ["firmId", "subjectKey"]),
 
+  // ─── SENTRY INCIDENTS (decoupling round 2026-12-24, brief Phase 5F) ─────
+  // Operational incident records for the estate's security team. Created by
+  // an AUTHORISED author — a verified firm user of the estate's organisation
+  // OR a signed-in gatehouse operator (station PIN / /sentry portal session)
+  // — never anonymously. Transitions (investigating / escalated / resolved /
+  // reopened) and assignment are ADMIN-ONLY, enforced server-side
+  // (requireAdmin) — not by hiding buttons. Visitors and passes are
+  // referenced BY ID/code only: an incident row duplicates no visitor record
+  // and adds no personal data beyond the free-text description. `history` is
+  // a bounded append-only ledger so the record shows its own audit trail;
+  // every material action also writes a firm-level audit_logs row.
+  //   status 'open'          → logged, not yet picked up
+  //   status 'investigating' → an assigned administrator is on it
+  //   status 'escalated'     → raised above the gatehouse (escalation note)
+  //   status 'resolved'      → closed with a MANDATORY resolution note
+  sentry_incidents: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),            // the estate (Atrium property)
+    category: v.union(
+      v.literal("unauthorised_access"),
+      v.literal("suspicious_activity"),
+      v.literal("pass_issue"),
+      v.literal("disturbance"),
+      v.literal("property_damage"),
+      v.literal("safety_emergency"),
+      v.literal("other"),
+    ),
+    severity: v.union(
+      v.literal("low"),
+      v.literal("medium"),
+      v.literal("high"),
+    ),
+    title: v.string(),                 // ≤120 chars
+    description: v.string(),           // ≤2000 chars
+    status: v.union(
+      v.literal("open"),
+      v.literal("investigating"),
+      v.literal("escalated"),
+      v.literal("resolved"),
+    ),
+    visitorTokenId: v.optional(v.id("visitor_tokens")), // linked pass, if any
+    visitorCode: v.optional(v.string()),  // pass code, for gate context
+    reportedByUserId: v.optional(v.string()),
+    reportedByName: v.optional(v.string()),
+    reportedBySession: v.optional(v.string()), // 'station:<id>' / 'shift:<id>' for gate authors
+    assignedToUserId: v.optional(v.string()),
+    assignedToName: v.optional(v.string()),
+    escalatedAt: v.optional(v.number()),
+    resolvedAt: v.optional(v.number()),
+    resolutionNote: v.optional(v.string()),
+    resolvedByUserId: v.optional(v.string()),
+    history: v.optional(v.array(v.object({
+      at: v.number(),
+      actor: v.string(),
+      action: v.string(),              // created|assigned|investigating|escalated|resolved|reopened
+      note: v.optional(v.string()),    // ≤500 chars
+    }))),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_property_status", ["propertyId", "status"]),
+
   // ─── TRUST ACCOUNT TRANSACTIONS ────────────────────────────────────────
   // Trust accounting for legal firms that have it enabled. Tracks client
   // funds held in trust (deposits, withdrawals, transfers).

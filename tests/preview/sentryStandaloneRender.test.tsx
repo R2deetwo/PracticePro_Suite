@@ -119,6 +119,9 @@ vi.mock('../../src/components/settings/StaffPassesPanel', () => ({
 vi.mock('../../src/components/settings/SentryReportsPanel', () => ({
     SentryReportsPanel: () => <div data-stub="sentry-reports-panel">Reports</div>,
 }));
+vi.mock('../../src/components/sentry/SentryIncidentsPanel', () => ({
+    SentryIncidentsPanel: () => <div data-stub="sentry-incidents-panel">Incidents</div>,
+}));
 
 import { SentryAdminSurface } from '../../src/components/sentry/SentryAdminSurface';
 import { SentryOnboarding } from '../../src/components/sentry/SentryOnboarding';
@@ -144,6 +147,14 @@ describe('SentryAdminSurface (standalone admin extraction, Phase 1)', () => {
         expect(html).toContain('data-stub="gatehouse-accounts-panel"');
         expect(html).toContain('data-stub="staff-passes-panel"');
         expect(html).toContain('data-stub="sentry-reports-panel"');
+    });
+
+    it('decoupling round: the incidents workflow renders as an Operations section', () => {
+        // Phase 5F (2026-12-24): the incident workflow EXISTS now — its
+        // section mounts behind the same gate (the panel's own journey
+        // coverage is tests/unit/sentryIncidents.test.ts).
+        expect(html).toContain('sentry-admin-section-incidents');
+        expect(html).toContain('data-stub="sentry-incidents-panel"');
     });
 
     it('Phase 2: the host directory and the authorisation panel render as real sections (no Atrium portal context)', () => {
@@ -200,16 +211,18 @@ describe('SentryAdminSurface — Part D Action Centre regrouping (2026-12-24 pro
         // the historical sections stay mounted but hidden — old anchors and
         // testids keep working (#sentry-admin-<id> is honoured on load).
         expect(html).toMatch(/data-active="true"[^>]*data-testid="sentry-admin-section-liveops"/);
-        for (const id of ['authorisation', 'gatehouse', 'directory', 'staff', 'reports', 'facilities', 'plan', 'usage', 'privacy']) {
+        for (const id of ['authorisation', 'incidents', 'gatehouse', 'directory', 'staff', 'reports', 'facilities', 'plan', 'usage', 'privacy']) {
             expect(html).toMatch(new RegExp(`data-active="false"[^>]*data-testid="sentry-admin-section-${id}"`));
         }
     });
 
     it('navigation is grouped into security-operations headings — only groups with implemented capability', () => {
         expect(html).toContain('sentry-admin-nav');
-        // the brief's §D.2 groups, adapted: no SECURITY/INFRASTRUCTURE stub
-        // groups are rendered because no incidents/exception or device/
-        // camera capability exists yet (nothing is faked into navigation).
+        // the brief's §D.2 groups, adapted: no INFRASTRUCTURE stub groups are
+        // rendered because no device/camera capability exists yet (nothing is
+        // faked into navigation). SECURITY incidents now EXIST (2026-12-24,
+        // Phase 5F) and render as an Operations section — still no
+        // automated detection of any kind.
         expect(html).toContain('>Operations</span>');
         expect(html).toContain('>People</span>');
         expect(html).toContain('>Intelligence</span>');

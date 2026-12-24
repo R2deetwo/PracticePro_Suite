@@ -16,15 +16,20 @@
  * from the real entitlement-gated report endpoints (SentryLiveOpsPanel).
  *
  *   OPERATIONS       Live Operations · Visitor authorisation & walk-ins ·
- *                    Gatehouse stations (gates)
+ *                    Incidents · Gatehouse stations (gates)
  *   PEOPLE           Hosts — residents & authorised persons · Staff passes
  *   INTELLIGENCE     Reports
  *   ADMINISTRATION   Facilities & credentials · Plans & billing ·
  *                    Plan & usage · Data requests
  *
  * Groups the brief proposes that have NO implemented capability yet are
- * deliberately absent (SECURITY: incidents/exceptions; INFRASTRUCTURE:
- * devices/cameras/integrations) — nothing is faked to populate navigation.
+ * deliberately absent (INFRASTRUCTURE: devices/cameras/integrations) —
+ * nothing is faked to populate navigation. SECURITY incidents EXIST as of
+ * the 2026-12-24 decoupling round (brief Phase 5F): the human-created
+ * incident workflow (report → investigate/escalate → resolve with a
+ * mandatory note, assignment admin-only server-side) lives under Operations
+ * → Incidents (sentryIncidents.ts + SentryIncidentsPanel) — still no
+ * automated detection of any kind.
  *
  * The panels themselves are REUSED, never copied (unchanged composition):
  *   • SentryPlansPanel (Phase 4) — the SELF-SERVE commercial surface
@@ -68,6 +73,7 @@ import { StaffPassesPanel } from '../settings/StaffPassesPanel';
 import { SentryReportsPanel } from '../settings/SentryReportsPanel';
 import { SentryHostDirectoryPanel } from './SentryHostDirectoryPanel';
 import { SentryVisitorAuthorisationPanel } from './SentryVisitorAuthorisationPanel';
+import { SentryIncidentsPanel } from './SentryIncidentsPanel';
 import { Button } from '../ui';
 
 const SECTION_GROUPS = ['Operations', 'People', 'Intelligence', 'Administration'] as const;
@@ -75,6 +81,7 @@ const SECTION_GROUPS = ['Operations', 'People', 'Intelligence', 'Administration'
 const SECTIONS = [
     { id: 'liveops', label: 'Live Operations', hint: 'The current security picture, pulled on demand', group: 'Operations', panel: <SentryLiveOpsPanel /> },
     { id: 'authorisation', label: 'Visitor authorisation & walk-ins', hint: 'Pre-authorise a visitor; the estate walk-in switch', group: 'Operations', panel: <SentryVisitorAuthorisationPanel /> },
+    { id: 'incidents', label: 'Incidents', hint: 'Report, assign, escalate and resolve security incidents', group: 'Operations', panel: <SentryIncidentsPanel /> },
     { id: 'gatehouse', label: 'Gatehouse stations (gates)', hint: 'Guard stations, PINs, the /gatehouse terminal', group: 'Operations', panel: <GatehouseAccountsPanel /> },
     { id: 'directory', label: 'Hosts — residents & authorised persons', hint: 'The standalone directory: add, edit, search, deactivate', group: 'People', panel: <SentryHostDirectoryPanel /> },
     { id: 'staff', label: 'Staff passes', hint: 'Worker passes and attendance', group: 'People', panel: <StaffPassesPanel /> },
@@ -94,6 +101,16 @@ export const SentryAdminSurface: React.FC = () => {
     const userEmail = currentUser?.email;
 
     const [active, setActive] = useState<string>(DEFAULT_SECTION);
+
+    // SENTRY DECOUPLING (2026-12-24): the console owns its tab identity. The
+    // workspace title effect now skips Sentry-owned routes (see App.tsx), so
+    // without this the tab would keep the last workspace title (or the bare
+    // index.html default after a launcher handoff) — never the product's.
+    useEffect(() => {
+        const previous = document.title;
+        document.title = 'Sentry Admin — security operations | PracticePro';
+        return () => { document.title = previous; };
+    }, []);
 
     // Old deep links (#sentry-admin-<id>) still land on their section.
     useEffect(() => {

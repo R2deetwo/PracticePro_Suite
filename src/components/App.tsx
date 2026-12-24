@@ -207,6 +207,10 @@ import { resolvePwaSurfaceLive } from '../utils/pwaInstall';
 // Standalone plan Phase 2: the product-mode flag (default OFF — Atrium
 // deployments see nothing change; ON = the default route is /sentry).
 import { standaloneDefaultRoute } from '../utils/sentryStandalone';
+// SENTRY DECOUPLING (2026-12-24): the ONE authoritative Sentry route/
+// entry-point resolver — shared by the render intercept below and the
+// URL-identity effect (TASK 16) so there is never a second mechanism.
+import { isSentryOwnedRoute, sentryEntryRedirectTarget } from '../utils/sentryEntry';
 import TermsAcceptance, { hasAcceptedCurrentTerms, expectedTermsVersionFor, TERMS_VERSION } from './TermsAcceptance';
 
 import BottomNav from './BottomNav';
@@ -1826,6 +1830,24 @@ export const App: React.FC = () => {
     // - URL query param: /messaging?app=atrium (shows in address bar)
     useEffect(() => {
         if (!currentUser) return;
+        // SENTRY DECOUPLING (2026-12-24): Sentry owns its routes — the
+        // workspace product verdict (vega/atrium/komplete) must never brand a
+        // Sentry surface or write ?app=<workspace-product> onto it (the
+        // reported "/sentry/admin?app=vega" contamination). Sentry surfaces
+        // carry their own identity: SentryPortal sets its own title, the
+        // admin console does the same, and /visitormanagement's head metadata
+        // ships with the product shell. A stale ?app= that somehow rode along
+        // (an old bookmark, a pre-redirect flash) is STRIPPED here instead.
+        if (isSentryOwnedRoute(window.location.pathname)) {
+            try {
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('app')) {
+                    url.searchParams.delete('app');
+                    window.history.replaceState(window.history.state, '', url.toString());
+                }
+            } catch { /* replaceState unavailable — the param just lingers, harmlessly */ }
+            return;
+        }
         // Portal user titles are set at the early-return points above
         // (lines 210/222) — this useEffect only runs for non-portal users.
         const productName = product === 'atrium' ? 'Atrium'
@@ -2194,6 +2216,28 @@ export const App: React.FC = () => {
           const params = new URLSearchParams(window.location.search);
           const firmId = params.get('firmId') || '';
           return <React.Suspense fallback={<GenericSkeleton />}><GatekeeperInterface firmId={firmId} /></React.Suspense>;
+        }
+
+        // ── SENTRY ENTRY-POINT RESOLUTION (decoupling round 2026-12-24) ──
+        // /visitormanagement is Sentry's PUBLIC product landing. An
+        // authenticated FIRM user who opens it asked for Sentry — the SPA
+        // takeover must never fall through to the workspace view resolver
+        // (where the path is an unknown view and renders NotFoundView inside
+        // the VEGA OS shell — the reported defect), and must never leave the
+        // user on a marketing page they cannot use. They are handed to their
+        // standalone Sentry console; the destination is STILL guarded by the
+        // server-verified entitlement verdict SentryAdminGate enforces, so an
+        // unentitled user sees Sentry's honest access-required screen — not
+        // the VEGA home, not a 404. Portal users and anonymous visitors keep
+        // the marketing page (the landingPaths exemption below is untouched).
+        // Navigate with replace + the clean workspace route: any stale
+        // ?app=<workspace-product> query is dropped by the handoff, and Back
+        // returns to wherever the user actually came from.
+        const sentryEntryTarget =
+            currentUser && !isPortalUserRole ? sentryEntryRedirectTarget(location.pathname) : null;
+        if (sentryEntryTarget) {
+            navigate(sentryEntryTarget, { replace: true });
+            return null;
         }
 
         // ── SENTRY PORTAL (CSO brief, 2026-12-15) ────────────────────────
