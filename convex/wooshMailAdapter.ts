@@ -170,6 +170,12 @@ export type WooshSendResult =
       reason: string;
       classification: WooshSendErrorClass;
       httpStatus: number | null;
+      /** Present when the platform attached an outbound record to the
+       *  refusal (e.g. 422 bodies carry {outbound:{id,status:"failed"}}) —
+       *  keeps failed sends trackable via GET /api/v1/outbound/{id}. */
+      outboundId?: string;
+      providerStatus?: WooshOutboundStatus;
+      provider?: string | null;
       adapterVersion: string;
     };
 
@@ -339,7 +345,18 @@ async function sendOnce(
   }
 
   const { classification, reason } = classifyWooshSendFailure(raw.httpStatus, raw.bodyText, raw.kind);
-  return { status: "failed", classification, httpStatus: raw.httpStatus, reason, adapterVersion: c.adapterVersion };
+  // Preserve the platform's outbound record when a refusal carries one
+  // (live evidence 2026-12-24: 422 bodies carry {outbound:{id,status:"failed",
+  // provider:"cf",error}}) — failed sends stay trackable, never hidden.
+  const refusedRecord = parseOutbound((() => { try { return raw.bodyText ? JSON.parse(raw.bodyText) : null; } catch { return null; } })());
+  return {
+    status: "failed",
+    classification,
+    httpStatus: raw.httpStatus,
+    reason,
+    ...(refusedRecord ? { outboundId: refusedRecord.id, providerStatus: refusedRecord.status, provider: refusedRecord.provider } : {}),
+    adapterVersion: c.adapterVersion,
+  };
 }
 
 function isRetryableFailure(r: WooshSendResult): boolean {

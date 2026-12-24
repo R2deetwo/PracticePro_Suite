@@ -256,6 +256,9 @@ jobs:
             + (if $poll != "" then {pollSeconds: ($poll | tonumber)} else {} end)')
           npx convex run internal.emailOps.wooshOutboundE2E --prod "$ARGS" 2>&1 | tee email-ops-outbound-e2e.log
           grep -q '"success": *true' email-ops-outbound-e2e.log || {
+            if grep -q '"blockedOnPlatformOwner": *true' email-ops-outbound-e2e.log; then
+              echo "::warning::Woosh outbound E2E: PracticePro side verified up to the provider handoff; the ONLY hold is a platform-owner configuration (verified destination addresses / provider choice). Full evidence + exact unlock steps are in email-ops-outbound-e2e.log (platformOwnerUnlock)."
+            fi
             echo "::error::Woosh outbound E2E did NOT pass — read email-ops-outbound-e2e.log (send/arrival/idempotency stages report honestly)."
             exit 1
           }

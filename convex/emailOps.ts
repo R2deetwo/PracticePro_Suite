@@ -869,46 +869,54 @@ export const wooshOutboundE2E = internalAction({
       text: `PracticePro Woosh outbound verification. Marker: ${marker}. Sent at (UTC): ${stamp}.`,
       idempotencyKey,
     });
+    const sendAccepted = send.status === "queued" || send.status === "sent";
     out.send = {
       status: send.status,
-      outboundId: send.status === "queued" || send.status === "sent" ? send.outboundId : null,
-      providerMessageId: send.status === "queued" || send.status === "sent" ? send.providerMessageId : null,
-      providerStatus: send.status === "queued" || send.status === "sent" ? send.providerStatus : null,
-      provider: send.status === "queued" || send.status === "sent" ? send.provider : null,
+      outboundId: sendAccepted || send.status === "failed" ? (send as any).outboundId ?? null : null,
+      providerMessageId: sendAccepted ? send.providerMessageId : null,
+      providerStatus: sendAccepted ? send.providerStatus : (send as any).providerStatus ?? null,
+      provider: sendAccepted ? send.provider : (send as any).provider ?? null,
       classification: send.status === "failed" ? send.classification : null,
       error: send.status === "failed" ? send.reason.slice(0, 300) : null,
     };
-    if (send.status !== "queued" && send.status !== "sent") {
-      // The honest failure states — recorded, never masked as success.
-      return { ...out, success: false, stage: "send", note: `Send did not reach the pipeline: ${send.status}${send.status === "failed" ? ` (${(send as any).classification})` : ""}` };
-    }
-    const outboundId = send.outboundId;
+    // The send being refused does NOT end the run: the remaining evidence
+    // (record retrieval, idempotency replay, negatives, regressions) still
+    // documents the state of the whole outbound surface — and a 422-class
+    // platform refusal (e.g. the cf provider's verified-destination rule) is
+    // precisely the platform-owner finding this round exists to prove.
+    const outboundId = (send as any).outboundId as string | undefined;
 
     // ── 5. Outbound record retrieval (status tracking) ────────────────────
-    let record = await getWooshOutbound(outboundId);
-    const recordDeadline = Date.now() + 20000;
-    while (record.ok && record.outbound.status === "queued" && Date.now() < recordDeadline) {
-      await new Promise((r) => setTimeout(r, 3000));
-      record = await getWooshOutbound(outboundId);
+    let recordVerdict: { ok: boolean; id?: string; status?: string; provider?: string | null; providerMessageId?: string | null; error?: string | null; status_http?: number | null; reason?: string } = { ok: false, reason: "no outbound id available" };
+    if (outboundId) {
+      let record = await getWooshOutbound(outboundId);
+      const recordDeadline = Date.now() + 15000;
+      while (record.ok && record.outbound.status === "queued" && Date.now() < recordDeadline) {
+        await new Promise((r) => setTimeout(r, 3000));
+        record = await getWooshOutbound(outboundId);
+      }
+      recordVerdict = record.ok
+        ? { ok: true, id: record.outbound.id, status: record.outbound.status, provider: record.outbound.provider, providerMessageId: record.outbound.providerMessageId, error: record.outbound.error }
+        : { ok: false, status_http: (record as any).status, reason: (record as any).reason };
     }
-    const recordVerdict = record.ok
-      ? { ok: true as const, id: record.outbound.id, status: record.outbound.status, provider: record.outbound.provider, providerMessageId: record.outbound.providerMessageId, error: record.outbound.error }
-      : { ok: false as const, status: (record as any).status, reason: (record as any).reason };
     out.outboundRecord = recordVerdict;
     const providerStatus = recordVerdict.ok ? recordVerdict.status : null;
     out.providerHandoff = {
       state: providerStatus === "sent" ? "provider_handoff_recorded" : providerStatus,
       note: "A provider accepting/handing off is NOT proof the recipient received it — arrival below is that proof.",
     };
+    const sendReachedPipeline = sendAccepted && recordVerdict.ok === true;
 
     // ── 6-7. ARRIVAL (physical delivery proof) + header evidence ─────────
+    // Only meaningful when the send actually reached the pipeline — a
+    // platform refusal has nothing to wait for (recorded honestly).
     const since = Date.now() - 5000;
-    const deadline = Date.now() + pollSeconds * 1000;
+    const deadline = Date.now() + (sendReachedPipeline ? pollSeconds : 0) * 1000;
     let arrived = false;
     let arrivalMessageId = "";
     let arrivalSnippet = "";
     let headerEvidence: Record<string, unknown> | null = null;
-    while (Date.now() < deadline && !arrived) {
+    while (sendReachedPipeline && Date.now() < deadline && !arrived) {
       const remaining = Math.ceil((deadline - Date.now()) / 1000);
       const msgs = await whooshFetch(
         `/api/v1/messages?identityId=${encodeURIComponent(recipient.id)}&since=${since}&wait_for=${Math.min(25, Math.max(1, remaining))}&limit=10`,
@@ -941,12 +949,13 @@ export const wooshOutboundE2E = internalAction({
     }
     out.arrival = {
       arrived,
+      notAttemptedReason: sendReachedPipeline ? null : "send did not reach the pipeline — no delivery to wait for (see out.send)",
       messageId: arrivalMessageId || null,
       waitedWithinSeconds: pollSeconds,
       snippet: arrivalSnippet,
       markerMatch: arrived,
     };
-    out.headerEvidence = headerEvidence ?? { exposed: false, note: "No authentication headers exposed by the v1 message read — SPF/DKIM/DMARC inspection stays an owner-side console step (recorded honestly, not inferred)." };
+    out.headerEvidence = headerEvidence ?? { exposed: false, note: sendReachedPipeline ? "No authentication headers exposed by the v1 message read — SPF/DKIM/DMARC inspection stays an owner-side console step (recorded honestly, not inferred)." : "No arrival — header evidence is not applicable this run." };
 
     // ── 8. Idempotency: replay the SAME key — no duplicate ────────────────
     const replay = await sendWooshOutbound({
@@ -962,9 +971,11 @@ export const wooshOutboundE2E = internalAction({
       const after = await whooshFetch(`/api/v1/messages?identityId=${encodeURIComponent(recipient.id)}&limit=50`, creds, {}, "org");
       duplicateCount = listFrom(after.data, "messages").filter((m: any) => String(m?.subject || "").includes(marker)).length;
     }
-    const replaySameId = (replay.status === "queued" || replay.status === "sent")
-      ? replay.outboundId === outboundId
-      : false;
+    // The replay proof works in BOTH lanes: the platform replays the ORIGINAL
+    // result (same outbound id) whether it was accepted or refused — a
+    // different id on the same key would be a duplicate-send defect.
+    const replayId = (replay as any).outboundId as string | undefined;
+    const replaySameId = Boolean(replayId && outboundId && replayId === outboundId);
     const idempotency = {
       replayStatus: replay.status,
       replayOutboundId: (replay as any).outboundId || null,
@@ -1032,17 +1043,61 @@ export const wooshOutboundE2E = internalAction({
     }
     out.brevoRegression = brevo;
 
+    // ── 8b. Verified-destination probe (the cf provider discriminator) ────
+    // Cloudflare's send_email binding delivers ONLY to destination addresses
+    // verified in the account (live 422 evidence: "destination address is
+    // not a verified address"). A send to the owner's OPERATIONAL inbox
+    // (authorised: it is the owner's own mailbox) distinguishes
+    // "cf provider works, destinations must be verified" from "cf provider
+    // broken" — the exact platform-owner finding.
+    const probeTarget = ownerNotifyAddress();
+    const probe = await sendWooshOutbound({
+      from: senderAddr,
+      to: probeTarget,
+      subject: `PracticePro Woosh provider-gate probe ${marker}`,
+      text: "Controlled provider-gate probe to the owner's operational inbox.",
+    });
+    out.verifiedDestinationProbe = {
+      to: probeTarget,
+      status: probe.status,
+      outboundId: (probe as any).outboundId || null,
+      providerStatus: (probe as any).providerStatus || null,
+      classification: probe.status === "failed" ? probe.classification : null,
+      error: probe.status === "failed" ? probe.reason.slice(0, 240) : null,
+      note: "A 201 here would prove the cf provider hands off when the destination is account-verified; the identical 422 as the primary lane pins the destination-verification requirement.",
+    };
+    const destinationGateEvidence =
+      send.status === "failed" &&
+      send.classification === "provider_send_failed" &&
+      /destination address is not a verified/i.test(send.reason || "");
+
     // ── Verdict ────────────────────────────────────────────────────────────
     const idempotentOk = idempotency.sameOutboundId === true && (duplicateCount === null || duplicateCount === 1);
-    out.success = Boolean(
-      (send.status === "queued" || send.status === "sent") &&
+    const evidenceComplete =
       recordVerdict.ok &&
-      arrived &&
       idempotentOk &&
       negativeInvalidCreds.rejected === true &&
       negativeMissingCreds.status === "not_configured" &&
-      brevo.verdict === "brevo production route remains functional",
+      brevo.verdict === "brevo production route remains functional";
+    // Full success: the definition-of-done lane (arrival = delivery proof).
+    out.success = Boolean(
+      (send.status === "queued" || send.status === "sent") &&
+      arrived &&
+      evidenceComplete,
     );
+    // Blocked-but-proven: the PracticePro side is implemented and verified
+    // up to the provider handoff; the ONLY hold is a platform-owner
+    // configuration (verified destination addresses / provider choice) —
+    // recorded as an explicit, actionable state, never as success.
+    out.blockedOnPlatformOwner = Boolean(destinationGateEvidence && evidenceComplete && !out.success);
+    if (out.blockedOnPlatformOwner) {
+      out.platformOwnerUnlock = [
+        "PRIMARY BLOCKER (live evidence): the shared platform domain's `cf` outbound provider (Cloudflare send_email binding) delivers ONLY to destination addresses verified in the platform owner's Cloudflare account — the org mailbox used as the destination is not one, so the handoff 422s with 'destination address is not a verified address'.",
+        "UNLOCK OPTION A (preserves cf): in the Cloudflare account hosting woosh.dpdns.org email routing, add + verify the destination address(es) for the send lane (e.g. the org mailboxes used as recipients). Platform-owner console action; DNS/SPF/MX/DKIM/DMARC untouched; rollback = remove the verified destination.",
+        "UNLOCK OPTION B (switch provider): PATCH /api/v1/domains/{platform-domain-id} with outboundProvider=brevo + outboundConfig.apiKey (platform-owner only, org key cannot touch the shared domain row — verified live 2026-12-23). Rollback = PATCH back to outboundProvider=cf.",
+        "After EITHER unlock, re-run this mode — the arrival leg completes the definition of done.",
+      ];
+    }
     out.verdictNotes = [
       "success here = send accepted + record retrievable + physical arrival + idempotent replay (no duplicate) + honest negatives + Brevo route intact.",
       "Delivery evidence is the ARRIVAL READ — provider acceptance alone never upgrades a message to delivered.",

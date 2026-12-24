@@ -57,7 +57,7 @@ import {
     dpoAddress,
     DEFAULT_CONTACT_DOMAIN as CLIENT_DEFAULT_DOMAIN,
 } from '../../src/config/functionalContacts';
-import { sendViaWoosh, verifyWooshWebhook, wooshSenderPlan, WOOSH_MAIL_ADAPTER_VERSION } from '../../convex/wooshMailAdapter';
+import { sendViaWoosh, sendWooshOutbound, verifyWooshWebhook, wooshSenderPlan, WOOSH_MAIL_ADAPTER_VERSION } from '../../convex/wooshMailAdapter';
 
 const DOMAIN = 'woosh.dpdns.org';
 const REJECTED_DOMAIN = 'practicepro.ng';
@@ -461,6 +461,25 @@ describe('wooshMailAdapter — the Workspaces v1 outbound contract (implemented,
         if (r.status === 'failed') {
             expect(r.classification).toBe('provider_send_failed');
             expect(r.reason).toContain('provider send failed');
+        }
+    });
+
+    it('refusals that carry an outbound record stay trackable (live 422 evidence shape)', async () => {
+        // Live evidence 2026-12-24: the platform 422s WITH the outbound record:
+        // {"outbound":{"id":"…","status":"failed","provider":"cf","error":"…"}}
+        const fetchImpl = stubFetch([IDS_403_NO_READ, {
+            match: /\/api\/v1\/send$/,
+            status: 422,
+            text: JSON.stringify({ outbound: { id: 'ob_failed_1', status: 'failed', provider: 'cf', ref: null, error: 'Error: destination address is not a verified address' } }),
+        }]);
+        const calls: Array<{ url: string; init: any }> = [];
+        const r = await sendWooshOutbound({ from: 'noreply@woosh.dpdns.org', to: 'x@y.test', subject: 's', html: '<p/>', idempotencyKey: 'idem-f1' }, ADAPTER_ENV, { fetchImpl });
+        expect(r.status).toBe('failed');
+        if (r.status === 'failed') {
+            expect(r.classification).toBe('provider_send_failed');
+            expect(r.outboundId).toBe('ob_failed_1');
+            expect(r.providerStatus).toBe('failed');
+            expect(r.provider).toBe('cf');
         }
     });
 
