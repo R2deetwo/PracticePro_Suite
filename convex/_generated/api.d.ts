@@ -109,6 +109,7 @@ import type * as portalSecurity from "../portalSecurity.js";
 import type * as portals from "../portals.js";
 import type * as practiceNotes from "../practiceNotes.js";
 import type * as proactive from "../proactive.js";
+import type * as proceduralBundles from "../proceduralBundles.js";
 import type * as proceedings from "../proceedings.js";
 import type * as propertyRelationships from "../propertyRelationships.js";
 import type * as pushNotifications from "../pushNotifications.js";
@@ -302,6 +303,7 @@ declare const fullApi: ApiFromModules<{
   portals: typeof portals;
   practiceNotes: typeof practiceNotes;
   proactive: typeof proactive;
+  proceduralBundles: typeof proceduralBundles;
   proceedings: typeof proceedings;
   propertyRelationships: typeof propertyRelationships;
   pushNotifications: typeof pushNotifications;
