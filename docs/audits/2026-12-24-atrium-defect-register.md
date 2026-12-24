@@ -28,6 +28,11 @@
 ### Broken storage-backed downloads (REAL, found by code audit during the programme)
 - `getSecureFileLink` returned a RELATIVE `/api/file/<token>` — the SPA's vercel.json catch-all served index.html instead of the file. **Fixed (commit `e887db77`):** absolute URL from the Convex runtime `CONVEX_SITE_URL`; and the `/api/file/:token` route was a dead literal (Convex httpRouter has no `:param` segments) — replaced with a `pathPrefix` route that extracts the token in the handler.
 
+### D10 — signup rate limiting was vacuous on the signup action (REAL, security; found by the CI execution round)
+- **Found:** first-ever CI dispatch of `atrium-e2e.yml` (run `atrium-20261224-ci2`, 2026-12-24) logged `[startSignup] Rate limit check failed (non-blocking): TypeError: cannot read property 'query' of undefined` on the real `startSignup` chain. `startRegistration` is an **action** — `ctx.db` is undefined there, so the direct `checkRateLimit(ctx, …)` call threw on EVERY request and the existing catch silently allowed it: the documented 5-attempts-per-email cap never ran. The previous authors had documented the ctx.db limitation in a comment and chose to swallow it instead of using the purpose-built helper that already existed.
+- **Product fix:** the action now rate-limits through `internal.securityHelpers.consumeRateLimit` (the internalMutation written for exactly this), preserving the documented cap and the `RATE_LIMITED` contract; the fail-open catch remains (an infrastructure outage must still not block user acquisition) — but the check itself now actually executes.
+- **Regression coverage:** `tests/unit/signupRateLimitAction.test.ts` (3 assertions: consumeRateLimit wiring, cap + RATE_LIMITED contract, fail-open catch preserved). Limiter semantics already covered by the roundQASecurity simulation.
+
 ## B. Test-assumption defects fixed (tests corrected to the documented contract — never weakened to pass)
 
 | # | Test defect | Documented contract it violated | Fix |
@@ -39,6 +44,7 @@
 | T5 | A4/C11 used `page.waitForFunction(() => !bearerPresentInBrowser())` — a module identifier does not exist inside the browser predicate (ReferenceError) | Playwright evaluates the predicate source in the page | self-contained browser-side predicate (`bearerAbsentInBrowser`) passed directly |
 | T6 | `finalize-atrium-run.mjs` counted `test.fixme` specs as PASSED (`ok`-before-`skipped` ternary) | owner contract: unexecuted cases are never counted as passes | skipped check first; r6 re-finalized honestly to 68/0/7 |
 | T7 | The runner passed `--reporter=list,json`, REPLACING the config's reporter list — the bare json reporter printed to stdout and `run.json` never existed (why r3/r4 finalize had nothing to parse) | the config owns the evidence contract (list + html + json→`test-results/atrium/run.json`) | runner no longer overrides reporters |
+| T8 | `roundQAEstateOps.test.ts` closed tickets WITHOUT a note (pre-D9 contract); caught by the merge-tree full vitest run (the previous session's gate list — convex tsc/root tsc/lint/build, no vitest — could not) | D9: the SERVER rejects bare resolved/closed transitions | both lifecycle tests now assert the NEGATIVE (bare close rejected, ticket untouched) AND the compliant close-with-note path — strengthened, not weakened. Commit `27661a71` |
 
 ## C. Environment / infrastructure issues (fixed in the harness, product untouched)
 
@@ -53,5 +59,5 @@
 
 ## E. Production deployment state of these fixes
 
-- **Backend:** the merged tree (defect fixes + harness) deployed to the production deployment `grand-starfish-982` (continuity path — the normal pipeline is push→CI, blocked this session by the missing `GITHUB_PAT`, see the readiness record §5). Post-deploy verification: `myFunctions:ping` → `{"ok":true}`; every `/qa/*` route refuses on production (no `QA_SEED_KEY` set there) — the staging-only harness boundary holds.
-- **Frontend:** production still serves CI-built `a2ccd224` (functionally compatible with the new backend — no mutation signature changed; the fail-closed hydration gate and helper fixes reach production with the next push+CI deploy).
+- **2026-12-24 UPDATE — the normal pipeline took over.** The push blocker (missing `GITHUB_PAT`) was cleared; commit `27661a71` (merge of origin/main + the CI-workflow amendment + the T8 test fix) is PUSHED and the `production-deploy.yml` pipeline ran GREEN on it: Convex production backend (`grand-starfish-982`) deploy ✓, Vercel frontend deploy ✓, Cloudflare mirror ✓, backend `myFunctions:ping` probe ✓, "frontend serves the deployed commit" assertion ✓. `version.json` on the live production frontend reports sha `27661a71` + `backend: grand-starfish-982`. Every `/qa/*` route refuses on production (no `QA_SEED_KEY` there) — the staging-only harness boundary holds on the pipeline-deployed tree. The D7/D9/F3/C11 fixes and the D10 fix (which landed in the same push window, see the commit history) are now live on production VIA THE NORMAL PIPELINE, not the continuity path.
+- (Historical, superseded:) the continuity-path deploy had put the merged defect-fix tree on `grand-starfish-982` before the push existed; the pipeline deploy at `27661a71` supersedes it and reconciles the schema to the committed tree.

@@ -2070,14 +2070,22 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
     // ── Rate Limiting ──────────────────────────────────────────────────
     // Max 5 signups per email per minute, 20 per IP per minute.
     // Prevents automated signup flooding / email bombing.
-    // CRITICAL FIX: checkRateLimit uses ctx.db which is undefined in action
-    // context (startRegistration is an action). Wrap in try/catch so rate
-    // limiting failure doesn't block signup. Rate limiting is a nice-to-have,
-    // not a blocker for user acquisition.
+    // D10 (2026-12-24, surfaced by the Atrium CI execution round): this
+    // handler is an ACTION — ctx.db is undefined here, so the previous
+    // direct `checkRateLimit(ctx, …)` call THREW on every request and was
+    // swallowed as "non-blocking", which made signup rate limiting vacuous.
+    // Actions rate-limit through the existing
+    // securityHelpers.consumeRateLimit internalMutation (the helper written
+    // for exactly this), preserving the documented 5-attempts-per-window cap.
+    // The fail-open catch remains: an infrastructure failure must still not
+    // block user acquisition — but the check itself now actually runs.
     const emailRateKey = `signup:email:${token}`;
     let allowedByEmail = true;
     try {
-      allowedByEmail = await checkRateLimit(ctx, emailRateKey, 5);
+      allowedByEmail = await ctx.runMutation(internal.securityHelpers.consumeRateLimit, {
+        key: emailRateKey,
+        maxRequests: 5,
+      });
     } catch (rateLimitErr) {
       console.warn('[startSignup] Rate limit check failed (non-blocking):', rateLimitErr);
       allowedByEmail = true; // Allow on failure — don't block signup
