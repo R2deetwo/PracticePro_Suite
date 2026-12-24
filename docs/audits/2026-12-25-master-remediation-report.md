@@ -3,7 +3,7 @@
 **Programme:** Master Three-Product Remediation, Demo Provisioning & Production Acceptance Programme
 **Baseline:** `main` at `f510107973713f4492343ab89c453a6f0cb98993` (deployed production SHA at programme start: `10d6eb761e2c3513062e48d42a7f6b50869c9501`, healthy, backend `grand-starfish-982`)
 **Reference audit:** Three-Product Live Demo Audit, 24 December 2026 (findings F-001–F-009)
-**Status:** Phase 1–3 and Phase 7 infrastructure IMPLEMENTED and committed; Phase 4 live acceptance execution and Phase 9 production deployment are PENDING the owner actions listed in §G.
+**Status (updated 2026-12-24, post-deploy):** Phase 1–3 IMPLEMENTED, PUSHED and **DEPLOYED TO PRODUCTION** (three Deploy to Production runs all SUCCESS; `version.json` pins `3186dbba`, status healthy); public-surface checks re-run LIVE and passing; §G-1/G-3 RESOLVED; Phase 4 demo-acceptance execution remains owner-blocked on the demo-credential secrets (§G-2).
 
 ---
 
@@ -30,6 +30,7 @@ Severity definitions follow the audit brief: **Critical** = security/data bounda
 | N-1 | High | `tierLimits.canUseRetainerAutoBilling` (server mirror) treated every UNKNOWN product spelling as legal-capable (`!isPropertyOnly` fail-open), disagreeing with the client mirror on the new fail-closed contract. | Rewritten to canonicalize via `normalizeServerProduct` (unknown → null → not legal-capable); parity suite passes cell-by-cell. |
 | N-2 | Medium | `qaTestHarness.seedAll` pins reveal the fixture contracts that the new policy could have broken (e.g., `ensureFirm` writes `product: "atrium"` directly — the alias spelling, not the canonical `property`). | Left as-is deliberately: the QA harness writes TEST fixture rows on staging with canonical-by-mirror reads (the alias resolves on read); changing it would churn run-anchored fixtures. Recorded for the next staging round. |
 | N-3 | Low | `securityAccessView`/`HelpView` retain the SentryPass substance name on ATRIUM add-on surfaces — intentional (the add-on's established product substance), documented to prevent a future round from "fixing" it into the standalone identity. | Documentation note in the register + the isolation tests keep both registers honest. |
+| N-4 | High | **LIVE-VERIFICATION FINDING (2026-12-24, production `827837ac`):** the F-007 render-path fix was out-raced by the pre-existing anonymous auth-redirect effect — its `publicPaths` allowlist called `navigate('/', { replace: true })` for ANY non-listed path, so unknown routes STILL silently landed on the marketing hub (verified in a real browser: the URL itself was replaced to `/`). The `NotFoundView` branch never mounted for anonymous visitors. | The effect's final `navigate('/')` now SKIPS when `classifyRoute(path) === 'unclassified'` — the branded product-aware 404 mounts instead. Emailed deep-link parking + login-modal handoff (which run BEFORE the fall-through) and the post-login redirect are untouched; portal redirects and authenticated behaviour unchanged. Commit `3186dbba` — root tsc 0 errors, 204 unit pins green (auditRemediation 28, productSurfaces 88, productPolicy 12, entitlements 59, demoProvisioning 17), deployed and **verified LIVE on `3186dbba`**: unknown path stays at its URL and renders "Page Not Found". Evidence: `audit-evidence/15-827837ac-DEFECT-unknown-route-hub-redirect.png` (defect) vs `17-3186dbba-FIXED-branded-404.png` (fixed). |
 
 ## B. Acceptance programme status
 
@@ -66,37 +67,40 @@ Residual risks (documented, not hidden): pre-password stateful messages reveal a
 
 - Programme start: production healthy at `10d6eb76`, frontend `practice-pro-vega.vercel.app`, backend `grand-starfish-982` — verified via `version.json` + HTTP 200.
 - This programme's commits: see git log 2026-12-25 (WP1–WP9 batch; WP10–WP14 batch; deliverables).
-- **Production deployment of the remediation: PENDING** — the GitHub token supplied for this programme was rejected by the API ("Bad credentials") at push time, so `production-deploy.yml` (the single authoritative pipeline: quality gates → Convex `grand-starfish-982` + Vercel + mirror) could not be triggered. Per the brief's honesty rule this is recorded as pending, NOT fabricated. Steps to ship: rotate the token → push `main` → the pipeline deploys and pins the SHA in `version.json` → re-run the public-surface checks (headers, /sentry title, manifests, hub showcase) → run `demo-provision.yml` → run `demo-acceptance.yml`.
+- **Production deployment of the remediation: ✅ COMPLETED (2026-12-24).** The owner supplied a valid token (`repo` + `workflow` scopes); `main` was pushed and `production-deploy.yml` executed end-to-end THREE times, all SUCCESS: `0d7dd2f9` (WP1–WP14 + deliverables), `827837ac` (P4 design-token gate fix — the WP10-14 founder panel introduced 3 new `rounded-xl`, tripping the CI ratchet 74→77; converted to `rounded-lg`/`rounded-2xl`, ratchet restored 74/74), and `3186dbba` (N-4 / F-007-residual live-verification fix). `version.json` pins `3186dbba`, backend `grand-starfish-982`, status healthy.
+- **Live public-surface verification (real browser + HTTP, 2026-12-24):** all F-004 security headers present on `/` (XCTO nosniff, XFO SAMEORIGIN, Referrer-Policy strict-origin-when-cross-origin, Permissions-Policy, CSP-Report-Only grounded in real origins, HSTS); `/brand/komplete/manifest.webmanifest` theme_color `#7C3AED` (F-005); `/brand/atrium/manifest.webmanifest` `#D97706` (F-009 register); `/sentry` runtime title **"PracticePro Sentry — Sign In"** (F-002); hub "What we've built" showcase lists **Sentry — VISITOR MANAGEMENT & ACCESS CONTROL** (F-008); unknown routes render the branded 404 at their own URL (F-007 + N-4). HTTP-status limitation for SPA routes unchanged (documented).
+- **Demo provisioning: ✅ EXECUTED in production** (`demo-provision.yml` run `51637359044`, workflow_dispatch confirm=PROVISION, SUCCESS): all three demo organisations + the Atrium add-on fixture applied idempotently — run log: "existing demo records were repaired, never duplicated"; "all organisations carry settings.demoEnvironment=true and synthetic .pp-suite.test emails"; zero secrets in logs (one-time handoffs live only in the founder app).
+- **Still pending: `demo-acceptance.yml` live run** — the repo has NO `DEMO_*` secrets (verified via the API: 26 secrets, none demo-scoped), so the acceptance suite cannot execute until the owner sets them from the founder-app one-time handoffs. Recorded as owner-blocked, NOT fabricated.
 
 ## G. Outstanding issues register
 
 | # | Item | Severity | Dependency | Next action |
 |---|---|---|---|---|
-| 1 | Deploy the remediation to production (quality gates + Convex + Vercel) | High | A valid GitHub token with `repo` + `workflow` scope (the supplied one is dead: "Bad credentials") | Owner rotates the token; push main; verify deployed SHA |
-| 2 | Execute `demo-acceptance.yml` live | High | §G-1 + demo credentials as repo secrets + `demo-provision.yml` run | Owner provisions, sets secrets, runs the suite |
-| 3 | Correct the demo Atrium organisation's persisted product row (the F-003 live artifact) | High | §G-1 | After deploy: re-run provisioning (idempotent) — the demo orgs are created with canonical products; the pre-existing wrong row (if it is a customer organisation) is corrected ONLY with the owner's explicit scoped decision |
+| 1 | Deploy the remediation to production (quality gates + Convex + Vercel) | High | ✅ RESOLVED 2026-12-24 | Owner-supplied token accepted; `main` pushed; three Deploy to Production runs SUCCESS (`0d7dd2f9` → `827837ac` → `3186dbba`); `version.json` pins `3186dbba` healthy; live public-surface checks pass |
+| 2 | Execute `demo-acceptance.yml` live | High | ⏳ OWNER-BLOCKED — provisioning DONE (run `51637359044` success), but the repo has no `DEMO_*` secrets (verified via API) | Owner reads the one-time credentials in Founder App → Demo Environments, sets the `DEMO_*` repo secrets, runs the workflow |
+| 3 | Correct the demo Atrium organisation's persisted product row (the F-003 live artifact) | High | ✅ RESOLVED 2026-12-24 | Idempotent provisioning re-applied in production — run log: "existing demo records were repaired, never duplicated"; demo orgs carry canonical products + `settings.demoEnvironment=true` + `.pp-suite.test` emails |
 | 4 | CSP report-only → enforcement | Medium | Violation inspection across the three surfaces + portals | Review reports, resolve legitimate dependencies, flip to enforcing |
 | 5 | Vega/Sentry acceptance depth (full role matrices per WP16/17) | Medium | §G-2 run results | Extend `tests/e2e/demo/` specs iteratively |
 | 6 | Sentry in-app guided tour for the hub card | Low | Real demo-data interior screens | Capture from the demo environment post-provisioning |
 | 7 | QA fixture canonical-product spelling (N-2) | Low | Next staging round | Align `qaTestHarness` writers to canonical values |
-| 8 | Credential hygiene from previous sessions | High (process) | Owner action | The GitHub tokens transmitted in chat must be rotated (the one supplied for this programme is already rejected) |
+| 8 | Credential hygiene from previous sessions | High (process) | Owner action | The GitHub tokens transmitted in chat must be rotated — the current working token was pasted in chat and must be rotated NOW that the deployment work is complete |
 
 ## H. Definition of Done — honest scorecard
 
 | Criterion | Status |
 |---|---|
-| Komplete self-service provisioning rejected server-side | ✅ implemented + pinned · ⏳ live verification pending deploy |
+| Komplete self-service provisioning rejected server-side | ✅ implemented + pinned · deployed (backend live at `3186dbba`); signup-path rejection proof rides the demo-acceptance run (§G-2 owner-blocked) |
 | Product resolution reliable and fail-closed | ✅ implemented (4 sites + parity) · ⏳ live |
-| Atrium demo organisation resolves correctly | ✅ provisioning writes canonical products · ⏳ persisted-row correction (§G-3) |
+| Atrium demo organisation resolves correctly | ✅ provisioning writes canonical products · ✅ persisted-row correction executed in production (§G-3: "repaired, never duplicated"); live role-login proof rides the demo-acceptance run (§G-2) |
 | Sentry standalone identity + entitlement machinery intact | ✅ (canonical trial preserved; identity metadata corrected) |
 | F-001–F-009 resolved or dispositioned | ✅ all nine implemented/dispositioned |
-| Three demo organisations provisioned | ✅ system delivered · ⏳ production provisioning run (§G-1) |
+| Three demo organisations provisioned | ✅ provisioning RUN executed in production 2026-12-24 (success; repaired, never duplicated; isolation markers in run log) |
 | Every demo role has a working login | ✅ mechanism (owner one-time handoffs/resets) · ⏳ owner executes |
 | CSO OTP via safe test inbox · quick-login · station PIN | ✅ implemented · ⏳ live |
 | Vega confidential-matter + role restrictions tested | ✅ backend-pinned + demo suite · ⏳ live |
 | Cross-product/tenant isolation tests pass | ✅ mirror suites green · ⏳ live |
 | Core workflows persist correct data | ⏳ via acceptance runs (§G-2) |
 | Responsive + basic a11y | ⏳ existing Atrium suite + demo suite mobile project |
-| CI runs the new suites | ✅ wired (`demo-provision.yml`, `demo-acceptance.yml`, unit gates) · ⏳ first runs |
-| Production deployment verified at its SHA | ❌ pending (§G-1) — recorded honestly |
+| CI runs the new suites | ✅ unit gates + CodeQL green on all three deploy SHAs; `demo-provision.yml` first run SUCCESS (`51637359044`); `demo-acceptance.yml` first run owner-blocked on secrets (§G-2) |
+| Production deployment verified at its SHA | ✅ three Deploy to Production runs SUCCESS; `version.json` pins `3186dbba` healthy; headers/manifests/title/showcase/404 verified live |
 | Evidence ledger distinguishes passed/failed/blocked | ✅ contract enforced by schemas; blocked rows honest |
