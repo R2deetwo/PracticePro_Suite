@@ -5,12 +5,21 @@ name: Atrium E2E (staging only)
 # push, never against production, and the Vega draft
 # (docs/testing/VEGA_E2E_DRAFT_NOT_RUN.md) is NOT wired here by design.
 #
-# Required secrets (repository-level, never committed):
-#   ATRIUM_E2E_BASE_URL       — approved Atrium staging origin (https)
+# Self-contained origin (2026-12-24): the workflow builds the same production
+# frontend pipeline on the runner (convex URL pinned to the STAGING deployment
+# from secrets) and serves it with `vite preview` on the runner-local origin
+# http://localhost:4173 — the same origin class the sanctioned sandbox rounds
+# used, and explicitly permitted by the fail-closed guard for local runs. No
+# external staging origin has to exist for the suite to execute.
+#
+# Required repository secrets (set 2026-12-24, staging-only values):
 #   ATRIUM_E2E_CONVEX_URL     — STAGING Convex deployment hosting the QA harness
 #   ATRIUM_E2E_QA_KEY         — QA_SEED_KEY value set on the STAGING deployment only
 #   ATRIUM_E2E_TEST_PASSWORD  — synthetic staging credential for QA fixtures
 #   ATRIUM_E2E_FIRM_A_ID / ATRIUM_E2E_FIRM_B_ID — fixture anchors (brief §3.1)
+#
+# ATRIUM_E2E_BASE_URL is NOT a secret: it is the runner-internal preview
+# origin (http://localhost:4173), allowed by tests/e2e/atrium/lib/guards.ts.
 
 on:
   workflow_dispatch:
@@ -34,7 +43,7 @@ jobs:
     timeout-minutes: 45
     env:
       ATRIUM_E2E_ENV: staging
-      ATRIUM_E2E_BASE_URL: ${{ secrets.ATRIUM_E2E_BASE_URL }}
+      ATRIUM_E2E_BASE_URL: http://localhost:4173
       ATRIUM_E2E_CONVEX_URL: ${{ secrets.ATRIUM_E2E_CONVEX_URL }}
       ATRIUM_E2E_QA_KEY: ${{ secrets.ATRIUM_E2E_QA_KEY }}
       ATRIUM_E2E_TEST_PASSWORD: ${{ secrets.ATRIUM_E2E_TEST_PASSWORD }}
@@ -44,7 +53,7 @@ jobs:
     steps:
       - name: Fail fast if staging secrets are absent
         run: |
-          if [ -z "$ATRIUM_E2E_BASE_URL" ] || [ -z "$ATRIUM_E2E_CONVEX_URL" ] || [ -z "$ATRIUM_E2E_QA_KEY" ]; then
+          if [ -z "$ATRIUM_E2E_CONVEX_URL" ] || [ -z "$ATRIUM_E2E_QA_KEY" ] || [ -z "$ATRIUM_E2E_TEST_PASSWORD" ] || [ -z "$ATRIUM_E2E_FIRM_A_ID" ] || [ -z "$ATRIUM_E2E_FIRM_B_ID" ]; then
             echo "::error::ATRIUM_E2E_* staging secrets are not configured. The suite is fail-closed and will refuse to run."
             exit 1
           fi
@@ -63,6 +72,22 @@ jobs:
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
+
+      - name: Build the staging frontend (production pipeline, staging backend pinned)
+        run: VITE_CONVEX_URL="$ATRIUM_E2E_CONVEX_URL" npm run build
+
+      - name: Serve the staging frontend on the runner
+        run: |
+          npx vite preview --port 4173 --strictPort > /tmp/vite-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf -o /dev/null http://localhost:4173/; then break; fi
+            sleep 1
+          done
+          if ! curl -sf -o /dev/null http://localhost:4173/; then
+            echo "::error::vite preview did not become ready"
+            cat /tmp/vite-preview.log
+            exit 2
+          fi
 
       - name: Run the Atrium suite (fail-closed config guard runs first)
         env:
