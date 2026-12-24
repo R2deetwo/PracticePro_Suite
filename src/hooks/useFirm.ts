@@ -140,7 +140,12 @@ export const useFirm = (appState: AppState, actions: any) => {
             user_email: userDetails?.email || currentUser?.email || '',
             user_name: userDetails?.name || currentUser?.name || '',
             tokenIdentifier: userDetails?.email || currentUser?.email || '',
-            product: product || "unified",
+            // WP2/F-003 (2026-12-25): the client no longer fabricates a
+            // 'unified' default — the backend now REQUIRES a valid product
+            // and rejects Komplete for non-founder callers. An undefined
+            // product surfaces the backend's clear error in the wizard
+            // instead of silently provisioning a Komplete organisation.
+            product: product ?? undefined,
             // Only send isDataMigration when true — omitting it keeps backward compat
             // with older Convex validators that don't declare this field yet.
             ...(isDataMigration ? { isDataMigration: true } : {}),

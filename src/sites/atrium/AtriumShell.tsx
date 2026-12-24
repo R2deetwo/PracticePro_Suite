@@ -338,7 +338,7 @@ export const AtriumFooter: React.FC<{
                             this portal link remains the sign-in door. The marketing
                             link below points at the new /visitormanagement
                             landing; /sentry itself is unchanged operations. */}
-                        <a href="/sentry" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">SentryPass Portal (sign-in)</a>
+                        <a href="/sentry" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Sentry Portal (sign-in)</a>
                         <a href="/visitormanagement" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">Sentry — Visitor Management</a>
                     </div>
                 </div>

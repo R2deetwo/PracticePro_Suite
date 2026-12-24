@@ -197,7 +197,12 @@ export const PRODUCT_SURFACES: Record<SurfaceId, ProductSurfaceConfig> = {
         manifestId: '/komplete',
         startUrl: '/?shell=komplete',
         startMarker: 'shell=komplete',
-        themeColor: '#0B1220',
+        // WP5/F-005 (Master Remediation Programme, 2026-12-25): the Komplete
+        // PWA installs under its REGISTERED violet identity #7C3AED (the
+        // same accent the backend brand table uses). The previous value
+        // #0B1220 was the gatehouse-dark SENTRY ground — two products
+        // cannot share an installation theme colour.
+        themeColor: '#7C3AED',
         appleTitle: 'Komplete',
         authLanding: {
             title: 'PracticePro Komplete',

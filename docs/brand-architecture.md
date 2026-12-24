@@ -25,8 +25,9 @@ of defect: the company treated as an alias of one of its products.
 | Layer | Name | Notes |
 |---|---|---|
 | **Company** | **PracticePro Systems Limited** ("PracticePro" short form) | Lagos, Nigeria. The builder. |
-| **Products** | **PracticePro Vega** — legal practice OS | Short form "Vega". Amber `#D97706`. |
-| | **PracticePro Atrium** — property management OS | Short form "Atrium". Emerald `#059669`. |
+| **Products** | **PracticePro Vega** — legal practice OS | Short form "Vega". Navy `#1E3A8A` (the light-enterprise register, R60 — this row previously carried the retired Warm-Chambers amber, which is now Atrium's installation identity). |
+| | **PracticePro Atrium** — property management OS | Short form "Atrium". Page accent emerald `#059669`; PWA/installation identity amber-gold `#D97706` (test-pinned brand guardrail — pwaInstall.test.ts, helpCenterProductIsolation.test.ts); mark tile yellow `#EAB308` (R60). |
+| | **PracticePro Sentry** — visitor management & access control | Short form "Sentry". Gatehouse dark `#0B1220`. Standalone public product (D-S1/D-S3). |
 | | **Komplete** — the internal unified-workspace identity | INTERNAL-ONLY (owner decision D3, 2026-12-18, doc 04 §3): existing unified tenants, data, routes and the `?shell=komplete` PWA path remain supported, but Komplete is never marketed, priced or listed publicly. It is not a public product — do not present it as one. |
 | **AI assistants** | **ALOA™** (Vega only) · **ARIA™** (Atrium only) | Never cross-assign. |
 | **Bespoke work** | PracticePro Bespoke Systems | Custom automation engagements. |

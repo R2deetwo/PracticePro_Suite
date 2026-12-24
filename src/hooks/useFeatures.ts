@@ -37,8 +37,12 @@ export const useFeatures = (): Entitlements => {
         trialPlan: firm.trialPlan ?? null,
         trialEndsAt: firm.trialEndsAt ?? null,
         // Product: firm record first, the user's own product as the portal
-        // fallback (firm data is not loaded for portal users).
-        product: firm.product || currentUser?.product || 'unified',
+        // fallback. WP2/F-003 (2026-12-25): no 'unified' hydration default —
+        // an unresolved product reaches computeEntitlements as null and the
+        // capability flags stay false (fail closed) instead of presenting
+        // Komplete capability while data loads. The workspace itself is
+        // gated server-side (resolveProductSurfaceAccess + gate).
+        product: firm.product || currentUser?.product || undefined,
         subscriptionAddons: firm.subscriptionAddons,
     });
 };

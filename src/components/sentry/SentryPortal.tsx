@@ -311,10 +311,12 @@ export const SentryPortal: React.FC = () => {
     // (sentryPwaContext + the title effect are declared at the TOP of the
     // component — before the authenticated early return — per the rules of
     // hooks.)
-    const signInTitle = sentryPwaContext ? PRODUCT_SURFACES.sentry.authLanding.title : 'SentryPass Portal';
-    const signInSubtitle = sentryPwaContext
-        ? PRODUCT_SURFACES.sentry.authLanding.subtitle
-        : 'Gatehouse verification and estate security — sign in with the current shift credentials.';
+    // WP3/F-002 (2026-12-25): the non-PWA fallback heading/subtitle carried
+    // the legacy 'SentryPass Portal' name and Atrium-estate framing on the
+    // STANDALONE Sentry portal. Both now use the approved identity (the
+    // same strings the PWA context path already uses).
+    const signInTitle = PRODUCT_SURFACES.sentry.authLanding.title;
+    const signInSubtitle = PRODUCT_SURFACES.sentry.authLanding.subtitle;
     return (
         <div className="relative min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-slate-100 flex flex-col overflow-x-hidden">
             <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] sm:w-[800px] h-[400px] rounded-full blur-[120px] bg-amber-500/10 pointer-events-none" />

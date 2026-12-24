@@ -166,9 +166,16 @@ export const PUBLIC_ROUTES: PublicRouteMeta[] = [
     // SENTRY PORTAL (CSO brief, 2026-12-15): the standalone gatehouse/CSO
     // portal — linked from the Atrium landing page only. noindex: it is a
     // credential screen, not content.
+    // WP3/F-002 (Master Remediation Programme, 2026-12-25): the title was
+    // the legacy SentryPass name piped through the Atrium brand ("Portal |
+    // Atrium") — an inherited product name plus the WRONG product's brand,
+    // on the standalone Sentry product's own portal.
+    // Corrected to the approved Sentry identity (PRODUCT_SURFACES.sentry —
+    // 'PracticePro Sentry'); the description drops the Atrium-estate
+    // framing for the standalone organisation register.
     path: '/sentry',
-    title: 'SentryPass Portal | Atrium',
-    description: 'Gatehouse verification and estate security — sign in with the current shift credentials.',
+    title: 'PracticePro Sentry — Sign In',
+    description: 'Secure visitor verification and gatehouse operations — sign in with the current shift credentials.',
     indexable: false,
   },
 ];

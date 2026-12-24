@@ -69,13 +69,24 @@ const PRODUCT_ALIASES: Record<string, NormalizedProduct> = {
     shortlet: 'shortlet',
 };
 
-export function normalizeProduct(raw?: string | null): NormalizedProduct {
-    if (!raw) return 'unified'; // hydration default — provisional until firm data lands
-    return PRODUCT_ALIASES[String(raw).toLowerCase().trim()] || 'unified';
+export function normalizeProduct(raw?: string | null): NormalizedProduct | null {
+    // WP2/F-003 (Master Remediation Programme, 2026-12-25): FAIL CLOSED.
+    // The hydration default was 'unified' — a missing or unknown product
+    // silently presented Komplete capability while the firm record loaded
+    // (the same fail-open class the server resolver carried). Now: an
+    // absent/unknown value resolves to null; the capability helpers below
+    // treat null as not-capable, and the workspace identity itself is
+    // governed server-side by resolveProductSurfaceAccess (also fail-closed
+    // now) + ProductSurfaceGate. A mounted workspace always holds a
+    // server-verified product, so this only narrows the PRE-verdict window
+    // — no wrong-product capability can flash during hydration.
+    if (!raw) return null;
+    return PRODUCT_ALIASES[String(raw).toLowerCase().trim()] ?? null;
 }
 
 export function isPropertyCapableProduct(raw?: string | null): boolean {
     const p = normalizeProduct(raw);
+    if (!p) return false; // WP2/F-003: unresolved identity is not capable
     // 'sentry' is property-capable for LEGACY continuity: under the removed
     // alias every 'sentry' row was treated as atrium. The NEW standalone
     // journey routes Sentry organisations to their own admin surface
@@ -85,6 +96,7 @@ export function isPropertyCapableProduct(raw?: string | null): boolean {
 
 export function isLegalCapableProduct(raw?: string | null): boolean {
     const p = normalizeProduct(raw);
+    if (!p) return false; // WP2/F-003: unresolved identity is not capable
     return p === 'vega' || p === 'unified';
 }
 
@@ -111,7 +123,7 @@ export interface Entitlements {
     isOnTrial: boolean;
     trialPlan: string | null;
     trialEndsAt: number | null;
-    product: NormalizedProduct;
+    product: NormalizedProduct | null;
     isPropertyFirm: boolean;
     isLegalFirm: boolean;
     isKompleteFirm: boolean;

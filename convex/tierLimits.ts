@@ -244,13 +244,13 @@ export function canUseRetainerAutoBilling(
   plan: string | null | undefined,
   product: string | null | undefined,
 ): boolean {
-  // Same normalization as the client: accepted spellings, unknown → unified.
-  const raw = (product || '').toLowerCase().trim();
-  // shortlet is its own product: NOT property-capable in the Atrium-Estate
-  // sense (its surfaces are the Shortlet workspace), so it is legal-only=false
-  // but property=false. Entitlements computes its own branch.
-  const isPropertyOnly = raw === 'atrium' || raw === 'property' || raw === 'sentry';
-  const legalCapable = !isPropertyOnly;
+  // WP2/F-003 (2026-12-25): same FAIL-CLOSED normalization as the client —
+  // accepted spellings canonicalise; an empty or unknown product resolves
+  // to null and is legal-capable to NOBODY (the old `!isPropertyOnly` form
+  // silently treated every unknown spelling as legal-capable). The parity
+  // suite (entitlements.test.ts) pins both mirrors cell-by-cell.
+  const canonical = normalizeServerProduct(product);
+  const legalCapable = canonical === 'vega' || canonical === 'unified';
   return legalCapable && RETAINER_ENTITLED_PLANS.has((plan || '').trim());
 }
 

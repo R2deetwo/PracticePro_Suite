@@ -53,7 +53,7 @@ longevity.* Every design decision below is judged against whether it builds or e
 | **Brand primary** (moss / favicon) | `primary-500` | `#16A34A` | Interactive green: buttons, links, focus, active states. |
 | **Deep ink** | `--ink-deep` | `#070D18` | Hero base and the darkest stage surfaces. Depth = engineering. |
 | **Paper / sage** | `--color-paper` / `--color-sage` | `#FBFBF9` / `#EEF2EB` | Light landing surfaces. Warm, not clinical white. |
-| **Vega identity** | `--color-amber` | `#D97706` | **Product surface only** (Vega pages, Vega in-app accents). Never hub decoration. Enforced by `websiteRepositioning` pins. |
+| **Atrium installation identity** | `--color-amber` | `#D97706` | **Product surface only** (Atrium PWA manifests, fused-mark coin, in-app accents). Never hub decoration. Enforced by `pwaInstall` / `helpCenterProductIsolation` pins. (Historical note 2026-12-25, F-009: this row previously named Vega — but Vega's shipped identity since R60 is the light-enterprise navy `#1E3A8A`; the amber/gold register belongs to ATRIUM.) |
 | **Atrium identity** | `--color-emerald` | `#059669` | Product surface only (Atrium). |
 
 **Gradient sanction:** exactly two gradients exist in the brand. (1) The all-green ramp on the

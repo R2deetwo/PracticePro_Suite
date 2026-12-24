@@ -381,12 +381,19 @@ export const resolveProductSurfaceAccess = query({
     const firmId: string | null = user.firmId || null;
     const firm: any = firmId ? await ctx.db.get(firmId as any) : null;
     const rawProduct: string | null = (firm?.product ?? user.product ?? null) || null;
-    // Historical semantics (entitlements.normalizeProduct / ProductContext):
-    // an empty product behaves as unified. The default is applied
-    // EXPLICITLY here — the resolver never returns "unknown" for a firm
-    // row that exists; a MISSING firm row stays null (unresolved).
+    // WP2/F-003 (Master Remediation Programme, 2026-12-25): FAIL CLOSED.
+    // The historical behaviour — `normalizeServerProduct(raw) ?? (firm ?
+    // 'unified' : null)` — silently converted an empty, missing or unknown
+    // product into KOMPLETE ('unified') at the server resolver. That fail-
+    // open default is the same defect class that showed the Atrium demo
+    // organisation as Komplete. Now: an unresolved product stays null; the
+    // client mirror (ProductSurfaceGate) renders the honest
+    // PWA_PRODUCT_UNRESOLVED screen and never mounts a workspace identity
+    // the server could not establish. A legitimately-known organisation is
+    // repaired with the specifically-scoped repairFirmProduct mutation
+    // (owner-triggered via the demo/repair workflow) — never mass-converted.
     const productNormalized =
-      normalizeServerProduct(rawProduct) ?? (firm ? 'unified' : null);
+      normalizeServerProduct(rawProduct) ?? null;
 
     // ── Trial-aware plan state (the same resolution tierLimits applies) ──
     const billingPlan = String(firm?.subscriptionPlan || 'Core');

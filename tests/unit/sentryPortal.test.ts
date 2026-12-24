@@ -667,13 +667,19 @@ describe('sentry portal — source contracts', () => {
     expect(app).toContain("'/gatehouse', '/sentry', '/apply'");
     const atrium = read('src/sites/atrium/AtriumShell.tsx');
     expect(atrium).toContain('href="/sentry"');
-    expect(atrium).toContain('SentryPass Portal');
+    // WP3/F-002 (2026-12-25): the footer link uses the APPROVED standalone
+    // identity — the legacy 'SentryPass Portal' label is retired on the
+    // standalone portal's entry points (the Atrium ADD-ON surfaces inside
+    // SecurityAccessView keep the established SentryPass substance name).
+    expect(atrium).toContain('Sentry Portal (sign-in)');
+    expect(atrium).not.toContain('SentryPass Portal');
     // Vega + the hub must NOT link it.
     const vega = read('src/sites/vega/VegaShell.tsx');
     expect(vega).not.toContain('/sentry');
     const seo = read('src/utils/seo.ts');
     expect(seo).toContain("path: '/sentry'");
-    expect(seo).toContain("title: 'SentryPass Portal | Atrium'");
+    expect(seo).toContain("title: 'PracticePro Sentry — Sign In'");
+    expect(seo).not.toContain('SentryPass Portal | Atrium');
   });
 
   it('sentry modules never import Atrium financial/legal surfaces (module boundary)', () => {

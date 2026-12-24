@@ -224,6 +224,18 @@ describe('PWA manifests — one stable installation identity per product', () =>
         expect(manifest.theme_color).toBe('#0B1220'); // the gatehouse dark
     });
 
+    it('the Komplete manifest installs under its registered violet identity (WP5/F-005)', () => {
+        const manifest = JSON.parse(read('public/brand/komplete/manifest.webmanifest'));
+        // F-005: the manifest carried the gatehouse-dark #0B1220 (Sentry's
+        // ground) — the registered Komplete identity is violet #7C3AED,
+        // matching the backend brand accent and the client brand record.
+        expect(manifest.theme_color).toBe('#7C3AED');
+        const registry = read('src/config/productSurfaces.ts');
+        expect(registry).toContain("themeColor: '#7C3AED'");
+        const branding = read('src/components/marketing/brand/useProductBranding.ts');
+        expect(branding).toContain("themeColor: '#7C3AED'");
+    });
+
     it('the portal manifests keep their own installation identities (never collapsed)', () => {
         const client = JSON.parse(read('public/brand/vega/manifest-client.webmanifest'));
         const resident = JSON.parse(read('public/brand/atrium/manifest-resident.webmanifest'));

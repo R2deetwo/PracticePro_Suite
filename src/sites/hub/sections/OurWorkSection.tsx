@@ -66,7 +66,11 @@ const OUR_WORK: Array<{
     glowClass: string;         // accent glow behind the devices
     borderGlowClass: string;   // hover ring on the device stack
     // ── W9 additions ──
-    tourSystem: TourSystem;    // the guided tour's screen set (demo data)
+    // WP8/F-008 (2026-12-25): OPTIONAL — the Sentry card ships without an
+    // in-app guided tour until a real demo-data screen set exists for it
+    // (the tour requires interior app screens; only public surfaces are
+    // captured so far). No tour button renders when absent.
+    tourSystem?: TourSystem;    // the guided tour's screen set (demo data)
 }> = [
     {
         name: 'Vega',
@@ -165,6 +169,61 @@ const OUR_WORK: Array<{
         ],
         glowClass: 'bg-yellow-500/25',
         borderGlowClass: 'group-hover:border-yellow-500/40',
+    },
+    {
+        // WP8/F-008 (Master Remediation Programme, 2026-12-25): the hub's
+        // product showcase now matches the approved public catalogue — the
+        // final-CTA pathway strip already carried "Explore Sentry" (D-S3),
+        // but this section omitted the third product entirely. The card's
+        // screens are REAL captures of the deployed standalone product
+        // (practice-pro-vega.vercel.app/visitormanagement + /sentry portal
+        // sign-in, captured 2026-12-25) — the same honest-captures rule the
+        // other cards follow. No in-app tour system is attached yet (see the
+        // tourSystem note above); Komplete stays absent by owner direction
+        // (internal-only product, D3).
+        name: 'Sentry',
+        tagline: 'Visitor Management & Access Control',
+        body: 'Visitor pre-authorisation, 6-digit access codes and QR passes, gatehouse verification, entry and exit records and offline-first verification for estates and organisations — standalone, with an optional Atrium integration.',
+        cta: { label: 'Explore Sentry', href: '/visitormanagement', external: false },
+        ctaClass: 'group-hover:text-slate-300 text-slate-300',
+        frameUrl: 'practice-pro-vega.vercel.app/visitormanagement',
+        stack: ['React + TypeScript', 'Convex', 'Tailwind CSS', 'WhatsApp notifications', 'Web + Android'],
+        inside: [
+            'Visitor pre-authorisation & approvals',
+            '6-digit access codes & QR passes',
+            'Gatehouse verification terminal',
+            'Check-in / check-out records',
+            'Security incidents & escalation',
+            'Offline-first verification',
+        ],
+        primaryScreen: {
+            src: '/assets/landing/work/sentry-page.jpg',
+            alt: 'The Sentry product page — Visitor Management & Access Control for estates and organisations',
+            kind: 'browser',
+            label: 'Product page — practice-pro-vega.vercel.app/visitormanagement',
+        },
+        detailScreens: [
+            {
+                src: '/assets/landing/work/sentry-page.jpg',
+                alt: 'The Sentry product page — Visitor Management & Access Control for estates and organisations',
+                kind: 'browser',
+                label: 'Product page — practice-pro-vega.vercel.app/visitormanagement',
+            },
+            {
+                src: '/assets/landing/work/sentry-mobile.jpg',
+                alt: 'The Sentry product page on mobile — visitor management and gatehouse access control',
+                kind: 'phone',
+                label: 'Product page — mobile',
+            },
+            {
+                src: '/assets/landing/work/sentry-portal.jpg',
+                alt: 'The Sentry portal sign-in screen — gatehouse and CSO shift credentials',
+                kind: 'phone',
+                label: 'Gatehouse portal — sign-in',
+            },
+        ],
+        glowClass: 'bg-slate-500/25',
+        borderGlowClass: 'group-hover:border-slate-400/40',
     },
     {
         name: 'Kozy Care',
@@ -394,10 +453,14 @@ const WorkDetailModal: React.FC<{
                 {/* Body */}
                 <div className="overflow-y-auto px-6 sm:px-8 py-6">
                     {/* W10: real captures only — live pages from the deployed
-                        systems plus the real app on demo data. */}
-                    <div className="mb-8">
-                        <SystemTour system={work.tourSystem} />
-                    </div>
+                        systems plus the real app on demo data. WP8/F-008:
+                        cards without a tour system (Sentry for now) skip
+                        the tour block entirely — no placeholder renders. */}
+                    {work.tourSystem && (
+                        <div className="mb-8">
+                            <SystemTour system={work.tourSystem} />
+                        </div>
+                    )}
 
                     <p className="text-slate-600 text-sm leading-[1.75] mb-8 max-w-2xl">{work.body}</p>
 

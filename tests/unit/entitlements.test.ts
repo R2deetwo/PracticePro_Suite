@@ -78,10 +78,17 @@ describe('1. Unified firm resolution — one vocabulary, every spelling', () => 
         expect(normalizeProduct('  KOMPLETE ')).toBe('unified'); // case + whitespace tolerant
     });
 
-    it('missing product is the provisional unified default (hydration)', () => {
-        expect(normalizeProduct(undefined)).toBe('unified');
-        expect(normalizeProduct(null)).toBe('unified');
-        expect(normalizeProduct('')).toBe('unified');
+    it('missing product resolves to NULL — fail closed (WP2/F-003, 2026-12-25)', () => {
+        // The old hydration default silently presented Komplete capability
+        // while firm data loaded — the same fail-open class the server
+        // resolver carried (the Atrium demo organisation defect). Now an
+        // unresolved product is null and every capability helper answers
+        // NOT-CAPABLE until the server-verified identity lands.
+        expect(normalizeProduct(undefined)).toBeNull();
+        expect(normalizeProduct(null)).toBeNull();
+        expect(normalizeProduct('')).toBeNull();
+        expect(isPropertyCapableProduct(undefined)).toBe(false);
+        expect(isLegalCapableProduct(undefined)).toBe(false);
     });
 
     it('a komplete-valued firm row keeps BOTH capability flags (the K-8 defect)', () => {
@@ -302,24 +309,29 @@ describe('client-state manipulation cannot grant entitlements', () => {
         }
     });
 
-    it('the hydration default (product undefined) shows surfaces but holds every plan gate', () => {
-        // The provisional unified default is the EXISTING boot behaviour
-        // (ProductContext's safety-net philosophy: never hide surfaces
-        // while data is loading). The plan gates still hold at Core — and
-        // actual data access is enforced server-side by the firm's REAL
-        // product, so the provisional default can never leak data.
+    it('the hydration default (product undefined) holds EVERY gate — fail closed (WP2/F-003)', () => {
+        // 2026-12-25 (WP2/F-003): the old provisional-unified boot default
+        // presented Komplete surfaces before the firm record landed. The
+        // workspace itself is gated server-side (resolveProductSurfaceAccess
+        // + ProductSurfaceGate), so an unresolved product now holds every
+        // product-surface gate until the verified identity arrives. Nothing
+        // wrong-product can flash during hydration.
         const e = computeEntitlements({ billingPlan: 'Core', product: undefined, now: NOW });
-        expect(e.product).toBe('unified');
-        expect(e.canUsePropertyManager).toBe(true); // provisional surface
+        expect(e.product).toBeNull();
+        expect(e.isPropertyFirm).toBe(false);
+        expect(e.isLegalFirm).toBe(false);
+        expect(e.canUsePropertyManager).toBe(false);
         expect(e.canUseResearchStudio).toBe(false); // plan gate holds
         expect(e.canUseAI).toBe(false);
         expect(e.maxUsers).toBe(1);
     });
 
-    it('unknown product spellings normalize to unified (never grant more than unified would at that plan)', () => {
+    it('unknown product spellings resolve to null and grant NO product surfaces (WP2/F-003)', () => {
         const e = computeEntitlements({ billingPlan: 'Core', product: 'garbage-value', now: NOW });
-        // normalized to unified → same as the Core unified case above
-        expect(e.canUsePropertyManager).toBe(true);   // surface
+        // Fail closed: an unknown spelling is NEVER silently re-branded
+        // unified (the old behaviour). Product-derived surfaces stay off.
+        expect(e.product).toBeNull();
+        expect(e.canUsePropertyManager).toBe(false);
         expect(e.canUseResearchStudio).toBe(false);   // plan gate holds
         expect(e.maxUsers).toBe(1);
     });

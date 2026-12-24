@@ -2452,6 +2452,20 @@ export const App: React.FC = () => {
                 );
             }
 
+            // WP6/F-007 (Master Remediation Programme, 2026-12-25): a
+            // BRANDED not-found experience for unknown routes — the previous
+            // fall-through silently showed the marketing hub for ANY
+            // unclassified path (the "silent redirection" the live audit
+            // reported). The brand is resolved from the path prefix only
+            // (never from client product state); the page never exposes
+            // internal routes or protected content. HTTP status note: the
+            // SPA is served through a catch-all rewrite, so the static host
+            // cannot emit a real 404 status — recorded as a known
+            // architectural limitation in the remediation register.
+            if (classifyRoute(location.pathname) === 'unclassified') {
+                return <NotFoundView />;
+            }
+
             // TASK 13: Pass the URL-derived product to LandingPage so /vega and
             // /atrium routes show the correct product. The LandingPage uses this
             // to set its initial activeProduct state. When the user is on / (root),

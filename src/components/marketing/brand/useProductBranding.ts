@@ -93,7 +93,9 @@ export const PRODUCT_BRANDS: Record<'vega' | 'atrium' | 'komplete' | 'sentry', P
         faviconPng: '/brand/komplete/favicon-48.png',
         appleTouch: '/brand/komplete/apple-touch-icon.png',
         appleTitle: 'Komplete',
-        themeColor: '#0B1220',
+        // WP5/F-005 (2026-12-25): registered Komplete violet (was the
+        // gatehouse-dark #0B1220 shared with Sentry).
+        themeColor: '#7C3AED',
         ogImage: `${LIVE_ORIGIN}/assets/landing/og-vega.png`,
         ogImageAlt: 'PracticePro Komplete — legal and property in one workspace',
     },

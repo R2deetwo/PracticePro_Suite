@@ -30,6 +30,7 @@ import {
 // 2026-09-14 (reset-link round): one-click password-reset tokens are stored
 // hashed (sha256Hex runs in every Convex runtime — see convex/sha256.ts).
 import { sha256Hex } from "./sha256";
+import { canonicalizeIngestProduct } from "./productPolicy";
 // Task 20: login-code verification rules (normalize, TTL, hint, copy)
 import { normalizeCode, isCodeExpired, codeHint, wrongCodeMessage } from "./codeVerification";
 // Task 21: shared user-record resolution + NDPA privacy projection
@@ -2146,23 +2147,31 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
     // `user.product || 'legal'` default then branded the account Vega —
     // users who chose Atrium were welcomed to Vega, and the corrupted value
     // later crashed createFirm's v.union validator during onboarding.
-    // Only exact, known product spellings are accepted now; anything else
-    // (objects stringified to "[object Object]", typos, unknown ids) is
-    // treated as "no product provided".
-    const rawProduct = typeof args.product === 'string' ? args.product.toLowerCase().trim() : undefined;
-    // SENTRY STANDALONE PHASE 1 (S-ARCH-1): 'sentry' is a first-class signup
-    // product — the standalone Sentry Access organisation. Stored verbatim
-    // on users.product; createFirm's validator accepts the same literal.
+    //
+    // WP1/F-001 (Master Remediation Programme, 2026-12-25): the accepted set
+    // is now the EXPLICIT PUBLIC SELF-SERVICE ALLOWLIST from
+    // convex/productPolicy.ts — 'legal' (Vega), 'property' (Atrium) and
+    // 'sentry' only, reached through one canonical, tested canonicalizer.
+    // 'komplete'/'unified' are REJECTED at this backend trust boundary
+    // (previously they parsed straight through to a Komplete registration —
+    // the client-side chooser hiding was never sufficient). 'shortlet'
+    // remains accepted for internally provisioned workspaces (public signup
+    // stays disabled upstream of this boundary by ADR-0008 launch gates).
+    const ingestResult = canonicalizeIngestProduct(args.product);
+    if (!ingestResult.ok && ingestResult.reason === 'komplete_not_self_service') {
+      return {
+        success: false,
+        code: 'PRODUCT_NOT_AVAILABLE',
+        message: 'Komplete is not available for self-service signup. Please choose Vega, Atrium or Sentry, or contact PracticePro for assistance.'
+      };
+    }
+    // `let` (not const): the resend-confirmation path below may adopt the
+    // EXISTING record's stored product. Note the stored 'unified' value is
+    // only ever ADOPTED here for an already-existing registration (never
+    // newly accepted from a public caller) — the actual Komplete
+    // provisioning is gated at createFirm on a verified Founder caller.
     let selectedProduct: 'legal' | 'property' | 'unified' | 'sentry' | 'shortlet' | undefined =
-      rawProduct === 'vega' || rawProduct === 'legal' ? 'legal' :
-      rawProduct === 'atrium' || rawProduct === 'property' ? 'property' :
-      rawProduct === 'unified' || rawProduct === 'komplete' ? 'unified' :
-      rawProduct === 'sentry' ? 'sentry' :
-      // ATRIUM SHORTLET (ADR-0008 D1): a first-class product. NOTE: public
-      // signup for Shortlet stays DISABLED until the launch gates pass — this
-      // parse exists so internally provisioned workspaces resolve correctly.
-      rawProduct === 'shortlet' ? 'shortlet' :
-      undefined;
+      ingestResult.ok ? ingestResult.product : undefined;
 
     // BUG FIX (Task 16): When no product is passed (e.g. resendConfirmation),
     // use the EXISTING user's product instead of defaulting to 'legal' (Vega).
@@ -2349,7 +2358,15 @@ export const verifyLogin = action({
     const staffRecord = pool.find((u: any) => !isPortalRole(u)) || null;
     let user: any = portalRecord || staffRecord || null;
 
-    if (!user) return { success: false, message: "Account not found. Please sign up." };
+    // WP7/F-006 (Master Remediation Programme, 2026-12-25): NON-REVEALING
+    // AUTH FAILURE. The previous responses ("Account not found. Please sign
+    // up." for an unknown email vs "Incorrect password. You have N attempts
+    // remaining." for a wrong password) let an unauthenticated caller probe
+    // whether any email is registered — a clean enumeration oracle. Both
+    // factors now return the SAME generic copy. The 5-attempt lockout and
+    // its message are unchanged (they only engage after real failures, and
+    // the brief explicitly preserves lockout guidance).
+    if (!user) return { success: false, message: "Invalid email or password." };
 
     // AMBIGUOUS DISEMBIGUATION — password as proof of staff-hood. Only when
     // BOTH a portal and a staff record exist. The staff record's hash is
@@ -2724,9 +2741,13 @@ export const verifyLogin = action({
       );
       return {
         success: false,
+        // WP7/F-006: same generic copy as the unknown-email response — the
+        // message must never reveal WHICH factor failed (or that the email
+        // exists). The attempt counter still advances internally and the
+        // lockout engages exactly as before.
         message: failureUpdates.lockedUntil
           ? "Account locked due to too many failed attempts. Please try again in 15 minutes."
-          : `Incorrect password. You have ${MAX_ATTEMPTS - currentAttempts} attempts remaining.`
+          : "Invalid email or password."
       };
     }
   }
@@ -4006,16 +4027,36 @@ export const createFirm = mutation({
     const trialStartsAt = args.trial ? now : null;
     const trialEndsAtFinal = args.trial ? trialEndsAt : null;
 
-    // K-3 (unified-product integrity): stored limits now follow the
-    // AUTHORITATIVE rule — the product decides surfaces, the plan decides
-    // depth. Unified (Komplete) firms previously got a blanket 999999 for
-    // units/tenants at signup; they now get the plan's Atrium-table depth
-    // (the OnboardingWizard sends plan='Komplete' with trial=true for
-    // unified signups, so a trialing Komplete firm still starts unlimited
-    // — ATRIUM_LIMITS has no 'Komplete' key, so unified+Komplete maps to
-    // unlimited explicitly).
-    const signupProduct = String(args.product || "unified").toLowerCase();
-    const unifiedSignupProduct = signupProduct === "unified" || signupProduct === "komplete";
+    // ── WP1/WP2 (Master Remediation Programme, 2026-12-25): PRODUCT INGESTION ──
+    // ONE canonical, tested policy (convex/productPolicy.ts) replaces the old
+    // fail-open `args.product || "unified"` defaults here. The audit's F-003
+    // root cause: a missing/unknown product silently provisioned a KOMPLETE
+    // organisation (the Atrium demo defect). Rules now:
+    //   • A valid public product is REQUIRED — missing/unknown is rejected
+    //     (fail closed), never defaulted to Komplete.
+    //   • 'unified'/'komplete' are accepted ONLY from a verified Founder
+    //     caller (founder-controlled Komplete provisioning; the founder
+    //     console's plan-level path on existing firms is unchanged).
+    const ingest = canonicalizeIngestProduct(args.product, { allowKomplete: true });
+    if (!ingest.ok) {
+      if (ingest.reason === 'komplete_not_self_service') {
+        throw new Error(
+          "Komplete is not available for self-service organisation creation. Only PracticePro founders can provision Komplete workspaces."
+        );
+      }
+      throw new Error(
+        "A valid product selection (Vega, Atrium or Sentry) is required to create an organisation."
+      );
+    }
+    const isFounderCaller = String(caller.role || "") === "Founder";
+    if (ingest.wasKomplete && !isFounderCaller) {
+      throw new Error(
+        "Komplete is not available for self-service organisation creation. Only PracticePro founders can provision Komplete workspaces."
+      );
+    }
+    const canonicalProduct = ingest.product;
+    const signupProduct = canonicalProduct;
+    const unifiedSignupProduct = signupProduct === "unified";
     // SENTRY STANDALONE PHASE 1: a standalone Sentry organisation stores its
     // estates in the SAME properties table (createSentryEstate writes a
     // 'properties' row — category 'Estate'), so its stored caps follow the
@@ -4096,7 +4137,9 @@ export const createFirm = mutation({
       // V1-D: attribution is session-derived, never caller-supplied.
       createdBy: String(caller.email ?? args.user_email ?? ""),
       aiSettings: { enableAllAiFeatures: true },
-      product: args.product || "unified",
+      // WP2/F-003: the CANONICAL product is persisted — a missing or unknown
+      // client value can never again silently become 'unified' (Komplete).
+      product: canonicalProduct,
       // SENTRY STANDALONE PHASE 1: the standalone organisation's capability
       // + 30-day trial (see sentryAddons above). Atrium/Vega/Komplete
       // signups are untouched — both keys stay absent for them.
@@ -4113,7 +4156,7 @@ export const createFirm = mutation({
       // SENTRY STANDALONE PHASE 1: visitor passes ride WhatsApp too, so a
       // standalone organisation gets the SAME plan-table depth as an Atrium
       // signup (not the blanket unlimited a Vega-only firm gets).
-      whatsappLimit: args.product === "property" || args.product === "sentry" || args.product === "shortlet" ? (ATRIUM_LIMITS[args.subscriptionPlan]?.whatsapp || 999999) : 999999,
+      whatsappLimit: canonicalProduct === "property" || canonicalProduct === "sentry" || canonicalProduct === "shortlet" ? (ATRIUM_LIMITS[args.subscriptionPlan]?.whatsapp || 999999) : 999999,
       whatsappMessagesSent: 0,
       setupFeePaid: (args.subscriptionPlan === "Enterprise" || args.isDataMigration) ? false : true, // If they need a setup fee, it's NOT paid yet
       // ─── Trial fields ──────────────────────────────────────────────────
@@ -4163,8 +4206,8 @@ export const createFirm = mutation({
     // These are only a FALLBACK — the OnboardingWizard's Practice Blueprint
     // step curates real configuration for the firm's actual practice areas,
     // and prunes any seeded rows that don't fit the chosen profile.
-    const product = args.product || "unified";
-    const isPropertyProduct = product === "property" || product === "atrium";
+    const product = canonicalProduct;
+    const isPropertyProduct = product === "property";
     const isUnifiedProduct = product === "unified";
 
     const legalDocCategories = [
