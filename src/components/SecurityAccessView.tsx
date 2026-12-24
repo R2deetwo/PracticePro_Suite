@@ -150,6 +150,65 @@ const VmsRequestAccessForm: React.FC<{
   );
 };
 
+// ─── Standalone Sentry entitlement screens (2026-12-24 repair) ─────────
+// SENTRY STANDALONE (brief §7): a standalone Sentry Access organisation
+// (product 'sentry') NEVER sees the Vega Forbidden card and NEVER sees the
+// Atrium add-on paywall. When its entitlement is missing/expired it gets
+// the SENTRY-specific renewal screen — the organisation's estates, hosts
+// and gate history are safe, and the subscription action points at its own
+// Plans & billing surface (never an Atrium upgrade screen).
+export const SentryEntitlementScreen: React.FC<{
+  /** 'renewal' = trial expired / no entitlement; 'capability' = the org
+   *  exists but its Sentry capability flag is off (support/repair path). */
+  variant: 'renewal' | 'capability';
+  /** The exact trial-expiry timestamp (server-authoritative), when known. */
+  trialEndsAt?: number | null;
+  onBack?: () => void;
+}> = ({ variant, trialEndsAt, onBack }) => {
+  const goToPlans = () => {
+    // The standalone admin surface keeps Plans & billing OUTSIDE the gate,
+    // so the renewal action always has a live target there.
+    const el = typeof document !== 'undefined' ? document.getElementById('sentry-admin-plan') : null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.location.href = '/sentry/admin#sentry-admin-plan';
+    }
+  };
+  const expiredOn = trialEndsAt
+    ? new Date(trialEndsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+    : null;
+  return (
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
+      <div className="bg-white dark:bg-zinc-800 rounded-2xl border border-slate-200 dark:border-zinc-700 p-6 sm:p-8 text-center shadow-sm">
+        <div className="w-14 h-14 rounded-2xl bg-slate-950 flex items-center justify-center mx-auto mb-4">
+          <Shield className="w-7 h-7 text-white" />
+        </div>
+        <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-2">
+          {variant === 'capability'
+            ? 'Sentry access is not active on this organisation'
+            : 'Your Sentry trial has ended'}
+        </h2>
+        <p className="text-sm text-slate-600 dark:text-zinc-400 leading-relaxed max-w-xl mx-auto mb-6">
+          {variant === 'capability'
+            ? 'This standalone Sentry organisation does not currently hold an active Sentry entitlement. Your estates, hosts, gate history and settings are safe — subscribe from Plans & billing below, or contact support.'
+            : `Your 30-day Sentry trial ended${expiredOn ? ` on ${expiredOn}` : ''}. To keep verifying visitors at the gate, subscribe from Plans & billing — your estates, hosts and gate history are safe and everything resumes the moment a plan is active.`}
+        </p>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+          <Button variant="primary" size="md" onClick={goToPlans}>
+            Go to Plans & billing
+          </Button>
+          {onBack && (
+            <Button variant="secondary" size="md" onClick={onBack}>
+              Go back
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ─── The gated hub: paywall / request / pending / declined / enabled ───
 // SENTRY STANDALONE PHASE 1: exported (was module-private) so the standalone
 // Sentry admin surface (/sentry/admin) reuses the EXACT gate — state query,
@@ -192,6 +251,34 @@ export const VmsAccessGate: React.FC<{
     return (
       <div className="h-full overflow-y-auto bg-slate-50 dark:bg-zinc-900 pb-20">
         <VmsForbiddenScreen onBack={onBack} />
+      </div>
+    );
+  }
+
+  // SENTRY STANDALONE (2026-12-24 repair — the incident's exact failing
+  // step): the standalone Sentry Access organisation is its OWN product.
+  // The server now classifies it productMode 'sentry' (previously 'sentry'
+  // fell through to "legal" and a fully-provisioned trial org was shown the
+  // Vega Forbidden card). Standalone rules: the trial/plan blob entitles on
+  // its own — no ATRIUM add-on, no ATRIUM paywall, no VEGA forbidden card.
+  if (state?.productMode === 'sentry') {
+    // ENTITLED — the full docs + live panels (the same verdict the hard
+    // server gate enforces on every Sentry call).
+    if (state?.vmsEnabled === true) {
+      return <>{children}</>;
+    }
+    // Entitlement lost (trial expired with no subscription, or the
+    // capability flag is off): the SENTRY-specific screen — never the
+    // Atrium add-on message, never the Vega legal-only error.
+    const se = state?.sentryEntitlement || null;
+    const source = String(se?.source || 'none');
+    return (
+      <div className="h-full overflow-y-auto bg-slate-50 dark:bg-zinc-900 pb-20">
+        <SentryEntitlementScreen
+          variant={source === 'none' ? 'renewal' : 'capability'}
+          trialEndsAt={se?.trialEndsAt ?? null}
+          onBack={onBack}
+        />
       </div>
     );
   }

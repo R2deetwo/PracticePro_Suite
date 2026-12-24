@@ -181,10 +181,23 @@ function isFounderFirm(firm: any): boolean {
     || firm.id === 'practicepro';
 }
 
-/** VEGA WORKSPACES — VMS is not applicable to legal-only products. */
+/** VEGA WORKSPACES — VMS is not applicable to legal-only products.
+ *  STANDALONE SENTRY note (2026-12-24 repair): 'sentry' is the standalone
+ *  Sentry Access organisation's OWN product — it is NOT legal-only and must
+ *  never resolve into this predicate (the 2026-12-24 incident had the
+ *  classification layer, not this predicate, map 'sentry' onto the Vega
+ *  bucket). The Vega/VEGA boundary itself is preserved untouched. */
 function isLegalOnlyProduct(firm: any): boolean {
-  const product = String(firm.product || '').toLowerCase();
+  const product = String(firm.product || '').toLowerCase().trim();
   return product === 'legal' || product === 'vega';
+}
+
+/** True for a STANDALONE Sentry Access organisation (product 'sentry') —
+ *  the 2026-12-24 entitlement-brief Case A. Its trial/plan entitles on its
+ *  own; ATRIUM add-on copy never applies to it. Exported PURE for the
+ *  standalone-entitlement tests and the diagnostics query. */
+export function isStandaloneSentryProduct(firm: any): boolean {
+  return String(firm?.product || '').toLowerCase().trim() === 'sentry';
 }
 
 /** Core entitlement check. `allowWrites` MUST be false from Convex QUERIES
@@ -213,6 +226,9 @@ async function assertVmsEntitlementCore(
   if (!firm) return; // no firm record to enforce against — caller-level auth still applies
 
   // 1. PRODUCT SCOPE — Vega never holds VMS (Forbidden, not paywall).
+  //    STANDALONE SENTRY (2026-12-24): a standalone Sentry organisation is
+  //    its own product — isLegalOnlyProduct does NOT match it, so the Vega
+  //    Forbidden card can never render for a legitimate Sentry org.
   if (isLegalOnlyProduct(firm)) {
     throw new Error(
       "VMS_NOT_AVAILABLE: VMS (SentryPass) is not available on Vega legal workspaces. It is an Atrium estate-operations add-on."
@@ -220,9 +236,14 @@ async function assertVmsEntitlementCore(
   }
 
   // 2. CAPABILITY GATE — founder approval flag on the workspace record.
+  //    STANDALONE SENTRY (2026-12-24): the capability was granted
+  //    automatically at org creation (S-DEC-4); a standalone org without it
+  //    gets SENTRY copy, never the Atrium request-access message.
   if (firm.vmsEnabled !== true && !isFounderFirm(firm)) {
     throw new Error(
-      "VMS_NOT_ENABLED: VMS (SentryPass) is not enabled for this workspace. A firm admin can request access under Settings → Security & Access — the founder reviews each estate."
+      isStandaloneSentryProduct(firm)
+        ? "VMS_NOT_ENABLED: This Sentry organisation's Sentry capability is not active. Contact support or subscribe from Sentry admin → Plans & billing."
+        : "VMS_NOT_ENABLED: VMS (SentryPass) is not enabled for this workspace. A firm admin can request access under Settings → Security & Access — the founder reviews each estate."
     );
   }
 
@@ -281,7 +302,12 @@ async function assertVmsEntitlementCore(
     || vmsAddon.status === 'cancelled'
   ) {
     if (!isFounderFirm(firm)) {
-      throw new Error("VMS_ADDON_REQUIRED: Your firm does not have an active Visitor Management System add-on. Please ask your firm admin to subscribe in Settings → Subscription → Add-ons.");
+      // SENTRY STANDALONE (2026-12-24, brief §7): a standalone Sentry
+      // organisation that somehow lost its capability gets SENTRY copy —
+      // never the Atrium add-on message.
+      throw new Error(isStandaloneSentryProduct(firm)
+        ? "VMS_ADDON_REQUIRED: This Sentry organisation does not hold an active Sentry entitlement. Subscribe from Sentry admin → Plans & billing to continue."
+        : "VMS_ADDON_REQUIRED: Your firm does not have an active Visitor Management System add-on. Please ask your firm admin to subscribe in Settings → Subscription → Add-ons.");
     }
   } else if (vmsAddon.status === 'trial' && vmsAddon.trialEndsAt && vmsAddon.trialEndsAt < Date.now()) {
     // Trial has expired — auto-mark as expired (mutations only)
@@ -291,7 +317,12 @@ async function assertVmsEntitlementCore(
         subscriptionAddons: { ...(firm.subscriptionAddons as any || {}), vms: vmsAddon },
       });
     }
-    throw new Error("VMS_TRIAL_EXPIRED: Your 30-day VMS trial has ended. Please subscribe to the VMS add-on in Settings → Subscription → Add-ons to continue generating visitor codes.");
+    // SENTRY STANDALONE (2026-12-24, brief §7): the standalone 30-day trial
+    // renews through SENTRY admin → Plans & billing — the same VMS_TRIAL_EXPIRED
+    // code (the client maps by prefix), but never the Atrium add-on copy.
+    throw new Error(isStandaloneSentryProduct(firm)
+      ? "VMS_TRIAL_EXPIRED: Your 30-day Sentry trial has ended. Subscribe from Sentry admin → Plans & billing to continue — your estates, hosts and gate history are safe."
+      : "VMS_TRIAL_EXPIRED: Your 30-day VMS trial has ended. Please subscribe to the VMS add-on in Settings → Subscription → Add-ons to continue generating visitor codes.");
   } else if (
     // SENTRY ACCESS (2026-12-20): paid self-serve subscriptions carry a
     // `periodEndsAt` (a 30-day window set by the purchase path). After a

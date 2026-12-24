@@ -92,6 +92,17 @@ const SECTIONS = [
     { id: 'privacy', label: 'Data requests', hint: 'NDPA subject export / erasure', group: 'Administration', panel: <SentryPrivacyPanel /> },
 ] as const;
 
+// SENTRY STANDALONE (2026-12-24, brief §7): the SELF-SERVE commercial
+// surfaces mount OUTSIDE the entitlement gate — an org whose trial expired
+// must always be able to reach Plans & billing to resubscribe (a gate
+// wrapped around the paywall would be a dead end), and the non-blocking
+// trial countdown lives under Plans & billing. Every OPERATIONAL section
+// (live ops, authorisation, incidents, gatehouse, directory, staff,
+// reports, facilities, privacy) stays behind the SAME VmsAccessGate the
+// workspace uses.
+const COMMERCIAL_SECTION_IDS: readonly string[] = ['plan', 'usage'];
+const isCommercialSection = (id: string): boolean => COMMERCIAL_SECTION_IDS.includes(id);
+
 const DEFAULT_SECTION = 'liveops';
 
 export const SentryAdminSurface: React.FC = () => {
@@ -193,10 +204,33 @@ export const SentryAdminSurface: React.FC = () => {
             </header>
 
             <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+                {/* ── SELF-SERVE COMMERCIAL SECTIONS — gate-INDEPENDENT ──
+                    Plans & billing + Plan & usage always render (one
+                    section visible at a time, same as the operational
+                    ones): the trial countdown is non-blocking, and the
+                    renewal screen's subscribe action always has a live
+                    target (an org that cannot pay can never recover
+                    access — a gate around the paywall is a dead end). */}
+                {SECTIONS.filter((s) => isCommercialSection(s.id)).map((s) => (
+                    <section
+                        key={s.id}
+                        id={`sentry-admin-${s.id}`}
+                        hidden={active !== s.id}
+                        data-active={active === s.id}
+                        className="bg-white rounded-2xl shadow-2xl border border-slate-900/10 overflow-hidden p-4 sm:p-6"
+                        data-testid={`sentry-admin-section-${s.id}`}
+                    >
+                        <h2 className="text-2xs uppercase tracking-[0.14em] font-bold text-slate-400 mb-3">{s.label}</h2>
+                        {s.panel}
+                    </section>
+                ))}
+
+                {/* ── OPERATIONAL SECTIONS — behind the entitlement gate ──
+                    The gate shows the SENTRY-specific renewal screen (never
+                    the Vega legal-only card, never an Atrium paywall) when
+                    the organisation's trial/plan is not active. */}
                 <VmsAccessGate>
-                    {/* One section visible at a time; every section stays
-                        mounted with its anchor id + testid (hidden ≠ removed). */}
-                    {SECTIONS.map((s) => (
+                    {SECTIONS.filter((s) => !isCommercialSection(s.id)).map((s) => (
                         <section
                             key={s.id}
                             id={`sentry-admin-${s.id}`}

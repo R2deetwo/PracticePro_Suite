@@ -76,6 +76,10 @@ import { getAddonById, expectedAddonAmount } from "./addonCatalog";
 // resolver (purchase guards) and the ONE shared plan write.
 import { sentryPlanIsActive, sentryPlanStateOf, isSentryPlanName, sentryTierForPlan } from "./sentryTiers";
 import { applySentryPlanFirmWrite } from "./sentryPlanBilling";
+// SENTRY STANDALONE (2026-12-24 repair): getVmsAccessState's read-side
+// sentry payload rides the SAME canonical entitlement resolvers the hard
+// gate enforces with — one vocabulary, no drift.
+import { resolveVmsEntitlementSource, vmsEntitlementSnapshotOf } from "./visitorManagement";
 // S-ARCH-6: the plan allow-list (no plan string outside it can activate).
 import { isKnownPlanForProduct } from "./tierLimits";
 // V2 FINANCIAL TRUTH: the invoice money fence — server-side numbering +
@@ -4053,6 +4057,37 @@ export const createFirm = mutation({
         }
       : undefined;
 
+    // SENTRY STANDALONE (2026-12-24, provisioning idempotency): a retried
+    // org-creation submit (30s client timeout, double-tap, refresh race)
+    // must NEVER mint a duplicate organisation or restart a trial. When the
+    // caller already belongs to a firm whose canonical product is 'sentry',
+    // that firm IS the standalone organisation — return its id untouched
+    // (the trial start date is written exactly once, at first creation).
+    // Vega/Atrium/Komplete onboarding keeps its existing behaviour.
+    if (signupProduct === "sentry") {
+      try {
+        const existingSelf: any = caller.firmId
+          ? await ctx.db.get(caller.firmId as any)
+          : null;
+        if (existingSelf && String(existingSelf.product || "").toLowerCase() === "sentry") {
+          return String(existingSelf._id);
+        }
+        const joined: string[] = Array.isArray(caller.joinedFirmIds) ? caller.joinedFirmIds : [];
+        for (const jid of joined.slice(0, 25)) {
+          const jf: any = await ctx.db.get(jid as any);
+          if (jf && String(jf.product || "").toLowerCase() === "sentry") {
+            // Re-link the caller to the existing standalone organisation.
+            await ctx.db.patch(caller._id, { firmId: String(jf._id), role: 'Admin' });
+            return String(jf._id);
+          }
+        }
+      } catch (idemErr: any) {
+        // Idempotency probe is best-effort — on any failure fall through to
+        // the normal creation path (the pre-2026-12-24 behaviour).
+        console.warn("[createFirm] sentry idempotency probe failed:", idemErr?.message);
+      }
+    }
+
     const firmId = await ctx.db.insert("firms", {
       name: args.name,
       address: args.address,
@@ -4241,6 +4276,7 @@ export const createFirm = mutation({
     try {
       const productName = args.product === 'property' ? 'Atrium'
         : args.product === 'unified' ? 'Komplete'
+        : args.product === 'sentry' ? 'Sentry'
         : 'Vega';
       await notifyFounders(ctx, {
         title: `New Organization: ${args.name}`,
@@ -12494,18 +12530,40 @@ export const cancelVmsAddon = mutation({
 //     add-on: founder approval (vmsEnabled) AND the separately-billed
 //     add-on (subscriptionAddons.vms, owner rule 2026-11-22).
 
-/** Resolves the firm's product bucket for VMS scoping purposes. */
-function vmsProductMode(product?: string | null): "legal" | "property" | "unified" {
-  const p = String(product || "").toLowerCase();
+/**
+ * Resolves the firm's product bucket for VMS scoping purposes.
+ *
+ * SENTRY STANDALONE REPAIR (2026-12-24, "VMS not available on this
+ * workspace" incident): 'sentry' — the STANDALONE Sentry Access
+ * organisation's own product — previously fell through the unrecognised
+ * branch to "legal", so getVmsAccessState reported a fully-provisioned
+ * standalone Sentry organisation (product 'sentry', vmsEnabled true, active
+ * 30-day trial) as a legal-only VEGA workspace and the admin gate rendered
+ * the Forbidden card. A standalone Sentry organisation is its OWN product
+ * bucket — never Vega, never an Atrium add-on holder:
+ *   • "legal"   → Vega. VMS not applicable (hard Forbidden — preserved).
+ *   • "property"→ Atrium. VMS is the approval-required paid add-on.
+ *   • "unified" → Komplete. Excluded by default (request screen).
+ *   • "sentry"  → standalone Sentry Access organisation. Its capability +
+ *                 trial/plan ride the SAME vmsEnabled/subscriptionAddons
+ *                 machinery; the gate reads them from the sentry payload.
+ * Canonical product spellings resolve through the same alias sets the rest
+ * of the platform uses (tierLimits.normalizeServerProduct / ProductContext).
+ */
+export type VmsProductMode = "legal" | "property" | "unified" | "sentry";
+function vmsProductMode(product?: string | null): VmsProductMode {
+  const p = String(product || "").toLowerCase().trim();
   if (p === "property" || p === "atrium") return "property";
   if (p === "unified" || p === "komplete") return "unified";
+  if (p === "sentry") return "sentry";
   return "legal";
 }
 
-const VMS_PRODUCT_LABEL: Record<string, string> = {
+const VMS_PRODUCT_LABEL: Record<VmsProductMode, string> = {
   legal: "Vega",
   property: "Atrium",
   unified: "Komplete",
+  sentry: "Sentry",
 };
 
 /**
@@ -12513,6 +12571,14 @@ const VMS_PRODUCT_LABEL: Record<string, string> = {
  * Drives every gated surface: the paywall + Request Access screen
  * (SecurityAccessView), the Portal Access operational section, and the
  * Billing/Add-Ons card. Firm-scoped read (platform founders exempt).
+ *
+ * SENTRY STANDALONE (2026-12-24 repair): standalone Sentry Access
+ * organisations (product 'sentry') resolve productMode 'sentry' — never
+ * "legal" — and carry a `sentryEntitlement` payload (source-of-truth:
+ * resolveVmsEntitlementSource + vmsEntitlementSnapshotOf, the SAME pure
+ * resolvers the hard gate enforces with). The standalone admin surface
+ * renders its own trial/renewal states from this payload; the Atrium
+ * add-on paywall and the Vega Forbidden card never render for it.
  */
 export const getVmsAccessState = query({
   args: {
@@ -12533,7 +12599,7 @@ export const getVmsAccessState = query({
       try { firm = await ctx.db.get(args.firmId as any); } catch { /* not a valid Convex id */ }
     }
     if (!firm) {
-      return { productMode: "legal", vmsEnabled: false, vmsRequestStatus: "none", vmsRequest: null, addonStatus: "none" };
+      return { productMode: "legal", vmsEnabled: false, vmsRequestStatus: "none", vmsRequest: null, addonStatus: "none", sentryEntitlement: null };
     }
     const vmsAddon = (firm.subscriptionAddons as any)?.vms;
     // Trial auto-expiry mirrors getVmsAddonStatus (read-only view of billing).
@@ -12541,12 +12607,38 @@ export const getVmsAccessState = query({
     if (addonStatus === "trial" && vmsAddon.trialEndsAt && vmsAddon.trialEndsAt < Date.now()) {
       addonStatus = "expired";
     }
+    // SENTRY STANDALONE: the standalone organisation's entitlement payload —
+    // the canonical pure resolvers (plan arm > add-on/trial arm), so this
+    // read-side view can never disagree with the enforcement gate.
+    const mode = vmsProductMode(firm.product);
+    const sentryEntitlement = mode === "sentry"
+      ? (() => {
+          const now = Date.now();
+          const snapshot = vmsEntitlementSnapshotOf(firm, now);
+          const planState = sentryPlanStateOf(firm, now);
+          const trialBlob = vmsAddon && vmsAddon.status === 'trial' ? vmsAddon : null;
+          const trialEndsAt = typeof trialBlob?.trialEndsAt === 'number' ? trialBlob.trialEndsAt : null;
+          return {
+            entitled: snapshot.entitled === true,
+            source: resolveVmsEntitlementSource(firm, now),
+            capability: firm.vmsEnabled === true,
+            planName: planState.activePlan,
+            planPeriodEndsAt: planState.periodEndsAt,
+            trialStartsAt: typeof trialBlob?.trialStartsAt === 'number' ? trialBlob.trialStartsAt : null,
+            trialEndsAt,
+            trialSource: trialBlob?.source ?? null,
+            daysRemaining: trialEndsAt ? Math.max(0, Math.ceil((trialEndsAt - now) / (24 * 60 * 60 * 1000))) : null,
+            reason: snapshot.reason,
+          };
+        })()
+      : null;
     return {
-      productMode: vmsProductMode(firm.product),
+      productMode: mode,
       vmsEnabled: firm.vmsEnabled === true,
       vmsRequestStatus: firm.vmsRequestStatus || "none",
       vmsRequest: firm.vmsRequest || null,
       addonStatus,
+      sentryEntitlement,
     };
   },
 });
