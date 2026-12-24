@@ -167,7 +167,7 @@ export const DemoEnvironmentsPanel: React.FC = () => {
 
                     {/* One-time secrets (this panel render only) */}
                     {oneTimeSecrets.length > 0 && (
-                        <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 p-3">
+                        <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 p-3">
                             <p className="text-2xs font-black uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-2">
                                 One-time credentials — copy now, shown once
                             </p>
@@ -207,7 +207,7 @@ export const DemoEnvironmentsPanel: React.FC = () => {
 
                     {/* The register */}
                     {register?.organisations?.map((org: any) => (
-                        <div key={org.key} className="rounded-xl border border-slate-200 dark:border-zinc-700 overflow-hidden">
+                        <div key={org.key} className="rounded-2xl border border-slate-200 dark:border-zinc-700 overflow-hidden">
                             <div className="px-3 py-2 bg-slate-50 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <p className="text-xs font-black text-slate-700 dark:text-zinc-200">{org.name}</p>
@@ -271,7 +271,7 @@ export const DemoEnvironmentsPanel: React.FC = () => {
                     ))}
 
                     {/* OTP test inbox */}
-                    <div className="rounded-xl border border-slate-200 dark:border-zinc-700 p-3">
+                    <div className="rounded-lg border border-slate-200 dark:border-zinc-700 p-3">
                         <p className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-2">CSO OTP test inbox (demo scope only)</p>
                         <div className="flex flex-wrap gap-2 items-center">
                             <Select
