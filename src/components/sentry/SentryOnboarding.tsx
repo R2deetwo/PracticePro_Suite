@@ -29,7 +29,7 @@
  * race exactly as it does for the generic wizard.
  */
 import React, { useState } from 'react';
-import { useMutation } from 'convex/react';
+import { useMutation, useQuery, useConvex } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 
 import { useAuth } from '../../contexts/AuthContext';
@@ -52,9 +52,10 @@ export interface SentryOnboardingProps {
 }
 
 export const SentryOnboarding: React.FC<SentryOnboardingProps> = ({ onComplete }) => {
-    const { currentUser } = useAuth();
+    const { currentUser, bearerToken } = useAuth();
     const { createFirm } = useDataActions();
     const { addToast } = useUI();
+    const convex = useConvex();
 
     // ── Step state ────────────────────────────────────────────────────────
     // 'org' → 'facility' → onComplete. createdFirmId survives the refreshUser
@@ -66,6 +67,11 @@ export const SentryOnboarding: React.FC<SentryOnboardingProps> = ({ onComplete }
     const [estateAddress, setEstateAddress] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // PROVISIONING VERIFIED (2026-12-24, brief §3): true only after the
+    // organisation row was read back and its standalone SENTRY provisioning
+    // confirmed — product 'sentry' + the vmsEnabled capability grant + a
+    // live 30-day trial (or plan) blob. The success copy is gated on it.
+    const [verified, setVerified] = useState(false);
 
     const setWizardFlag = () => {
         try { sessionStorage.setItem(SENTRY_ONBOARDING_FLAG, String(Date.now())); } catch { /* noop */ }
@@ -77,7 +83,43 @@ export const SentryOnboarding: React.FC<SentryOnboardingProps> = ({ onComplete }
         } catch { /* noop */ }
     };
 
-    // ── Step 1: create the organisation ───────────────────────────────────
+    // ── Step 1 verification helper ────────────────────────────────────
+    // Read the ACTUAL organisation back through the session-scoped query
+    // and confirm the three provisioning facts. createFirm is ONE Convex
+    // transaction (product + membership + capability + trial write
+    // atomically), and it is IDEMPOTENT for standalone SENTRY (a retried
+    // submit returns the existing organisation — no duplicate org, no
+    // restarted trial). Verification makes the success message earned:
+    // "your 30-day trial is running" is only ever shown when the trial
+    // record REALLY persisted.
+    const verifySentryProvisioning = async (firmId: string): Promise<{ ok: boolean; problem: string | null }> => {
+        try {
+            const firm: any = await convex.query(api.myFunctions.getFirmBasicInfo, {
+                firmId,
+                userEmail: currentUser?.email || undefined,
+                sessionToken: bearerToken ?? undefined,
+            });
+            if (!firm) return { ok: false, problem: 'The organisation record could not be read back after creation. Please check your connection and try again.' };
+            if (String(firm.product || '').toLowerCase() !== 'sentry') {
+                return { ok: false, problem: 'The organisation was created without its Sentry product identity. Please contact support — do not retry blindly.' };
+            }
+            if (firm.vmsEnabled !== true) {
+                return { ok: false, problem: 'The Sentry capability was not granted during creation. Please contact support.' };
+            }
+            const trial = (firm.subscriptionAddons as any)?.vms;
+            const planBlob = (firm.subscriptionAddons as any)?.sentryPlan;
+            const trialLive = trial?.status === 'trial' && typeof trial?.trialEndsAt === 'number' && trial.trialEndsAt > Date.now();
+            const planLive = !!planBlob && planBlob.status !== 'expired' && planBlob.status !== 'superseded';
+            if (!trialLive && !planLive) {
+                return { ok: false, problem: 'The 30-day trial record did not persist with the organisation. Please contact support.' };
+            }
+            return { ok: true, problem: null };
+        } catch {
+            return { ok: false, problem: 'The provisioning check could not run. Please check your connection and try again.' };
+        }
+    };
+
+    // ── Step 1: create the organisation ───────────────────────────────
     const handleCreateOrg = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!orgName.trim() || busy) return;
@@ -94,6 +136,13 @@ export const SentryOnboarding: React.FC<SentryOnboardingProps> = ({ onComplete }
                 name: currentUser?.name || '',
             }, 'sentry', false, true);
             if (!firmId) throw new Error('The organisation could not be created. Check your connection and try again.');
+            // The success state is EARNED, not assumed: read the real
+            // organisation back and confirm the trial before advancing.
+            const check = await verifySentryProvisioning(String(firmId));
+            if (!check.ok) {
+                throw new Error(check.problem || 'The organisation was created but its Sentry trial could not be verified.');
+            }
+            setVerified(true);
             setStep('facility');
         } catch (err: any) {
             setError(err?.message || 'Could not create the organisation. Please try again.');
@@ -154,6 +203,7 @@ export const SentryOnboarding: React.FC<SentryOnboardingProps> = ({ onComplete }
 
                     {step === 'facility' && (
                         <EstateStep
+                            verified={verified}
                             estateName={estateName}
                             setEstateName={setEstateName}
                             estateAddress={estateAddress}
@@ -187,6 +237,9 @@ export const SentryOnboarding: React.FC<SentryOnboardingProps> = ({ onComplete }
  * signup trial satisfies.
  */
 const EstateStep: React.FC<{
+    /** True once the read-back verification proved the organisation +
+     *  trial really persisted — the success copy is gated on it. */
+    verified: boolean;
     estateName: string;
     setEstateName: (v: string) => void;
     estateAddress: string;
@@ -197,7 +250,7 @@ const EstateStep: React.FC<{
     setError: (v: string | null) => void;
     orgName: string;
     onDone: () => void;
-}> = ({ estateName, setEstateName, estateAddress, setEstateAddress, busy, setBusy, error, setError, orgName, onDone }) => {
+}> = ({ verified, estateName, setEstateName, estateAddress, setEstateAddress, busy, setBusy, error, setError, orgName, onDone }) => {
     const { bearerToken, currentUser } = useAuth();
     const createEstate = useMutation(api.sentryOnboarding.createSentryEstate);
 
@@ -225,11 +278,15 @@ const EstateStep: React.FC<{
 
     return (
         <form onSubmit={submit} className="space-y-4">
-            <div className="flex items-center gap-2 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-md">
-                <OfficeBuildingIcon className="w-4 h-4 text-slate-500 shrink-0" />
-                <p className="text-xs text-slate-600"><strong>{orgName}</strong> created — your 30-day trial is running.</p>
-                <CheckCircleIcon className="w-4 h-4 text-emerald-600 shrink-0 ml-auto" />
-            </div>
+            {/* The success copy is EARNED: it renders only after the
+                provisioning read-back verified the organisation + trial. */}
+            {verified && (
+                <div className="flex items-center gap-2 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-md">
+                    <OfficeBuildingIcon className="w-4 h-4 text-slate-500 shrink-0" />
+                    <p className="text-xs text-slate-600"><strong>{orgName}</strong> created — your 30-day trial is running.</p>
+                    <CheckCircleIcon className="w-4 h-4 text-emerald-600 shrink-0 ml-auto" />
+                </div>
+            )}
             <div>
                 <label htmlFor="sentry-estate-name" className="block text-sm font-semibold text-slate-700 mb-1.5">Facility name</label>
                 <Input

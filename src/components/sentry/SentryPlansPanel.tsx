@@ -180,8 +180,49 @@ export const SentryPlansPanel: React.FC = () => {
 
     if (!firmId) return null;
 
+    const trial = usage?.trial || null;
+    const trialEndsLabel = trial?.trialEndsAt
+        ? new Date(trial.trialEndsAt).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+        : null;
+    const scrollToPlans = () => {
+        const el = document.getElementById('sentry-admin-plans-grid');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
     return (
         <div className="space-y-6">
+            {/* ── TRIAL COUNTDOWN (2026-12-24, brief §7) ──────────────────
+                NON-BLOCKING: a quiet banner under Plans & billing — never
+                a modal, never an obstruction. Trial active · days
+                remaining · the EXACT expiry date · the subscribe action.
+                Server time is the authority (the dates arrive resolved
+                from getSentryPlanUsage); this UI never recomputes them. */}
+            {trial?.status === 'trial' && trial.trialEndsAt && (
+                <div
+                    className="rounded-2xl border border-slate-900/10 bg-slate-950 text-white p-4 sm:p-5"
+                    data-testid="sentry-trial-countdown"
+                >
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                        <div className="flex-1 min-w-0">
+                            <p className="text-2xs uppercase tracking-[0.14em] font-bold text-slate-400 mb-1">
+                                Trial active
+                            </p>
+                            <p className="text-sm font-bold leading-snug">
+                                <span data-testid="sentry-trial-days">{trial.daysRemaining ?? 0}</span>
+                                {trial.daysRemaining === 1 ? ' day' : ' days'} remaining
+                                <span className="font-normal text-slate-300"> — your 30-day Sentry trial ends on {trialEndsLabel}.</span>
+                            </p>
+                            <p className="text-2xs text-slate-400 mt-1">
+                                Every feature is available during the trial. Subscribe any time below to keep Sentry after it ends — nothing is deleted.
+                            </p>
+                        </div>
+                        <Button variant="secondary" size="sm" onClick={scrollToPlans} className="shrink-0 !bg-white !text-slate-900 hover:!bg-slate-200">
+                            View plans
+                        </Button>
+                    </div>
+                </div>
+            )}
+
             {/* CURRENT STATE */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <p className="font-mono text-2xs uppercase tracking-widest text-slate-400 mb-2">Current plan</p>
@@ -221,7 +262,7 @@ export const SentryPlansPanel: React.FC = () => {
             </div>
 
             {/* PLANS */}
-            <div>
+            <div id="sentry-admin-plans-grid">
                 <h3 className="font-display text-lg font-bold text-slate-900 mb-1">Plans</h3>
                 <p className="text-sm text-slate-600 mb-5">
                     Prices are monthly, enforced server-side, and identical to the published price list.

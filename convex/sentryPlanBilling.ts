@@ -933,6 +933,25 @@ export const getSentryPlanUsage = query({
       addon: source === 'addon' || source === 'trial'
         ? { status: (firm.subscriptionAddons as any)?.vms?.status ?? null }
         : null,
+      // SENTRY STANDALONE (2026-12-24, brief §7): the standalone 30-day
+      // trial window — drives the NON-BLOCKING countdown under Plans &
+      // billing (days remaining + exact expiry date). Server time is the
+      // authority; the frontend never recomputes the expiry.
+      trial: source === 'trial'
+        ? {
+            status: 'trial' as const,
+            trialStartsAt: typeof (firm.subscriptionAddons as any)?.vms?.trialStartsAt === 'number'
+              ? (firm.subscriptionAddons as any).vms.trialStartsAt
+              : firm.trialStartsAt ?? null,
+            trialEndsAt: typeof (firm.subscriptionAddons as any)?.vms?.trialEndsAt === 'number'
+              ? (firm.subscriptionAddons as any).vms.trialEndsAt
+              : firm.trialEndsAt ?? null,
+            source: (firm.subscriptionAddons as any)?.vms?.source ?? null,
+            daysRemaining: typeof (firm.subscriptionAddons as any)?.vms?.trialEndsAt === 'number'
+              ? Math.max(0, Math.ceil(((firm.subscriptionAddons as any).vms.trialEndsAt - now) / (24 * 60 * 60 * 1000)))
+              : null,
+          }
+        : null,
     };
   },
 });

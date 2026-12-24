@@ -203,6 +203,10 @@ import InstallPromptCard from './InstallPromptCard';
 // surface registry + route classifier + the live surface resolver.
 import ProductSurfaceGate, { SentryAdminGate } from './ProductSurfaceGate';
 import type { SurfaceId } from '../config/productSurfaces';
+// SENTRY STANDALONE ISOLATION (2026-12-24): the route classification the
+// isolation redirect uses — same tested helpers the gate architecture
+// documents, imported straight from the canonical config module.
+import { classifyRoute, routeClassBehindWorkspaceGate } from '../config/productSurfaces';
 import { resolvePwaSurfaceLive } from '../utils/pwaInstall';
 // Standalone plan Phase 2: the product-mode flag (default OFF — Atrium
 // deployments see nothing change; ON = the default route is /sentry).
@@ -2567,6 +2571,29 @@ export const App: React.FC = () => {
                 window.dispatchEvent(new Event('practicepro:theme-sync'));
                 setFlowState('app');
             }} /></React.Suspense>;
+        }
+        // SENTRY STANDALONE ISOLATION (2026-12-24, brief §8): a standalone
+        // Sentry organisation NEVER mounts the Vega/Atrium workspace shell —
+        // no product confusion on login, refresh, logout→login, or a stale
+        // deep link. The standalone product's home IS the Sentry Action
+        // Centre: the default route ('/') resolves to /sentry/admin, and any
+        // workspace-class or unclassified path (the staff shell's routes)
+        // redirects there too. The Sentry routes themselves (/sentry,
+        // /sentry/admin) already returned above with their own gates, so
+        // this never loops. No CSS hiding — the workspace shell is never
+        // MOUNTED for a standalone Sentry user.
+        if (isSentrySignupUser && currentUser.firmId && flowState !== 'splash') {
+            const routeClass = classifyRoute(location.pathname);
+            const isWorkspaceClassRoute = routeClassBehindWorkspaceGate(routeClass);
+            // The marketing landing routes as well — the authed-user effect
+            // would bounce /vega·/atrium·/komplet to '/' on the NEXT tick,
+            // flashing a product-mismatch screen first. One synchronous
+            // redirect straight to the Action Centre instead.
+            const isLandingRoute = ['/', '/vega', '/atrium', '/komplet', '/visitormanagement'].includes(location.pathname);
+            if (isLandingRoute || isWorkspaceClassRoute) {
+                navigate('/sentry/admin', { replace: true });
+                return null;
+            }
         }
         if (currentUser && !isPortalUserRole && (!currentUser.firmId || wizardInProgress) && flowState !== 'splash') {
             return <React.Suspense fallback={<SplashScreen isVisible={true} statusMessage="Preparing your workspace..." />}><OnboardingWizard onComplete={() => {
