@@ -695,6 +695,18 @@ export const generateVisitorToken = mutation({
     if (String(property.firmId) !== String(args.firmId)) {
       throw new Error("Property not found in this firm — pick one of your estates.");
     }
+    // ─── PROPERTY-LEVEL SENTRYPASS GATE (E-suite contract, 2026-12-24) ──
+    // The portal hides VMS entirely when the estate's
+    // automationSettings.vmsEnabled is explicitly false
+    // (getTenantInfo.primaryPropertyVmsEnabled — absent means enabled). The
+    // BACKEND must enforce the same AND-gate: a pass minted on a disabled
+    // estate would verify at a gatehouse that product says has no Sentry.
+    // Fail closed with a structured, actionable error.
+    if (property.automationSettings?.vmsEnabled === false) {
+      throw new Error(
+        "VMS_DISABLED_ESTATE: SentryPass is switched off for this estate. Your property manager can enable it under the estate's automation settings.",
+      );
+    }
     if (!caller.firmId) {
       // A session with no firm never mints (the firm binding above would
       // otherwise be unenforceable for firm-less callers).
@@ -762,9 +774,14 @@ export const generateVisitorToken = mutation({
     // Fetch unit if provided. SENTRY ACCESS: when the resident has active
     // tenancies at THIS estate, the requested unit must be one of theirs —
     // residents mint passes for their own address, not a neighbour's.
+    // unitId is an OPAQUE key (tenancy model: "raw caller-supplied unit key,
+    // any of the 4 shapes" — e.g. the embedded-unit id "a1-u1-<run>"), so
+    // the row lookup is BEST-EFFORT: a non-Convex-id unit key contributes
+    // no display name instead of crashing the whole mint (E-suite fix,
+    // 2026-12-24: legal unit keys threw "Unable to decode ID" here).
     let unitName: string | undefined;
     if (args.unitId) {
-      const unit: any = await ctx.db.get(args.unitId as any);
+      const unit: any = await ctx.db.get(args.unitId as any).catch(() => null);
       if (unit) unitName = unit.name || unit.unitName;
     }
     const myTenancies: any[] = await ctx.db

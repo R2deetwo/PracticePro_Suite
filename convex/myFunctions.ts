@@ -8408,7 +8408,17 @@ export const getSecureFileLink = mutation({
       expiresAt: now + 5 * 60 * 1000,
       createdAt: now,
     });
-    return { url: `/api/file/${token}`, fileName: String(doc.file?.name || doc.title || "document") };
+    // ABSOLUTE file URL (2026-12-24 defect fix): the download proxy is the
+    // Convex HTTP action at <deployment>.convex.site/api/file/<token> — a
+    // RELATIVE /api/file/<token> resolves against the SPA's own origin,
+    // where the vercel.json catch-all rewrite serves index.html instead of
+    // the file (storage-backed downloads were silently broken).
+    // CONVEX_SITE_URL is provided by the Convex runtime on every deployment.
+    const siteBase = String(process.env.CONVEX_SITE_URL || "").replace(/\/+$/, "");
+    return {
+      url: siteBase ? `${siteBase}/api/file/${token}` : `/api/file/${token}`,
+      fileName: String(doc.file?.name || doc.title || "document"),
+    };
   },
 });
 

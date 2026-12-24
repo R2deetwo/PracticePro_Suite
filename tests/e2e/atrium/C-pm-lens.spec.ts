@@ -7,7 +7,7 @@
  */
 import { test, expect } from "./lib/test-fixtures";
 import { api as convexApi } from "../../../convex/_generated/api";
-import { staffLogin } from "./lib/login";
+import { staffLogin, portalLogin, logoutIfPossible } from "./lib/login";
 
 const WEEKLY_FM_ITEM = "Generator runtime & diesel/power reconciliation";
 const WEEKLY_SHARED_CANDIDATE = "Open maintenance ticket SLA review";
@@ -55,6 +55,9 @@ test.describe("C: PM operational lens", () => {
     const { fx, api } = atrium;
     await staffLogin(page, api.env.baseUrl, fx.staff.pmA.email, api.password);
     await page.goto(`${api.env.baseUrl}/?view=operations`, { waitUntil: "domcontentloaded" });
+    // The Operations route hosts the Operational Command Centre; the cadence
+    // workspace lives in its INSPECTIONS pane (Command Centre Phase 2).
+    await page.getByRole("tab", { name: "Inspections" }).click();
     // Scope to estate A1 through the estate selector.
     const estateSelect = page.getByRole("combobox", { name: "Estate" });
     if (await estateSelect.isVisible().catch(() => false)) {
@@ -128,20 +131,38 @@ test.describe("C: PM operational lens", () => {
     ).rejects.toThrow();
   });
 
-  test.fixme("C11-NEEDS-CONFIRM: management-only estate (A2, rentManaged=false) must not render rent collection panels", async ({ page, atrium }) => {
-    // The tenancy fixture carries rentManaged=false for estate A2; the UI
-    // rent-panel selector for the properties view is not yet pinned to a
-    // stable accessible name. First staging run records the actual DOM and
-    // this becomes executable; meanwhile the financial paths are covered by
-    // F5/F6 (service charges) which do not depend on rent UI.
-    throw new Error("PENDING SELECTOR CONFIRMATION: properties-view rent panel (estate A2 management-only case).");
+  test("C11: management-only estate (A2) never renders the Pay Rent tile in the resident portal", async ({ page, atrium }) => {
+    // Selector CONFIRMED from code (src/components/tenant/TenantPortal/
+    // DashboardTab.tsx): the quick-services grid omits the "Pay Rent" tile
+    // entirely when tenantInfo.primaryRentCollectionMode === 'Management
+    // Only (No Rent)' — the harness now stamps that mode on estate A2.
+    // The rent-managed estate (A1) DOES offer it. Financial paths that do
+    // not depend on rent UI remain covered by F5/F6 (service charges).
+    const { fx, api } = atrium;
+    // A2 resident: no Pay Rent tile anywhere on their portal home.
+    await portalLogin(page, api.env.baseUrl, fx.residents.r3.email, api.password);
+    await page.getByText("Outstanding Balance").first().waitFor({ timeout: 20_000 }).catch(() => {});
+    const a2Body = (await page.locator("body").innerText()).toLowerCase();
+    expect(a2Body).not.toContain("pay rent");
+    // The route guard keeps the signed-in Tenant out of the login page — a
+    // DIFFERENT user must log out before the next portal login.
+    await logoutIfPossible(page, api.env.baseUrl);
+    // A1 resident (rent-managed estate): the tile IS offered.
+    await portalLogin(page, api.env.baseUrl, fx.residents.r1.email, api.password);
+    await page.getByText("Outstanding Balance").first().waitFor({ timeout: 20_000 }).catch(() => {});
+    const a1Body = (await page.locator("body").innerText()).toLowerCase();
+    expect(a1Body).toContain("pay rent");
   });
 
   test.fixme("C-NEEDS-DECISION: PM vs FM vs CSO have no separate server-side permission boundary", async () => {
-    // Brief §2.2: the repo audit records that PM/FM/CSO are operational
-    // lenses with NO dedicated server-side RBAC. If different permissions are
-    // intended, that is an owner decision; until then no test may pretend a
-    // PM-only endpoint exists.
-    throw new Error("NEEDS_PRODUCT_DECISION: PM/FM/CSO server-side RBAC is not implemented (repo audit).");
+    // Brief §2.2. CLASSIFICATION (2026-12-24 programme review): the product
+    // model today is operational LENSES on real staff accounts with no
+    // per-lens server-side RBAC (repo audit) — that IS the settled current
+    // behaviour and it is what C1/C2/D1/E1 assert. Making PM/FM/CSO distinct
+    // SERVER-side permission boundaries would change which endpoints each
+    // lens may call across the whole workspace — a genuine owner decision
+    // (new policy, not an existing contract), so it stays gated: never
+    // counted as passed, never silently dropped.
+    throw new Error("OWNER-DECISION-GATED: PM/FM/CSO are operational lenses with no server-side RBAC separation (settled current behaviour, covered as such). Introducing per-lens server-side permission boundaries is an owner product decision — gated until decided.");
   });
 });

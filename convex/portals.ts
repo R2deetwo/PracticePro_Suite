@@ -346,6 +346,60 @@ export const getServiceRequestById = query({
   },
 });
 
+// ─── ATRIUM PROGRAMME DEFECT FIXES (2026-12-24, owner defect register) ──────
+// D9 — resolution-note enforcement: the staff UIs (MaintenanceQueue +
+//      MessagesView) already require/auto-fill a note before resolved/closed;
+//      the backend accepted a bare transition. Enforced server-side now.
+// D7 — cross-firm assignment: `assignedTo` was patched without validating
+//      that the target user exists, is staff (never a portal account) and
+//      belongs to the RECORD's firm. Both status mutations + the dedicated
+//      assign mutation now validate at the Convex layer.
+const RESOLUTION_REQUIRED_STATUSES = new Set(["resolved", "closed"]);
+const PORTAL_ASSIGNMENT_ROLES = new Set(["Tenant", "Client"]);
+
+function assertResolutionNotePresent(status: string, resolution: string | undefined, label: "ticket" | "service request"): void {
+  if (!RESOLUTION_REQUIRED_STATUSES.has(status)) return;
+  if (String(resolution ?? "").trim().length === 0) {
+    throw new Error(
+      `Validation failed: a resolution note is required when marking this ${label} "${status}" — ` +
+      "missing resolution details. Add a short resolution note (it is shown to the requester).",
+    );
+  }
+}
+
+/**
+ * D7 assignee validation (shared by updateMaintenanceTicketStatus,
+ * updateClientServiceRequestStatus and assignTicketToTeamMember):
+ * the assignee must resolve to a real users row, must be a staff identity
+ * (never a Tenant/Client portal account), and must belong to the RECORD's
+ * firm — not merely the caller's primary firm (a joined-firm caller must
+ * not pull an assignee from one of their OTHER firms onto this record).
+ * Cross-firm attempts are recorded as security events.
+ */
+async function assertValidAssignee(ctx: any, assignedTo: string | undefined | null, recordFirmId: string): Promise<void> {
+  if (!assignedTo) return;
+  const assignee: any = await ctx.db.get(assignedTo as any).catch(() => null);
+  if (!assignee) {
+    throw new Error("Validation failed: the assigned user does not exist (unknown assignedTo id).");
+  }
+  if (PORTAL_ASSIGNMENT_ROLES.has(String(assignee.role || ""))) {
+    throw new Error("Validation failed: a portal account (resident/client) cannot be assigned a staff ticket.");
+  }
+  const recordFirm = String(recordFirmId || "");
+  const assigneeFirm = String((assignee as any).firmId || "");
+  const joined: string[] = (assignee as any).joinedFirmIds || [];
+  if (!recordFirm || (assigneeFirm !== recordFirm && !joined.includes(recordFirm))) {
+    try {
+      await ctx.db.insert("securityEvents", {
+        eventType: "cross_firm_assignment_attempt",
+        details: `assignment target ${String(assignee._id)} (firm ${assigneeFirm || "none"}) is not authorised for record firm ${recordFirm}`,
+        timestamp: Date.now(),
+      });
+    } catch {}
+    throw new Error("Not authorized: the assignee belongs to a different firm than this ticket.");
+  }
+}
+
 export const updateMaintenanceTicketStatus = mutation({
   args: {
     ticketId: v.id("maintenance_tickets"),
@@ -380,7 +434,17 @@ export const updateMaintenanceTicketStatus = mutation({
       } catch {}
       throw new Error("Not authorized: ticket belongs to a different firm.");
     }
-    const { ticketId, sessionToken: _st, ...updates } = args;
+    // ── D9 (2026-12-24): server-side resolution-note enforcement. The staff
+    //    UIs already require a note for resolved/closed; a direct API caller
+    //    previously could close a ticket without one.
+    assertResolutionNotePresent(args.status, args.resolution, "ticket");
+    // ── D7 (2026-12-24): the assignee must be a real staff member of the
+    //    TICKET's firm — cross-firm and portal-account assignments rejected.
+    await assertValidAssignee(ctx, args.assignedTo, ticketFirm);
+    // userEmail is the CALLER's auth hint — it is not a column on
+    // maintenance_tickets and must never reach the patch (the client-request
+    // sibling has always deleted it; this path missed the delete).
+    const { ticketId, sessionToken: _st, userEmail: _ue, ...updates } = args;
     await ctx.db.patch(ticketId, { ...updates, updatedAt: Date.now() });
 
     // ── §9.3 (post-polish round 2026-12-16): the resident hears about EVERY
@@ -694,12 +758,11 @@ export const assignTicketToTeamMember = mutation({
     assertSameFirm(caller, (record as any).firmId ?? args.firmId);
     // The assigner is always the session caller (audit trail cannot be forged).
     const assignedBy = String(caller._id);
-    // The assignee must belong to the caller's firm when the id resolves.
-    let assignee: any = null;
-    try { assignee = await ctx.db.get(args.assignedToUserId as any); } catch {}
-    if (assignee && (assignee as any).firmId && String((assignee as any).firmId) !== String((caller as any).firmId)) {
-      throw new Error("Not authorized: the assignee belongs to a different firm.");
-    }
+    // ── D7 (2026-12-24): the OLD check compared the assignee against the
+    //    CALLER's primary firm and silently passed unresolvable ids and
+    //    portal accounts. The record's own firm is the binding scope: the
+    //    assignee must be a real staff member of THE RECORD's firm.
+    await assertValidAssignee(ctx, args.assignedToUserId, String((record as any).firmId ?? args.firmId));
 
     await ctx.db.patch(args.requestId as any, {
       assignedTo: args.assignedToUserId,
@@ -1236,6 +1299,11 @@ export const updateClientServiceRequestStatus = mutation({
     const request = await ctx.db.get(args.requestId);
     if (!request) throw new Error("Service request not found");
     assertSameFirm(caller, request.firmId as any);
+    // ── D9 sibling (2026-12-24): same resolution-note contract the staff UI
+    //    already enforces for client service requests.
+    assertResolutionNotePresent(args.status, args.resolution, "service request");
+    // ── D7 sibling: same assignee validation as the maintenance path.
+    await assertValidAssignee(ctx, args.assignedTo, String(request.firmId));
     const { requestId, sessionToken: _st, ...updates } = args;
     delete (updates as any).userEmail;
     await ctx.db.patch(requestId, { ...updates, updatedAt: Date.now() });
@@ -1392,10 +1460,21 @@ function generateToken(): string {
  * (Client mirror of this list: src/utils/portalOrigins.ts — keep in sync.)
  */
 const PRODUCTION_PORTAL_ORIGIN = "https://practice-pro-vega.vercel.app";
+// PORTAL_ORIGIN_ALLOWLIST (2026-12-24 Atrium staging readiness): an optional
+// comma-separated env extension so an ISOLATED staging deployment can
+// allowlist its own origin for invite links without a code edit. Production
+// never sets it — the effective production allowlist is IDENTICAL to the
+// pre-change hard-coded list. Values are trimmed of trailing slashes and
+// ignored when empty; unknown origins still fall back to production.
+const ENV_PORTAL_ORIGINS: string[] = String(process.env.PORTAL_ORIGIN_ALLOWLIST || "")
+  .split(",")
+  .map((s: string) => s.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 const ALLOWED_PORTAL_ORIGINS = [
   PRODUCTION_PORTAL_ORIGIN,
   "https://practice-pro-vega.prototypechigo.workers.dev",
   "https://practice-pro-vega.woosh-mail.workers.dev", // Cloudflare mirror (migrated to this account 2026-12-23 — RUNBOOK §9)
+  ...ENV_PORTAL_ORIGINS,
 ];
 const PREVIEW_ORIGIN_PATTERN = /^https:\/\/practice-pro-vega(-[\w-]+)?\.vercel\.app$/;
 
@@ -8342,17 +8421,63 @@ export const getResidentEstateDirectory = query({
       throw new Error("Not authorized: estate not found in your workspace.");
     }
 
-    // RESIDENCY CHECK — the same matching getTenantInfo uses: the property's
-    // tenant id (legacy single-tenant model) or the tenancy email.
+    // RESIDENCY CHECK — the caller is a legitimate resident of THIS estate
+    // when ANY of the product's three residency representations matches:
+    //   (a) the property-level tenant id / rentalDetails.tenantEmail (the
+    //       legacy single-tenant model — the original check),
+    //   (b) an embedded unit row of the property names them (units[]
+    //       .currentTenantId / tenantEmail) — the multi-unit estate model,
+    //   (c) an ACTIVE tenancy row exists for this caller on this property
+    //       (tenancies.tenantUserId / tenantEmail, status === "active") —
+    //       the unit-level tenancy model used by the resident lifecycle.
+    // Defect F3 (2026-12-24): the check was (a)-only, so a resident of Unit 2
+    // of the same estate was wrongly denied their own estate's directory.
+    // Every match is scoped to args.propertyId: a resident of another estate
+    // (or another firm's estate) matches nothing, and an ENDED tenancy does
+    // not grant access (expired residency stays denied).
     const callerId = String(caller._id);
     const callerEmail = String((caller as any).email || "").toLowerCase().trim();
     const propTenantId = String(property.currentTenantId || property.tenantId || "");
     const propTenantEmail = String(
       property.rentalDetails?.tenantEmail || property.tenantEmail || "",
     ).toLowerCase().trim();
-    const livesHere =
-      (propTenantId && propTenantId === callerId) ||
-      (callerEmail && propTenantEmail && propTenantEmail === callerEmail);
+    let livesHere =
+      (!!propTenantId && propTenantId === callerId) ||
+      (!!callerEmail && !!propTenantEmail && propTenantEmail === callerEmail);
+    if (!livesHere) {
+      // (b) embedded unit rows on the property document.
+      const units: any[] = Array.isArray(property.units) ? property.units : [];
+      livesHere = units.some((u: any) =>
+        (u?.currentTenantId && String(u.currentTenantId) === callerId) ||
+        (!!callerEmail && !!u?.tenantEmail &&
+          String(u.tenantEmail).toLowerCase().trim() === callerEmail),
+      );
+    }
+    if (!livesHere) {
+      // (c) unit-level tenancies. The by_tenant_user seek is naturally
+      //     bounded (one caller's tenancy history); the email fallback reads
+      //     the property's tenancy stream (bounded take per the module's
+      //     bounding policy) and matches the caller's email.
+      const mine: any[] = await ctx.db
+        .query("tenancies")
+        .withIndex("by_tenant_user", (q: any) => q.eq("tenantUserId", callerId))
+        .collect();
+      livesHere = mine.some(
+        (t) => String(t.propertyId) === String(args.propertyId) && t.status === "active",
+      );
+      if (!livesHere && callerEmail) {
+        const estateTenancies: any[] = await ctx.db
+          .query("tenancies")
+          .withIndex("by_property", (q: any) => q.eq("propertyId", args.propertyId))
+          .take(500);
+        livesHere = estateTenancies.some(
+          (t) =>
+            t.status === "active" &&
+            !!t.tenantEmail &&
+            String(t.tenantEmail).toLowerCase().trim() === callerEmail,
+        );
+      }
+    }
     if (!livesHere) {
       throw new Error("Not authorized: you are not a resident of this estate.");
     }

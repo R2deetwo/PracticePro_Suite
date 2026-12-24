@@ -244,7 +244,7 @@ const ClientPortalLogin: React.FC = () => {
     const pwStrength = getPasswordStrength(newPassword);
 
     return (
-        <div className="min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 flex flex-col overflow-x-hidden overflow-y-auto" style={{ WebkitOverflowScrolling: "touch" }}>
+        <div className="relative min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 flex flex-col overflow-x-hidden overflow-y-auto" style={{ WebkitOverflowScrolling: "touch" }}>
             {/* Ambient glow — R64: indigo, the Vega light-enterprise
                 interactive tone (the amber glow retired with the Warm
                 Chambers register). */}

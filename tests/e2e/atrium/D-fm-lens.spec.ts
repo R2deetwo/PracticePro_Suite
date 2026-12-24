@@ -14,6 +14,8 @@ test.describe("D: FM operational lens and maintenance lifecycle", () => {
     await client.mutation(convexApi.estateOperations.setOperationalRole, { role: "fm", sessionToken: tokens.fmA });
     await staffLogin(page, api.env.baseUrl, fx.staff.fmA.email, api.password);
     await page.goto(`${api.env.baseUrl}/?view=operations`, { waitUntil: "domcontentloaded" });
+    // Command Centre shell → the cadence workspace lives in the Inspections pane.
+    await page.getByRole("tab", { name: "Inspections" }).click();
     const item = page.getByRole("checkbox", {
       name: 'Mark "Generator runtime & diesel/power reconciliation" done for this week',
     });
@@ -108,7 +110,14 @@ test.describe("D: FM operational lens and maintenance lifecycle", () => {
       category: "other",
       sessionToken: tokens.r1,
     });
-    const conversationId = created.conversationId;
+    const ticketId = created._id ?? created.ticketId ?? created;
+    // createMaintenanceTicket returns the ticket ID; the conversation lives
+    // on the row (createPortalInvite-style read-back).
+    const ticketRow: any = await client.query(convexApi.portals.getTicketById, {
+      ticketId,
+      sessionToken: tokens.adminA,
+    } as any);
+    const conversationId = ticketRow?.conversationId ?? (created as any).conversationId;
     expect(conversationId).toBeTruthy();
     const reply: any = await client.mutation(convexApi.portals.sendAdminReply, {
       conversationId,
@@ -120,16 +129,17 @@ test.describe("D: FM operational lens and maintenance lifecycle", () => {
     expect(reply).toBeTruthy();
   });
 
-  test("D-DEFECT (known): resolving without a resolution note is currently accepted by the backend", async ({ atrium }) => {
+  test("D-DEFECT D9 (remedied): resolving without a resolution note is rejected by the backend", async ({ atrium }) => {
     // Brief D9: "Attempt to resolve/close without resolution details …
-    // validation must explain the missing information." The code audit
-    // found `resolution` is an OPTIONAL arg with no required-field guard.
-    // The intended behaviour is clear, so this test asserts it — the first
-    // staging run will FAIL here until the guard is added. Evidence for the
-    // defect register, never silently green.
+    // validation must explain the missing information." REMEDIED 2026-12-24
+    // (portals.ts: assertResolutionNotePresent — server-side guard mirroring
+    // the staff UIs' existing requirement; fix committed on main). The test
+    // asserted the intended behaviour BEFORE the fix existed and failed on
+    // its first run — that failure is the defect evidence in the register.
     test.info().annotations.push({
-      type: "KNOWN-DEFECT",
-      description: "updateMaintenanceTicketStatus accepts status=resolved with no resolution — brief D9 expects validation.",
+      type: "DEFECT-REMEDIED",
+      description:
+        "D9: updateMaintenanceTicketStatus accepted status=resolved with no resolution. Server-side guard added (assertResolutionNotePresent) — the UI contract now holds at the API layer too.",
     });
     const { fx, client, tokens } = atrium;
     const created: any = await client.mutation(convexApi.portals.createMaintenanceTicket, {
@@ -151,6 +161,98 @@ test.describe("D: FM operational lens and maintenance lifecycle", () => {
         sessionToken: tokens.adminA,
       } as any),
     ).rejects.toThrow(/resolution|required|missing/i);
+    // …and a whitespace-only note is equally rejected.
+    await expect(
+      client.mutation(convexApi.portals.updateMaintenanceTicketStatus, {
+        ticketId,
+        status: "closed",
+        resolution: "   ",
+        sessionToken: tokens.adminA,
+      } as any),
+    ).rejects.toThrow(/resolution|required|missing/i);
+  });
+
+  test("D7b (remedied): a valid same-firm assignment persists and keeps the queue intact", async ({ atrium }) => {
+    const { fx, client, tokens } = atrium;
+    const created: any = await client.mutation(convexApi.portals.createMaintenanceTicket, {
+      firmId: fx.firmAId,
+      propertyId: fx.estates.a1.propertyId,
+      unitId: fx.residents.r1.unitKey,
+      tenantId: fx.residents.r1.userId,
+      tenantName: `QA Resident 1 (${fx.runId})`,
+      subject: `QA-D7b valid assignment ${fx.runId}`,
+      description: "D7b: positive assignment path (same-firm staff).",
+      category: "other",
+      sessionToken: tokens.r1,
+    });
+    const ticketId = created._id ?? created.ticketId ?? created;
+    await client.mutation(convexApi.portals.updateMaintenanceTicketStatus, {
+      ticketId,
+      status: "in_progress",
+      assignedTo: fx.staff.pmA.userId,
+      sessionToken: tokens.adminA,
+    } as any);
+    const after: any = await client.query(convexApi.portals.getTicketById, {
+      ticketId,
+      sessionToken: tokens.adminA,
+    } as any);
+    expect(String(after.assignedTo)).toBe(fx.staff.pmA.userId);
+    expect(after.status).toBe("in_progress");
+  });
+
+  test("D7c (remedied): cross-firm and portal-account assignments are rejected at the backend", async ({ atrium }) => {
+    // Defect D7: `assignedTo` was patched with NO validation — a Firm A staff
+    // member could assign a Firm B user (or a resident account) to a Firm A
+    // ticket. REMEDIED 2026-12-24 (portals.ts: assertValidAssignee — assignee
+    // must resolve, must be staff, must belong to the RECORD's firm).
+    test.info().annotations.push({
+      type: "DEFECT-REMEDIED",
+      description:
+        "D7: assignedTo accepted arbitrary users (cross-firm and portal accounts). assertValidAssignee now validates existence + staff role + record-firm binding on both status mutations and assignTicketToTeamMember.",
+    });
+    const { fx, client, tokens } = atrium;
+    const created: any = await client.mutation(convexApi.portals.createMaintenanceTicket, {
+      firmId: fx.firmAId,
+      propertyId: fx.estates.a1.propertyId,
+      unitId: fx.residents.r1.unitKey,
+      tenantId: fx.residents.r1.userId,
+      tenantName: `QA Resident 1 (${fx.runId})`,
+      subject: `QA-D7c assignment guards ${fx.runId}`,
+      description: "D7c: invalid-assignment probes.",
+      category: "other",
+      sessionToken: tokens.r1,
+    });
+    const ticketId = created._id ?? created.ticketId ?? created;
+    // Firm B admin is not a Firm A staff member → rejected.
+    await expect(
+      client.mutation(convexApi.portals.updateMaintenanceTicketStatus, {
+        ticketId,
+        status: "in_progress",
+        assignedTo: fx.staff.adminB.userId,
+        sessionToken: tokens.adminA,
+      } as any),
+    ).rejects.toThrow(/assignee|firm|authorized|validation/i);
+    // A resident (portal Tenant) is never an assignable staff identity.
+    await expect(
+      client.mutation(convexApi.portals.updateMaintenanceTicketStatus, {
+        ticketId,
+        status: "in_progress",
+        assignedTo: fx.residents.r2.userId,
+        sessionToken: tokens.adminA,
+      } as any),
+    ).rejects.toThrow(/portal|assignee|staff|validation/i);
+    // …and the dedicated delegation mutation enforces the same record-firm rule.
+    await expect(
+      client.mutation(convexApi.portals.assignTicketToTeamMember, {
+        requestKind: "maintenance",
+        requestId: ticketId,
+        assignedToUserId: fx.staff.adminB.userId,
+        assignedToName: "Firm B Admin",
+        assignedBy: fx.staff.adminA.userId,
+        firmId: fx.firmAId,
+        sessionToken: tokens.adminA,
+      } as any),
+    ).rejects.toThrow(/assignee|firm|authorized/i);
   });
 
   test.fixme("D12: inspection surface — list/schedule/record/complete", async () => {

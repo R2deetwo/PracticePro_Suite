@@ -316,7 +316,7 @@ export const SentryPortal: React.FC = () => {
         ? PRODUCT_SURFACES.sentry.authLanding.subtitle
         : 'Gatehouse verification and estate security — sign in with the current shift credentials.';
     return (
-        <div className="min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-slate-100 flex flex-col">
+        <div className="relative min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-slate-100 flex flex-col overflow-x-hidden">
             <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] sm:w-[800px] h-[400px] rounded-full blur-[120px] bg-amber-500/10 pointer-events-none" />
 
             <SentryPortalHeader session={null} onSignOut={null} sentryPwaContext={sentryPwaContext} />

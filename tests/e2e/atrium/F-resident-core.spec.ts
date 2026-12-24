@@ -40,17 +40,17 @@ test.describe("F: resident portal — directory, notices, ledger, isolation", ()
     }
   });
 
-  test("F3-DEFECT (known): a unit-level resident (not the property-level tenant) is denied the estate directory", async ({ atrium }) => {
-    // The residency guard in getResidentEstateDirectory only checks the
-    // PROPERTY-level tenant id / rentalDetails.tenantEmail. Resident 2 lives
-    // in A1-Unit 2 (unit-level match only), so the intended "residents of the
-    // estate see the estate directory" contract is currently violated for
-    // them. Intended behaviour asserted → first staging run FAILS here →
-    // defect register.
+  test("F3-DEFECT D-F3 (remedied): a unit-level resident (not the property-level tenant) sees the estate directory", async ({ atrium }) => {
+    // The residency guard in getResidentEstateDirectory used to check ONLY
+    // the PROPERTY-level tenant id / rentalDetails.tenantEmail. Resident 2
+    // lives in A1-Unit 2 (unit-level match only) and was wrongly denied.
+    // REMEDIED 2026-12-24 (portals.ts: the residency check now recognises
+    // (a) the legacy property-level tenant, (b) embedded unit rows and
+    // (c) an ACTIVE tenancy row — all scoped to the requested property).
     test.info().annotations.push({
-      type: "KNOWN-DEFECT",
+      type: "DEFECT-REMEDIED",
       description:
-        "getResidentEstateDirectory residency check is property-level only — unit-level residents of the same estate are denied (portals.ts:8357).",
+        "F3: getResidentEstateDirectory residency check was property-level only — unit-level residents of the same estate were denied. Multi-representation residency check added (portals.ts).",
     });
     const { fx, client, tokens } = atrium;
     const rows: any[] = await client.query(convexApi.portals.getResidentEstateDirectory, {
@@ -59,6 +59,41 @@ test.describe("F: resident portal — directory, notices, ledger, isolation", ()
       sessionToken: tokens.r2,
     } as any);
     expect(rows.length).toBeGreaterThan(0);
+  });
+
+  test("F3-X: cross-estate denial — an A2 resident is denied the A1 directory (same firm, no residency)", async ({ atrium }) => {
+    const { fx, client, tokens } = atrium;
+    await expect(
+      client.query(convexApi.portals.getResidentEstateDirectory, {
+        firmId: fx.firmAId,
+        propertyId: fx.estates.a1.propertyId,
+        sessionToken: tokens.r3, // lives on A2 only
+      } as any),
+    ).rejects.toThrow(/resident/i);
+  });
+
+  test("F3-Y: expired residency is denied — R3's ENDED tenancy on A1 grants nothing", async ({ atrium }) => {
+    // The harness seeds an ENDED tenancy for R3 on estate A1 (moved out 20
+    // days ago). An ended tenancy must NOT re-open the estate directory.
+    const { fx, client, tokens } = atrium;
+    await expect(
+      client.query(convexApi.portals.getResidentEstateDirectory, {
+        firmId: fx.firmAId,
+        propertyId: fx.estates.a1.propertyId,
+        sessionToken: tokens.r3,
+      } as any),
+    ).rejects.toThrow(/resident/i);
+  });
+
+  test("F3-Z: cross-estate denial the other way — the A1 tenant is denied the A2 directory", async ({ atrium }) => {
+    const { fx, client, tokens } = atrium;
+    await expect(
+      client.query(convexApi.portals.getResidentEstateDirectory, {
+        firmId: fx.firmAId,
+        propertyId: fx.estates.a2.propertyId,
+        sessionToken: tokens.r1, // lives on A1 only
+      } as any),
+    ).rejects.toThrow(/resident/i);
   });
 
   test("F4/C16: resident notices carry priority, pin and expiry semantics from the seed", async ({ atrium }) => {

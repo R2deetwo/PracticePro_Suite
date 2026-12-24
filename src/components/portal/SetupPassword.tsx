@@ -238,7 +238,7 @@ const SetupPassword: React.FC = () => {
         const msg = messages[invalidReason] || messages.not_found;
 
         return (
-            <div className="min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 flex flex-col overflow-x-hidden overflow-y-auto" style={{ WebkitOverflowScrolling: "touch" }}>
+            <div className="relative min-h-[100dvh] bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 flex flex-col overflow-x-hidden overflow-y-auto" style={{ WebkitOverflowScrolling: "touch" }}>
                 <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full blur-[120px] bg-rose-500/10 pointer-events-none" />
                 <div className="relative z-10 flex-shrink-0">
                     <div className="container mx-auto px-4 sm:px-6 h-16 flex items-center">

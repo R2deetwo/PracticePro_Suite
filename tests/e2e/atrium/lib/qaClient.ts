@@ -89,8 +89,20 @@ async function postJson(url: string, key: string, body: unknown): Promise<any> {
 export class QaClient {
   constructor(private env: AtriumE2eEnv) {}
 
+  /**
+   * HTTP actions (the /qa/* harness routes) are served on the deployment's
+   * `.convex.site` host, while ConvexHttpClient (lib/atrium.ts) REQUIRES the
+   * `.convex.cloud` form (it throws on `.convex.site`). ATRIUM_E2E_CONVEX_URL
+   * therefore carries the canonical `.convex.cloud` URL and the QA client
+   * derives the HTTP-actions host from it — one env var serves both
+   * consumers (first-staging-run fix, 2026-12-24: a bare .cloud POST to
+   * /qa/seed 404s because HTTP actions never existed on the api domain).
+   */
   private url(path: string): string {
-    return `${this.env.convexUrl}${path}`;
+    const base = this.env.convexUrl.endsWith(".convex.site")
+      ? this.env.convexUrl
+      : this.env.convexUrl.replace(".convex.cloud", ".convex.site");
+    return `${base}${path}`;
   }
 
   /** Seed (or idempotently re-acquire) every fixture for the run. */
@@ -118,7 +130,10 @@ export class QaClient {
   }
 
   async finalizeRun(status: "passed" | "failed" | "aborted", totals: QaRunRecord["run"]["totals"], summary: string, reportRef?: string): Promise<void> {
-    await postJson(this.url(`/qa/runs/${encodeURIComponent(this.env.runId)}/finalize`), this.env.qaKey, {
+    // Convex httpRouter has no :param path segments — the runId rides in the
+    // body against the exact route /qa/runs/finalize.
+    await postJson(this.url("/qa/runs/finalize"), this.env.qaKey, {
+      runId: this.env.runId,
       status,
       totals,
       summary,
@@ -127,7 +142,7 @@ export class QaClient {
   }
 
   async getRun(): Promise<QaRunRecord> {
-    const res = await fetch(this.url(`/qa/run/${encodeURIComponent(this.env.runId)}`), {
+    const res = await fetch(this.url(`/qa/run?runId=${encodeURIComponent(this.env.runId)}`), {
       headers: { "x-qa-seed-key": this.env.qaKey },
     });
     if (!res.ok) throw new Error(`QA harness getRun → ${res.status}`);

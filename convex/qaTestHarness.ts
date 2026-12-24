@@ -308,6 +308,12 @@ export const seedAll = internalMutation({
       firmId: string;
       operationalRole?: string;
     }): Promise<string> {
+      // Login identity contract (findUserMatchesForAuth): accounts are
+      // resolved by users.tokenIdentifier (the LOWERCASED email), never by
+      // the email column — every product signup writer stores it that way.
+      // Without it the seeded accounts exist but verifyLogin says "Account
+      // not found" (first-staging-run fix, 2026-12-24).
+      const tokenIdentifier = opts.email.toLowerCase().trim();
       const existing = await findUserByEmail(opts.email);
       if (existing) {
         await ctx.db.patch(existing._id, {
@@ -315,16 +321,18 @@ export const seedAll = internalMutation({
           role: opts.role,
           operationalRole: opts.operationalRole,
           password: passwordHash,
+          tokenIdentifier,
           product: "atrium",
-          emailVerified: true,
+          isVerified: true,
           deactivatedAt: undefined,
           updatedAt: now,
-        });
+        } as any);
         return String(existing._id);
       }
       return String(
         await ctx.db.insert("users", {
           email: opts.email,
+          tokenIdentifier,
           name: opts.name,
           role: opts.role,
           firmId: opts.firmId,
@@ -332,10 +340,10 @@ export const seedAll = internalMutation({
           password: passwordHash,
           product: "atrium",
           onboardingCompleted: true,
-          emailVerified: true,
+          isVerified: true,
           createdAt: iso(now),
           updatedAt: iso(now),
-        }),
+        } as any),
       );
     }
 
@@ -355,6 +363,7 @@ export const seedAll = internalMutation({
       vmsEnabled: boolean;
       currentTenantId?: string;
       tenantEmail?: string;
+      rentCollectionMode?: string;
     }): Promise<string> {
       const existing = await findPropertyByName(opts.firmId, opts.name);
       if (existing) {
@@ -363,6 +372,7 @@ export const seedAll = internalMutation({
           automationSettings: { vmsEnabled: opts.vmsEnabled },
           currentTenantId: opts.currentTenantId,
           rentalDetails: { tenantEmail: opts.tenantEmail },
+          ...(opts.rentCollectionMode ? { rentCollectionMode: opts.rentCollectionMode } : {}),
           updatedAt: now,
         });
         return String(existing._id);
@@ -380,6 +390,7 @@ export const seedAll = internalMutation({
           automationSettings: { vmsEnabled: opts.vmsEnabled },
           currentTenantId: opts.currentTenantId,
           rentalDetails: { tenantEmail: opts.tenantEmail },
+          ...(opts.rentCollectionMode ? { rentCollectionMode: opts.rentCollectionMode } : {}),
           createdAt: iso(now),
           updatedAt: iso(now),
         }),
@@ -843,6 +854,9 @@ export const seedAll = internalMutation({
       vmsEnabled: false, // SentryPass-DISABLED test estate
       currentTenantId: r3Id,
       tenantEmail: emailFor(r, "r3", "a"),
+      // Management-only estate: the portal hides Pay Rent entirely
+      // (tenantInfo.primaryRentCollectionMode — C11).
+      rentCollectionMode: "Management Only (No Rent)",
       units: [
         {
           id: `a2-u1-${r}`,
@@ -919,6 +933,38 @@ export const seedAll = internalMutation({
       rentAmount: 300000,
       rentManaged: true,
     });
+
+    // ── ENDED (expired) residency: R3 once held a tenancy on estate A1 that
+    // has ENDED. The estate-directory residency guard must treat an ended
+    // tenancy as NO residency (F-suite expired-residency denial).
+    const endedA1TenancyKey = `qa-${r}-a1-u1-r3-ended-tenancy`;
+    const existingEndedA1 = await ctx.db
+      .query("tenancies")
+      .withIndex("by_idempotency", (q) => q.eq("idempotencyKey", endedA1TenancyKey))
+      .first();
+    if (!existingEndedA1) {
+      await ctx.db.insert("tenancies", {
+        firmId: firmAId,
+        propertyId: estateA1Id,
+        unitId: `a1-u1-${r}`,
+        unitKey: `a1-u1-${r}`,
+        unitName: "Unit 1",
+        tenantUserId: r3Id,
+        tenantEmail: emailFor(r, "r3", "a"),
+        tenantName: `QA Resident A2 (${r})`,
+        status: "ended",
+        startDate: new Date(now - 200 * dayMs).toISOString().slice(0, 10),
+        endDate: new Date(now - 20 * dayMs).toISOString().slice(0, 10),
+        rentAmount: 250000,
+        paymentFrequency: "monthly",
+        rentManaged: true,
+        endReason: "move_out",
+        endedAt: new Date(now - 20 * dayMs).toISOString().slice(0, 10),
+        idempotencyKey: endedA1TenancyKey,
+        createdAt: iso(now - 200 * dayMs),
+        updatedAt: iso(now - 20 * dayMs),
+      });
+    }
 
     // ── Service-charge states (brought-forward/paid/part-paid/outstanding) ──
     const scR1Outstanding = await ensureServiceCharge({
@@ -1182,10 +1228,12 @@ export const qaEventsHandler = httpAction(async (ctx, request) => {
 
 export const qaFinalizeHandler = httpAction(async (ctx, request) => {
   if (!qaKeyOk(request)) return qaReject();
-  const m = new URL(request.url).pathname.match(/\/qa\/runs\/([^/]+)\/finalize$/);
   const body: any = await request.json().catch(() => ({}));
-  const runId = m ? m[1] : String(body?.runId || "");
-  if (!runId) return qaJson({ error: "runId required" }, 400);
+  // Convex httpRouter has no :param path segments — the runId is carried in
+  // the JSON body (the historical /qa/runs/:runId/finalize shape never
+  // matched any route and was dead).
+  const runId = String(body?.runId || "");
+  if (!runId) return qaJson({ error: "runId required (in body)" }, 400);
   const id = await ctx.runMutation(internal.qaTestHarness.finalizeRunRecord, {
     runId,
     status: body?.status === "passed" ? "passed" : body?.status === "aborted" ? "aborted" : "failed",
@@ -1198,9 +1246,10 @@ export const qaFinalizeHandler = httpAction(async (ctx, request) => {
 
 export const qaGetRunHandler = httpAction(async (ctx, request) => {
   if (!qaKeyOk(request)) return qaReject();
-  const m = new URL(request.url).pathname.match(/\/qa\/run\/([^/]+)$/);
-  const runId = m ? m[1] : "";
-  if (!runId) return qaJson({ error: "runId required" }, 400);
+  // Convex httpRouter routes are EXACT or PREFIX only — there are no :param
+  // path segments. The runId rides in the query string.
+  const runId = String(new URL(request.url).searchParams.get("runId") || "");
+  if (!runId) return qaJson({ error: "runId required (query parameter)" }, 400);
   const result = await ctx.runQuery(internal.qaTestHarness.readQaRun, { runId });
   if (!result) return qaJson({ error: `unknown runId ${runId}` }, 404);
   return qaJson(result);

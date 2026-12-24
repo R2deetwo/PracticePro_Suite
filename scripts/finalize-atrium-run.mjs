@@ -17,7 +17,6 @@ if (missing.length) {
 
 const runId = process.env.ATRIUM_E2E_RUN_ID;
 const reportPath = process.env.ATRIUM_E2E_REPORT_PATH || "test-results/atrium/run.json";
-
 let totals = { total: 0, passed: 0, failed: 0, skipped: 0, flaky: 0 };
 let summary = "no report file found — run aborted before results were written";
 let status = "aborted";
@@ -38,10 +37,17 @@ try {
   summary = `report parse failed: ${err.message}`;
 }
 
-const res = await fetch(`${process.env.ATRIUM_E2E_CONVEX_URL}/qa/runs/${encodeURIComponent(runId)}/finalize`, {
+// HTTP actions live on the deployment's `.convex.site` host; the env var may
+// carry either form — normalize to the HTTP-actions host (2026-12-24).
+const convexBase = process.env.ATRIUM_E2E_CONVEX_URL.endsWith(".convex.site")
+  ? process.env.ATRIUM_E2E_CONVEX_URL
+  : process.env.ATRIUM_E2E_CONVEX_URL.replace(".convex.cloud", ".convex.site");
+
+const res = await fetch(`${convexBase}/qa/runs/finalize`, {
   method: "POST",
   headers: { "content-type": "application/json", "x-qa-seed-key": process.env.ATRIUM_E2E_QA_KEY },
   body: JSON.stringify({
+    runId,
     status,
     totals,
     summary,

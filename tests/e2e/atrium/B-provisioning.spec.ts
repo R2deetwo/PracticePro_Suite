@@ -112,12 +112,16 @@ test.describe("B: account provisioning and staff onboarding", () => {
     ).rejects.toThrow(/session|auth|unauthenticated|invalid/i);
   });
 
-  // B1(staff-invite)/B6/B9 NEEDS_PRODUCT_DECISION: the code audit found no
-  // admin-initiated staff invitation flow (staff accounts self-serve via
-  // signup + emailed verification codes, which the suite cannot receive
-  // without an approved staging mailbox decision). Owner brief §1: capture
-  // as a decision, do not fake.
+  // B1(staff-invite)/B6/B9 — CLASSIFICATION (2026-12-24 programme review):
+  // "Already settled by existing product behaviour." The product's staff
+  // onboarding is self-serve signup with emailed verification codes (code
+  // audit); NO admin-initiated staff invitation flow exists, so there is
+  // nothing to test — and the suite covers every provisioning flow that DOES
+  // exist (B1–B8). Building an admin-initiated staff invite flow would be a
+  // NEW feature: a genuine owner decision, deliberately gated below. It is
+  // never counted as passed and its absence is recorded in the execution
+  // report as a gated owner decision, not a failure of existing behaviour.
   test.fixme("B-NEEDS-DECISION: admin-initiated staff invitation → accept → firm binding", async () => {
-    throw new Error("NEEDS_PRODUCT_DECISION: no confirmed staff-invitation flow; signup requires emailed verification codes (see programme report §B).");
+    throw new Error("OWNER-DECISION-GATED: no admin-initiated staff invitation flow exists (staff self-serve via signup + emailed verification codes — settled behaviour). Whether to BUILD one is an owner product decision; until then this case stays explicitly gated, never counted as passed.");
   });
 });

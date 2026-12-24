@@ -19,7 +19,13 @@ const runId = process.env.ATRIUM_E2E_RUN_ID;
 const outdir = process.argv[2] || "test-results/atrium/ledger-export";
 mkdirSync(outdir, { recursive: true });
 
-const res = await fetch(`${process.env.ATRIUM_E2E_CONVEX_URL}/qa/run/${encodeURIComponent(runId)}`, {
+// HTTP actions live on the deployment's `.convex.site` host; the env var may
+// carry either form — normalize to the HTTP-actions host (2026-12-24).
+const convexBase = process.env.ATRIUM_E2E_CONVEX_URL.endsWith(".convex.site")
+  ? process.env.ATRIUM_E2E_CONVEX_URL
+  : process.env.ATRIUM_E2E_CONVEX_URL.replace(".convex.cloud", ".convex.site");
+
+const res = await fetch(`${convexBase}/qa/run?runId=${encodeURIComponent(runId)}`, {
   headers: { "x-qa-seed-key": process.env.ATRIUM_E2E_QA_KEY },
 });
 if (!res.ok) {

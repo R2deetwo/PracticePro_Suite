@@ -7,7 +7,7 @@
  */
 import { test, expect } from "./lib/test-fixtures";
 import { api as convexApi } from "../../../convex/_generated/api";
-import { portalLogin } from "./lib/login";
+import { portalLogin, logoutIfPossible } from "./lib/login";
 
 const PNG_1PX = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -15,7 +15,8 @@ const PNG_1PX = Buffer.from(
 );
 
 async function uploadAsPortal(client: any, sessionToken: string): Promise<string> {
-  const { uploadUrl }: any = await client.mutation(convexApi.myFunctions.generatePortalUploadUrl, {
+  // generatePortalUploadUrl returns the upload URL STRING directly.
+  const uploadUrl: string = await client.mutation(convexApi.myFunctions.generatePortalUploadUrl, {
     sessionToken,
   } as any);
   const res = await fetch(uploadUrl, {
@@ -48,24 +49,34 @@ test.describe("H: cross-role lifecycles", () => {
       status: "in_progress",
       sessionToken: tokens.adminA,
     } as any);
+    // createMaintenanceTicket returns the ID — read the row for the thread.
+    const ticketRow: any = await client.query(convexApi.portals.getTicketById, {
+      ticketId,
+      sessionToken: tokens.adminA,
+    } as any);
     await client.mutation(convexApi.portals.sendAdminReply, {
-      conversationId: created.conversationId,
+      conversationId: ticketRow.conversationId,
       firmId: fx.firmAId,
       adminId: fx.staff.adminA.userId,
       content: `H1 staff reply marker ${fx.runId}`,
       sessionToken: tokens.adminA,
     } as any);
 
-    // Resident 1 (fresh browser session) sees the ticket + the reply.
+    // Resident 1 (fresh browser session) sees the ticket + the reply. The
+    // nav tabs are BUTTONS ("Maintenance", "Messages") — anchor on the role,
+    // not bare text nodes (first-execution fix, 2026-12-24).
     await portalLogin(page, api.env.baseUrl, fx.residents.r1.email, api.password);
-    await page.getByText("Maintenance", { exact: false }).first().click().catch(() => {});
+    await page.getByRole("button", { name: /^Maintenance/ }).first().click().catch(() => {});
     await expect(page.locator("body")).toContainText(`QA-H1 lifecycle ${fx.runId}`, { timeout: 20_000 });
-    await page.getByText("Messages", { exact: false }).first().click().catch(() => {});
+    await page.getByRole("button", { name: /^Messages/ }).first().click().catch(() => {});
     await expect(page.locator("body")).toContainText(`H1 staff reply marker ${fx.runId}`, { timeout: 20_000 });
 
     // Resident 2 must not see Resident 1's ticket anywhere in their portal.
+    // (A DIFFERENT user in the same context: the route guard keeps the
+    // signed-in Tenant off the login page, so log out first.)
+    await logoutIfPossible(page, api.env.baseUrl);
     await portalLogin(page, api.env.baseUrl, fx.residents.r2.email, api.password);
-    await page.getByText("Maintenance", { exact: false }).first().click().catch(() => {});
+    await page.getByRole("button", { name: /^Maintenance/ }).first().click().catch(() => {});
     const r2Body = (await page.locator("body").innerText()).toLowerCase();
     expect(r2Body).not.toContain(`qa-h1 lifecycle ${fx.runId.toLowerCase()}`);
   });
@@ -105,9 +116,10 @@ test.describe("H: cross-role lifecycles", () => {
       idempotencyKey,
       sessionToken: tokens.r1,
     });
-    const firstId = proof.proofId ?? proof._id;
-    const replayId = replay.proofId ?? replay._id;
-    expect(String(replayId ?? "") === String(firstId ?? "") || replay?.duplicate === true || replay?.idempotent === true).toBe(true);
+    const firstId = typeof proof === "string" ? proof : String(proof?.proofId ?? proof?._id ?? "");
+    const replayId = typeof replay === "string" ? replay : String(replay?.proofId ?? replay?._id ?? "");
+    expect(replayId === firstId || replay?.duplicate === true || replay?.idempotent === true).toBe(true);
+    expect(firstId).toBeTruthy();
 
     // Staff review queue shows it; approval books the ledger entry.
     const queue: any[] = await client.query(convexApi.portals.getPaymentProofsByFirm, {
@@ -138,20 +150,33 @@ test.describe("H: cross-role lifecycles", () => {
 
   test("H3: amenity approval workflow — pending until staff decision; capacity conflict rejected", async ({ atrium }) => {
     const { fx, client, tokens } = atrium;
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-    const slotStart = Date.parse(`${tomorrow}T09:00:00Z`);
-    const slotEnd = Date.parse(`${tomorrow}T10:00:00Z`);
+    // Booking day is derived from the runId hash so re-running the SAME
+    // runId never collides with a previous run's booking on the shared
+    // single-slot auto amenity (first-execution fix, 2026-12-24).
+    const runOffset = Math.abs(fx.runId.split("").reduce((a: number, c: string) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % 12;
+    const bookingDay = new Date(Date.now() + (1 + runOffset) * 86_400_000).toISOString().slice(0, 10);
+    const slotStart = Date.parse(`${bookingDay}T09:00:00Z`);
+    const slotEnd = Date.parse(`${bookingDay}T10:00:00Z`);
     const booking: any = await client.mutation(convexApi.estateCommunity.createBookingAsResident, {
       amenityId: fx.amenities.approval,
-      bookingDate: tomorrow,
+      bookingDate: bookingDay,
       slotStart,
       slotEnd,
       residentNotes: "H3 approval-required booking.",
       sessionToken: tokens.r1,
     } as any);
-    expect(booking.status).toBe("pending");
+    const bookingId = typeof booking === "string" ? booking : String(booking?.bookingId ?? booking?._id ?? booking?.id ?? "");
+    expect(bookingId).toBeTruthy();
+    // The mutation returns the id — read the status back through the
+    // resident's own bookings (the approval-required amenity holds it at
+    // "pending" until a staff decision).
+    const mineBefore: any[] = await client.query(convexApi.estateCommunity.getMyBookings, {
+      sessionToken: tokens.r1,
+    } as any);
+    const pendingBooking = mineBefore.find((b: any) => String(b._id) === bookingId);
+    expect(pendingBooking?.status).toBe("pending");
     await client.mutation(convexApi.estateCommunity.reviewBooking, {
-      bookingId: booking.bookingId ?? booking._id,
+      bookingId: bookingId as never,
       status: "approved",
       adminNotes: "H3 QA approval.",
       sessionToken: tokens.adminA,
@@ -159,14 +184,14 @@ test.describe("H: cross-role lifecycles", () => {
     const mine: any[] = await client.query(convexApi.estateCommunity.getMyBookings, {
       sessionToken: tokens.r1,
     } as any);
-    const approved = mine.find((b: any) => String(b._id) === String(booking.bookingId ?? booking._id));
+    const approved = mine.find((b: any) => String(b._id) === bookingId);
     expect(approved?.status).toBe("approved");
 
     // Capacity conflict: the SAME slot on the auto-approved amenity is single-slot.
-    const conflictSlot = Date.parse(`${tomorrow}T12:00:00Z`);
+    const conflictSlot = Date.parse(`${bookingDay}T12:00:00Z`);
     await client.mutation(convexApi.estateCommunity.createBookingAsResident, {
       amenityId: fx.amenities.auto,
-      bookingDate: tomorrow,
+      bookingDate: bookingDay,
       slotStart: conflictSlot,
       slotEnd: conflictSlot + 3_600_000,
       sessionToken: tokens.r1,
@@ -174,7 +199,7 @@ test.describe("H: cross-role lifecycles", () => {
     await expect(
       client.mutation(convexApi.estateCommunity.createBookingAsResident, {
         amenityId: fx.amenities.auto,
-        bookingDate: tomorrow,
+        bookingDate: bookingDay,
         slotStart: conflictSlot,
         slotEnd: conflictSlot + 3_600_000,
         sessionToken: tokens.r2,
@@ -185,9 +210,9 @@ test.describe("H: cross-role lifecycles", () => {
   test("H4: estate-scoped bulletin reaches only its estate's residents", async ({ atrium }) => {
     const { fx, client, tokens } = atrium;
     const title = `QA-H4 A1 bulletin ${fx.runId}`;
+    // The author is the SESSION caller — createBulletin takes no authorId arg.
     await client.mutation(convexApi.estateCommunity.createBulletin, {
       firmId: fx.firmAId,
-      authorId: fx.staff.adminA.userId,
       title,
       body: "H4: scoped to estate A1.",
       propertyIds: [fx.estates.a1.propertyId],

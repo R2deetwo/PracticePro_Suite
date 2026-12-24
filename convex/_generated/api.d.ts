@@ -305,6 +305,7 @@ declare const fullApi: ApiFromModules<{
   pushNotifications: typeof pushNotifications;
   pushNotificationsNode: typeof pushNotificationsNode;
   pushReplyAuth: typeof pushReplyAuth;
+  qaTestHarness: typeof qaTestHarness;
   queryMetrics: typeof queryMetrics;
   receipts: typeof receipts;
   reconciliationWorkflow: typeof reconciliationWorkflow;
@@ -355,7 +356,6 @@ declare const fullApi: ApiFromModules<{
   shortletServices: typeof shortletServices;
   shortletStatements: typeof shortletStatements;
   shortletTiers: typeof shortletTiers;
-  qaTestHarness: typeof qaTestHarness;
   skillDirectory: typeof skillDirectory;
   taxCompliance: typeof taxCompliance;
   taxComplianceEngine: typeof taxComplianceEngine;

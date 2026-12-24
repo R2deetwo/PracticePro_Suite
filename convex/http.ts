@@ -773,8 +773,12 @@ const handleSecureFileDownload = httpAction(async (ctx, request) => {
   return new Response(upstream.body, { status: 200, headers });
 });
 
+// Secure file download proxy. Convex httpRouter has NO :param path segments
+// (exact `path` or `pathPrefix` only — a registered ":token" shape is a dead
+// literal that never matches), so this is a PREFIX route and the handler
+// itself extracts the one-time token from the pathname.
 http.route({
-  path: "/api/file/:token",
+  pathPrefix: "/api/file/",
   method: "GET",
   handler: handleSecureFileDownload,
 });
@@ -786,9 +790,9 @@ http.route({ path: "/qa/runs", method: "POST", handler: qaRunHandler });
 http.route({ path: "/qa/runs", method: "OPTIONS", handler: qaOptionsHandler });
 http.route({ path: "/qa/events", method: "POST", handler: qaEventsHandler });
 http.route({ path: "/qa/events", method: "OPTIONS", handler: qaOptionsHandler });
-http.route({ path: "/qa/runs/:runId/finalize", method: "POST", handler: qaFinalizeHandler });
-http.route({ path: "/qa/runs/:runId/finalize", method: "OPTIONS", handler: qaOptionsHandler });
-http.route({ path: "/qa/run/:runId", method: "GET", handler: qaGetRunHandler });
-http.route({ path: "/qa/run/:runId", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/runs/finalize", method: "POST", handler: qaFinalizeHandler });
+http.route({ path: "/qa/runs/finalize", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/run", method: "GET", handler: qaGetRunHandler });
+http.route({ path: "/qa/run", method: "OPTIONS", handler: qaOptionsHandler });
 http.route({ path: "/qa/reset", method: "POST", handler: qaResetHandler });
 http.route({ path: "/qa/reset", method: "OPTIONS", handler: qaOptionsHandler });
