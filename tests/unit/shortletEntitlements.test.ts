@@ -20,10 +20,12 @@ describe('shortlet product normalisation (end-to-end vocabulary)', () => {
   it('frontend entitlements normalisation resolves shortlet to ITSELF', () => {
     expect(normalizeProduct('shortlet')).toBe('shortlet');
     expect(normalizeProduct('Shortlet')).toBe('shortlet');
-    // Hydration default is 'unified' (deliberate repo behaviour — see
-    // normalizeProduct): only REAL shortlet values resolve to shortlet.
-    expect(normalizeProduct(undefined)).toBe('unified');
-    expect(normalizeProduct('nonsense')).toBe('unified');
+    // WP2/F-003 (2026-12-25): the hydration default is FAIL-CLOSED — an
+    // absent or unknown product resolves to NULL (never to unified); only
+    // REAL shortlet values resolve to shortlet.
+    expect(normalizeProduct(undefined)).toBeNull();
+    expect(normalizeProduct('nonsense')).toBeNull();
+    expect(normalizeProduct('shortlet')).toBe('shortlet');
   });
   it('server-side normalisation resolves shortlet', () => {
     expect(normalizeServerProduct('shortlet')).toBe('shortlet');

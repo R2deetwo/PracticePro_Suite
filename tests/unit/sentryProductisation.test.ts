@@ -18,9 +18,15 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (p: string) => readFileSync(resolve(repoRoot, p), 'utf8');
 
 describe('S-ARCH-1 — the sentry product vocabulary end-to-end', () => {
-    it('signup normalization accepts sentry as a first-class product (server)', () => {
+    it('signup normalization accepts sentry as a first-class product (server, via the canonical policy)', () => {
         const src = read('convex/myFunctions.ts');
-        expect(src).toMatch(/rawProduct === 'sentry' \? 'sentry'/);
+        // WP1 (2026-12-25): the inline parse chain was replaced by the ONE
+        // canonical, tested policy (convex/productPolicy.ts) — 'sentry' is
+        // in the public self-service allowlist there.
+        expect(src).toContain('canonicalizeIngestProduct(args.product)');
+        const policy = read('convex/productPolicy.ts');
+        expect(policy).toMatch(/PUBLIC_SELF_SERVICE_PRODUCTS/);
+        expect(policy).toContain("PUBLIC_SELF_SERVICE_PRODUCTS: readonly CanonicalStoredProduct[] = [\n  'legal',\n  'property',\n  'sentry',\n]");
         // existing-product reuse + mismatch guard know the spelling too
         expect(src).toContain("existingProduct === 'sentry'");
         expect(src).toContain("existingUser.product === 'sentry' ? 'Sentry'");
@@ -44,7 +50,12 @@ describe('S-ARCH-1 — the sentry product vocabulary end-to-end', () => {
     it('stored caps + WhatsApp depth follow the property table for sentry (estates ARE properties rows)', () => {
         const src = read('convex/myFunctions.ts');
         expect(src).toContain('signupProduct === "property" || sentrySignupProduct ? atriumDepth');
-        expect(src).toContain('args.product === "property" || args.product === "sentry"');
+        // WP2 (2026-12-25): the WhatsApp depth reads the CANONICAL product
+        // (no fail-open default) — 'property'/'sentry'/'shortlet' get the
+        // plan table, everything else unlimited.
+        expect(src).toContain(
+          'whatsappLimit: canonicalProduct === "property" || canonicalProduct === "sentry" || canonicalProduct === "shortlet" ? (ATRIUM_LIMITS[args.subscriptionPlan]?.whatsapp || 999999) : 999999,'
+        );
     });
 
     it('fixProductMode can NO LONGER mint sentry (the paywall-bypass door is shut)', () => {

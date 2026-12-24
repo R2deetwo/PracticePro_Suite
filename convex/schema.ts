@@ -6422,4 +6422,27 @@ export default defineSchema({
     .index("by_run", ["runId"])
     .index("by_run_case", ["runId", "testCaseId"])
     .index("by_event", ["eventId"]),
+
+  // ─── DEMO ENVIRONMENT INFRASTRUCTURE (WP10–WP14, Master Remediation
+  //     Programme, 2026-12-25) ─────────────────────────────────────────────
+  // WP14B — the safe demonstration OTP sink. When a CSO OTP is requested for
+  // a DEMO-SCOPED contact (the demo organisations' synthetic .pp-suite.test
+  // identities), the generated code is ALSO written here so an authorised
+  // test interface can read it — the demo environment has no real mailbox.
+  // Expiry, single-use consumption and per-contact rate limiting all stay
+  // governed by the canonical requestCsoOtp machinery; this table never
+  // receives REAL customer OTPs (scoped strictly to demo-organisation
+  // contacts), is readable ONLY through founder-gated queries and the
+  // key-gated QA harness, and rows expire hard.
+  demo_otp_handoffs: defineTable({
+    firmId: v.string(),
+    email: v.string(),
+    code: v.string(),
+    purpose: v.string(),
+    issuedAt: v.number(),
+    expiresAt: v.number(),
+    consumedAt: v.optional(v.number()),
+  })
+    .index("by_email", ["email"])
+    .index("by_firm", ["firmId"]),
 }, { schemaValidation: false });

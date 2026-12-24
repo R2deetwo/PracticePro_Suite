@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useQuery, useConvex } from 'convex/react';
+import DemoEnvironmentsPanel from './founder/DemoEnvironmentsPanel';
 import { api } from '../../convex/_generated/api';
 import { useFounderAuth } from '../admin/FounderContexts';
 import NairaSymbol from './NairaSymbol';
@@ -411,6 +412,13 @@ export const FounderDashboard: React.FC<FounderDashboardProps> = ({ onNavigateTo
                         {(!metrics.recentActivity || metrics.recentActivity.length === 0) && <p className="text-xs text-slate-400 italic">No recent activity.</p>}
                     </div>
                 </div>
+            </div>
+
+            {/* ─── DEMO ENVIRONMENTS (WP10–WP14, Master Remediation
+                Programme, 2026-12-25) — the owner's permanent demo
+                provisioning/inspection/reset control room. ─── */}
+            <div className="mt-6">
+                <DemoEnvironmentsPanel />
             </div>
         </div>
     );

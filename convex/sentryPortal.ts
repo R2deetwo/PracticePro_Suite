@@ -364,6 +364,37 @@ export const requestCsoOtp = mutation({
         csoOtpContact: normalizeEmail(settings.csoEmail),
         updatedAt: now,
       });
+      // WP14B (Master Remediation Programme, 2026-12-25): DEMO-SCOPED OTP
+      // SINK. When the CSO contact belongs to a DEMO organisation
+      // (settings.demoEnvironment — the demo provisioning system's isolation
+      // marker), the generated code is ALSO written to demo_otp_handoffs so
+      // the owner/test interface can read it (the synthetic .pp-suite.test
+      // contacts have no real mailbox). Expiry, single-use verification and
+      // rate limiting remain governed ENTIRELY by the canonical machinery
+      // above — the sink is a read-only mirror, never an alternate door.
+      // REAL customer OTPs never enter the sink: the demo-environment check
+      // runs first, and a write failure must never affect the real flow.
+      try {
+        const demoFirmId = settings.firmId ? String(settings.firmId) : "";
+        if (demoFirmId && String(settings.csoEmail || "").endsWith(".pp-suite.test")) {
+          const isDemo = await ctx.runQuery(internal.demoProvisioning.isDemoScopedFirm, {
+            firmId: demoFirmId,
+          });
+          if (isDemo) {
+            await ctx.runMutation(internal.demoProvisioning.writeDemoOtpHandoff, {
+              firmId: demoFirmId,
+              email: normalizeEmail(settings.csoEmail),
+              code: otp,
+              purpose: "cso-otp-login",
+              ttlMs: 10 * 60 * 1000, // mirrors the 10-minute validity the email promises
+            });
+          }
+        }
+      } catch (sinkErr: any) {
+        // The sink is best-effort test infrastructure — never blocks the
+        // real OTP delivery, and its failure is logged, not surfaced.
+        console.warn("[requestCsoOtp] demo OTP sink write failed:", sinkErr?.message);
+      }
       await ctx.scheduler.runAfter(0, internal.sentryPortal.emailCsoOtp, {
         propertyId: settings.propertyId,
         estateName: settings.estateName ?? "your estate",

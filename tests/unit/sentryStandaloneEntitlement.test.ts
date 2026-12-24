@@ -295,7 +295,12 @@ describe('standalone SENTRY provisioning contract (createFirm)', () => {
     const myfns = read(MYFNS);
 
     it("persists the organisation with canonical product 'sentry'", () => {
-        expect(myfns).toContain('product: args.product || "unified"');
+        // WP2/F-003 (2026-12-25): the OLD `product: args.product || "unified"`
+        // fail-open default is GONE — createFirm persists the CANONICAL
+        // product (which is 'sentry' for standalone signups, validated by
+        // the productPolicy allowlist at ingestion).
+        expect(myfns).toContain('product: canonicalProduct,');
+        expect(myfns).not.toContain('product: args.product || "unified"');
         expect(myfns).toContain('const sentrySignupProduct = signupProduct === "sentry";');
     });
 

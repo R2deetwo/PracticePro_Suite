@@ -350,7 +350,11 @@ describe('Audit remediation Round 2 — SENTRY public product discovery', () => 
         expect(vegaShellSrc).toContain("onOpenProduct('sentry')");
         expect(atriumShellSrc).toContain("onOpenProduct('sentry')");
         // Atrium footer: portal link distinct from the marketing link.
-        expect(atriumShellSrc).toContain('SentryPass Portal (sign-in)');
+        // WP3/F-002 (2026-12-25): the footer label uses the APPROVED
+        // standalone identity — the legacy SentryPass label is retired on
+        // the standalone portal's entry points.
+        expect(atriumShellSrc).toContain('Sentry Portal (sign-in)');
+        expect(atriumShellSrc).not.toContain('SentryPass Portal (sign-in)');
         expect(atriumShellSrc).toContain('href="/visitormanagement"');
         // The strict-isolation comment is superseded, not silently restored.
         expect(atriumShellSrc).toContain('SUPERSEDED by the owner');

@@ -267,7 +267,9 @@ describe("D6: the guard — the seventh lint gate", () => {
     // courtOrderExtraction joined the register as unrelated PROSE — the word
     // 'parties' appears only in the verbatim-extraction instruction (the
     // order's own parties must be copied exactly); the module writes nothing.
-    expect(out).toContain("17 convex files");
+    // WP10 (2026-12-25): the demo provisioning seeder joined the register
+    // (unrelated-prose disposition) — the count moved 17 → 18.
+    expect(out).toContain("18 convex files");
   });
 
   it("npm run lint wires it after checkFeeWriters (CI-enforced — the chain is EIGHT)", () => {

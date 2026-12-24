@@ -1,0 +1,85 @@
+# Demo Environment Provisioning (WP10–WP14, Master Remediation Programme).
+#
+# Owner-triggered (workflow_dispatch) idempotent provisioning of the three
+# demo organisations + the Atrium add-on fixture against the PRODUCTION
+# Convex deployment, via the canonical `npx convex run` deploy-key path
+# (the same authority the convex-backfill workflows use).
+#
+# WHAT THIS RUN DOES:
+#   • Creates/repairs the demo organisations, identities, sample data,
+#     gatehouse shift + stations (Main Gate DEMO, Harbour Gate DEMO) —
+#     idempotently (re-runs repair, never duplicate).
+#   • NEVER emits credentials: newly created identities land with UNKNOWN
+#     passwords and the register marks them "reset required". The owner sets
+#     each password ONCE from the Founder App → Demo Environments panel
+#     (one-time display, hashed storage server-side). No plaintext secret
+#     ever reaches this workflow's logs — this repository is public and
+#     Actions logs are readable, so the pipeline is secret-free by design.
+#
+# WHAT THIS RUN DOES NOT DO: it never touches customer organisations (the
+# provisioning implementation is scoped to the demo markers), never rotates
+# existing demo credentials, and never charges/mails anyone.
+#
+# Safe to re-run at any time — including on every release.
+
+name: Demo Environment Provisioning
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type PROVISION to confirm (guard against accidental runs)'
+        required: true
+        default: ''
+
+concurrency:
+  group: demo-provision
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require confirmation
+        run: |
+          if [ "${{ inputs.confirm }}" != "PROVISION" ]; then
+            echo "::error::Type PROVISION in the confirm input to run this workflow."
+            exit 1
+          fi
+
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Provision the demo environments (idempotent, secret-free)
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
+        run: |
+          echo "Provisioning demo environments against production grand-starfish-982 (deploy-key authority, no secrets in output)…"
+          npx convex run demoProvisioning:provisionCli '{}'
+
+      - name: Summary
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## Demo environment provisioning run
+
+          - Provisioning is **idempotent** — existing demo records were repaired, never duplicated.
+          - Any NEWLY created identities carry **unknown credentials**: open the
+            **Founder App → Demo Environments** panel, press *Provision / Repair* (or use per-identity
+            *Reset password* / *Reset station PIN*) and copy the one-time secrets shown there.
+          - The demo access register (no plaintext secrets) is readable in the same panel at any time.
+          - CSO OTP for demo contacts: request it from the Sentry portal sign-in as usual, then read
+            the code from **Demo Environments → CSO OTP test inbox** (demo scope only).
+          EOF

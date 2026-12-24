@@ -207,6 +207,7 @@ describe('V1-D rescan — createFirm', () => {
     it('anonymous callers cannot create firms', async () => {
         const { ctx, tables } = baseWorld();
         await expect((createFirm as any)._handler(ctx, {
+            product: 'legal', // WP2/F-003 (2026-12-25): createFirm REQUIRES a valid product — no fail-open default.
             name: 'Rogue Firm', address: 'x', subscriptionPlan: 'Core',
             user_email: 'anyone@evil.example', user_name: 'Rogue', tokenIdentifier: 'anyone@evil.example',
         })).rejects.toThrow(/Unauthenticated|verified session/);
@@ -217,6 +218,7 @@ describe('V1-D rescan — createFirm', () => {
         const { ctx, tables } = baseWorld();
         const victimBefore = JSON.stringify(tables.users.find((u) => u._id === 'u-victim'));
         const firmId = await (createFirm as any)._handler(ctx, {
+            product: 'legal', // WP2/F-003 (2026-12-25): createFirm REQUIRES a valid product — no fail-open default.
             name: 'New Firm', address: 'Lagos', subscriptionPlan: 'Core',
             // The attacker tries to pass the VICTIM's email for the linkage:
             user_email: 'victim@firm.example', user_name: 'Attacker', tokenIdentifier: 'victim@firm.example',
