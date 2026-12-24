@@ -52,6 +52,7 @@ import {
   type FunctionalEmailRole,
 } from "./emailRegistry";
 import { wooshBaseUrl, wooshMailDomain } from "./woosh";
+import { sendWooshOutbound, getWooshOutbound, sendViaWoosh } from "./wooshMailAdapter";
 import { fetchBrevoEvents, VERDICT_FROM_EVENTS } from "./emailE2ETest";
 
 import {
@@ -756,3 +757,301 @@ export const brevoEventProbe = internalAction({
     return out;
   },
 });
+
+// ─── 7. Woosh outbound E2E (the real v1 send path, owner's own org) ──────────
+
+/**
+ * wooshOutboundE2E — the controlled production test of the Woosh Workspaces
+ * v1 OUTBOUND path (2026-12-24 round). Uses the REAL adapter
+ * (convex/wooshMailAdapter.ts — the same code the sendEmailCore seam calls),
+ * against the owner's own organisation:
+ *
+ *   1. credential + scope verification (whoami — must include `send`)
+ *   2. sender identity ownership (org identities; explicit override honoured)
+ *   3. controlled outbound send from one org-owned mailbox → another
+ *      (marker subject, Idempotency-Key set)
+ *   4. outbound id + providerMessageId captured from the 201 body
+ *   5. GET /api/v1/outbound/{id} — the record's actual status
+ *   6. ARRIVAL: long-poll the recipient mailbox (v1 messages) until the
+ *      marker lands, then the full message read — physical delivery proof
+ *   7. header evidence: whatever authentication surface the message read
+ *      exposes is captured verbatim (the API may not expose SPF/DKIM/DMARC
+ *      — recorded honestly when absent)
+ *   8. idempotency: the SAME Idempotency-Key is replayed — the same outbound
+ *      id must come back and the recipient must hold exactly ONE copy
+ *   9. negatives: invalid recipient (recorded, never masked), invalid
+ *      credentials (bogus key → 401), missing credentials (→ not_configured)
+ *  10. honest failure states: failures classify, nothing becomes a success
+ *  11. inbound regression: the arrival read IS v1 inbound reception; the
+ *      legacy receive-only lane is health-checked
+ *  12. Brevo regression: sender list + account event feed (read-only) — the
+ *      existing production route must remain functional
+ *
+ * SECRETS DISCIPLINE: the org key stays inside the adapter/env; outputs
+ * carry addresses, ids, statuses and counts only. The bogus negative-test
+ * key is a fake and is never printed either.
+ */
+export const wooshOutboundE2E = internalAction({
+  args: {
+    /** Override the FROM identity (must be org-owned — verified before send). */
+    fromAddress: v.optional(v.string()),
+    /** Override the recipient (must be an org-owned mailbox so arrival can
+     *  be read with the org key — no third party in the test loop). */
+    toAddress: v.optional(v.string()),
+    /** Arrival wait budget in seconds (default 75, max 180). */
+    pollSeconds: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<Record<string, unknown>> => {
+    const creds = whooshCreds();
+    const out: Record<string, unknown> = { stamp: new Date().toISOString(), mode: "outbound_e2e" };
+    const pollSeconds = Math.min(180, Math.max(20, args.pollSeconds ?? 75));
+
+    // ── 1. Credential + scopes ────────────────────────────────────────────
+    const who = await whooshFetch("/api/v1/whoami", creds, {}, "org");
+    const whoBody = who.data ?? {};
+    const scopes: string[] = Array.isArray(whoBody?.key?.scopes) ? whoBody.key.scopes.map(String) : [];
+    const credential = {
+      ok: who.ok,
+      status: who.status,
+      orgSlug: String(whoBody?.org?.slug || ""),
+      orgPlan: String(whoBody?.org?.plan || ""),
+      keyId: String(whoBody?.key?.keyId || ""), // authenticates nothing — safe to record
+      scopes,
+      hasSendScope: scopes.includes("send") || scopes.includes("*") || scopes.includes("admin"),
+      note: who.ok ? undefined : whooshText(who),
+    };
+    out.credential = credential;
+    if (!who.ok || !credential.hasSendScope) {
+      return { ...out, success: false, stage: "credential", note: "Org key missing or lacks the send scope — outbound cannot be tested." };
+    }
+
+    // ── 2. Owned identities → sender + recipient ─────────────────────────
+    const ids = await whooshFetch("/api/v1/identities?limit=100", creds, {}, "org");
+    const identities = listFrom(ids.data, "identities").map((i: any) => ({
+      id: String(i?.id || ""),
+      address: String(i?.address || ""),
+      kind: String(i?.kind || ""),
+      status: String(i?.status || "active"),
+    }));
+    out.identities = { ok: ids.ok, status: ids.status, count: identities.length };
+    const mailboxes = identities.filter((i) => i.kind === "mailbox" && i.status === "active");
+    const senderAddr = String(args.fromAddress || "").trim() || mailboxes.map((m) => m.address).sort()[0] || "";
+    const recipientAddr = String(args.toAddress || "").trim() || mailboxes.map((m) => m.address).sort()[1] || "";
+    const recipient = mailboxes.find((m) => m.address.toLowerCase() === recipientAddr.toLowerCase());
+    if (!senderAddr || !recipient) {
+      return {
+        ...out,
+        success: false,
+        stage: "identity_selection",
+        note: `Need TWO org-owned active mailboxes (sender + recipient). Found ${mailboxes.length}. Provision or pass fromAddress/toAddress explicitly.`,
+        mailboxes: mailboxes.map((m) => m.address),
+      };
+    }
+    out.selection = { from: senderAddr, to: recipientAddr, recipientIdentityId: recipient.id };
+
+    // ── 3-4. The controlled send (through the REAL adapter) ──────────────
+    const stamp = new Date().toISOString();
+    const marker = `PP-WOOSH-OUT-${Date.now()}`;
+    const idempotencyKey = `pp-outbound-e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const subject = `PracticePro Woosh outbound check ${marker}`;
+    const html = [
+      `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;">`,
+      `<h2 style="color:#1e293b;margin-bottom:4px;">Woosh Workspaces outbound verification</h2>`,
+      `<p style="color:#475569;">Controlled test inside the owner's own organisation (sends from an org identity to an org mailbox — no third party).</p>`,
+      `<p>Marker: <b>${marker}</b><br/>Sent at (UTC): ${stamp}</p>`,
+      `</div>`,
+    ].join("");
+    const send = await sendWooshOutbound({
+      from: senderAddr,
+      to: recipientAddr,
+      subject,
+      html,
+      text: `PracticePro Woosh outbound verification. Marker: ${marker}. Sent at (UTC): ${stamp}.`,
+      idempotencyKey,
+    });
+    out.send = {
+      status: send.status,
+      outboundId: send.status === "queued" || send.status === "sent" ? send.outboundId : null,
+      providerMessageId: send.status === "queued" || send.status === "sent" ? send.providerMessageId : null,
+      providerStatus: send.status === "queued" || send.status === "sent" ? send.providerStatus : null,
+      provider: send.status === "queued" || send.status === "sent" ? send.provider : null,
+      classification: send.status === "failed" ? send.classification : null,
+      error: send.status === "failed" ? send.reason.slice(0, 300) : null,
+    };
+    if (send.status !== "queued" && send.status !== "sent") {
+      // The honest failure states — recorded, never masked as success.
+      return { ...out, success: false, stage: "send", note: `Send did not reach the pipeline: ${send.status}${send.status === "failed" ? ` (${(send as any).classification})` : ""}` };
+    }
+    const outboundId = send.outboundId;
+
+    // ── 5. Outbound record retrieval (status tracking) ────────────────────
+    let record = await getWooshOutbound(outboundId);
+    const recordDeadline = Date.now() + 20000;
+    while (record.ok && record.outbound.status === "queued" && Date.now() < recordDeadline) {
+      await new Promise((r) => setTimeout(r, 3000));
+      record = await getWooshOutbound(outboundId);
+    }
+    const recordVerdict = record.ok
+      ? { ok: true as const, id: record.outbound.id, status: record.outbound.status, provider: record.outbound.provider, providerMessageId: record.outbound.providerMessageId, error: record.outbound.error }
+      : { ok: false as const, status: (record as any).status, reason: (record as any).reason };
+    out.outboundRecord = recordVerdict;
+    const providerStatus = recordVerdict.ok ? recordVerdict.status : null;
+    out.providerHandoff = {
+      state: providerStatus === "sent" ? "provider_handoff_recorded" : providerStatus,
+      note: "A provider accepting/handing off is NOT proof the recipient received it — arrival below is that proof.",
+    };
+
+    // ── 6-7. ARRIVAL (physical delivery proof) + header evidence ─────────
+    const since = Date.now() - 5000;
+    const deadline = Date.now() + pollSeconds * 1000;
+    let arrived = false;
+    let arrivalMessageId = "";
+    let arrivalSnippet = "";
+    let headerEvidence: Record<string, unknown> | null = null;
+    while (Date.now() < deadline && !arrived) {
+      const remaining = Math.ceil((deadline - Date.now()) / 1000);
+      const msgs = await whooshFetch(
+        `/api/v1/messages?identityId=${encodeURIComponent(recipient.id)}&since=${since}&wait_for=${Math.min(25, Math.max(1, remaining))}&limit=10`,
+        creds, {}, "org",
+      );
+      const list = listFrom(msgs.data, "messages");
+      const hit = list.find((m: any) => String(m?.subject || "").includes(marker));
+      if (hit) {
+        arrived = true;
+        arrivalMessageId = String(hit.id || "");
+        const full = await whooshFetch(`/api/v1/messages/${encodeURIComponent(arrivalMessageId)}`, creds, {}, "org");
+        const fd: any = full.data ?? {};
+        arrivalSnippet = String(fd.bodyText || fd.text || "").slice(0, 200);
+        // Header evidence: capture whatever authentication surface the v1
+        // message read exposes — honestly absent when it does not.
+        const keys = fd && typeof fd === "object" ? Object.keys(fd) : [];
+        const authish: Record<string, unknown> = {};
+        for (const k of keys) {
+          if (/header|authenticat|spf|dkim|dmarc/i.test(k)) authish[k] = bodyPreview(fd[k], 400);
+        }
+        headerEvidence = {
+          messageFields: keys,
+          authenticationFields: authish,
+          exposed: keys.length > 0 && Object.keys(authish).length > 0,
+        };
+        break;
+      }
+      if (remaining <= 3) break;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    out.arrival = {
+      arrived,
+      messageId: arrivalMessageId || null,
+      waitedWithinSeconds: pollSeconds,
+      snippet: arrivalSnippet,
+      markerMatch: arrived,
+    };
+    out.headerEvidence = headerEvidence ?? { exposed: false, note: "No authentication headers exposed by the v1 message read — SPF/DKIM/DMARC inspection stays an owner-side console step (recorded honestly, not inferred)." };
+
+    // ── 8. Idempotency: replay the SAME key — no duplicate ────────────────
+    const replay = await sendWooshOutbound({
+      from: senderAddr,
+      to: recipientAddr,
+      subject,
+      html,
+      text: `PracticePro Woosh outbound verification. Marker: ${marker}. Sent at (UTC): ${stamp}.`,
+      idempotencyKey, // SAME key — the platform must replay, not re-send
+    });
+    let duplicateCount: number | null = null;
+    if (arrived) {
+      const after = await whooshFetch(`/api/v1/messages?identityId=${encodeURIComponent(recipient.id)}&limit=50`, creds, {}, "org");
+      duplicateCount = listFrom(after.data, "messages").filter((m: any) => String(m?.subject || "").includes(marker)).length;
+    }
+    const replaySameId = (replay.status === "queued" || replay.status === "sent")
+      ? replay.outboundId === outboundId
+      : false;
+    const idempotency = {
+      replayStatus: replay.status,
+      replayOutboundId: (replay as any).outboundId || null,
+      sameOutboundId: replaySameId,
+      recipientCopiesWithMarker: duplicateCount,
+      note: "The platform replays the original result — a duplicate arrival count >1 would be a defect.",
+    };
+    out.idempotency = idempotency;
+
+    // ── 9. Negatives (recorded honestly) ──────────────────────────────────
+    const negatives: Record<string, unknown> = {};
+    // (a) invalid recipient — whatever the platform does is recorded verbatim
+    const badTo = await sendWooshOutbound({
+      from: senderAddr,
+      to: `definitely-invalid-${Math.random().toString(36).slice(2, 8)}@example.invalid`,
+      subject: `PracticePro negative-path probe ${marker}`,
+      text: "Controlled invalid-recipient probe.",
+    });
+    negatives.invalidRecipient = {
+      status: badTo.status,
+      classification: badTo.status === "failed" ? badTo.classification : null,
+      httpStatus: badTo.status === "failed" ? badTo.httpStatus : null,
+      providerStatus: badTo.status === "queued" || badTo.status === "sent" ? badTo.providerStatus : null,
+      reason: badTo.status === "failed" ? badTo.reason.slice(0, 240) : null,
+      note: "An accepted-but-bounced invalid recipient stays honest: the outbound record carries failed/bounced, never success.",
+    };
+    // (b) invalid credentials — a FAKE key (never the real one, never printed)
+    const bogus = await fetch(`${wooshBaseUrl()}/api/v1/whoami`, { headers: { "X-API-Key": "wsk_invalid_keyid_invalidsecretinvalidsecretinvalidsecretinvalid" } }).catch(() => null);
+    const negativeInvalidCreds = {
+      status: bogus ? bogus.status : null,
+      rejected: bogus ? !bogus.ok : false,
+      note: "A malformed org key must be refused (401-class) — never fall back to success.",
+    };
+    negatives.invalidCredentials = negativeInvalidCreds;
+    // (c) missing credentials — the adapter's not_configured path
+    const noCreds = await sendViaWoosh(
+      { role: "noreply", to: "x@example.test", subject: "s", htmlContent: "<p/>" },
+      {},
+    );
+    const negativeMissingCreds = {
+      status: noCreds.status,
+      reason: noCreds.status === "not_configured" ? "not_configured (honest)" : (noCreds as any).reason,
+    };
+    negatives.missingCredentials = negativeMissingCreds;
+    out.negativePaths = negatives;
+
+    // ── 11. Inbound regression (v1 arrival above + legacy lane health) ────
+    const health = await fetch(`${wooshBaseUrl()}/api/health`).then((r) => r.json().catch(() => null)).catch(() => null);
+    out.inboundRegression = {
+      v1InboundReception: arrived ? "working (marker arrived in the org mailbox)" : "not proven this run",
+      legacyLaneHealth: bodyPreview(health, 120),
+      legacyKeySet: Boolean(creds.legacyKey),
+      note: "WOOSH_API_KEY (legacy lane) is dormant by design on production — its consumers (gatehouse/OTP) stay off until the owner sets it.",
+    };
+
+    // ── 12. Brevo regression (read-only — the production route must live) ─
+    const bk = brevoKey();
+    const brevo: Record<string, unknown> = { apiKeySet: Boolean(bk) };
+    if (bk) {
+      const senders = await fetch("https://api.brevo.com/v3/senders", { headers: { "Accept": "application/json", "api-key": bk } }).catch(() => null);
+      brevo.sendersStatus = senders ? senders.status : null;
+      const events = await fetch("https://api.brevo.com/v3/smtp/statistics/events?limit=5&sort=desc", { headers: { "Accept": "application/json", "api-key": bk } }).catch(() => null);
+      brevo.eventFeedStatus = events ? events.status : null;
+      brevo.verdict = senders?.ok && events?.ok ? "brevo production route remains functional" : "brevo probe failed — inspect before any provider work";
+    }
+    out.brevoRegression = brevo;
+
+    // ── Verdict ────────────────────────────────────────────────────────────
+    const idempotentOk = idempotency.sameOutboundId === true && (duplicateCount === null || duplicateCount === 1);
+    out.success = Boolean(
+      (send.status === "queued" || send.status === "sent") &&
+      recordVerdict.ok &&
+      arrived &&
+      idempotentOk &&
+      negativeInvalidCreds.rejected === true &&
+      negativeMissingCreds.status === "not_configured" &&
+      brevo.verdict === "brevo production route remains functional",
+    );
+    out.verdictNotes = [
+      "success here = send accepted + record retrievable + physical arrival + idempotent replay (no duplicate) + honest negatives + Brevo route intact.",
+      "Delivery evidence is the ARRIVAL READ — provider acceptance alone never upgrades a message to delivered.",
+    ];
+    return out;
+  },
+});
+
+/** Bounded refusal text (status + body preview, no credential material). */
+function whooshText(r: { status: number; text: string }): string {
+  return `HTTP ${r.status}: ${r.text.slice(0, 160)}`;
+}

@@ -11,11 +11,15 @@
  *      bridge is FLAGGED (legacy: true), never silent.
  *   3. replyToForRole — an UNPROVISIONED alias is never used as a reply-to.
  *   4. Retry policy — bounded attempts, only transient statuses retried.
- *   5. Provider seam — 'brevo' default; EMAIL_PROVIDER=woosh resolves to
- *      the adapter boundary with wooshOutboundReady=false (honest).
- *   6. Woosh mail adapter — no fabricated endpoints: not configured →
- *      not_configured; configured → contract_unavailable; webhooks fail
- *      closed.
+ *   5. Provider seam — 'brevo' default; EMAIL_PROVIDER=woosh resolves to the
+ *      adapter, with wooshOutboundReady TRUE only when the adapter is
+ *      connected (org key + org id) — drift-guarded against
+ *      wooshMailConfigured().
+ *   6. Woosh mail adapter — the PUBLISHED Workspaces v1 outbound contract
+ *      (implemented 2026-12-24): 201 parsing, honest queued/sent states
+ *      (never "delivered"), local sender-ownership refusal, spoof/auth/
+ *      quota/provider classifications, double-send-safe retries, outbound
+ *      status retrieval, real HMAC webhook verification (fail-closed).
  *   7. SERVER ↔ CLIENT REGISTRY DRIFT — convex/emailRegistry.ts and
  *      src/config/functionalContacts.ts must carry identical role tables.
  *      A divergence here means public pages show addresses the server
@@ -241,13 +245,56 @@ describe('emailRegistry — provider seam', () => {
         expect(emailProvider({})).toEqual({ provider: 'brevo', wooshOutboundReady: false });
     });
 
-    it('EMAIL_PROVIDER=woosh resolves to the seam — never claiming outbound readiness', () => {
+    it('EMAIL_PROVIDER=woosh resolves to the seam — readiness follows the adapter connection', () => {
+        // Unconnected: honest not-ready (sends would fail not_configured).
         expect(emailProvider({ EMAIL_PROVIDER: 'woosh' })).toEqual({ provider: 'woosh', wooshOutboundReady: false });
         expect(emailProvider({ EMAIL_PROVIDER: 'WOOSH' }).provider).toBe('woosh');
+        // Connected (org key + org id pinned): the v1 outbound adapter is ready.
+        expect(emailProvider({ EMAIL_PROVIDER: 'woosh', WOOSH_MAIL_API_KEY: 'wsk_k_s', WOOSH_MAIL_ORG_ID: 'org_1' })).toEqual({
+            provider: 'woosh',
+            wooshOutboundReady: true,
+        });
+    });
+
+    it('the registry readiness condition mirrors wooshMailConfigured exactly (drift guard)', async () => {
+        const { wooshMailConfigured } = await import('../../convex/wooshMailAdapter');
+        for (const env of [
+            {},
+            { EMAIL_PROVIDER: 'woosh' },
+            { WOOSH_MAIL_API_KEY: 'k' },
+            { WOOSH_MAIL_ORG_ID: 'o' },
+            { WOOSH_MAIL_API_KEY: 'k', WOOSH_MAIL_ORG_ID: 'o' },
+            { WOOSH_MAIL_API_KEY: ' ', WOOSH_MAIL_ORG_ID: 'o' },
+        ] as Record<string, string>[]) {
+            expect(emailProvider({ EMAIL_PROVIDER: 'woosh', ...env }).wooshOutboundReady).toBe(wooshMailConfigured(env));
+        }
     });
 });
 
-describe('wooshMailAdapter — the versioned outbound boundary (honest, nothing fabricated)', () => {
+const ADAPTER_ENV = { WOOSH_MAIL_ORG_ID: 'org_1', WOOSH_MAIL_API_KEY: 'wsk_test_secret', WOOSH_MAIL_API_VERSION: '1.0.0' };
+
+/** Minimal fetch stub: routes are consumed IN ORDER (each entry answers one
+ *  call), which lets a test script a 429 → 503 → 201 retry sequence. */
+function stubFetch(routes: Array<{ match: RegExp; status: number; body?: any; text?: string }>, calls: Array<{ url: string; init: any }> = []) {
+    const queue = [...routes];
+    const impl = (async (url: any, init: any = {}) => {
+        calls.push({ url: String(url), init });
+        const idx = queue.findIndex((r) => r.match.test(String(url)));
+        if (idx === -1) return new Response(JSON.stringify({ error: 'stub route miss' }), { status: 500 });
+        const [hit] = queue.splice(idx, 1);
+        if (hit.status >= 400 && hit.status < 500 && hit.body === undefined && hit.text === undefined) {
+            return new Response(JSON.stringify({ error: 'refused' }), { status: hit.status });
+        }
+        return new Response(hit.text ?? JSON.stringify(hit.body ?? {}), { status: hit.status });
+    }) as typeof fetch;
+    return impl;
+}
+
+const SEND_201_QUEUED = { match: /\/api\/v1\/send$/, status: 201, body: { outbound: { id: 'ob_1', status: 'queued', provider: 'cf', providerMessageId: 'pm_1', fromAddress: 'noreply@woosh.dpdns.org', toAddress: 'x@y.test', createdAt: 1 } } };
+const IDS_WITH_NOREPLY = { match: /\/api\/v1\/identities/, status: 200, body: { identities: [{ id: 'id_1', address: 'noreply@woosh.dpdns.org', kind: 'mailbox', status: 'active' }] } };
+const IDS_403_NO_READ = { match: /\/api\/v1\/identities/, status: 403, text: JSON.stringify({ error: 'missing scope: read' }) };
+
+describe('wooshMailAdapter — the Workspaces v1 outbound contract (implemented, honest states)', () => {
     it('carries an adapter version and a full configuration model', async () => {
         const c = await import('../../convex/wooshMailAdapter');
         const cfg = c.wooshMailConfig({ WOOSH_MAIL_ORG_ID: 'org_1', WOOSH_MAIL_API_KEY: 'k_test' });
@@ -266,21 +313,220 @@ describe('wooshMailAdapter — the versioned outbound boundary (honest, nothing 
         if (r.status === 'not_configured') expect(r.reason).toContain('WOOSH_MAIL_API_KEY');
     });
 
-    it('configured → contract_unavailable until Woosh publishes the send contract', async () => {
+    it('PUBLISHES the v1 contract: a configured send reaches POST /api/v1/send and parses 201 honestly (queued ≠ delivered)', async () => {
+        const calls: Array<{ url: string; init: any }> = [];
+        const fetchImpl = stubFetch([IDS_WITH_NOREPLY, SEND_201_QUEUED], calls);
         const r = await sendViaWoosh(
-            { role: 'noreply', to: 'x@example.test', subject: 's', htmlContent: '<p/>' },
-            { WOOSH_MAIL_ORG_ID: 'org_1', WOOSH_MAIL_API_KEY: 'k_test' },
+            { role: 'noreply', to: 'x@y.test', subject: 'Sub', htmlContent: '<p>hi</p>', idempotencyKey: 'idem-1' },
+            ADAPTER_ENV,
+            { fetchImpl },
         );
-        expect(r.status).toBe('contract_unavailable');
-        if (r.status === 'contract_unavailable') expect(r.reason).toContain('docs/WOOSH_INTEGRATION_CONTRACT.md');
+        expect(r.status).toBe('queued');
+        if (r.status === 'queued') {
+            expect(r.outboundId).toBe('ob_1');
+            expect(r.providerMessageId).toBe('pm_1');
+            expect(r.providerStatus).toBe('queued');
+        }
+        const sendCall = calls.find((c) => c.url.endsWith('/api/v1/send'));
+        expect(sendCall).toBeTruthy();
+        expect(sendCall!.init.headers['X-API-Key']).toBe('wsk_test_secret');
+        expect(sendCall!.init.headers['Idempotency-Key']).toBe('idem-1');
+        const body = JSON.parse(sendCall!.init.body);
+        expect(body.from).toBe('noreply@woosh.dpdns.org');
+        expect(body.to).toBe('x@y.test');
+        expect(body.subject).toBe('Sub');
+        expect(body.html).toBe('<p>hi</p>');
     });
 
-    it('webhook verification FAILS CLOSED at every stage', () => {
-        expect(verifyWooshWebhook('body', 'sig', 'ts', {}).verified).toBe(false);
-        expect(verifyWooshWebhook('body', 'sig', 'ts', { WOOSH_MAIL_WEBHOOK_SECRET: 's' }).verified).toBe(false);
-        expect(
-            verifyWooshWebhook('body', 'sig', 'ts', { WOOSH_MAIL_WEBHOOK_SECRET: 's', WOOSH_MAIL_API_VERSION: 'v1' }).verified,
-        ).toBe(false);
+    it('201 "sent" means provider handoff — the result never claims delivered', async () => {
+        const fetchImpl = stubFetch([
+            IDS_WITH_NOREPLY,
+            { match: /\/api\/v1\/send$/, status: 201, body: { outbound: { id: 'ob_2', status: 'sent', provider: 'cf', providerMessageId: 'pm_2' } } },
+        ]);
+        const r = await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        expect(r.status).toBe('sent');
+        if (r.status === 'sent') expect(r.providerMessageId).toBe('pm_2');
+        expect(JSON.stringify(r)).not.toContain('delivered');
+    });
+
+    it('a confirmed not-owned sender is refused LOCALLY — no spoof attempt reaches the platform', async () => {
+        const calls: Array<{ url: string; init: any }> = [];
+        const fetchImpl = stubFetch([
+            { match: /\/api\/v1\/identities/, status: 200, body: { identities: [{ id: 'id_9', address: 'sentry@woosh.dpdns.org', kind: 'mailbox', status: 'active' }] } },
+            SEND_201_QUEUED,
+        ], calls);
+        const r = await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        expect(r.status).toBe('sender_not_owned');
+        if (r.status === 'sender_not_owned') expect(r.candidate).toBe('noreply@woosh.dpdns.org');
+        expect(calls.some((c) => c.url.endsWith('/api/v1/send'))).toBe(false);
+    });
+
+    it('a send-only key (identity pre-flight 403) still attempts the send — the platform enforces ownership', async () => {
+        const calls: Array<{ url: string; init: any }> = [];
+        const fetchImpl = stubFetch([IDS_403_NO_READ, SEND_201_QUEUED], calls);
+        const r = await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        expect(r.status).toBe('queued');
+        expect(calls.some((c) => c.url.endsWith('/api/v1/send'))).toBe(true);
+    });
+
+    it('platform spoof rejection (403) classifies as a sender failure — honest, visible', async () => {
+        const fetchImpl = stubFetch([
+            IDS_403_NO_READ,
+            { match: /\/api\/v1\/send$/, status: 403, text: JSON.stringify({ error: 'from is not your identity (spoof rejected)' }) },
+        ]);
+        const r = await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        expect(r.status).toBe('failed');
+        if (r.status === 'failed') expect(r.classification).toBe('sender');
+    });
+
+    it('auth failures (401) classify as auth — never retried into a success', async () => {
+        const calls: Array<{ url: string; init: any }> = [];
+        const fetchImpl = stubFetch([IDS_403_NO_READ, { match: /\/api\/v1\/send$/, status: 401, text: '{"error":"invalid/revoked key"}' }], calls);
+        const r = await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        expect(r.status).toBe('failed');
+        if (r.status === 'failed') {
+            expect(r.classification).toBe('auth');
+            expect(r.httpStatus).toBe(401);
+        }
+        expect(calls.filter((c) => c.url.endsWith('/api/v1/send')).length).toBe(1);
+    });
+
+    it('transient failures retry with the SAME Idempotency-Key (double-send-safe)', async () => {
+        const calls: Array<{ url: string; init: any }> = [];
+        const fetchImpl = stubFetch([
+            IDS_403_NO_READ,
+            { match: /\/api\/v1\/send$/, status: 429, text: '{"error":"daily outbound quota reached — retry"}' },
+            { match: /\/api\/v1\/send$/, status: 503, text: 'unavailable' },
+            { match: /\/api\/v1\/send$/, status: 201, body: { outbound: { id: 'ob_3', status: 'queued', provider: 'cf', providerMessageId: 'pm_3' } } },
+        ], calls);
+        const r = await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        expect(r.status).toBe('queued');
+        if (r.status === 'queued') expect(r.outboundId).toBe('ob_3');
+        const sendCalls = calls.filter((c) => c.url.endsWith('/api/v1/send'));
+        expect(sendCalls.length).toBe(3);
+        const keys = sendCalls.map((c) => c.init.headers['Idempotency-Key']);
+        expect(new Set(keys).size).toBe(1);
+    });
+
+    it('generates an internal Idempotency-Key when the caller omits one (retry safety)', async () => {
+        const calls: Array<{ url: string; init: any }> = [];
+        const fetchImpl = stubFetch([IDS_403_NO_READ, SEND_201_QUEUED], calls);
+        await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        const sendCall = calls.find((c) => c.url.endsWith('/api/v1/send'))!;
+        expect(String(sendCall.init.headers['Idempotency-Key']).length).toBeGreaterThan(8);
+    });
+
+    it('400 provider-config / domain refusals classify distinctly', async () => {
+        const noProvider = stubFetch([IDS_403_NO_READ, { match: /\/api\/v1\/send$/, status: 400, text: '{"error":"no provider configured for this domain"}' }]);
+        const r1 = await sendViaWoosh({ role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' }, ADAPTER_ENV, { fetchImpl: noProvider });
+        expect(r1.status === 'failed' && r1.classification).toBe('provider_config');
+
+        const unverified = stubFetch([IDS_403_NO_READ, { match: /\/api\/v1\/send$/, status: 400, text: '{"error":"unverified domain"}' }]);
+        const r2 = await sendViaWoosh({ role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' }, ADAPTER_ENV, { fetchImpl: unverified });
+        expect(r2.status === 'failed' && r2.classification).toBe('domain');
+    });
+
+    it('422 provider send failures carry the classification and never become success', async () => {
+        const fetchImpl = stubFetch([IDS_403_NO_READ, { match: /\/api\/v1\/send$/, status: 422, text: '{"error":"provider send failed — detail"}' }]);
+        const r = await sendViaWoosh({ role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' }, ADAPTER_ENV, { fetchImpl });
+        expect(r.status).toBe('failed');
+        if (r.status === 'failed') {
+            expect(r.classification).toBe('provider_send_failed');
+            expect(r.reason).toContain('provider send failed');
+        }
+    });
+
+    it('timeouts classify as timeout', async () => {
+        const fetchImpl = (async () => { throw new Error('The operation was aborted due to timeout'); }) as typeof fetch;
+        const r = await sendViaWoosh(
+            { role: 'noreply', to: 'x@y.test', subject: 's', htmlContent: '<p/>' },
+            ADAPTER_ENV,
+            { fetchImpl },
+        );
+        expect(r.status).toBe('failed');
+        if (r.status === 'failed') expect(r.classification).toBe('timeout');
+    });
+
+    it('outbound status retrieval parses the record and reports 404 honestly', async () => {
+        const { getWooshOutbound } = await import('../../convex/wooshMailAdapter');
+        const okFetch = stubFetch([{ match: /\/api\/v1\/outbound\/ob_1$/, status: 200, body: { outbound: { id: 'ob_1', status: 'sent', provider: 'cf', providerMessageId: 'pm_1', error: null } } }]);
+        const ok = await getWooshOutbound('ob_1', ADAPTER_ENV, { fetchImpl: okFetch });
+        expect(ok.ok).toBe(true);
+        if (ok.ok) {
+            expect(ok.outbound.status).toBe('sent');
+            expect(ok.outbound.providerMessageId).toBe('pm_1');
+        }
+        const missingFetch = stubFetch([{ match: /\/api\/v1\/outbound/, status: 404, text: '{"error":"not found"}' }]);
+        const missing = await getWooshOutbound('ob_x', ADAPTER_ENV, { fetchImpl: missingFetch });
+        expect(missing.ok).toBe(false);
+        if (!missing.ok) expect(missing.status).toBe(404);
+    });
+
+    it('parseOutbound tolerates the bare and wrapped shapes and unknown statuses', async () => {
+        const { parseOutbound } = await import('../../convex/wooshMailAdapter');
+        expect(parseOutbound({ outbound: { id: 'a', status: 'sent' } })?.id).toBe('a');
+        expect(parseOutbound({ id: 'b', status: 'weird' })?.status).toBe('failed');
+        expect(parseOutbound(null)).toBeNull();
+        expect(parseOutbound({})).toBeNull();
+    });
+
+    it('webhook verification: fail-closed without config, REAL HMAC when pinned', async () => {
+        const { verifyWooshWebhook } = await import('../../convex/wooshMailAdapter');
+        // Fail-closed stages (unchanged contract).
+        expect((await verifyWooshWebhook('body', 'sig', null, {})).verified).toBe(false);
+        expect((await verifyWooshWebhook('body', 'sig', null, { WOOSH_MAIL_WEBHOOK_SECRET: 's' })).verified).toBe(false);
+        expect((await verifyWooshWebhook('body', null, null, { WOOSH_MAIL_WEBHOOK_SECRET: 's', WOOSH_MAIL_API_VERSION: '1.0.0' })).verified).toBe(false);
+
+        // The published scheme: t=<epoch-ms>,v1=HMAC-SHA256("<t>.<body>", secret)
+        const secret = 'whsec_test_000';
+        const env = { WOOSH_MAIL_WEBHOOK_SECRET: secret, WOOSH_MAIL_API_VERSION: '1.0.0' };
+        const body = '{"type":"message.received","eventId":"e1"}';
+        const t = String(Date.now());
+        const enc = new TextEncoder();
+        const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+        const sigBuf = await crypto.subtle.sign('HMAC', key, enc.encode(`${t}.${body}`));
+        const sig = Array.from(new Uint8Array(sigBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+        const good = await verifyWooshWebhook(body, `t=${t},v1=${sig}`, null, env);
+        expect(good.verified).toBe(true);
+
+        const tampered = await verifyWooshWebhook(body + 'x', `t=${t},v1=${sig}`, null, env);
+        expect(tampered.verified).toBe(false);
+
+        const stale = await verifyWooshWebhook(body, `t=${Date.now() - 6 * 60 * 1000},v1=${sig}`, null, env);
+        expect(stale.verified).toBe(false);
+        expect(stale.reason).toContain('5 minutes');
+
+        const malformed = await verifyWooshWebhook(body, 'sha256=abc', null, env);
+        expect(malformed.verified).toBe(false);
     });
 
     it('the sender plan derives from the central registry (one identity table)', () => {
@@ -289,6 +535,20 @@ describe('wooshMailAdapter — the versioned outbound boundary (honest, nothing 
         expect(plan.functionalIdentities.map((i) => i.role).sort()).toEqual(
             ['billing', 'dpo', 'legal', 'noreply', 'security', 'support'].sort(),
         );
+    });
+
+    it('classifyWooshSendFailure — the stable error vocabulary', async () => {
+        const { classifyWooshSendFailure } = await import('../../convex/wooshMailAdapter');
+        expect(classifyWooshSendFailure(400, 'no provider configured').classification).toBe('provider_config');
+        expect(classifyWooshSendFailure(400, 'unverified domain').classification).toBe('domain');
+        expect(classifyWooshSendFailure(401, 'invalid key').classification).toBe('auth');
+        expect(classifyWooshSendFailure(403, 'missing scope: read').classification).toBe('scope');
+        expect(classifyWooshSendFailure(403, 'from is not your identity').classification).toBe('sender');
+        expect(classifyWooshSendFailure(422, 'provider send failed').classification).toBe('provider_send_failed');
+        expect(classifyWooshSendFailure(429, 'quota').classification).toBe('quota');
+        expect(classifyWooshSendFailure(502, 'bad gateway').classification).toBe('provider');
+        expect(classifyWooshSendFailure(null, 'err', 'network').classification).toBe('network');
+        expect(classifyWooshSendFailure(null, 'err', 'timeout').classification).toBe('timeout');
     });
 });
 
