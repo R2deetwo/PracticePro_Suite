@@ -1906,3 +1906,13 @@ Executed the full repository and GitHub state audit against `origin/main`
   (pre-existing, owner round); Thread A legacy-data import
   (`gregarious-malamute-537` → `grand-starfish-982`) still
   `blocked-by-owner-decision:credentials` and unrelated to this round.
+
+## 2026-12-24 — Atrium E2E programme: staging execution (r4→r7), defect fixes, production backend deploy
+
+- Continued the programme from the prior session's local fixes (commit `e887db77`): merged origin/main (15 commits incl. notification counters + Sentry standalone), convex tsc 0 / root tsc 0 / lint clean, deployed to `dev:sincere-avocet-927`.
+- Four REAL staging rounds: r4 62/6/7 (10 failure artefacts triaged: 2 product + 4 test-assumption classes), r5 aborted mid-run (fixes landed under it), r6 68/0/7 first all-green, r7 definitive 70/75 executed green (B3b staff-join chain + I12 lockout burn converted from gated to EXECUTED).
+- Product fixes: C11 fail-closed Pay-Rent hydration gate (DashboardTab/PaymentsTab) — backend was already correct (probe-verified); test-layer fixes only where the documented contract said so (path routes, R13 revocation contract, browser-side predicates, identity-verified portal login, fail-loud logout, finalize fixme counting, runner reporter override).
+- QA harness: new key-gated `/qa/signup-code` (QA-domain scoped, read-only) + reseed clears lockout state.
+- Production: backend deployed to `grand-starfish-982` (continuity path; ping ok; `/qa/*` refuse — no QA key on prod; drifted empty `procedural_bundles`/`procedural_bundle_documents` tables recorded, no data loss). Push to main BLOCKED — `GITHUB_PAT` empty in the custody store (owner action).
+- Deliverables: `docs/audits/2026-12-24-atrium-e2e-execution-report.md`, `-defect-register.md`, `-staging-readiness.md`, programme doc updated, delivery register row appended.
+- Vega: untouched, never executed (draft files 0 diffs; npm script refuses by design).

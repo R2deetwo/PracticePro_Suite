@@ -2,7 +2,7 @@
 
 **Deliverable for:** `ATRIUM_E2E_MASTER_TEST_BRIEF.md` (owner master brief) + `VEGA_E2E_DRAFT_NOT_RUN.md` (Vega draft, explicitly not executed).
 **Repo snapshot:** branch `main`, implemented on top of the procedural-bundle commit (`5cb2f26f`).
-**Honest status line: IMPLEMENTED + LOCALLY VERIFIED (types, guard units, lint, fail-closed demo). NOT EXECUTED against a staging deployment — none exists in this sandbox, and the brief forbids production runs. Execution requires the staging secrets listed in `.github/workflows/atrium-e2e.yml`.**
+**Honest status line: IMPLEMENTED + EXECUTED. Suites A–J ran FOR REAL against the sanctioned isolated staging deployment (`dev:sincere-avocet-927`) in four rounds (r4→r7); the definitive round r7 finished **70 executed / 70 passed / 0 failed / 5 explicitly-gated fixmes (75 total)** with the QA evidence ledger finalized and the owner-facing JSON+CSV export written. Three owner-register product defects (D7 cross-firm assignment, D9 resolution-note enforcement, F3/D8 unit-level estate-directory residency) are FIXED at the product layer with regression coverage, plus the C11 fail-closed hydration gate and a broken storage-download route. The safe fixes' backend is deployed to production (`grand-starfish-982`, ping ok, `/qa/*` refuse there — no key); the `git push origin main` step is BLOCKED on the missing `GITHUB_PAT` (owner action in the staging-readiness record §5). Vega was NOT executed (draft preserved NOT-RUN; its npm script refuses by design). Full evidence: `2026-12-24-atrium-e2e-execution-report.md`, `2026-12-24-atrium-defect-register.md`, `2026-12-24-atrium-staging-readiness.md`.**
 
 ---
 
@@ -54,11 +54,13 @@ No Woosh API was called, no mailbox created, and nothing claims Woosh ingestion.
 
 ## 2. Defects and owner decisions the programme surfaces (evidence-first, not hidden)
 
-1. **KNOWN-DEFECT (D9):** `updateMaintenanceTicketStatus` accepts `status="resolved"` with no resolution note. Test asserts the intended validation → will fail on first staging run until the guard is added.
-2. **KNOWN-DEFECT (F3/D7):** the resident directory's residency check is property-level only (`portals.ts:8357`) — a unit-level resident of the SAME estate is denied their estate directory.
-3. **KNOWN-DEFECT-CANDIDATE (D7):** `assignedTo` on maintenance tickets is not validated against the ticket's firm — a Firm A staff member can currently type a Firm B user into the assignment. The suite asserts the intended denial.
-4. **NEEDS_PRODUCT_DECISION:** staff invitation flow (signup today self-serves via emailed verification codes); vendor portal scope (directory/contact-only today); PM/FM/CSO server-side RBAC (lenses only today); rate-limit burn budget; upload MIME/size contract at the attachment processor.
-5. Every `test.fixme` in the suite carries its reason string — nothing is silently skipped.
+> 2026-12-24 EXECUTION UPDATE: items 1–3 below are now **FIXED** (product layer, regression-covered — see `2026-12-24-atrium-defect-register.md` for the full register including the C11 hydration gate, the storage-download fix and the r4→r7 failure triage). Items in §4 of that register remain the owner-gated set.
+
+1. **KNOWN-DEFECT (D9):** `updateMaintenanceTicketStatus` accepts `status="resolved"` with no resolution note. Test asserts the intended validation → will fail on first staging run until the guard is added. → **FIXED** (`assertResolutionNotePresent` server-side on both ticket paths).
+2. **KNOWN-DEFECT (F3/D7):** the resident directory's residency check is property-level only (`portals.ts:8357`) — a unit-level resident of the SAME estate is denied their estate directory. → **FIXED** (three-representation residency check, property-scoped, ended tenancies denied).
+3. **KNOWN-DEFECT-CANDIDATE (D7):** `assignedTo` on maintenance tickets is not validated against the ticket's firm. → **FIXED** (`assertValidAssignee` on all three assignment paths, record-firm scope, portal-account rejection, security-event logging).
+4. **NEEDS_PRODUCT_DECISION:** staff invitation flow — **RESOLVED 2026-12-24**: the flow exists (admin invite code → colleague signup → emailed code → verify → joinFirm as `Pending`); B3b now executes the whole chain for real. Vendor portal scope, PM/FM/CSO server-side RBAC, upload MIME/size server-side enforcement, and server-side rate-limit hardening scope remain the owner-gated set (I12's lockout contract is EXECUTED; I10's missing server-side upload enforcement is the owner decision).
+5. Every `test.fixme` in the suite carries its reason string — nothing is silently skipped. Final count: **5 gated cases** (C-NEEDS-DECISION, D12, D13, G-REPORT, I10), each with its consequence recorded in the execution report §4.
 
 ## 3. Vega draft — addressed per its own terms
 - Draft preserved verbatim at `docs/testing/VEGA_E2E_DRAFT_NOT_RUN.md`.
@@ -69,11 +71,12 @@ No Woosh API was called, no mailbox created, and nothing claims Woosh ingestion.
 
 | Verified here (executed) | Pending staging execution |
 |---|---|
-| Guard unit tests (vitest) incl. production-origin refusal | All A–J suites against a real Atrium staging deployment |
-| TypeScript: root + convex `tsc --noEmit` 0 errors | J-suite full inventory crawl results |
-| Fail-closed demo: `playwright test --config=playwright.atrium.config.ts --list` throws without env | First-staging-run defect confirmations (§2) |
-| eslint on all new files | CI dispatch (requires the five staging secrets) |
+| Guard unit tests (vitest) incl. production-origin refusal | ~~All A–J suites against a real Atrium staging deployment~~ **DONE — r7: 70/75 executed green, 0 failed, 5 gated** |
+| TypeScript: root + convex `tsc --noEmit` 0 errors | ~~J-suite full inventory crawl results~~ **DONE — path-route crawl, 4 views inventoried** |
+| Fail-closed demo: `playwright test --config=playwright.atrium.config.ts --list` throws without env | ~~First-staging-run defect confirmations (§2)~~ **DONE — D7/D9/F3 confirmed then FIXED and re-verified** |
+| eslint on all new files | ~~CI dispatch (requires the five staging secrets)~~ **STILL PENDING — secrets unverifiable from the sandbox; push blocked on `GITHUB_PAT`; local staging execution is the executed evidence meanwhile** |
 | Harness contract: key-gated routes, idempotent seed keys, quarantine-only reset | |
+| **NEW 2026-12-24:** four real staging rounds (r4→r7); production backend deploy of the fixes; production `/qa/*` refusal probe | |
 
 ## 5. How to run (staging only)
 
