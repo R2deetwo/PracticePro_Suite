@@ -319,3 +319,21 @@ then re-run `provision_aliases`).
 - This commit is the production push of the round's record; the standard
   pipeline (Tests, CodeQL, E2E smoke, Build APK, Deploy to Production)
   gates it as on every ops commit.
+
+### §10 addendum — early auto-check (00:30 UTC 2026-12-24): claims still standing, no retry
+
+- Early scheduled auto-check: probe first (`51473655815`, #17, 00:30 UTC, success) showed
+  **0 of 5** functional aliases present as org identities (identity inventory still exactly
+  3: `sentry@/atrium@/vega@`), so `provision_aliases` was dispatched (`51473915209`, #18,
+  00:32 UTC, failure as expected). Verdict: **provisioned 0/5** — all six names remain
+  `claimed-elsewhere`; the five v1 creates returned the identical 409 "address is already
+  claimed as a personal/testing inbox on the platform domain" (support@: 409 "address
+  already exists"). The owner console deletion has **not landed yet**; no retry, per the
+  standing rule.
+- Baseline fresh-verified, zero drift: domain verified (platform row), org key active
+  (org `1a8196b23217b644eb26cc80626a07c6`), legacy key not-set, Brevo event feed active
+  (`eventCount: 25`). Rig: `allProvisioned: false`, `persistentEverywhere: false`,
+  `path: "v1-org-key"`, `v1Lane: "org"` (expected hold, no defect).
+- Release remains owner-side only (Woosh console with master key / platform-admin session)
+  or passive at the claims TTL ≈ 02:37 UTC 2026-12-26; the post-TTL finisher (2026-12-26
+  03:40 UTC) stays the armed path, skip-if-done. No env, DNS, zone or credential change.
