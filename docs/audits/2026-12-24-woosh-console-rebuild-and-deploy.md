@@ -149,3 +149,48 @@ site is unchanged (22,558-byte root).
   material (values are account-side secrets).
 - No DNS, mail, provider or Worker setting was changed; no endpoint outside
   GET was exercised against `woosh.dpdns.org` itself.
+
+## 6. Deploy completed (2026-12-24 05:14 UTC) — "read-only token" verdict withdrawn
+
+- **Correction**: the token was never read-only. Functional probes prove
+  **Workers Scripts:Edit** was present all along: a throwaway script
+  (`zz-perm-probe-cfut`, no bindings, separate name) was **created (HTTP 200)
+  and deleted (HTTP 200)** before the deploy, and the production PUT then
+  succeeded first try after the two fixes below. The §4 "reads only" blocker
+  paragraph is withdrawn; the rotation advice in §5 stands unchanged.
+- **Root cause of the original 405/10405 + 401 write failures** — the Workers
+  assets REST flow changed under us, verified against wrangler 4.177's bundled
+  source: the account-level `POST /workers/assets/upload` no longer takes
+  API-token auth (bare-text `401 Unauthorized`; its auth is now the
+  upload-session JWT) and the old multipart manifest+files shape is gone.
+  The working flow is: `POST /workers/scripts/{name}/assets-upload-session`
+  with `{path: {hash, size}}` (path has a leading slash; hash =
+  blake3(base64(file)+extension).hex[:32]) → upload missing hashes to
+  `/workers/assets/upload?base64=true` with `Authorization: Bearer
+  <session-jwt>` → PUT the script with the returned completion JWT. The
+  session endpoint validated the manifest server-side and reported exactly
+  **3 of 31 hashes missing** (the three console files) — hash-level proof the
+  other 28 assets were already stored byte-identical.
+- **Second fix found en route**: upload metadata must NOT declare
+  `secret_text` bindings (wrangler filters them out; declaring one without
+  `text` fails with 10021 "invalid or missing text property for binding
+  WORKSPACE_SECRET"). Secrets are preserved server-side across uploads —
+  confirmed post-deploy: `API_KEY` + `WORKSPACE_SECRET` still bound, plus
+  `DB` (d1 `998633e2-8004-428f-938a-b29e822481a8`), `EMAIL` (send_email),
+  `MAIL_DOMAIN`, `ASSETS`; compatibility_date 2025-06-01.
+- **Shipped**: deployment `cb34f98d8ef248efb73be2007933e6af`, modified
+  2026-12-24T05:14:34Z. Replaced `console.html` (17,614 B), `console.css`
+  (7,521 B), `console-app.js` (57,763 B); worker module byte-identical to the
+  baseline (335,243 B, present whole in the deployed 335,426-B bundle).
+- **Post-verification**: 30/31 public assets byte-match the bundle. The
+  exception is the `/robots.txt` serving path, which returns Cloudflare's
+  zone-level **Content-Signals merged** robots.txt (9,879 B) — a zone feature
+  (AI crawl control) outside the Worker; the stored robots asset is unchanged
+  (snapshot == bundle, 6,621 B) and the site's own rules + sitemap line remain
+  in the merged output. `/console` now serves the new console (57,763-byte
+  console-app.js with console.css present).
+- The deploy script (`scripts/deploy_woosh_console.py`) now implements the
+  session flow (blake3 manifest, session-JWT uploads, secret-safe metadata);
+  the one-command deploy/rollback story is unchanged. The token was again
+  used only from the mode-600 file and deleted after this session; **rotate
+  it** — it has now transited chat twice.
