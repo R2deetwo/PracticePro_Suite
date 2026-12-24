@@ -129,6 +129,17 @@ export class QaClient {
     await postJson(this.url("/qa/events"), this.env.qaKey, { events });
   }
 
+  /** Read the pending signup-verification code for a QA synthetic identity
+   * (staging-only, key-gated, *.atrium-e2e.test scoped — B-suite staff-join
+   * flow completes the REAL emailed-code verification through this). */
+  async signupCode(email: string): Promise<{ isVerified: boolean; hasPendingCode: boolean; verificationCode: string; joinedFirmIds: string[]; firmId: string; role: string }> {
+    const res = await fetch(this.url(`/qa/signup-code?email=${encodeURIComponent(email)}`), {
+      headers: { "x-qa-seed-key": this.env.qaKey },
+    });
+    if (!res.ok) throw new Error(`signup-code read failed: HTTP ${res.status} ${await res.text()}`);
+    return await res.json();
+  }
+
   async finalizeRun(status: "passed" | "failed" | "aborted", totals: QaRunRecord["run"]["totals"], summary: string, reportRef?: string): Promise<void> {
     // Convex httpRouter has no :param path segments — the runId rides in the
     // body against the exact route /qa/runs/finalize.

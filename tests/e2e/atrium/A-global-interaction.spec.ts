@@ -22,7 +22,10 @@ test.describe("A: global interaction and navigation", () => {
     expect(body.toLowerCase()).not.toContain("your matters");
     expect(body.toLowerCase()).not.toContain("court dates");
     // …and the Operations workspace is reachable (Atrium's product surface gate).
-    await page.goto(`${api.env.baseUrl}/?view=operations`, { waitUntil: "domcontentloaded" });
+    // Deep links are PATH-based (UIContext derives the view from
+    // location.pathname — a ?view= query param is ignored), so the Operations
+    // route is /operations.
+    await page.goto(`${api.env.baseUrl}/operations`, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1500);
     await expect(page.locator("body")).toContainText(/operations|estate|cadence/i);
   });
@@ -52,16 +55,37 @@ test.describe("A: global interaction and navigation", () => {
   });
 
   test("A4: session revocation — after logout the bearer no longer resolves", async ({ page, atrium }) => {
-    const { fx, api, client, tokens } = atrium;
+    const { fx, api, client } = atrium;
     await staffLogin(page, api.env.baseUrl, fx.staff.adminA.email, api.password);
+    // The documented revocation contract (AuthContext.logout, R13): the
+    // UI revokes THE SESSION THE BROWSER IS HOLDING — the one presented by
+    // that client. Other sessions of the same user (e.g. a QA fixture token
+    // minted by verifyLogin for persona API calls, or another device) are
+    // deliberately untouched; wholesale revocation is the separate
+    // sessions:revokeAllUserSessions mutation. So the correct backend-truth
+    // assertion is: the BROWSER'S OWN bearer stops resolving after logout.
+    const browserBearer: string = await page.evaluate(() => {
+      const keys = [...Object.keys(localStorage), ...Object.keys(sessionStorage)];
+      for (const k of keys) {
+        if (k.includes("session_bearer")) {
+          const v = localStorage.getItem(k) || sessionStorage.getItem(k) || "";
+          if (v.length > 10) return v;
+        }
+      }
+      return "";
+    });
+    expect(browserBearer.length, "a bearer token must exist after login").toBeGreaterThan(10);
+    const beforeLogout: any = await client
+      .query(convexApi.sessions.validateSessionToken, { token: browserBearer } as any)
+      .catch(() => null);
+    expect(Boolean(beforeLogout), "the browser bearer resolves BEFORE logout").toBe(true);
     await logoutIfPossible(page, api.env.baseUrl);
-    // Backend truth: the revoked bearer must stop resolving server-side too.
     const stillValid: any = await client
-      .query(convexApi.sessions.validateSessionToken, { token: tokens.adminA } as any)
+      .query(convexApi.sessions.validateSessionToken, { token: browserBearer } as any)
       .catch(() => null);
     test.info().annotations.push({
       type: "assertion",
-      description: `validateSessionToken after logout → ${JSON.stringify(stillValid ?? null).slice(0, 120)}`,
+      description: `validateSessionToken(browser bearer) after logout → ${JSON.stringify(stillValid ?? null).slice(0, 120)}`,
     });
     const resolvedUser = stillValid?.user ?? stillValid?.valid ?? stillValid;
     expect(Boolean(resolvedUser)).toBe(false);
@@ -75,8 +99,10 @@ test.describe("A: global interaction and navigation", () => {
       if (msg.type() === "error") problems.push(`console.error: ${msg.text()}`);
     });
     await staffLogin(page, api.env.baseUrl, fx.staff.adminA.email, api.password);
-    for (const view of ["dashboard", "properties", "operations", "residents"]) {
-      await page.goto(`${api.env.baseUrl}/?view=${view}`, { waitUntil: "domcontentloaded" });
+    // PATH routes (the ?view= query param is not a routing contract — the
+    // view is derived from location.pathname). "dashboard" is the / root.
+    for (const route of ["/", "/properties", "/operations", "/residents"]) {
+      await page.goto(`${api.env.baseUrl}${route}`, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(1500);
     }
     expect(problems, `errors: ${problems.slice(0, 8).join(" | ")}`).toEqual([]);

@@ -54,10 +54,11 @@ test.describe("C: PM operational lens", () => {
   test("C5/C6: tick a cadence item on estate A1, reload-safe; untick reopens without duplicates", async ({ page, atrium }) => {
     const { fx, api } = atrium;
     await staffLogin(page, api.env.baseUrl, fx.staff.pmA.email, api.password);
-    await page.goto(`${api.env.baseUrl}/?view=operations`, { waitUntil: "domcontentloaded" });
-    // The Operations route hosts the Operational Command Centre; the cadence
-    // workspace lives in its INSPECTIONS pane (Command Centre Phase 2).
-    await page.getByRole("tab", { name: "Inspections" }).click();
+    await page.goto(`${api.env.baseUrl}/operations`, { waitUntil: "domcontentloaded" });
+    // Deep links are PATH-based (UIContext derives the view from
+    // location.pathname); the Command Centre is lazy-mounted — wait for its
+    // work-area tabs instead of a fixed sleep.
+    await page.getByRole("tab", { name: "Inspections" }).click({ timeout: 20_000 });
     // Scope to estate A1 through the estate selector.
     const estateSelect = page.getByRole("combobox", { name: "Estate" });
     if (await estateSelect.isVisible().catch(() => false)) {
@@ -67,7 +68,11 @@ test.describe("C: PM operational lens", () => {
     }
     const item = page.getByRole("checkbox", { name: `Mark "${WEEKLY_FM_ITEM}" done for this week` });
     await item.click();
+    // Reload → the Command Centre remounts on the OVERVIEW work area (the
+    // pane selection is component state, not part of the URL) — re-enter
+    // Inspections before reading the checkbox state.
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: "Inspections" }).click({ timeout: 20_000 });
     await expect(
       page.getByRole("checkbox", { name: `Mark "${WEEKLY_FM_ITEM}" done for this week` }),
     ).toBeChecked({ timeout: 20_000 });
@@ -75,6 +80,7 @@ test.describe("C: PM operational lens", () => {
     // cadenceProgress entry keyed cycle::title — a second untick is idempotent).
     await page.getByRole("checkbox", { name: `Mark "${WEEKLY_FM_ITEM}" done for this week` }).click();
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: "Inspections" }).click({ timeout: 20_000 });
     await expect(
       page.getByRole("checkbox", { name: `Mark "${WEEKLY_FM_ITEM}" done for this week` }),
     ).not.toBeChecked();
@@ -139,17 +145,23 @@ test.describe("C: PM operational lens", () => {
     // The rent-managed estate (A1) DOES offer it. Financial paths that do
     // not depend on rent UI remain covered by F5/F6 (service charges).
     const { fx, api } = atrium;
-    // A2 resident: no Pay Rent tile anywhere on their portal home.
+    // A2 resident: no Pay Rent tile anywhere on their portal home. The
+    // dashboard hydrates in two phases — before getTenantInfo resolves the
+    // shell MUST NOT offer rent affordances (fail-closed gate added to
+    // DashboardTab 2026-12-24), and after hydration the estate address
+    // (runId-stamped, rendered ONLY once tenantInfo is loaded) marks the
+    // settled state this assertion reads.
     await portalLogin(page, api.env.baseUrl, fx.residents.r3.email, api.password);
-    await page.getByText("Outstanding Balance").first().waitFor({ timeout: 20_000 }).catch(() => {});
+    await page.getByText(`A2 ${fx.runId}`, { exact: false }).first().waitFor({ timeout: 20_000 });
     const a2Body = (await page.locator("body").innerText()).toLowerCase();
     expect(a2Body).not.toContain("pay rent");
     // The route guard keeps the signed-in Tenant out of the login page — a
     // DIFFERENT user must log out before the next portal login.
     await logoutIfPossible(page, api.env.baseUrl);
-    // A1 resident (rent-managed estate): the tile IS offered.
+    // A1 resident (rent-managed estate): the tile IS offered — read AFTER
+    // the same hydration marker proves tenantInfo has settled.
     await portalLogin(page, api.env.baseUrl, fx.residents.r1.email, api.password);
-    await page.getByText("Outstanding Balance").first().waitFor({ timeout: 20_000 }).catch(() => {});
+    await page.getByText(`A1 ${fx.runId}`, { exact: false }).first().waitFor({ timeout: 20_000 });
     const a1Body = (await page.locator("body").innerText()).toLowerCase();
     expect(a1Body).toContain("pay rent");
   });

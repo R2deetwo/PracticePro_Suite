@@ -57,7 +57,14 @@ export const DashboardTab: React.FC<{
   const hasOutstanding = outstandingBalance > 0;
 
   // ── Rent info (only shown when rent collection is enabled) ──
-  const isRentCollection = tenantInfo?.primaryRentCollectionMode !== 'Management Only (No Rent)';
+  // FAIL-CLOSED during hydration (2026-12-24, C11 staging finding): while
+  // tenantInfo is still loading (undefined) the rent-collection state is
+  // UNKNOWN — rendering the Pay Rent affordances in that window offered a
+  // payment path to management-only residents (estate A2) for the first
+  // seconds of every visit. Unknown ⇒ treat as management-only until the
+  // real mode arrives; a rent-managed resident just sees the affordances a
+  // moment later, a management-only resident never sees a false offer.
+  const isRentCollection = !!tenantInfo && tenantInfo?.primaryRentCollectionMode !== 'Management Only (No Rent)';
   const rentAmount = tenantInfo?.units?.[0]?.rentAmount || tenantInfo?.primaryRentAmount || 0;
   const rentFrequency = tenantInfo?.units?.[0]?.rentFrequency || 'Monthly';
   const leaseStart = tenantInfo?.units?.[0]?.leaseStart;
@@ -84,7 +91,10 @@ export const DashboardTab: React.FC<{
   //   "This service is not applicable for your property."
   // This replaces the old static "Management-Only" message with a
   // data-driven, manager-configurable service architecture.
-  const isManagementOnly = tenantInfo?.primaryRentCollectionMode === 'Management Only (No Rent)';
+  // (isManagementOnly mirrors isRentCollection's fail-closed hydration
+  // default — the quick-services grid hides the Pay Rent tile until the
+  // property's real rentCollectionMode is on the client.)
+  const isManagementOnly = !tenantInfo || tenantInfo?.primaryRentCollectionMode === 'Management Only (No Rent)';
   const coreServices = tenantInfo?.primaryCoreServices || {
     serviceCharge: true,
     electricity: true,

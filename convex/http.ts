@@ -64,6 +64,7 @@ import {
   qaEventsHandler,
   qaFinalizeHandler,
   qaGetRunHandler,
+  qaSignupCodeHandler,
   qaResetHandler,
   qaOptionsHandler,
 } from "./qaTestHarness";
@@ -794,5 +795,7 @@ http.route({ path: "/qa/runs/finalize", method: "POST", handler: qaFinalizeHandl
 http.route({ path: "/qa/runs/finalize", method: "OPTIONS", handler: qaOptionsHandler });
 http.route({ path: "/qa/run", method: "GET", handler: qaGetRunHandler });
 http.route({ path: "/qa/run", method: "OPTIONS", handler: qaOptionsHandler });
+http.route({ path: "/qa/signup-code", method: "GET", handler: qaSignupCodeHandler });
+http.route({ path: "/qa/signup-code", method: "OPTIONS", handler: qaOptionsHandler });
 http.route({ path: "/qa/reset", method: "POST", handler: qaResetHandler });
 http.route({ path: "/qa/reset", method: "OPTIONS", handler: qaOptionsHandler });

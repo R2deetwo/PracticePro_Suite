@@ -26,7 +26,11 @@ export const PaymentsTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string; 
   // ─── MANAGEMENT-ONLY CHECK ──────────────────────────────────────────
   // If the property is marked 'Management Only (No Rent)', the entire
   // Payments tab shows a notice instead of payment options.
-  const isManagementOnly = tenantInfo?.primaryRentCollectionMode === 'Management Only (No Rent)';
+  // FAIL-CLOSED during hydration (2026-12-24, C11 staging finding): while
+  // tenantInfo is undefined the rent mode is UNKNOWN — showing payment
+  // options in that window briefly offered a payment path to management-only
+  // residents. Unknown ⇒ notice state until the real mode arrives.
+  const isManagementOnly = !tenantInfo || tenantInfo?.primaryRentCollectionMode === 'Management Only (No Rent)';
 
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');

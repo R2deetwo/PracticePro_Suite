@@ -64,19 +64,27 @@ test.describe("H: cross-role lifecycles", () => {
 
     // Resident 1 (fresh browser session) sees the ticket + the reply. The
     // nav tabs are BUTTONS ("Maintenance", "Messages") — anchor on the role,
-    // not bare text nodes (first-execution fix, 2026-12-24).
+    // not bare text nodes (first-execution fix, 2026-12-24). The estate
+    // address (runId-stamped, rendered only once getTenantInfo resolves)
+    // gates the tab clicks on real hydration.
     await portalLogin(page, api.env.baseUrl, fx.residents.r1.email, api.password);
-    await page.getByRole("button", { name: /^Maintenance/ }).first().click().catch(() => {});
+    await page.getByText(`A1 ${fx.runId}`, { exact: false }).first().waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: /^Maintenance/ }).first().click({ timeout: 15_000 });
     await expect(page.locator("body")).toContainText(`QA-H1 lifecycle ${fx.runId}`, { timeout: 20_000 });
-    await page.getByRole("button", { name: /^Messages/ }).first().click().catch(() => {});
+    await page.getByRole("button", { name: /^Messages/ }).first().click({ timeout: 15_000 });
     await expect(page.locator("body")).toContainText(`H1 staff reply marker ${fx.runId}`, { timeout: 20_000 });
 
     // Resident 2 must not see Resident 1's ticket anywhere in their portal.
-    // (A DIFFERENT user in the same context: the route guard keeps the
-    // signed-in Tenant off the login page, so log out first.)
+    // (A DIFFERENT user in the same browser context: logoutIfPossible waits
+    // for the portal's own Sign Out control and portalLogin verifies the
+    // SIGNED-IN IDENTITY matches the requested account before proceeding —
+    // the r4 execution proved a silent logout skip made R2's check read R1's
+    // session, so both helpers now fail loud instead.)
     await logoutIfPossible(page, api.env.baseUrl);
     await portalLogin(page, api.env.baseUrl, fx.residents.r2.email, api.password);
-    await page.getByRole("button", { name: /^Maintenance/ }).first().click().catch(() => {});
+    await page.getByText(`A1 ${fx.runId}`, { exact: false }).first().waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: /^Maintenance/ }).first().click({ timeout: 15_000 });
+    await expect(page.locator("body")).not.toContainText(`QA-H1 lifecycle ${fx.runId}`, { timeout: 20_000 });
     const r2Body = (await page.locator("body").innerText()).toLowerCase();
     expect(r2Body).not.toContain(`qa-h1 lifecycle ${fx.runId.toLowerCase()}`);
   });

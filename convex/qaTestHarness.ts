@@ -197,6 +197,37 @@ export const readQaRun = internalQuery({
   },
 });
 
+/**
+ * B-suite support (staging QA only, harness-key gated upstream): the staff
+ * signup flow emails its 6-digit verification code — an E2E cannot receive
+ * email, so the B-suite completes the REAL signup → verify → join-firm chain
+ * by reading the code from the QA-created user's own row. STRICTLY scoped to
+ * synthetic `.atrium-e2e.test` identities (never a real signup), and it only
+ * reads — never mutates.
+ */
+export const qaSignupVerificationCode = internalQuery({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const email = String(args.email || "").toLowerCase().trim();
+    if (!email.endsWith(`.${TEST_EMAIL_DOMAIN}`) && !email.endsWith(`@${TEST_EMAIL_DOMAIN}`)) {
+      throw new Error("qaSignupVerificationCode refuses non-QA identities (only *.atrium-e2e.test emails are readable).");
+    }
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) => q.eq("tokenIdentifier", email))
+      .first();
+    if (!user) return null;
+    return {
+      isVerified: !!(user as any).isVerified,
+      hasPendingCode: !!(user as any).verificationCode,
+      verificationCode: String((user as any).verificationCode || ""),
+      joinedFirmIds: ((user as any).joinedFirmIds || []).map(String),
+      firmId: String((user as any).firmId || ""),
+      role: String((user as any).role || ""),
+    };
+  },
+});
+
 /** Quarantine (never delete) the run's financial rows — brief §5.5. */
 export const quarantineRunFinancialRows = internalMutation({
   args: { runId: v.string() },
@@ -325,6 +356,12 @@ export const seedAll = internalMutation({
           product: "atrium",
           isVerified: true,
           deactivatedAt: undefined,
+          // Idempotent reseed must also clear any lockout state a previous
+          // run's bounded rate-limit burn (I12) left on the account —
+          // otherwise a rerun inside the 15-minute lockout window fails at
+          // login for reasons unrelated to the code under test.
+          lockedUntil: undefined,
+          failedLoginAttempts: 0,
           updatedAt: now,
         } as any);
         return String(existing._id);
@@ -1252,6 +1289,17 @@ export const qaGetRunHandler = httpAction(async (ctx, request) => {
   if (!runId) return qaJson({ error: "runId required (query parameter)" }, 400);
   const result = await ctx.runQuery(internal.qaTestHarness.readQaRun, { runId });
   if (!result) return qaJson({ error: `unknown runId ${runId}` }, 404);
+  return qaJson(result);
+});
+
+/** B-suite signup-verification code read (staging QA only, key-gated,
+ * synthetic-domain scoped — see qaSignupVerificationCode). */
+export const qaSignupCodeHandler = httpAction(async (ctx, request) => {
+  if (!qaKeyOk(request)) return qaReject();
+  const email = String(new URL(request.url).searchParams.get("email") || "");
+  if (!email) return qaJson({ error: "email required (query parameter)" }, 400);
+  const result = await ctx.runQuery(internal.qaTestHarness.qaSignupVerificationCode, { email });
+  if (!result) return qaJson({ error: `no QA user ${email}` }, 404);
   return qaJson(result);
 });
 

@@ -13,14 +13,18 @@ test.describe("D: FM operational lens and maintenance lifecycle", () => {
     const { fx, api, client, tokens } = atrium;
     await client.mutation(convexApi.estateOperations.setOperationalRole, { role: "fm", sessionToken: tokens.fmA });
     await staffLogin(page, api.env.baseUrl, fx.staff.fmA.email, api.password);
-    await page.goto(`${api.env.baseUrl}/?view=operations`, { waitUntil: "domcontentloaded" });
-    // Command Centre shell → the cadence workspace lives in the Inspections pane.
-    await page.getByRole("tab", { name: "Inspections" }).click();
+    await page.goto(`${api.env.baseUrl}/operations`, { waitUntil: "domcontentloaded" });
+    // PATH-based deep link (view derives from location.pathname) + the
+    // Command Centre is lazy-mounted — the tab click carries its own wait.
+    await page.getByRole("tab", { name: "Inspections" }).click({ timeout: 20_000 });
     const item = page.getByRole("checkbox", {
       name: 'Mark "Generator runtime & diesel/power reconciliation" done for this week',
     });
     await item.click();
+    // Reload → the Command Centre remounts on OVERVIEW (pane state is not in
+    // the URL) — re-enter Inspections before asserting the persisted tick.
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: "Inspections" }).click({ timeout: 20_000 });
     await expect(item).toBeChecked({ timeout: 20_000 });
     await item.click(); // reopen for the next run
   });

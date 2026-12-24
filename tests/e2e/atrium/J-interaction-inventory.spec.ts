@@ -14,7 +14,12 @@ import { test, expect } from "./lib/test-fixtures";
 import { EventRecorder } from "./lib/events";
 import { staffLogin, portalLogin } from "./lib/login";
 
-const STAFF_VIEWS = ["dashboard", "properties", "residents", "operations"];
+const STAFF_ROUTES: Array<[string, string]> = [
+  ["dashboard", "/"], // the workspace root IS the dashboard
+  ["properties", "/properties"],
+  ["residents", "/residents"],
+  ["operations", "/operations"],
+];
 const PORTAL_TABS = ["Home", "Directory", "Notices", "Ledger", "Receipts", "Maintenance", "Payments", "Documents", "Help"];
 
 function collectVisibleControls(): Array<{ label: string; tag: string }> {
@@ -36,8 +41,11 @@ test.describe("J: interaction inventory", () => {
     const recorder = new EventRecorder(atrium.qa, atrium.api.env.runId);
     await staffLogin(page, api.env.baseUrl, fx.staff.adminA.email, api.password);
 
-    for (const view of STAFF_VIEWS) {
-      await page.goto(`${api.env.baseUrl}/?view=${view}`, { waitUntil: "domcontentloaded" });
+    // PATH routes — the view is derived from location.pathname (UIContext);
+    // a ?view= query param is NOT a routing contract and r4's crawl silently
+    // inventoried the dashboard four times under four labels.
+    for (const [view, route] of STAFF_ROUTES) {
+      await page.goto(`${api.env.baseUrl}${route}`, { waitUntil: "domcontentloaded" });
       // Poll until the visible-control count STABILISES (two identical
       // consecutive reads, capped) — a fixed sleep raced the data load and
       // read empty skeletons on the properties view.
@@ -63,12 +71,12 @@ test.describe("J: interaction inventory", () => {
       });
       await recorder.record({
         testCaseId: "J1",
-        page: `/?view=${view}`,
+        page: route,
         eventType: "inventory",
         result: "info",
         disposition: "INVENTORY",
         inputSummary: JSON.stringify({ count: controls.length, sample: controls.slice(0, 10) }),
-        label: `staff view ${view}`,
+        label: `staff view ${view} (route ${route})`,
       });
       expect(controls.length, `view ${view} renders no interactive controls`).toBeGreaterThan(0);
     }

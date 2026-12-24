@@ -113,18 +113,55 @@ test.describe("I: security and negative testing", () => {
     ).rejects.toThrow();
   });
 
-  test.fixme("I10: upload endpoints reject dangerous MIME types and oversized files", async () => {
-    // Convex storage accepts the POST; MIME/size enforcement lives at the
-    // product's consumption/validation layer — needs the attachment
-    // processor contract confirmed before an executable assertion is written.
-    throw new Error("PENDING: attachment-processor MIME/size contract (uploadBlobToConvex path).");
+  // I12 — RESOLVED 2026-12-24 (was PENDING): the lockout contract is
+  // executable with a BOUNDED burn on a dedicated fixture account (adminB)
+  // on the isolated staging deployment: 5 consecutive wrong passwords lock
+  // the account (MAX_ATTEMPTS=5, LOCKOUT_DURATION_MS=15min — verifyLogin),
+  // and the 6th attempt is rejected EVEN WITH the correct password. The
+  // harness reseed clears lockedUntil/failedLoginAttempts so reruns never
+  // inherit a live lockout, and adminB is not used again after Suite I in
+  // the sequential run — the burn cannot poison other suites.
+  test("I12: login lockout — 5 wrong passwords lock the account; the correct password is rejected while locked", async ({ atrium }) => {
+    const { fx, client, api } = atrium;
+    const target = fx.staff.adminB.email;
+    // Sanity: the account signs in cleanly BEFORE the burn (the harness
+    // reseed just cleared any prior lockout state).
+    const clean: any = await client.action(convexApi.myFunctions.verifyLogin, {
+      email: target, passwordHash: "", rawPassword: api.password,
+    });
+    expect(clean?.success).toBe(true);
+
+    // The bounded burn: exactly MAX_ATTEMPTS wrong passwords.
+    for (let i = 0; i < 5; i++) {
+      const wrong: any = await client.action(convexApi.myFunctions.verifyLogin, {
+        email: target, passwordHash: "", rawPassword: `definitely-wrong-${i}`,
+      });
+      expect(wrong?.success).toBe(false);
+    }
+    // Attempt 6: the CORRECT password — still rejected, lockout active.
+    const locked: any = await client.action(convexApi.myFunctions.verifyLogin, {
+      email: target, passwordHash: "", rawPassword: api.password,
+    });
+    expect(locked?.success).toBe(false);
+    test.info().annotations.push({
+      type: "assertion",
+      description: `lockout active after 5 wrong passwords: ${JSON.stringify(String(locked?.message || "")).slice(0, 120)}`,
+    });
+    expect(String(locked?.message || "")).toMatch(/locked|too many|attempts|try again/i);
+    // The WRONG-password burn itself must have failed with auth errors — the
+    // FIRST wrong attempts are plain "incorrect" errors, not lockouts.
   });
 
-  test.fixme("I12: rate limits for login, reset and visitor-code generation", async () => {
-    // Rate limits exist (login lockout 5/15min; visitor codes 5/h + 20/d;
-    // verify 30/min) but automated hammering is deferred to the dedicated
-    // staging run with an explicit throttle budget to avoid burning the
-    // shared staging lockout windows for other work.
-    throw new Error("PENDING: staging-only rate-limit burn budget (brief §4.I12).");
+  // I10 — sharpened gate (2026-12-24 programme review, evidence-first): the
+  // server-side upload pipeline is Convex storage's own single-use POST
+  // ticket (generateUploadUrl → ctx.storage.generateUploadUrl(), bare —
+  // code evidence) gated ONLY on caller identity (staff: requireFirmUser;
+  // portal: requirePortalCaller). There is NO server-side MIME/size
+  // rejection anywhere in the product: the 10MB cap is a CLIENT-side UX
+  // guard (src/utils/convexUpload.ts surfaceUploadError maxMb=10). Making
+  // the server reject dangerous MIME types / oversized files would be NEW
+  // enforcement policy — an owner security decision, explicitly gated:
+  test.fixme("I10: upload endpoints reject dangerous MIME types and oversized files", async () => {
+    throw new Error("OWNER-DECISION-GATED: server-side MIME/size enforcement does not exist (uploads are identity-gated Convex storage POSTs; the 10MB cap is client UX only). Adding server-side validation is an owner security decision — gated until decided; never counted as passed.");
   });
 });

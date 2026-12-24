@@ -25,7 +25,12 @@ try {
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   const specs = report.suites?.flatMap((s) => s.suites?.flatMap((x) => x.specs ?? []) ?? (s.specs ?? [])) ?? [];
   for (const spec of specs) {
-    const outcome = spec.ok ? "passed" : spec.tests?.some((t) => t.status === "skipped") ? "skipped" : "failed";
+    // SKIPPED CHECK MUST COME FIRST: a test.fixme spec reports ok=true in the
+    // Playwright JSON, so checking `ok` before `skipped` silently counted
+    // every fixme as PASSED (r6 ledger inflation — the owner contract
+    // forbids counting unexecuted cases as passes).
+    const isSkipped = spec.tests?.some((t) => t.status === "skipped" || t.expectedStatus === "skipped");
+    const outcome = isSkipped ? "skipped" : spec.ok ? "passed" : "failed";
     totals.total += 1;
     if (outcome === "passed") totals.passed += 1;
     else if (outcome === "skipped") totals.skipped += 1;

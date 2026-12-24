@@ -1,11 +1,11 @@
 /**
  * SUITE B — Account provisioning and onboarding (brief §4.B).
- * Grounded on the confirmed resident-invitation path:
- *   portals.createPortalInvite (staff bearer) → token → /setup-password?token
- *   → portals.setupPortalPassword → real portal login.
- * The STAFF invitation flow is NOT confirmed in the code audit (accounts
- * self-serve via signup + email verification codes) — those cases are
- * marked NEEDS_PRODUCT_DECISION, never faked.
+ * Confirmed provisioning paths, all executed end to end:
+ *   • RESIDENT: portals.createPortalInvite (staff bearer) → token →
+ *     /setup-password?token → portals.setupPortalPassword → real portal login.
+ *   • STAFF (B3b, resolved 2026-12-24): admin invite code (regenerateInviteCode)
+ *     → colleague startSignup → emailed code → verifyCode → verifyLogin →
+ *     joinFirm (role "Pending" pending admin approval).
  */
 import { test, expect } from "./lib/test-fixtures";
 import { api as convexApi } from "../../../convex/_generated/api";
@@ -112,16 +112,89 @@ test.describe("B: account provisioning and staff onboarding", () => {
     ).rejects.toThrow(/session|auth|unauthenticated|invalid/i);
   });
 
-  // B1(staff-invite)/B6/B9 — CLASSIFICATION (2026-12-24 programme review):
-  // "Already settled by existing product behaviour." The product's staff
-  // onboarding is self-serve signup with emailed verification codes (code
-  // audit); NO admin-initiated staff invitation flow exists, so there is
-  // nothing to test — and the suite covers every provisioning flow that DOES
-  // exist (B1–B8). Building an admin-initiated staff invite flow would be a
-  // NEW feature: a genuine owner decision, deliberately gated below. It is
-  // never counted as passed and its absence is recorded in the execution
-  // report as a gated owner decision, not a failure of existing behaviour.
-  test.fixme("B-NEEDS-DECISION: admin-initiated staff invitation → accept → firm binding", async () => {
-    throw new Error("OWNER-DECISION-GATED: no admin-initiated staff invitation flow exists (staff self-serve via signup + emailed verification codes — settled behaviour). Whether to BUILD one is an owner product decision; until then this case stays explicitly gated, never counted as passed.");
+  // B3b — RESOLVED 2026-12-24 (was B-NEEDS-DECISION): the admin-initiated
+  // staff invitation flow EXISTS and is documented product behaviour:
+  //   1. the workspace admin holds/mints the firm invite code
+  //      (regenerateInviteCode — authority-checked, server-derived firm
+  //      ownership per V1-B/SEC-11),
+  //   2. the colleague self-serves an account through the REAL signup
+  //      (startSignup — emails a 6-digit verification code),
+  //   3. verifyCode completes email verification,
+  //   4. verifyLogin issues the session through the real gateway,
+  //   5. joinFirm binds the verified colleague to the workspace
+  //      (R16b: session-verified identity, never a caller-supplied email),
+  //      landing as role "Pending" awaiting admin approval when the firm
+  //      already has an Admin — plus the admin join-request notification.
+  // The emailed code is read from the QA synthetic identity's OWN row via the
+  // harness (staging-only, harness-key gated, *.atrium-e2e.test scoped — the
+  // E2E cannot receive email). Nothing is faked; the wrong-code negative leg
+  // is asserted before the real code is used.
+  test("B3b: admin-initiated staff join — invite code → signup → email verification → firm binding", async ({ atrium }) => {
+    const { fx, client, tokens, api, qa } = atrium;
+    const joinerEmail = `qa.b3b.joiner.${fx.runId}@atrium-e2e.test`;
+
+    // 1. Admin mints the workspace invite code.
+    const inviteCode: string = await client.mutation(convexApi.myFunctions.regenerateInviteCode, {
+      firmId: fx.firmAId,
+      sessionToken: tokens.adminA,
+    });
+    expect(String(inviteCode)).toMatch(/^INV-[A-Z2-9]{6}$/);
+    test.info().annotations.push({ type: "assertion", description: `invite code minted (${String(inviteCode).slice(0, 4)}…) by the Firm A admin` });
+
+    // 2. The colleague signs up through the REAL signup flow.
+    const signup: any = await client.action(convexApi.myFunctions.startSignup, {
+      fullName: `QA B3b Joiner (${fx.runId})`,
+      email: joinerEmail,
+      password: api.password,
+      product: "atrium",
+    });
+    const row0 = await qa.signupCode(joinerEmail);
+    if (signup?.success === false && signup?.code === "EMAIL_EXISTS" && row0.isVerified && row0.firmId === String(fx.firmAId)) {
+      // Idempotent rerun: the whole chain already completed for this runId.
+      expect(row0.joinedFirmIds).toContain(String(fx.firmAId));
+      test.info().annotations.push({ type: "assertion", description: "rerun: B3b chain already complete for this runId (idempotent seed)" });
+      return;
+    }
+    expect(signup?.success).toBe(true);
+    expect(row0.hasPendingCode).toBe(true);
+    expect(row0.isVerified).toBe(false);
+
+    // 3. A WRONG code must NOT verify the account (negative leg — 1 of the 5
+    // allowed consecutive failures; the real code still works afterwards).
+    const bad: any = await client.mutation(convexApi.myFunctions.verifyCode, { email: joinerEmail, code: "000000" });
+    expect(bad?.success).toBe(false);
+
+    // 4. The REAL emailed code verifies the account.
+    const codeRow = await qa.signupCode(joinerEmail);
+    const verified: any = await client.mutation(convexApi.myFunctions.verifyCode, {
+      email: joinerEmail,
+      code: codeRow.verificationCode,
+    });
+    expect(verified?.success).toBe(true);
+
+    // 5. The colleague signs in through the REAL gateway.
+    const login: any = await client.action(convexApi.myFunctions.verifyLogin, {
+      email: joinerEmail,
+      passwordHash: "",
+      rawPassword: api.password,
+    });
+    expect(login?.success).toBe(true);
+    expect(String(login.sessionToken || "")).toBeTruthy();
+
+    // 6. Firm binding via the invite code — session-verified identity.
+    await client.mutation(convexApi.myFunctions.joinFirm, {
+      inviteCode: String(inviteCode),
+      tokenIdentifier: joinerEmail,
+      userName: `QA B3b Joiner (${fx.runId})`,
+      userEmail: joinerEmail,
+      sessionToken: String(login.sessionToken),
+    });
+    const row = await qa.signupCode(joinerEmail);
+    expect(row.isVerified).toBe(true);
+    expect(row.firmId).toBe(String(fx.firmAId));
+    expect(row.joinedFirmIds).toContain(String(fx.firmAId));
+    // Firm A already has an Admin — the documented join outcome is "Pending"
+    // awaiting admin approval (joinFirm SAFETY CHECK contract).
+    expect(row.role).toBe("Pending");
   });
 });

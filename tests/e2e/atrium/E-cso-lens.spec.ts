@@ -16,10 +16,10 @@ test.describe("E: CSO lens and SentryPass visitor security", () => {
     const { fx, api, client, tokens } = atrium;
     await client.mutation(convexApi.estateOperations.setOperationalRole, { role: "cso", sessionToken: tokens.csoA });
     await staffLogin(page, api.env.baseUrl, fx.staff.csoA.email, api.password);
-    await page.goto(`${api.env.baseUrl}/?view=operations`, { waitUntil: "domcontentloaded" });
-    // Command Centre shell → the SECURITY work area (security cadence rows,
-    // gate surfaces and incident tooling live there).
-    await page.getByRole("tab", { name: "Security" }).click();
+    await page.goto(`${api.env.baseUrl}/operations`, { waitUntil: "domcontentloaded" });
+    // PATH-based deep link (view derives from location.pathname) + the
+    // Command Centre is lazy-mounted — the tab click carries its own wait.
+    await page.getByRole("tab", { name: "Security" }).click({ timeout: 20_000 });
     await expect(page.locator("body")).toContainText(/security|gatehouse|incident/i, { timeout: 20_000 });
   });
 
