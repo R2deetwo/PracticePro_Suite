@@ -98,6 +98,7 @@ import type * as moneyUtils from "../moneyUtils.js";
 import type * as myFunctions from "../myFunctions.js";
 import type * as ngPhone from "../ngPhone.js";
 import type * as noteDictation from "../noteDictation.js";
+import type * as notificationCounters from "../notificationCounters.js";
 import type * as observability from "../observability.js";
 import type * as payments from "../payments.js";
 import type * as paystack from "../paystack.js";
@@ -290,6 +291,7 @@ declare const fullApi: ApiFromModules<{
   myFunctions: typeof myFunctions;
   ngPhone: typeof ngPhone;
   noteDictation: typeof noteDictation;
+  notificationCounters: typeof notificationCounters;
   observability: typeof observability;
   payments: typeof payments;
   paystack: typeof paystack;

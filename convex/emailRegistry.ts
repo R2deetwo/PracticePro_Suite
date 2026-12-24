@@ -218,14 +218,24 @@ export type EmailProvider = "brevo" | "woosh";
 
 /**
  * The outbound provider seam. "brevo" (default) is the live adapter;
- * "woosh" is RESERVED until Woosh publishes its outbound contract — see
- * convex/wooshMailAdapter.ts + docs/WOOSH_INTEGRATION_CONTRACT.md. Setting
- * EMAIL_PROVIDER=woosh before the contract exists yields an honest
- * "contract unavailable" result, never a fabricated success.
+ * "woosh" routes through the Woosh Workspaces v1 outbound adapter
+ * (convex/wooshMailAdapter.ts — the v1 contract is PUBLISHED and implemented
+ * as of 2026-12-24; see docs/WOOSH_INTEGRATION_CONTRACT.md).
+ *
+ * wooshOutboundReady is TRUE only when the provider is selected AND the
+ * adapter connection exists (WOOSH_MAIL_API_KEY + WOOSH_MAIL_ORG_ID — the
+ * same condition as wooshMailConfigured(), mirrored here without an import
+ * cycle; drift-pinned by tests/unit/emailRegistry.test.ts). Selecting woosh
+ * without the connection yields honest per-send failures, never fabricated
+ * successes.
  */
 export function emailProvider(env?: EnvLike): { provider: EmailProvider; wooshOutboundReady: boolean } {
-  const raw = String(envOf(env).EMAIL_PROVIDER || "brevo").trim().toLowerCase();
-  if (raw === "woosh") return { provider: "woosh", wooshOutboundReady: false };
+  const e = envOf(env);
+  const raw = String(e.EMAIL_PROVIDER || "brevo").trim().toLowerCase();
+  if (raw === "woosh") {
+    const ready = Boolean(String(e.WOOSH_MAIL_API_KEY || "").trim() && String(e.WOOSH_MAIL_ORG_ID || "").trim());
+    return { provider: "woosh", wooshOutboundReady: ready };
+  }
   return { provider: "brevo", wooshOutboundReady: false };
 }
 
@@ -264,7 +274,12 @@ export function registryWarnings(env?: EnvLike): string[] {
     }
   }
   if (emailProvider(e).provider === "woosh") {
-    out.push("EMAIL_PROVIDER=woosh is set but the Woosh outbound contract is not yet published — sends will report WOOSH_OUTBOUND_CONTRACT_UNAVAILABLE.");
+    const ready = emailProvider(e).wooshOutboundReady;
+    if (!ready) {
+      out.push("EMAIL_PROVIDER=woosh is set but WOOSH_MAIL_API_KEY / WOOSH_MAIL_ORG_ID are not configured — sends will fail honestly (not_configured) until the adapter is connected.");
+    } else {
+      out.push("EMAIL_PROVIDER=woosh is set: transactional email now routes through the Woosh Workspaces v1 outbound adapter. The sender identity must be an org-owned identity (WOOSH_MAIL_SENDER_IDENTITY or the role's alias provisioned as an org identity) — un-owned senders are refused, never spoofed.");
+    }
   }
   return out;
 }

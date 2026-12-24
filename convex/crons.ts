@@ -457,6 +457,20 @@ crons.weekly(
   {}
 );
 
+// ─── DENORMALISED UNREAD COUNTER DRIFT SWEEP (Delivery 3) ────────────────
+// Every 6 hours, bounded to 500 counters per run. Compares each maintained
+// unread count to the actual unread app_notifications rows and corrects any
+// drift in the same transaction. The sweep is restartable via
+// app_notification_counter_state.reconcileCursor; a full pass updates
+// lastDriftCount. The header only trusts the counter after a complete
+// backfill + a zero-drift pass (see notificationCounters.activateUnreadCounters).
+crons.interval(
+  "reconcileUnreadNotificationCounters",
+  { hours: 6 },
+  internal.notificationCounters.reconcileUnreadCounters,
+  { limit: 500 }
+);
+
 // ─── ROUND B (Wave S2): FINANCIAL RECONCILIATION ─────────────────────────
 // Daily at 7:15 UTC (8:15 AM WAT) — after the wallet auto-deduct (6:15),
 // the automation engine (6:30) and the rule sweep (6:45) have all settled,

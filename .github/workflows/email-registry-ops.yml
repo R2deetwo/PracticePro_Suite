@@ -34,6 +34,11 @@ name: Email Registry Ops (Woosh identities + Brevo sender/event ops)
 #                      to the previous sender if the strict verification fails
 #   verify_receive     re-run the controlled alias delivery proof
 #   event_probe        Brevo transactional event-tracking confirmation
+#   outbound_e2e       the REAL Woosh Workspaces v1 outbound test: org-key
+#                      send (owned identity → owned mailbox), outbound-record
+#                      retrieval, ARRIVAL proof in the recipient mailbox,
+#                      idempotency replay (no duplicate), honest negative
+#                      paths, inbound + Brevo regressions (2026-12-24)
 
 on:
   workflow_dispatch:
@@ -52,8 +57,21 @@ on:
           - sender_flip_verify
           - verify_receive
           - event_probe
+          - outbound_e2e
       alias_address:
         description: 'verify_receive / sender_flip_verify target alias (blank = support@woosh.dpdns.org)'
+        required: false
+        default: ''
+      from_address:
+        description: 'outbound_e2e: FROM identity override (blank = first org mailbox alphabetically)'
+        required: false
+        default: ''
+      to_address:
+        description: 'outbound_e2e: TO mailbox override (blank = second org mailbox alphabetically)'
+        required: false
+        default: ''
+      poll_seconds:
+        description: 'outbound_e2e: arrival wait budget in seconds (default 75)'
         required: false
         default: ''
       message_id:
@@ -216,6 +234,36 @@ jobs:
           ARGS=$(jq -n --arg id "${{ inputs.message_id }}" '{} + (if $id != "" then {messageId: $id, eventPollSeconds: 20} else {} end)')
           npx convex run internal.emailOps.brevoEventProbe --prod "$ARGS" 2>&1 | tee email-ops-event-probe.log
 
+      # ── outbound_e2e ────────────────────────────────────────────────────
+      # The controlled production test of the Woosh Workspaces v1 OUTBOUND
+      # path through the real adapter (internal.emailOps.wooshOutboundE2E):
+      # authenticated send from an org-owned identity to an org-owned
+      # mailbox, outbound-record retrieval, physical ARRIVAL proof,
+      # idempotency replay (same Idempotency-Key → same outbound id, no
+      # duplicate), honest negative paths, inbound + Brevo regressions.
+      # NO credential is printed, staged or moved — the org key stays in the
+      # production Convex env this workflow already drives.
+      - name: outbound_e2e — real v1 send → arrival → idempotency → regressions
+        if: ${{ inputs.mode == 'outbound_e2e' }}
+        run: |
+          ARGS=$(jq -n \
+            --arg from "${{ inputs.from_address }}" \
+            --arg to "${{ inputs.to_address }}" \
+            --arg poll "${{ inputs.poll_seconds }}" \
+            '{pollSeconds: 75}
+            + (if $from != "" then {fromAddress: $from} else {} end)
+            + (if $to != "" then {toAddress: $to} else {} end)
+            + (if $poll != "" then {pollSeconds: ($poll | tonumber)} else {} end)')
+          npx convex run internal.emailOps.wooshOutboundE2E --prod "$ARGS" 2>&1 | tee email-ops-outbound-e2e.log
+          grep -q '"success": *true' email-ops-outbound-e2e.log || {
+            if grep -q '"blockedOnPlatformOwner": *true' email-ops-outbound-e2e.log; then
+              echo "::warning::Woosh outbound E2E: PracticePro side verified up to the provider handoff; the ONLY hold is a platform-owner configuration (verified destination addresses / provider choice). Full evidence + exact unlock steps are in email-ops-outbound-e2e.log (platformOwnerUnlock)."
+            fi
+            echo "::error::Woosh outbound E2E did NOT pass — read email-ops-outbound-e2e.log (send/arrival/idempotency stages report honestly)."
+            exit 1
+          }
+          echo "Woosh outbound E2E PASSED: accepted → record retrieved → ARRIVED → replay deduped → negatives honest → Brevo intact."
+
       # ── Verdict ──────────────────────────────────────────────────────────
       - name: Verdict
         if: always()
@@ -223,10 +271,10 @@ jobs:
           {
             echo "## Email Registry Ops — verdict (mode: ${{ inputs.mode }})"
             echo '```'
-            for f in email-ops-status.log email-ops-woosh.log email-ops-senders.log email-ops-events.log email-ops-woosh-mail-env.log email-ops-provision.log email-ops-env.log email-ops-sender-prepare.log email-ops-flip-verify.log email-ops-receive.log email-ops-event-probe.log; do
+            for f in email-ops-status.log email-ops-woosh.log email-ops-senders.log email-ops-events.log email-ops-woosh-mail-env.log email-ops-provision.log email-ops-env.log email-ops-sender-prepare.log email-ops-flip-verify.log email-ops-receive.log email-ops-event-probe.log email-ops-outbound-e2e.log; do
               [ -f "$f" ] || continue
               echo "--- $f ---"
-              grep -iE '"(success|ok|allProvisioned|persistentEverywhere|state|address|email|confirmation|eventCount|brevoVerdict|usable|targetExists|created|path|v1Lane)"|arrived|Rollback|verified' "$f" | head -20
+              grep -iE '"(success|ok|allProvisioned|persistentEverywhere|state|address|email|confirmation|eventCount|brevoVerdict|usable|targetExists|created|path|v1Lane|outboundId|providerMessageId|providerStatus|arrived|sameOutboundId|recipientCopiesWithMarker|markerMatch|verdict)"|arrived|Rollback|verified' "$f" | head -24
             done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -249,6 +297,7 @@ jobs:
             email-ops-flip-verify.log
             email-ops-receive.log
             email-ops-event-probe.log
+            email-ops-outbound-e2e.log
             sender-before.txt
           retention-days: 30
           if-no-files-found: ignore

@@ -287,19 +287,40 @@ export const sendEmailCore = internalAction({
   },
   handler: async (ctx, args) => {
     // ── IDEMPOTENCY: a keyed replay returns the FIRST result. ─────────────
+    // Honesty rule: 'sent' AND 'queued' are provider-accepted states (success
+    // with deliveryState); 'bounced'/'rejected'/'failed' replay as failures.
     if (args.idempotencyKey) {
       const existing: any = await ctx.runQuery(internal.communications.getEmailDeliveryByKey, { key: args.idempotencyKey });
       if (existing) {
-        return { success: existing.status === "sent", simulated: false, error: existing.status === "sent" ? undefined : existing.error, messageId: existing.messageId ?? undefined, deduped: true };
+        const accepted = existing.status === "sent" || existing.status === "queued";
+        return { success: accepted, simulated: false, error: accepted ? undefined : (existing.error || existing.status), messageId: existing.messageId ?? undefined, deduped: true };
       }
     }
 
     // ── PROVIDER SEAM (2026-12-22): EMAIL_PROVIDER routes the send. ──────
     // 'brevo' (default) is the live adapter below; 'woosh' delegates to the
-    // versioned outbound adapter, which honestly reports the missing
-    // contract until Woosh publishes it (docs/WOOSH_INTEGRATION_CONTRACT.md)
-    // — never a fabricated success.
+    // Workspaces v1 outbound adapter (implemented 2026-12-24 — see
+    // convex/wooshMailAdapter.ts + docs/WOOSH_INTEGRATION_CONTRACT.md).
+    // Honest states throughout: queued/sent are provider acceptances with a
+    // deliveryState; every failure is classified and visible.
     if (emailProvider(process.env).provider === "woosh") {
+      // ATTACHMENT GUARD: the Workspaces v1 send contract carries no
+      // attachment field (only a raw-MIME override) — a PDF-bearing send on
+      // the woosh lane must FAIL honestly, never silently drop the receipt.
+      if (args.attachment) {
+        const reason = "Woosh Workspaces v1 send does not support attachments — the PDF receipt would be silently dropped. Deliver attachment-bearing email via the brevo provider.";
+        await logError(ctx, { scope: "messaging", name: "communications:woosh:attachmentUnsupported", error: new Error(reason), severity: "warning" });
+        await ctx.runMutation(internal.communications.recordEmailDelivery, {
+          key: args.idempotencyKey ?? undefined,
+          firmId: args.firmId ?? undefined,
+          provider: "woosh",
+          to: String(args.to || "").trim(),
+          subject: String(args.subject || "").slice(0, 200) || undefined,
+          status: "failed",
+          error: reason.slice(0, 500),
+        });
+        return { success: false, simulated: false, error: reason };
+      }
       const viaWoosh = await sendViaWoosh({
         role: "noreply",
         to: args.to,
@@ -309,36 +330,51 @@ export const sendEmailCore = internalAction({
         replyTo: args.replyTo ?? null,
         idempotencyKey: args.idempotencyKey ?? null,
       });
-      // Discriminated union: handle EVERY adapter outcome honestly — a "sent"
-      // result is recorded as a real delivery, everything else is a visible
-      // failure (never a fabricated success).
-      if (viaWoosh.status === "sent") {
+      // Discriminated union: handle EVERY adapter outcome honestly.
+      //   queued = accepted into the provider pipeline (NOT a delivery)
+      //   sent   = provider handoff recorded (STILL not proof of receipt —
+      //            only an arrival read or a signed bounce webhook upgrades
+      //            a record to delivered)
+      //   sender_not_owned / failed / not_configured = visible failures
+      // Failure path first (explicit narrowing): not_configured |
+      // sender_not_owned | failed — every one carries a reason, every one
+      // is a visible failure (never a fabricated success).
+      if (viaWoosh.status !== "sent" && viaWoosh.status !== "queued") {
+        const wooshReason = viaWoosh.reason;
+        await logError(ctx, {
+          scope: "messaging", name: "communications:woosh:outboundFailed",
+          error: new Error(wooshReason),
+          severity: "warning",
+        });
         await ctx.runMutation(internal.communications.recordEmailDelivery, {
           key: args.idempotencyKey ?? undefined,
           firmId: args.firmId ?? undefined,
           provider: "woosh",
           to: String(args.to || "").trim(),
           subject: String(args.subject || "").slice(0, 200) || undefined,
-          status: "sent",
-          messageId: viaWoosh.providerMessageId,
+          status: "failed",
+          error: wooshReason.slice(0, 500),
         });
-        return { success: true, simulated: false, messageId: viaWoosh.providerMessageId };
+        return { success: false, simulated: false, error: wooshReason };
       }
-      await logError(ctx, {
-        scope: "messaging", name: "communications:woosh:outboundUnavailable",
-        error: new Error(viaWoosh.reason),
-        severity: "warning",
-      });
+      // Provider-accepted path (queued | sent): recorded with the provider's
+      // own state — acceptance is NOT delivery.
       await ctx.runMutation(internal.communications.recordEmailDelivery, {
         key: args.idempotencyKey ?? undefined,
         firmId: args.firmId ?? undefined,
         provider: "woosh",
         to: String(args.to || "").trim(),
         subject: String(args.subject || "").slice(0, 200) || undefined,
-        status: "failed",
-        error: viaWoosh.reason.slice(0, 500),
+        status: viaWoosh.status,
+        messageId: viaWoosh.providerMessageId ?? viaWoosh.outboundId,
       });
-      return { success: false, simulated: false, error: viaWoosh.reason };
+      return {
+        success: true,
+        simulated: false,
+        messageId: viaWoosh.providerMessageId ?? viaWoosh.outboundId,
+        deliveryState: viaWoosh.status,
+        outboundId: viaWoosh.outboundId,
+      };
     }
 
     // Use the same env var as myFunctions.ts sendBrevoEmail (PracticePro_Vega_Mailer)
