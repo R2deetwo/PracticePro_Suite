@@ -42,8 +42,13 @@ describe('workspace app registry', () => {
     expect(ids({})).toContain('properties');
     expect(ids({})).toContain('indexer');
     // ATRIUM SHORTLET (ADR-0008): the Shortlet app is visible ONLY to
-    // shortlet firms — a Komplete firm sees every OTHER app.
-    expect(ids({}).length).toBe(WORKSPACE_APPS.length - 1);
+    // shortlet firms — a Komplete firm sees every OTHER app. SENTRY CARD
+    // (2026-12-24): "every app" includes the Sentry card once the product
+    // verdict is RESOLVED and entitled — an UNRESOLVED verdict hides it
+    // (never shown half-decided; full contract in sentryLauncherCard.test.ts).
+    expect(ids({ firmProduct: 'unified', sentryEntitled: true }).length).toBe(WORKSPACE_APPS.length - 1);
+    expect(ids({ firmProduct: 'unified', sentryEntitled: true })).toContain('sentry');
+    expect(ids({})).not.toContain('sentry');
     expect(ids({})).not.toContain('shortlet');
   });
 
@@ -136,8 +141,10 @@ describe('workspace app registry', () => {
     expect(ids({ isHighTier: false })).not.toContain('indexer');
     expect(ids({ showAloaX: false })).not.toContain('indexer');
     // ATRIUM SHORTLET (ADR-0008): the Shortlet app is visible ONLY to
-    // shortlet firms — a Komplete firm sees every OTHER app.
-    expect(ids({}).length).toBe(WORKSPACE_APPS.length - 1);
+    // shortlet firms — a Komplete firm sees every OTHER app. SENTRY CARD
+    // (2026-12-24): resolved + entitled verdict included in "every OTHER".
+    expect(ids({ firmProduct: 'unified', sentryEntitled: true }).length).toBe(WORKSPACE_APPS.length - 1);
+    expect(ids({ firmProduct: 'unified', sentryEntitled: true })).toContain('sentry');
     expect(ids({})).not.toContain('shortlet');
   });
 

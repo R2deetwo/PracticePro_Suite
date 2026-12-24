@@ -234,6 +234,37 @@ describe('AppLauncher — grid contract', () => {
         expect(html).not.toContain('Legal matters and proceedings');
         expect(html).toContain('Estates, units and leases');
     });
+
+    // SENTRY DISCOVERABILITY (owner authorization 2026-12-24): the card is
+    // visible-locked on non-entitled Atrium/unified firms, OPEN when the
+    // authoritative verdict entitles them, and ABSENT on pure Vega and while
+    // the verdict is unresolved (see tests/unit/sentryLauncherCard.test.ts).
+    it('surfaces the Sentry card locked, open, or absent per the product verdict', () => {
+        const lockedApps = resolveWorkspaceApps({ ...FULL_ACCESS, firmProduct: 'atrium', sentryEntitled: false });
+        const lockedHtml = renderToStaticMarkup(
+            React.createElement(AppLauncher, { ...baseProps, apps: lockedApps })
+        );
+        expect(lockedHtml).toContain('Sentry — upgrade required');
+        expect(lockedHtml).toContain('Gatehouse, visitor passes and security operations');
+
+        const openApps = resolveWorkspaceApps({ ...FULL_ACCESS, firmProduct: 'atrium', sentryEntitled: true });
+        const openHtml = renderToStaticMarkup(
+            React.createElement(AppLauncher, { ...baseProps, apps: openApps })
+        );
+        expect(openHtml).toContain('Open Sentry');
+
+        const vegaApps = resolveWorkspaceApps({ ...FULL_ACCESS, firmProduct: 'vega', sentryEntitled: true });
+        const vegaHtml = renderToStaticMarkup(
+            React.createElement(AppLauncher, { ...baseProps, apps: vegaApps })
+        );
+        expect(vegaHtml).not.toContain('Gatehouse, visitor passes');
+
+        const unresolvedApps = resolveWorkspaceApps({ ...FULL_ACCESS });
+        const unresolvedHtml = renderToStaticMarkup(
+            React.createElement(AppLauncher, { ...baseProps, apps: unresolvedApps })
+        );
+        expect(unresolvedHtml).not.toContain('Gatehouse, visitor passes');
+    });
 });
 
 describe('ModernWorkspaceShell — mobile app bar (Round 6)', () => {

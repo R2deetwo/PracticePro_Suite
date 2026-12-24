@@ -173,6 +173,10 @@ import { BannerLayer } from '../overlays/layers/BannerLayer';
 import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
 import { resolveWorkspaceApps } from '../workspace/appRegistry';
 import type { WorkspaceAppId } from '../workspace/appRegistry';
+// SENTRY LAUNCHER CARD (2026-12-24): the client consumer of the authoritative
+// product-access verdict — the same hook + server function SentryAdminGate
+// uses, so the launcher card and the surface gate can never disagree.
+import { useProductSurfaceAccess } from '../hooks/useProductSurfaceAccess';
 import type { RecordSummary } from '../workspace/SplitViewPane';
 import { ModernWorkspaceShell } from '../workspace/ModernWorkspaceShell';
 import { useIsMobile } from '../hooks/use-mobile';
@@ -348,6 +352,16 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     const [aloaXEnabled] = React.useState(() =>
         typeof window !== 'undefined' && window.localStorage.getItem('aloax_sidebar_enabled') === 'true'
     );
+    // SENTRY LAUNCHER CARD (owner authorization 2026-12-24): resolved against
+    // the SAME authoritative server verdict SentryAdminGate consumes —
+    // nothing is decided client-side. Unresolved verdict → the card stays
+    // hidden (never shown half-decided); resolved → visible, locked unless
+    // entitled, and pure Vega never sees it (the owner boundary holds).
+    const sentryAccess = useProductSurfaceAccess('sentry');
+    const sentryFirmProduct = sentryAccess.state === 'resolved' ? sentryAccess.product : null;
+    const sentryEntitled = sentryAccess.state === 'resolved'
+        ? (sentryAccess.product === 'sentry' || !!sentryAccess.sentry?.entitled)
+        : false;
     const modernApps = React.useMemo(() => resolveWorkspaceApps({
         isLegal,
         hasPropertyFeatures,
@@ -357,7 +371,9 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
         canUseReportGenerator: workspaceFeatures.canUseReportGenerator,
         isHighTier: workspaceFeatures.currentPlan === 'Enterprise' || workspaceFeatures.currentPlan === 'Komplete',
         showAloaX: aloaXEnabled,
-    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseFinancials, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled]);
+        firmProduct: sentryFirmProduct,
+        sentryEntitled,
+    }), [isLegal, hasPropertyFeatures, workspacePermissions.canViewBilling, workspacePermissions.canViewArchive, workspaceFeatures.canUseFinancials, workspaceFeatures.canUseReportGenerator, workspaceFeatures.currentPlan, aloaXEnabled, sentryFirmProduct, sentryEntitled]);
 
     // MODERN WORKSPACE Round 3: resolve record titles for the tab strip.
     // Lookups are best-effort — an unloaded/deleted record falls back to the

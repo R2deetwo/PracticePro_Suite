@@ -34,7 +34,8 @@ export type WorkspaceAppId =
   | 'archive'
   | 'help'
   | 'settings'
-  | 'shortlet';
+  | 'shortlet'
+  | 'sentry';
 
 export type WorkspaceAppGroup = 'main' | 'operations';
 
@@ -43,12 +44,23 @@ export interface WorkspaceApp {
   label: string;
   /** Short description shown in the launcher card. */
   description: string;
-  /** The view the app opens. Record-level tabs (Round 3) will extend this. */
-  view: View;
+  /** The view the app opens. Record-level tabs (Round 3) will extend this.
+   *  Optional ONLY for href-handoff apps (Sentry) — those live outside the
+   *  workspace view system entirely, so there is no view to open. */
+  view?: View;
+  /** External surface handoff: when set, the shell navigates the browser
+   *  to this route instead of opening a workspace view. The destination is
+   *  still gated by its own surface gate (e.g. SentryAdminGate). */
+  href?: string;
+  /** In-workspace destination for the LOCKED state, when the generic
+   *  upgrade-plan modal is the wrong funnel. The sentry card uses the
+   *  SecurityAccessView, whose own screens state the true add-on status. */
+  lockedView?: View;
   group: WorkspaceAppGroup;
   /** Product boundary: legal = Vega/Komplete, property = Atrium/Komplete,
-   *  shared = every product. */
-  product: 'legal' | 'property' | 'shared' | 'shortlet';
+   *  shared = every product, shortlet = shortlet firms, sentry = resolved
+   *  against the authoritative product verdict (see AppVisibilityInput). */
+  product: 'legal' | 'property' | 'shared' | 'shortlet' | 'sentry';
   /** Search keywords (lowercase). */
   keywords: string[];
 }
@@ -228,6 +240,28 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
     keywords: ['aloa', 'indexer', 'ai'],
   },
   {
+    // SENTRY DISCOVERABILITY (owner authorization 2026-12-24, "please
+    // proceed with it"): a launcher card for the standalone Sentry admin
+    // console. Navigation metadata ONLY — no routes, APIs, workflows, data
+    // models or dependencies are added, and the console it hands off to
+    // lives at /sentry/admin behind the SAME authoritative entitlement
+    // verdict SentryAdminGate already enforces. The owner's non-negotiable
+    // boundary HOLDS: the card is HIDDEN on pure Vega workspaces (no
+    // Sentry↔VEGA integration) and while the server verdict is unresolved
+    // (firmProduct null — never grant or even show on pending). Entitled
+    // firms hand off to the surface (href); non-entitled firms land on the
+    // in-workspace SecurityAccessView, whose own screens state the true
+    // add-on status (request/trial) — never a fake grant.
+    id: 'sentry',
+    label: 'Sentry',
+    description: 'Gatehouse, visitor passes and security operations',
+    group: 'operations',
+    href: '/sentry/admin',
+    lockedView: 'securityAccess',
+    product: 'sentry',
+    keywords: ['sentry', 'gatehouse', 'security', 'visitor', 'passes', 'access'],
+  },
+  {
     id: 'archive',
     label: 'Archive',
     description: 'Closed and archived records',
@@ -272,6 +306,18 @@ export interface AppVisibilityInput {
   /** ALOA-X is a high-tier, explicitly enabled nav item. */
   isHighTier: boolean;
   showAloaX: boolean;
+  /** SENTRY CARD (2026-12-24): the SERVER-VERIFIED firm product from
+   *  resolveProductSurfaceAccess (the same verdict SentryAdminGate
+   *  consumes). null/undefined = unresolved or bearer-less — the card is
+   *  hidden, never shown half-decided. The union mirrors the verdict's
+   *  product field (useProductSurfaceAccess.ts) — inlined to keep this
+   *  module import-free of the surface config. */
+  firmProduct?: 'vega' | 'atrium' | 'unified' | 'sentry' | null;
+  /** The Sentry entitlement exactly as SentryAdminGate computes it:
+   *  product === 'sentry' || verdict.sentry?.entitled. False when
+   *  unresolved — irrelevant, because unresolved firms cannot see the
+   *  card at all (firmProduct null). */
+  sentryEntitled?: boolean;
 }
 
 export interface ResolvedWorkspaceApp extends WorkspaceApp {
@@ -295,6 +341,19 @@ export function resolveWorkspaceApps(input: AppVisibilityInput): ResolvedWorkspa
     // ATRIUM SHORTLET: shortlet apps are visible ONLY to shortlet firms, and
     // the shared apps stay visible to shortlet firms (they are product-neutral).
     if (app.product === 'shortlet' && input.isShortlet !== true) hidden = true;
+    // SENTRY: decided entirely by the authoritative product verdict — the
+    // legal/property axes never rule it (it is its own product surface).
+    //   - unresolved verdict (firmProduct null/undefined) → hidden;
+    //   - pure Vega → hidden (the owner's non-negotiable no-Sentry↔VEGA
+    //     boundary — the card is navigation metadata, but the boundary is
+    //     honoured at the letter, not argued with);
+    //   - otherwise visible, locked unless entitled (same rule the
+    //     SentryAdminGate enforces: product 'sentry' OR the vms verdict).
+    if (app.product === 'sentry') {
+      const firmProduct = input.firmProduct ?? null;
+      if (!firmProduct || firmProduct === 'vega') hidden = true;
+      else if (!(input.sentryEntitled === true || firmProduct === 'sentry')) locked = true;
+    }
 
     switch (app.id) {
       case 'indexer':

@@ -63,6 +63,9 @@ export function buildTabDescriptor(
   selectedId: string | null | undefined,
   title: string
 ): WorkspaceTab | null {
+  // href-handoff apps (Sentry) live outside the view system — they never
+  // become tabs, exactly like the quickCapture/editor/portals views below.
+  if (!app.view) return null;
   const isRecord = isRecordView(view, selectedId);
   const recordId = isRecord ? String(selectedId) : null;
   const tabView: View = isRecord ? (DETAIL_VIEW_BY_APP[app.id] ?? app.view) : app.view;

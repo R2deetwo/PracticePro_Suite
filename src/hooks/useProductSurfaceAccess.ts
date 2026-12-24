@@ -45,7 +45,15 @@ import type { SurfaceId } from '../config/productSurfaces';
  *  shows the safe retry state (transient pending never grants access). */
 export const VERDICT_PENDING_GRACE_MS = 8000;
 
-const VERDICT_CACHE_KEY = scopedAuthKey('practicepro_surface_verdict');
+const VERDICT_CACHE_BASE_KEY = 'practicepro_surface_verdict';
+
+/** The offline-continuity cache is SURFACE-SCOPED (the semantics the cache
+ *  always documented): each attempted surface keeps its own slot, so a
+ *  gate resolving 'sentry' (e.g. the 2026-12-24 launcher card wiring) can
+ *  never evict the workspace surface's cached verdict and vice-versa. */
+function verdictCacheKey(surface: SurfaceId | 'practicepro'): string {
+    return scopedAuthKey(`${VERDICT_CACHE_BASE_KEY}_${surface}`);
+}
 
 /** The verdict kinds the cache can hold (mirrors the gate's outcomes). */
 export type CachedVerdictKind = 'granted' | 'mismatch' | 'invalid' | 'unresolved' | 'sentry_required';
@@ -65,7 +73,7 @@ interface CachedVerdict {
 function readCachedVerdict(bearer: string | null, surface: SurfaceId | 'practicepro'): CachedVerdict | null {
     try {
         if (typeof window === 'undefined' || !bearer) return null;
-        const raw = window.localStorage.getItem(VERDICT_CACHE_KEY);
+        const raw = window.localStorage.getItem(verdictCacheKey(surface));
         if (!raw) return null;
         const parsed = JSON.parse(raw) as CachedVerdict;
         if (!parsed || parsed.t !== bearer.slice(-8)) return null;
@@ -86,7 +94,7 @@ function writeCachedVerdict(bearer: string | null, surface: SurfaceId | 'practic
             p: product ?? '',
             at: Date.now(),
         };
-        window.localStorage.setItem(VERDICT_CACHE_KEY, JSON.stringify(record));
+        window.localStorage.setItem(verdictCacheKey(surface), JSON.stringify(record));
     } catch {
         /* best-effort — the cache is an offline continuity aid only */
     }
@@ -95,7 +103,14 @@ function writeCachedVerdict(bearer: string | null, surface: SurfaceId | 'practic
 export function clearCachedSurfaceVerdict(): void {
     try {
         if (typeof window === 'undefined') return;
-        window.localStorage.removeItem(VERDICT_CACHE_KEY);
+        // Clear every surface slot (the cache is surface-scoped).
+        const prefixes = [`${VERDICT_CACHE_BASE_KEY}_`, VERDICT_CACHE_BASE_KEY];
+        const doomed: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+            const k = window.localStorage.key(i);
+            if (k && prefixes.some((p) => k.includes(p))) doomed.push(k);
+        }
+        doomed.forEach((k) => window.localStorage.removeItem(k));
     } catch { /* non-critical */ }
 }
 
