@@ -1694,7 +1694,21 @@ export const App: React.FC = () => {
                 // auto-open effects.
                 setTimeout(() => openModal('login'), 300);
             }
-            navigate('/', { replace: true });
+            // WP6/F-007 LIVE-VERIFICATION FOLLOW-UP (Master Remediation
+            // Programme, 2026-12-25): the render path's branded NotFoundView
+            // never mounted for anonymous visitors because THIS effect
+            // out-raced it — the navigate('/') below silently replaced ANY
+            // unclassified path with the marketing hub, re-creating the exact
+            // "silent redirection" the audit documented (verified live on the
+            // 827837ac deployment: /this-route-does-not-exist landed on '/').
+            // Unclassified routes are not workspace paths for an anonymous
+            // visitor; let the render path show the branded not-found page.
+            // Emailed deep links are unaffected: their parking + login-modal
+            // handoff above already ran, and the post-login redirect still
+            // delivers them after sign-in.
+            if (classifyRoute(location.pathname) !== 'unclassified') {
+                navigate('/', { replace: true });
+            }
         }
     }, [isLoadingSession, currentUser, location.pathname, location.search, navigate]);
 
