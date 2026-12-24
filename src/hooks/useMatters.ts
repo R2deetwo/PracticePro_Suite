@@ -210,7 +210,9 @@ export const useMatters = (appState: any, actions: any) => {
                 await linkGeneratedDocumentMutation({
                     ...authArgs(),
                     draftKey: String(docData.draftKey),
-                    documentId: String(doc.id),
+                    // Prefer the Convex _id: the client UUID (`id`) is the
+                    // legacy mirror and cannot be read back with db.get.
+                    documentId: String((doc as any)._id || doc.id),
                 });
             } catch { /* non-fatal — the bundle refresh re-resolves links */ }
         }

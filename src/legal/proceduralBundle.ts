@@ -201,13 +201,13 @@ export const BUNDLE_RULES: Record<string, CourtBundleRules> = {
     writAccompaniment: {
       provision: 'Order 5 Rule 1(2)-(3)',
       summary:
-        'VERIFIED against a verbatim transcription of the Rules consulted 2026-12-24: a writ of summons is filed with (accompanied by) a list and copies of (a) the statement of claim, (b) the list of witnesses, (c) the witnesses\' written statements on oath, (d) copies of every document to be relied on at trial, and (e) Pre-Action Protocol Form 01 with its necessary documents; failure to comply NULLIFIES the action.',
+        'VERIFIED against a verbatim transcription of the Rules consulted 2026-12-24 (and corroborated by an independent secondary summary): a writ of summons is filed with (accompanied by) a list and copies of (a) the statement of claim, (b) the list of witnesses, (c) the witnesses\' written statements on oath, (d) copies of every document to be relied on at trial, and (e) Pre-Action Protocol Form 01 with its necessary documents; failure to comply NULLIFIES the action. The official gazetted copy was not retrievable this session — counsel should still confirm the text against it before filing.',
     },
     osAccompaniments: {
-      provision: 'Order 5 Rule 4 (sub-rule unconfirmed — flagged for legal verification)',
+      provision: 'UNVERIFIED — originating summons accompaniment rule not established (Order 5 Rule 4 consulted text is the scope rule; Order 5 Rule 5 is titled "Form of Originating Summons")',
       documents: ['supporting_affidavit', 'list_of_documents'],
       summary:
-        'An originating summons is accompanied by a supporting affidavit and the list of documents to be relied on. VERIFICATION FLAG (2026-12-24): consulted sources CONFLICT on the sub-rule number (one summary cites Order 5 Rule 4; another Order 5 Rule 5(4); this register previously carried Order 5 Rule 5, whose title in the consulted transcription is "Form of Originating Summons") and the authoritative rule text could not be retrieved this session — counsel MUST confirm the provision against the official gazetted Rules before filing.',
+        'UNVERIFIED (2026-12-24): this register cannot establish the 2019 provision that requires an originating summons to travel with a supporting affidavit and the list of documents to be relied on. The consulted verbatim transcription of Order 5 Rule 4 contains ONLY the scope of originating summons (construction of a deed, will, enactment or other written instrument) and no accompaniment sub-rule; Order 5 Rule 5 is titled "Form of Originating Summons". An independent secondary summary attributes the accompaniment list to Order 5 Rule 4, while another citation suggests Order 5 Rule 5(4) — the conflict is unresolved and the official gazetted text could not be retrieved this session. Counsel MUST confirm the provision against the official gazetted Rules before filing; nothing here is presented as a confirmed procedural requirement.',
     },
     frontloading: {
       provision: 'Order 5 Rule 1(2) (writ proceedings) — prior Order 3 Rule 2 attribution NOT verified for the 2019 edition',
@@ -216,7 +216,7 @@ export const BUNDLE_RULES: Record<string, CourtBundleRules> = {
         'Frontloading: the witness statements on oath, the list of witnesses and the list of documents are filed together with the originating process — for writ proceedings this is exactly Order 5 Rule 1(2)\'s accompaniment list (verified 2026-12-24, see above). VERIFICATION FLAG (2026-12-24): the register previously attributed frontloading to "Order 3 Rule 2"; in the consulted 2019 transcription Order 3 is "Applications" and its Rule 2 is a substantial-justice clause — that attribution matches the 2012-edition numbering and could NOT be verified for the 2019 edition. Flagged for legal verification against the official gazetted Rules; never presented as settled.',
     },
     source: {
-      name: 'Owner instruction 2026-12-23; provision verification round 2026-12-24 (LawGlobal Hub verbatim transcription of Order 5, consulted 2026-12-24)',
+      name: 'Owner instruction 2026-12-23; provision verification round 2026-12-24 (LawGlobal Hub verbatim transcription of Order 5, consulted 2026-12-24; official gazetted copy not retrievable this session)',
       consultedOn: '2026-12-24',
     },
   },

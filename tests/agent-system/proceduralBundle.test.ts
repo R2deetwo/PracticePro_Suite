@@ -124,12 +124,13 @@ test('S2 originating summons (lagos-hc): affidavit + list of documents required 
 
   const aff = plan.documents.find((d) => d.documentType === 'supporting_affidavit')!;
   assert.equal(aff.requirement, 'required');
-  assert.equal(aff.basis.provision, 'Order 5 Rule 4 (sub-rule unconfirmed — flagged for legal verification)');
-  assert.match(aff.basis.rationale, /VERIFICATION FLAG/);
+  assert.match(String(aff.basis.provision), /^UNVERIFIED — originating summons accompaniment rule not established/);
+  assert.match(String(aff.basis.provision), /Order 5 Rule 4 consulted text is the scope rule/);
+  assert.match(aff.basis.rationale, /UNVERIFIED/);
 
   const lod = plan.documents.find((d) => d.documentType === 'list_of_documents')!;
   assert.equal(lod.requirement, 'required');
-  assert.equal(lod.basis.provision, 'Order 5 Rule 4 (sub-rule unconfirmed — flagged for legal verification)');
+  assert.match(String(lod.basis.provision), /^UNVERIFIED — originating summons accompaniment rule not established/);
 
   // The written address is conditional and ARGUES FROM the affidavit.
   const addr = plan.documents.find((d) => d.documentType === 'written_address')!;

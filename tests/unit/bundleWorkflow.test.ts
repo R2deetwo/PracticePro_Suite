@@ -420,3 +420,71 @@ describe('production order and filing order stay distinct', () => {
     expect(fresh).not.toContain('statement_of_claim');
   });
 });
+
+// ─── 9. Defect-closure regressions (verification round 2026-12-24) ──────────
+
+describe('defect-closure regressions (verification round 2026-12-24)', () => {
+  it('approval is a QC-relevant decision — it marks the stored review stale', () => {
+    const plan = makePlan();
+    const docs = makeDocs(plan);
+    generateAll(docs);
+    const writ = docs.find((d) => d.docKey === 'writ_of_summons')!;
+    const decision = decideTransition(writ, 'approve', lawyer, NOW + 40, { all: docs });
+    expect(decision.allowed).toBe(true);
+    if (decision.allowed) expect(decision.invalidatesQc).toBe(true);
+  });
+
+  it('producing or regenerating content marks the stored review stale', () => {
+    const plan = makePlan();
+    const docs = makeDocs(plan);
+    const writ = docs.find((d) => d.docKey === 'writ_of_summons')!;
+    const started = decideTransition(writ, 'generation_started', system, NOW + 41);
+    expect(started.allowed).toBe(true);
+    if (started.allowed) writ.status = started.nextStatus;
+    const succeeded = decideTransition(writ, 'generation_succeeded', system, NOW + 42, { all: docs });
+    expect(succeeded.allowed).toBe(true);
+    if (succeeded.allowed) expect(succeeded.invalidatesQc).toBe(true);
+  });
+
+  it('a revision request clears the approval bookkeeping it voids', () => {
+    const plan = makePlan();
+    const docs = makeDocs(plan);
+    generateAll(docs);
+    const writ = docs.find((d) => d.docKey === 'writ_of_summons')!;
+    expect(approveDoc(docs, 'writ_of_summons', NOW + 43)).toBe(true);
+    const revise = decideTransition(writ, 'request_revision', lawyer, NOW + 44, { reason: 'The reliefs changed — revise the pleading.' });
+    expect(revise.allowed).toBe(true);
+    if (revise.allowed) {
+      expect(revise.nextStatus).toBe('needs_revision');
+      expect(revise.clearsApproval).toBe(true);
+    }
+  });
+
+  it('an exclusion clears the approval bookkeeping it supersedes', () => {
+    const plan = makePlan();
+    const docs = makeDocs(plan);
+    generateAll(docs);
+    const writ = docs.find((d) => d.docKey === 'writ_of_summons')!;
+    expect(approveDoc(docs, 'writ_of_summons', NOW + 45)).toBe(true);
+    const exclude = decideTransition(writ, 'exclude', lawyer, NOW + 46, {
+      reason: 'The claim is discontinued as against this process.',
+      overrideJustification: 'Counsel records that the originating process is already on the court file from the earlier action, so this duplicate slot is excluded.',
+    });
+    expect(exclude.allowed).toBe(true);
+    if (exclude.allowed) {
+      expect(exclude.nextStatus).toBe('excluded');
+      expect(exclude.clearsApproval).toBe(true);
+    }
+  });
+
+  it('a needs_revision document stays in the production queue (a revision must not strand it)', () => {
+    const plan = makePlan();
+    const docs = makeDocs(plan);
+    generateAll(docs);
+    const writ = docs.find((d) => d.docKey === 'writ_of_summons')!;
+    const revise = decideTransition(writ, 'request_revision', lawyer, NOW + 47, { reason: 'Paragraph 4 contradicts the chronology.' });
+    expect(revise.allowed).toBe(true);
+    if (revise.allowed) writ.status = revise.nextStatus;
+    expect(nextGeneratable(docs, plan.documents)).toContain('writ_of_summons');
+  });
+});

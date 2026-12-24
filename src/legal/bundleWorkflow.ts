@@ -220,6 +220,8 @@ export type TransitionDecision =
       approval?: { approvedBy: string; approvedById?: string | null; approvedAt: number };
       /** Exclusion bookkeeping to apply (exclude only). */
       exclusion?: { excludedBy: string; excludedById?: string | null; excludedAt: number; reason: string; override: boolean };
+      /** true when the prior approval bookkeeping must be cleared (revision/exclusion void it). */
+      clearsApproval?: boolean;
       /** true when this transition must bump the bundle QC version. */
       invalidatesQc: boolean;
       /** Revision-history entry to append (action + note), when applicable. */
@@ -261,7 +263,9 @@ export function decideTransition(
         allowed: true,
         nextStatus: 'generated',
         nextGenerationStatus: 'generated',
-        invalidatesQc: false,
+        // Produced (or re-produced) content invalidates any stored QC
+        // result: the review's facts come from document content.
+        invalidatesQc: true,
         history: { action: 'regenerated', note: input.reason || undefined },
       };
     }
@@ -315,7 +319,10 @@ export function decideTransition(
       return {
         allowed: true,
         nextStatus: 'approved',
-        invalidatesQc: false,
+        // Approval is a DECISION the bundle QC reads (its completeness
+        // check counts approved required documents), so the stored result
+        // is stale until the next refresh re-runs it.
+        invalidatesQc: true,
         approval: { approvedBy: actor.name, approvedById: actor.id ?? null, approvedAt: now },
       };
     }
@@ -328,6 +335,8 @@ export function decideTransition(
         allowed: true,
         nextStatus: 'excluded',
         invalidatesQc: true,
+        // An exclusion supersedes any earlier approval of this document.
+        clearsApproval: true,
         exclusion: {
           excludedBy: actor.name, excludedById: actor.id ?? null, excludedAt: now,
           reason, override: decision.override,
@@ -353,6 +362,9 @@ export function decideTransition(
         allowed: true,
         nextStatus: 'needs_revision',
         invalidatesQc: true,
+        // A revision request voids approval: the document is no longer in
+        // an approved state, so the approval bookkeeping must not survive.
+        clearsApproval: true,
         history: reinstated ? { action: 'reinstated', note } : { action: 'revision_requested', note },
       };
     }
@@ -602,7 +614,11 @@ export function nextGeneratable(docs: BundleDocumentState[], specs: readonly Bun
       if (!d) return false;
       if (d.status === 'approved' || d.status === 'excluded') return false;
       if (d.status === 'generating') return false;
-      if (d.status === 'generated' || d.status === 'awaiting_review' || d.status === 'needs_revision') return false;
+      // generated/awaiting_review content exists and awaits a decision; a
+      // needs_revision document is explicitly awaiting REGENERATION and
+      // must stay in the production queue (otherwise a revision request
+      // would strand it).
+      if (d.status === 'generated' || d.status === 'awaiting_review') return false;
       return s.dependsOn.every(satisfied);
     })
     .map((s) => s.key);

@@ -151,6 +151,39 @@ async function requireDocumentOfBundle(ctx: any, bundle: any, docKey: string) {
   return doc as any;
 }
 
+/**
+ * Resolve a linked generated document FAIL-CLOSED within the caller's firm.
+ * Accepts either the Convex `_id` or the legacy client UUID (`documents.id`)
+ * — the DraftPro save path historically carried the client UUID. A document
+ * from another firm, or an id that resolves to nothing, returns null: the
+ * bundle never reads or links content it does not own.
+ */
+async function resolveLinkedDocument(ctx: any, firmId: string, documentId: string | null | undefined) {
+  const raw = String(documentId || "").trim();
+  if (!raw) return null;
+  let doc: any = null;
+  try {
+    doc = await ctx.db.get(raw);
+  } catch {
+    doc = null;
+  }
+  if (!doc) {
+    // Legacy/client-UUID convention: resolve through the firm-scoped index.
+    try {
+      doc = await ctx.db
+        .query("documents")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+        .filter((q: any) => q.eq(q.field("id"), raw))
+        .first();
+    } catch {
+      doc = null;
+    }
+  }
+  if (!doc) return null;
+  if (String((doc as any).firmId ?? "") !== String(firmId)) return null;
+  return doc;
+}
+
 /** All document rows of a bundle, mapped to the pure workflow state shape. */
 async function loadBundleDocuments(ctx: any, bundle: any): Promise<BundleDocumentState[]> {
   const rows = await ctx.db
@@ -511,6 +544,14 @@ export const recordDocumentGeneration = mutation({
     const actor = actorOf(auth);
     const now = Date.now();
     const bundle = await requireBundleInFirm(ctx, auth.firmId, args.bundleId);
+    // The system hooks are bundle WRITES too: the owning matter must still be
+    // visible to the caller (private matters keep their rule after creation).
+    const matter = await ctx.db.get(bundle.matterId);
+    if (!matter || String((matter as any).firmId) !== auth.firmId) {
+      throw new Error("Bundle not found. It may have been deleted, or the id is wrong.");
+    }
+    const scope = await loadVisibility(ctx, visibilityCaller(auth), auth.firmId);
+    if (!scope.canSee(matter as any)) throw new Error("You do not have access to this matter.");
     const rows = await ctx.db
       .query("procedural_bundle_documents")
       .withIndex("by_bundle", (q: any) => q.eq("bundleId", bundle._id))
@@ -532,11 +573,20 @@ export const recordDocumentGeneration = mutation({
     };
     if (args.phase === "succeeded") {
       patch.version = (doc.version ?? 0) + 1;
-      if (args.documentId) patch.documentId = args.documentId;
+      if (args.documentId) {
+        // Fail closed: a document id from another firm is never linked.
+        const linked = await resolveLinkedDocument(ctx, auth.firmId, args.documentId);
+        if (!linked) throw new Error("The generated document could not be resolved within your firm — the bundle link was refused.");
+        patch.documentId = String(linked._id);
+      }
       if (args.draftKey) patch.draftKey = args.draftKey;
       if (decision.history) patch.revisionHistory = [...doc.revisionHistory, { at: now, by: actor.name, byId: actor.id, ...decision.history }];
     }
     await ctx.db.patch(row._id, patch);
+    // Produced/regenerated content invalidates the stored QC result.
+    if (decision.invalidatesQc) {
+      await ctx.db.patch(bundle._id, { qcStale: true, updatedAt: now });
+    }
     await recalcBundle(ctx, bundle, docs.map((d) => (d.docKey === doc.docKey ? { ...d, ...patchState(d, patch) } : d)), now);
     return { ok: true, status: decision.nextStatus };
   },
@@ -620,12 +670,23 @@ async function applyLawyerAction(
     patch.approvedById = decision.approval.approvedById ?? null;
     patch.approvedAt = decision.approval.approvedAt;
   }
+  if (decision.clearsApproval) {
+    // Revision/exclusion void approval — the bookkeeping must not survive on
+    // a document that is no longer approved.
+    patch.approvedBy = null;
+    patch.approvedById = null;
+    patch.approvedAt = null;
+  }
   if (decision.exclusion) {
     patch.excludedBy = decision.exclusion.excludedBy;
     patch.excludedById = decision.exclusion.excludedById ?? null;
     patch.excludedAt = decision.exclusion.excludedAt;
     patch.exclusionReason = decision.exclusion.reason;
-    if (decision.exclusion.override) patch.overrideJustification = decision.exclusion.reason;
+    if (decision.exclusion.override) {
+      // The override justification is the reason of record for a REQUIRED
+      // exclusion — persist it verbatim, not the shorter free-text reason.
+      patch.overrideJustification = String(input.overrideJustification || "").trim() || decision.exclusion.reason;
+    }
   }
   if (action === "request_revision") patch.revisionNote = String(input.reason || "").trim();
   if (action === "reopen") {
@@ -755,13 +816,18 @@ export const refreshBundle = mutation({
     // linked documents, never cached scores.
     const bundleHeader = { qcVersion: bundle.qcVersion ?? 0, qcStale: bundle.qcStale ?? false };
     let qcResult: unknown = bundle.qc ?? null;
-    const stale = qcIsStale(bundleHeader, docs);
+    // A bundle with no stored QC result has never been reviewed: the first
+    // refresh runs the review even when no decision has staled it yet
+    // (otherwise "Refresh & re-run review" would silently do nothing).
+    const stale = qcIsStale(bundleHeader, docs) || !bundle.qc;
     if (stale) {
       const facts = [];
       for (const doc of docs) {
         if (!doc.documentId) continue;
         try {
-          const generated: any = await ctx.db.get(doc.documentId as any);
+          // Fail-closed resolution: a cross-firm or unresolvable document id
+          // contributes no facts (the QC never reads content it does not own).
+          const generated: any = await resolveLinkedDocument(ctx, auth.firmId, doc.documentId);
           if (generated && typeof generated.content === "string" && generated.content) {
             facts.push(extractDocumentFacts(doc.docKey, doc.documentType ?? undefined, generated.content));
           }
@@ -839,29 +905,59 @@ export const linkGeneratedDocument = mutation({
     const row = (rows as any[]).find((r: any) => r.draftKey === String(args.draftKey));
     if (!row) return { linked: false }; // not a bundle draft — the ordinary path proceeds untouched
     const bundle = await requireBundleInFirm(ctx, auth.firmId, String(row.bundleId));
-    if (row.status === "approved" || row.status === "excluded") {
-      // A decided document keeps its decision; only the link is added.
-      await ctx.db.patch(row._id, { documentId: args.documentId, updatedAt: now });
-      return { linked: true, status: row.status, note: "decision preserved" };
+
+    // Private-matter visibility — the save path is a bundle write too.
+    const matter = await ctx.db.get(bundle.matterId);
+    if (!matter || String((matter as any).firmId) !== auth.firmId) {
+      throw new Error("Bundle not found. It may have been deleted, or the id is wrong.");
     }
-    const doc = mapRowToState(row);
+    const scope = await loadVisibility(ctx, visibilityCaller(auth), auth.firmId);
+    if (!scope.canSee(matter as any)) throw new Error("You do not have access to this matter.");
+
+    // Fail closed: never link a document the caller's firm does not own.
+    const generated = await resolveLinkedDocument(ctx, auth.firmId, args.documentId);
+    if (!generated) {
+      throw new Error("The saved document could not be resolved within your firm — the bundle link was refused.");
+    }
+
+    // A decided document is immutable: a new save must not silently replace
+    // the content an approval or exclusion was recorded against. The lawyer
+    // reopens (approved) or reinstates (excluded) first.
+    if (row.status === "approved" || row.status === "excluded") {
+      return {
+        linked: false,
+        status: row.status,
+        note: "decision preserved — reopen or reinstate the document before linking a new version",
+      };
+    }
+
+    const hadContent = !!row.documentId;
+    const newContent = !hadContent || String(row.documentId) !== String(generated._id);
     const patch: Record<string, unknown> = {
-      documentId: args.documentId,
+      documentId: String(generated._id),
       updatedAt: now,
     };
-    if (doc.status === "pending_generation" || doc.status === "generating") {
-      // Generated directly in the editor without pipeline hooks — the same
-      // state generation_succeeded would produce (a produced document is
-      // never approved by having been generated: it lands at 'generated').
+    let versionBumped = false;
+    if (row.status === "pending_generation" || row.status === "generating" || row.status === "needs_revision") {
+      // Produced directly in the editor (or regenerated after a revision
+      // request): the same state generation_succeeded produces — a produced
+      // document is never approved by having been generated.
       patch.status = "generated";
       patch.generationStatus = "generated";
-      patch.version = (doc.version ?? 0) + 1;
+      patch.version = (row.version ?? 0) + 1;
+      versionBumped = true;
+    } else if (hadContent && newContent) {
+      // A re-save of an undecided document replaces its linked content:
+      // record a new version and stale the stored QC result.
+      patch.version = (row.version ?? 0) + 1;
+      versionBumped = true;
     }
     await ctx.db.patch(row._id, patch);
-    const docs = (await loadBundleDocuments(ctx, bundle)).map((d) =>
-      d.docKey === row.docKey ? patchState(d, patch) : d
-    );
+    if (versionBumped) {
+      await ctx.db.patch(bundle._id, { qcStale: true, updatedAt: now });
+    }
+    const docs = await loadBundleDocuments(ctx, bundle);
     await recalcBundle(ctx, bundle, docs, now);
-    return { linked: true, status: patch.status ?? row.status };
+    return { linked: true, status: patch.status ?? row.status, version: patch.version ?? row.version ?? 0 };
   },
 });
