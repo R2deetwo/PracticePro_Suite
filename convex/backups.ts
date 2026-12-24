@@ -11,7 +11,7 @@
  * off-Convex copies of your entire database.
  *
  * WHAT IT DOES:
- *   1. Reads every table in the Convex database (135 tables — the full
+ *   1. Reads every table in the Convex database (137 tables — the full
  *      schema inventory, audited 2026-11-22)
  *   2. Serializes all documents to a single JSON blob
  *   3. Compresses with gzip
@@ -53,7 +53,7 @@ import { logError } from "./observability";
 // instruments, chunks, artifacts, queue, seeds), the Aloa X watchdog
 // (alerts/state/login events), sessions, push tokens, wallets, trust
 // transactions, reconciliation reports and the estate/visitor stack.
-// This list is now the complete schema inventory (135 tables), grouped by
+// This list is now the complete schema inventory (137 tables), grouped by
 // domain so future drift is easy to spot. `legal_raw_artifacts` rows are
 // metadata only — the artifact BYTES live in Convex file storage, which
 // table reads cannot export (an honest boundary: the parse cache is
@@ -72,6 +72,7 @@ const ALL_TABLES = [
   "portal_messages", "portal_invites", "portal_notices", "portal_settings",
   "scheduled_messages", "message_opt_outs", "atrium_inbound_messages",
   "notification_preferences", "app_notifications",
+  "app_notification_unread_counters", "app_notification_counter_state",
   // Notes & research
   "noteNotebooks", "notePages", "researchNotebooks", "researchSources",
   "researchMessages", "researchAnalysisResults",

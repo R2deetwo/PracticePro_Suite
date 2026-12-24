@@ -36,6 +36,7 @@ import { normalizeCode, isCodeExpired, codeHint, wrongCodeMessage } from "./code
 import { pickUserRecord, stripAuthFields, userLookupArgs } from "./userResolution";
 import { requireFirmUser, requireAdmin } from "./authHelpers";
 import { requireStaffCaller, requirePortalCaller, requireFounderCaller, assertSameFirm, resolveCaller } from "./callerAuth";
+import { isAppNotificationDoc, markAppNotificationRead } from "./notificationCounters";
 import { upsertCadenceDispatch } from "./estateOperations";
 import { loadVisibility, filterByMatter, filterByMatterRefs } from "./matterVisibility";
 // R2.2: storage-backed document files are verified against the REAL
@@ -7227,7 +7228,7 @@ export const updateItem = mutation({
 export const markNotificationsAsRead = mutation({
   args: { sessionToken: v.optional(v.string()), ids: v.array(v.string()), userEmail: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    const { firmId, user } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
     const now = new Date().toISOString();
     let updated = 0;
 
@@ -7237,10 +7238,25 @@ export const markNotificationsAsRead = mutation({
         let doc: any = null;
         try { doc = await ctx.db.get(id as any); } catch {}
         if (doc) {
+          // Delivery 3: ctx.db.get can resolve an app_notifications row when
+          // a caller passes its ID. That is a different table with a per-user
+          // counter, so route it through the counter-aware transition and
+          // enforce the owner check (same-firm users must not silence another
+          // user's system alerts).
+          if (isAppNotificationDoc(doc)) {
+            const callerId = String(user._id);
+            const callerLegacyId = String((user as any).id || "");
+            const ownerId = String((doc as any).userId || "");
+            if (ownerId !== callerId && ownerId !== callerLegacyId) {
+              continue;
+            }
+            const changed = await markAppNotificationRead(ctx, doc, Date.now());
+            if (changed) updated++;
+            continue;
+          }
           // CRO AUDIT FIX — allow marking if the notification belongs to:
           //   1. The user's firm, OR
           //   2. The 'system' firm (broadcast notifications have firmId='system')
-          //   3. The notification's userId matches the current user
           // Previously this only allowed doc.firmId === firmId, which BLOCKED
           // marking broadcast notifications (which have firmId='system') as read.
           if (doc.firmId === firmId || doc.firmId === 'system') {
