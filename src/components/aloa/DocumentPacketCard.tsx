@@ -23,7 +23,7 @@
  */
 import React, { useState } from 'react';
 import { DocumentPacket, PacketDraftResult } from '../../utils/documentPacket';
-import { Button } from '../ui';
+import { Button, Select } from '../ui';
 import { ClipboardListIcon, EditIcon, CheckIcon, ChevronDownIcon, ScalesIcon, ArrowPathIcon, ClockIcon, CheckBadgeIcon } from '../../constants';
 
 export type DocStatus = 'idle' | 'opening' | 'queued' | 'drafting' | 'ready' | 'opened' | 'error';
@@ -57,6 +57,22 @@ interface DocumentPacketCardProps {
      * time is used.
      */
     initialStatuses?: DocStatus[];
+    // ── PROCEDURAL BUNDLE PERSISTENCE (2026-12-24) ──
+    /** The persisted bundle id once the packet has been saved to a matter. */
+    bundleSavedId?: string | null;
+    /** Open the BundleWorkflowPanel for the persisted bundle. */
+    onOpenWorkflow?: () => void;
+    /**
+     * Save-as-bundle affordance: the chat supplies the firm's matters and a
+     * persist callback. The bundle is created server-side (firm + matter
+     * ownership enforced there); the card only picks the owning matter.
+     */
+    saveBundle?: {
+        matters: Array<{ id: string; title?: string | null; status?: string | null }>;
+        onSave: (matterId: string) => Promise<void>;
+        busy?: boolean;
+        error?: string | null;
+    };
 }
 
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -73,6 +89,9 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     onPreDraftDoc,
     onDraftAllComplete,
     initialStatuses,
+    bundleSavedId,
+    onOpenWorkflow,
+    saveBundle,
 }) => {
     const [statuses, setStatuses] = useState<DocStatus[]>(() => {
         if (initialStatuses && initialStatuses.length === packet.documents.length) {
@@ -84,6 +103,8 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     const [showProcess, setShowProcess] = useState(false);
     const [showSources, setShowSources] = useState(false);
     const [showBundle, setShowBundle] = useState(false);
+    const [showMatterPicker, setShowMatterPicker] = useState(false);
+    const [pickedMatterId, setPickedMatterId] = useState('');
 
     const setDocStatus = (i: number, status: DocStatus) =>
         setStatuses(prev => prev.map((s, idx) => (idx === i ? status : s)));
@@ -263,6 +284,64 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                             <ChevronDownIcon className={`w-3 h-3 transition-transform duration-300 ${showBundle ? 'rotate-180' : ''}`} />
                             {showBundle ? 'Hide' : 'Show'} filing order, decisions & gaps
                         </Button>
+
+                        {/* ── PERSISTENCE ROW (Procedural Bundle Persistence, 2026-12-24) ──
+                            A planned bundle becomes a resumable Convex workflow: either
+                            already saved (open the workflow) or save it to a matter — the
+                            server enforces firm + matter ownership; the card only picks
+                            the owning matter. Never guess the matter. */}
+                        {bundleSavedId ? (
+                            <div className="mt-2 flex items-center gap-2 flex-wrap">
+                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/30 text-3xs font-black text-emerald-700 dark:text-emerald-300">
+                                    SAVED TO MATTER — RESUMABLE
+                                </span>
+                                {onOpenWorkflow && (
+                                    <Button variant="bare" size="sm" onClick={onOpenWorkflow}
+                                        className="text-3xs font-black text-primary-600 dark:text-primary-400 hover:underline">
+                                        Open bundle workflow (approve · exclude · revisions)
+                                    </Button>
+                                )}
+                            </div>
+                        ) : saveBundle && packet.bundle && (
+                            <div className="mt-2">
+                                {!showMatterPicker ? (
+                                    <Button variant="bare" size="sm" onClick={() => setShowMatterPicker(true)}
+                                        className="text-3xs font-black text-primary-600 dark:text-primary-400 hover:underline">
+                                        Save as procedural bundle to a matter
+                                    </Button>
+                                ) : (
+                                    <div className="mt-1 p-2 rounded-lg bg-white dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-700/60 space-y-1.5">
+                                        <Select
+                                            value={pickedMatterId}
+                                            onChange={e => setPickedMatterId(e.target.value)}
+                                            styleVariant="bare"
+                                            className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2 py-1.5 text-2xs text-slate-700 dark:text-zinc-200"
+                                        >
+                                            <option value="">Select the matter this bundle belongs to…</option>
+                                            {(saveBundle.matters || [])
+                                                .filter(m => String(m.status || 'Active') !== 'Archived')
+                                                .map(m => (
+                                                    <option key={m.id} value={m.id}>{m.title || m.id}</option>
+                                                ))}
+                                        </Select>
+                                        {saveBundle.error && (
+                                            <p className="text-3xs text-rose-600 dark:text-rose-400 font-bold">{saveBundle.error}</p>
+                                        )}
+                                        <div className="flex items-center gap-2">
+                                            <Button variant="primary" size="sm" disabled={!pickedMatterId || saveBundle.busy}
+                                                onClick={async () => {
+                                                    await saveBundle.onSave(pickedMatterId);
+                                                    setShowMatterPicker(false);
+                                                }}>
+                                                {saveBundle.busy ? 'Saving…' : 'Save bundle'}
+                                            </Button>
+                                            <Button variant="bare" size="sm" onClick={() => setShowMatterPicker(false)}
+                                                className="text-2xs font-bold text-slate-500">Cancel</Button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                     {showBundle && (
                         <div className="px-3 pb-3 space-y-2 animate-in slide-in-from-top-1 duration-200">

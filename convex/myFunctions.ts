@@ -6240,6 +6240,7 @@ export const createTask = mutation({
           if (assigneeEmail) {
             try {
               await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
+              category: "transactional",
                 to: assigneeEmail,
                 subject: `New Task Assigned: ${args.title}`,
                 htmlContent: `<!DOCTYPE html>
@@ -6319,6 +6320,7 @@ export const createTask = mutation({
           if (assigneeEmail && (assigneeUser as any)?.pushNotificationEnabled !== true) {
             try {
               await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
+              category: "transactional",
                 to: assigneeEmail,
                 subject: `New Task Assigned: ${args.title}`,
                 htmlContent: `<!DOCTYPE html>
@@ -9317,6 +9319,11 @@ export const updateAloaMessage = mutation({
       // Skill-driven architecture (Phase 3): turn-level skill provenance,
       // e.g. { skills: [{ skillKey, version }] } from getSkillContext.
       "metadata",
+      // Procedural bundle persistence (2026-12-24): the packet card's saved
+      // bundle id rides on toolAction so the saved-bundle linkage survives
+      // reloads (the caller patches the FULL toolAction object of its own
+      // firm-checked conversation row).
+      "toolAction",
     ]);
     const patch: Record<string, any> = { statusUpdatedAt: Date.now() };
     const supplied = (args.patch && typeof args.patch === "object") ? args.patch as Record<string, any> : {};
@@ -10068,6 +10075,7 @@ async function sendTaskReminder(ctx: any, task: any, type: 'halfway' | 'final') 
             // never a bare "log in to your portal" paragraph with no link.
             const portalKind = (task.assigneeType === 'client') ? 'client' : 'tenant';
             await ctx.scheduler.runAfter(0, internal.communications.sendEmailCore as any, {
+              category: "transactional",
               to: email,
               subject: `${type === 'halfway' ? 'Task Reminder' : 'Final Reminder'}: ${task.title}`,
               htmlContent: [

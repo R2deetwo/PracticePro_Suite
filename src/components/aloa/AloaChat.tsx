@@ -67,6 +67,7 @@ import { augmentPacketWithBundle, annexForPacketDoc, detectCourtId } from '../..
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
 import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../../utils/legalPlaybookStore';
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
+import { BundleWorkflowPanel } from './BundleWorkflowPanel';
 import { buildJurisdictionalReasoning } from '../../utils/jurisdictionConfig';
 import { runComplianceGate } from '../../legal/complianceGate';
 import {
@@ -1259,6 +1260,7 @@ export const AloaChat: React.FC<{
 
         const task = (async (): Promise<PacketDraftResult> => {
             let buffer = '';
+            await recordBundleGeneration(packet, (doc as any).docKey, 'started');
             await aiService.streamDraft(
                 [{ role: 'user', content: prompt }],
                 { appState: appStateForDraft, currentUser: currentUser!, executionLedger: draftExecutionLedger },
@@ -1269,6 +1271,7 @@ export const AloaChat: React.FC<{
             // are pixel-identical in quality to in-editor ones.
             const html = finalizeDraftHtml(buffer);
             if (!draftHasSubstance(html)) {
+                await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, 'The drafting model returned an empty draft.');
                 return { status: 'error', draftKey, draftUrl, hadContent: false, error: 'The drafting model returned an empty draft.' };
             }
             try {
@@ -1282,14 +1285,18 @@ export const AloaChat: React.FC<{
             } catch (e) {
                 console.warn('[preDraftPacketDoc] saveDraftSession failed:', e);
             }
+            await recordBundleGeneration(packet, (doc as any).docKey, 'succeeded', draftKey);
             return { status: 'ready', draftKey, draftUrl, hadContent: false };
-        })().catch((e: any): PacketDraftResult => ({
-            status: 'error',
-            draftKey,
-            draftUrl,
-            hadContent: false,
-            error: e?.message || String(e),
-        })).finally(() => {
+        })().catch(async (e: any): Promise<PacketDraftResult> => {
+            await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, e?.message || String(e));
+            return ({
+                status: 'error',
+                draftKey,
+                draftUrl,
+                hadContent: false,
+                error: e?.message || String(e),
+            });
+        }).finally(() => {
             preDraftInFlight.delete(draftKey);
         });
 
@@ -1304,6 +1311,78 @@ export const AloaChat: React.FC<{
             addToast(`Packet drafting finished — ${readyTotal} of ${s.total} drafts ready. ${s.errors} need a retry from the card.`, { type: 'warning' });
         } else if (readyTotal === s.total) {
             addToast(`All ${s.total} drafts in this packet are ready — open them from the card as you need.`, { type: 'success' });
+        }
+    };
+
+    // ── PROCEDURAL BUNDLE PERSISTENCE (owner brief 2026-12-24 Part A) ──
+    // A planned bundle becomes a resumable Convex workflow owned by a firm
+    // matter: the lawyer picks the owning matter on the card (the chat never
+    // guesses it), createBundle runs server-side (firm + matter ownership
+    // enforced there), and the persisted bundle id rides inside the
+    // message's toolAction so the saved state survives reloads. The
+    // BundleWorkflowPanel renders the server's state — approve / exclude /
+    // revisions / reopen / QC re-run — and reports refusals verbatim.
+    const [workflowBundleId, setWorkflowBundleId] = useState<string | null>(null);
+    const [bundleSaveBusy, setBundleSaveBusy] = useState(false);
+    const [bundleSaveError, setBundleSaveError] = useState<string | null>(null);
+    const createBundleMutation = useMutation((api as any).proceduralBundles.createBundle);
+    const recordBundleGenerationMutation = useMutation((api as any).proceduralBundles.recordDocumentGeneration);
+
+    /** Generation-state hooks for a PERSISTED bundle (best-effort, never blocks drafting). */
+    const recordBundleGeneration = async (
+        packet: DocumentPacket, docKey: string | undefined,
+        phase: 'started' | 'succeeded' | 'failed', draftKey?: string, note?: string,
+    ) => {
+        const bundleId = (packet as any)?.persistedBundleId || (packet as any)?.bundle?.savedBundleId;
+        if (!bundleId || !docKey || !bearerToken) return;
+        try {
+            await recordBundleGenerationMutation({
+                sessionToken: bearerToken,
+                userEmail: currentUser?.email || undefined,
+                bundleId, docKey, phase,
+                ...(draftKey ? { draftKey } : {}),
+                ...(note ? { note } : {}),
+            });
+        } catch { /* generation bookkeeping is never a drafting blocker */ }
+    };
+
+    const handleSaveBundleForMessage = async (msg: any, matterId: string): Promise<void> => {
+        const packet = msg?.toolAction?.packet;
+        if (!packet?.bundle || !activeConversationId || bundleSaveBusy) return;
+        setBundleSaveBusy(true);
+        setBundleSaveError(null);
+        try {
+            const res: any = await createBundleMutation({
+                sessionToken: bearerToken,
+                userEmail: currentUser?.email || undefined,
+                matterId,
+                legalObjective: packet.jobTitle,
+                courtId: packet.bundle.courtId || undefined,
+                title: packet.jobTitle,
+            });
+            const bundleId = String(res?.bundleId || '');
+            if (bundleId) {
+                // Attach on the in-memory packet too, so generation hooks in the
+                // draft paths find the persisted bundle without a re-query.
+                try { (packet as any).persistedBundleId = bundleId; } catch { }
+                // Persist the linkage on the message row (updateAloaMessage
+                // allow-lists toolAction) so the saved bundle survives reloads.
+                try {
+                    await updateAloaMessageMutation({
+                        conversationId: activeConversationId,
+                        userId: currentUser?.id,
+                        sessionToken: (bearerToken ?? undefined) || undefined,
+                        messageId: msg.id,
+                        patch: { toolAction: { ...msg.toolAction, bundleId } },
+                    });
+                } catch { /* non-fatal — the workflow is openable this session regardless */ }
+                setWorkflowBundleId(bundleId);
+                addToast('Bundle saved to the matter — leave it incomplete and resume anytime from this card.', { type: 'success' });
+            }
+        } catch (e: any) {
+            setBundleSaveError(String(e?.message || e || 'The bundle could not be saved.'));
+        } finally {
+            setBundleSaveBusy(false);
         }
     };
 
@@ -5358,7 +5437,24 @@ export const AloaChat: React.FC<{
                                                 onPreDraftDoc={preDraftPacketDoc}
                                                 onDraftAllComplete={handlePacketDraftAllComplete}
                                                 initialStatuses={getPacketInitialStatuses(msg.toolAction.packet)}
+                                                bundleSavedId={msg.toolAction.bundleId ?? null}
+                                                onOpenWorkflow={() => setWorkflowBundleId(msg.toolAction.bundleId!)}
+                                                saveBundle={!msg.toolAction.bundleId && (matterState?.matters?.length ?? 0) > 0 ? {
+                                                    matters: (matterState.matters || []).map((m: any) => ({ id: m.id, title: m.title, status: m.status })),
+                                                    onSave: (matterId: string) => handleSaveBundleForMessage(msg, matterId),
+                                                    busy: bundleSaveBusy,
+                                                    error: bundleSaveError,
+                                                } : undefined}
                                             />
+                                            {msg.toolAction.bundleId && workflowBundleId === msg.toolAction.bundleId && (
+                                                <BundleWorkflowPanel
+                                                    bundleId={msg.toolAction.bundleId}
+                                                    sessionToken={(bearerToken ?? undefined) || undefined}
+                                                    userEmail={currentUser?.email || undefined}
+                                                    onClose={() => setWorkflowBundleId(null)}
+                                                    onSelectBundle={(bid: string) => setWorkflowBundleId(bid)}
+                                                />
+                                            )}
                                         </div>
                                     )}
 

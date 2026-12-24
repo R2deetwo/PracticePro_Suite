@@ -2444,6 +2444,13 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 // (diagnostic console.log removed in production cleanup)
 
                 // Create a Document record so it appears in the Documents section
+                // PROCEDURAL BUNDLE PERSISTENCE (2026-12-24): the draft key rides
+                // along so the generic documents writer can link the produced
+                // documents row into its procedural bundle (when this draft IS a
+                // bundle draft — an ordinary save is untouched server-side).
+                const bundleDraftKey = (() => {
+                    try { return new URLSearchParams(window.location.search).get('draftKey'); } catch { return null; }
+                })();
                 await handleAddDocumentAndAnalyze({
                     title: title || 'Untitled Document',
                     firmId: appState?.firmDetails?.id || currentUser?.firmId || '',
@@ -2451,6 +2458,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     dateFiled: new Date().toISOString(),
                     source: 'generated',
                     uploadedBy: currentUser?.id,
+                    ...(bundleDraftKey ? { draftKey: bundleDraftKey } : {}),
                     content: html, // Keep HTML for in-app editing
                     file: {
                         name: filename,

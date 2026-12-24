@@ -57,9 +57,13 @@ test('S1 writ action (lagos-hc): required set, rule basis, filing vs production 
   assert.equal(basisVerification(soc.basis), 'instrument-identified');
   assert.match(soc.basis.note!, /confirm Order 5 Rule 1\(2\)-\(3\)/);
 
-  // Frontloading carries Order 3 Rule 2 — and Lagos IS a frontloading court.
+  // Frontloading carries the register's provision — and Lagos IS a
+  // frontloading court. (2026-12-24 verification round: the frontloading
+  // provision now cites Order 5 Rule 1(2) with the prior Order 3 Rule 2
+  // attribution explicitly flagged as unverified for the 2019 edition.)
   const ws = plan.documents.find((d) => d.documentType === 'witness_statement_on_oath')!;
-  assert.equal(ws.basis.provision, 'Order 3 Rule 2');
+  assert.equal(ws.basis.provision, 'Order 5 Rule 1(2) (writ proceedings) — prior Order 3 Rule 2 attribution NOT verified for the 2019 edition');
+  assert.match(ws.basis.rationale, /VERIFICATION FLAG/);
   assert.ok(FRONTLOADING_COURTS.has('lagos-hc'));
   assert.deepEqual([...PLANNER_KNOWN_COURTS], ['lagos-hc']);
 
@@ -85,7 +89,7 @@ test('S1 writ action (lagos-hc): required set, rule basis, filing vs production 
   // The certified provisions list carries the register's provisions.
   const provisions = certifiedProvisions(plan).map((p) => p.provision);
   assert.ok(provisions.includes('Order 5 Rule 1(2)-(3)'));
-  assert.ok(provisions.includes('Order 3 Rule 2'));
+  assert.ok(provisions.includes('Order 5 Rule 1(2) (writ proceedings) — prior Order 3 Rule 2 attribution NOT verified for the 2019 edition'));
 });
 
 test('S1b writ production gating: dependencies gate drafting and finalisation', () => {
@@ -110,7 +114,7 @@ test('S1b writ production gating: dependencies gate drafting and finalisation', 
 
 // ─── S2: Originating summons ────────────────────────────────────────────────
 
-test('S2 originating summons (lagos-hc): affidavit + list of documents required (Order 5 Rule 5)', () => {
+test('S2 originating summons (lagos-hc): affidavit + list of documents required — provision flagged for verification', () => {
   const plan = planProceduralBundle({
     legalObjective: 'Institute an originating summons in the High Court of Lagos for the interpretation of a deed',
     courtId: 'lagos-hc',
@@ -120,11 +124,12 @@ test('S2 originating summons (lagos-hc): affidavit + list of documents required 
 
   const aff = plan.documents.find((d) => d.documentType === 'supporting_affidavit')!;
   assert.equal(aff.requirement, 'required');
-  assert.equal(aff.basis.provision, 'Order 5 Rule 5');
+  assert.equal(aff.basis.provision, 'Order 5 Rule 4 (sub-rule unconfirmed — flagged for legal verification)');
+  assert.match(aff.basis.rationale, /VERIFICATION FLAG/);
 
   const lod = plan.documents.find((d) => d.documentType === 'list_of_documents')!;
   assert.equal(lod.requirement, 'required');
-  assert.equal(lod.basis.provision, 'Order 5 Rule 5');
+  assert.equal(lod.basis.provision, 'Order 5 Rule 4 (sub-rule unconfirmed — flagged for legal verification)');
 
   // The written address is conditional and ARGUES FROM the affidavit.
   const addr = plan.documents.find((d) => d.documentType === 'written_address')!;
@@ -232,7 +237,7 @@ test('S7 defence and counterclaim (lagos-hc): defence required, counterclaim con
   // Lagos frontloading applies to the defence side too (registered rule).
   const ws = plan.documents.find((d) => d.documentType === 'witness_statement_on_oath')!;
   assert.equal(ws.requirement, 'required');
-  assert.equal(ws.basis.provision, 'Order 3 Rule 2');
+  assert.equal(ws.basis.provision, 'Order 5 Rule 1(2) (writ proceedings) — prior Order 3 Rule 2 attribution NOT verified for the 2019 edition');
   assert.deepEqual(validateBundlePlan(plan), []);
 });
 
@@ -289,7 +294,7 @@ test('S10 court without register entry: required set stands, basis unverified, c
   assert.equal(plan.proceduralCertification, 'unverified');
   assert.ok(plan.unverifiedRequirements.length > 0);
   assert.deepEqual(certifiedProvisions(plan), [], 'nothing is certified where nothing is verified');
-  // Frontloading falls to conditional — Lagos's Order 3 Rule 2 is NOT applied.
+  // Frontloading falls to conditional — Lagos's registered frontloading rule is NOT applied.
   const ws = plan.documents.find((d) => d.documentType === 'witness_statement_on_oath')!;
   assert.equal(ws.requirement, 'conditional');
   assert.equal(plan.filingSequence[0], 'writ_of_summons');

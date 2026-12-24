@@ -8,7 +8,7 @@ import {
   ContactsIcon, BillingIcon, ReportingIcon, MessagingIcon, CogIcon,
   ResearchIcon, OfficeBuildingIcon, ArchiveIcon, HelpIcon,
 } from '../constants';
-import { CalendarCheck, FileText, Sparkles, Users } from 'lucide-react';
+import { CalendarCheck, FileText, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import type { WorkspaceAppId } from './appRegistry';
 
 /**
@@ -51,6 +51,9 @@ export const APP_ICONS: Record<WorkspaceAppId, React.ReactNode> = {
   help: <HelpIcon />,
   settings: <CogIcon />,
   shortlet: <CogIcon />,
+  // Sentry (2026-12-24): the ShieldCheck glyph the Sentry surfaces already
+  // wear (SentryLiveOpsPanel) — the launcher card matches the product.
+  sentry: <ShieldCheck className="w-5 h-5" />,
 };
 
 export const WorkspaceAppIcon: React.FC<{ id: WorkspaceAppId; className?: string }> = ({ id, className }) => (

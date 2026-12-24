@@ -314,11 +314,26 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
 
   const handleOpenApp = (app: ResolvedWorkspaceApp) => {
     setLauncherOpen(false);
+    if (app.locked && app.lockedView) {
+      // Data-driven funnel override (Sentry): the generic upgrade-plan modal
+      // would be the WRONG destination — the in-workspace surface states the
+      // true add-on status itself. Still never a grant: the destination is
+      // entitlement-gated on its own.
+      navigateTo(app.lockedView, null);
+      return;
+    }
     if (app.locked) {
       openModal('upgradePlan');
       return;
     }
-    navigateTo(app.view, null);
+    if (app.href) {
+      // External surface handoff (Sentry → /sentry/admin): a full navigation,
+      // not a workspace tab — the destination lives outside the view system
+      // and its own surface gate re-asserts admission server-side.
+      window.location.assign(app.href);
+      return;
+    }
+    if (app.view) navigateTo(app.view, null);
   };
 
   const handleTogglePinApp = (id: WorkspaceAppId) => {
