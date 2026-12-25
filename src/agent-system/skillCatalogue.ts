@@ -673,7 +673,11 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     description: 'Post-judgment recovery through encoded chains (garnishee, fieri facias, committal) plus exact post-judgment interest.',
     activation: {
       triggers: ['enforce the judgment', 'enforce judgment', 'enforcement of judgment', 'garnishee', 'garnishee proceedings', 'writ of fifa', 'fieri facias', 'judgment debtor', 'charging order', 'post judgment interest', 'judgment interest', 'recover the judgment', 'execute the judgment', 'sheriff'],
-      taskTypes: ['general_question', 'matter_advice'],
+      // DEB-01 (2026-12-25): enforcement instructions are DOCUMENT-PRODUCTION
+      // turns ('prepare the garnishee enforcement documentation') — without
+      // document_production the trigger matched but the task-type gate
+      // rejected the skill on exactly the turns that need it.
+      taskTypes: ['general_question', 'matter_advice', 'document_production'],
       requiredContext: [],
     },
     domain: 'litigation',
@@ -700,8 +704,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational enforcement skill over the existing plan_enforcement/compute_post_judgment_interest engines (golden fixtures G29/G30; negative boundary N5); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
+    version: 3,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational enforcement skill over the existing plan_enforcement/compute_post_judgment_interest engines (golden fixtures G29/G30; negative boundary N5); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged); DEB-01 2026-12-25: document_production added to taskTypes — enforcement instructions are document-production turns and the task-type gate was rejecting the skill on exactly those turns (version 3).',
   },
   {
     skillKey: 'legal_research',
@@ -709,7 +713,12 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
     description: 'Law research separating verified authorities from unverified suggestions — never fabricating cases or citations.',
     activation: {
       triggers: ['research the law', 'legal research', 'research whether', 'any authority', 'authority on', 'find authority', 'state of the law', 'what does the law say', 'position of the law'],
-      taskTypes: ['general_question'],
+      // DEB-01 (2026-12-25): limitation and procedural research questions
+      // infer compliance_check from the existing signals ('limitation',
+      // 'jurisdiction', 'time limit') — without it the research skill was
+      // gated OFF exactly those research turns ('research whether ... is
+      // statute barred').
+      taskTypes: ['general_question', 'compliance_check'],
       requiredContext: [],
     },
     domain: 'research',
@@ -736,8 +745,8 @@ export const SKILL_CATALOGUE: readonly SkillSpec[] = [
       humanReviewRequired: true,
     },
     status: 'tested',
-    version: 2,
-    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational research skill with the explicit no-fabrication honesty contract (golden fixtures G33/G34; negative boundary N8/N9); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged).',
+    version: 3,
+    changelog: '2026-12-20 Skills Upgrade Phase 4: registered as the operational research skill with the explicit no-fabrication honesty contract (golden fixtures G33/G34; negative boundary N8/N9); Skills Upgrade completion: description tightened to the §1.4 120-char one-line budget (meaning unchanged); DEB-01 2026-12-25: compliance_check added to taskTypes — limitation/procedural research questions infer compliance_check and were gating the research skill off (version 3).',
   },
   {
     skillKey: 'portfolio_intelligence',

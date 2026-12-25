@@ -258,6 +258,13 @@ export const runDraftingPipeline = action({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           modelName: PIPELINE_MODEL,
           generationConfig: { temperature: 0.2, responseMimeType: "text/plain" },
+          // DEB-01 defect closure: the nested AI proxy call ran with NO
+          // session — ai.generateContent's auth gate rejected every server
+          // pipeline generation ('Unauthorized: a valid session is required
+          // to use the AI proxy'), so the pipeline could never generate.
+          // Forward the CALLER's session (the pipeline is itself session-
+          // gated, so the identity is the same verified user).
+          sessionToken: args.sessionToken,
         });
         const text = (response?.candidates?.[0]?.content?.parts || [])
           .map((p: any) => p.text || "")
@@ -309,6 +316,8 @@ export const runDraftingPipeline = action({
           systemInstruction: { parts: [{ text: `${prompt.system}\n\n${systemInstruction}` }] },
           modelName: PIPELINE_MODEL,
           generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+          // DEB-01: same session forwarding as the plain generate path above.
+          sessionToken: args.sessionToken,
         });
         const raw = (response?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("").trim();
         if (!raw) throw new Error(response?.error?.message || "The model returned no prose fills.");

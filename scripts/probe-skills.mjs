@@ -1,0 +1,12 @@
+import { ConvexHttpClient } from 'convex/browser';
+import fs from 'node:fs';
+const state = JSON.parse(fs.readFileSync('/home/z/my-project/.demo-provision/state.json', 'utf8'));
+const admin = state.users.vega_admin;
+const client = new ConvexHttpClient('https://grand-starfish-982.convex.cloud');
+const cat = await client.query('skillDirectory:getSkillCatalogue', { agentKey: 'aloa', product: 'vega', sessionToken: admin.sessionToken });
+console.log('catalogue entries:', Array.isArray(cat) ? cat.length : JSON.stringify(cat).slice(0, 200));
+if (Array.isArray(cat) && cat.length) console.log('first:', cat[0].skillKey, '|', cat[0].name);
+const ctx = await client.query('knowledgeSystem:getSkillContext', { agentKey: 'aloa', product: 'vega', topicHint: 'Draft a written address on fair hearing for the plaintiff', userEmail: admin.email, sessionToken: admin.sessionToken });
+console.log('matched:', (ctx?.matched || []).map(s => s.skillKey));
+console.log('rejected count:', (ctx?.rejected || []).length, JSON.stringify((ctx?.rejected || []).slice(0,3)));
+process.exit(0);
