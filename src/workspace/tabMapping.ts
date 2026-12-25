@@ -46,6 +46,15 @@ export interface WorkspaceTab {
   recordId: string | null;
   title: string;
   isPinned: boolean;
+  /**
+   * The navigation context this tab was opened with (DraftPro's draftKey /
+   * title / matterId handoff). Persisted WITH the tab so a restored tab
+   * reopens the exact draft the user had open — without it a reloaded
+   * DraftPro tab resolved to the blank `draft:general:untitled` session
+   * (2026-12-25 DraftPro acceptance defect: restoration lost the document).
+   * Contexts are plain serialisable data; a dirty flag never rides here.
+   */
+  context?: Record<string, any> | null;
 }
 
 /** True when the view shows a single record (detail view + selectedId). */
@@ -61,7 +70,8 @@ export function buildTabDescriptor(
   app: WorkspaceApp,
   view: View,
   selectedId: string | null | undefined,
-  title: string
+  title: string,
+  context?: Record<string, any> | null
 ): WorkspaceTab | null {
   // href-handoff apps (Sentry) live outside the view system — they never
   // become tabs, exactly like the quickCapture/editor/portals views below.
@@ -76,12 +86,13 @@ export function buildTabDescriptor(
     recordId,
     title,
     isPinned: false,
+    ...(context && typeof context === 'object' ? { context } : {}),
   };
 }
 
-/** Map a tab back into navigation (view + selectedId). */
-export function tabToNavigation(tab: WorkspaceTab): { view: View; selectedId: string | null } {
-  return { view: tab.view, selectedId: tab.recordId ?? null };
+/** Map a tab back into navigation (view + selectedId + persisted context). */
+export function tabToNavigation(tab: WorkspaceTab): { view: View; selectedId: string | null; context?: Record<string, any> } {
+  return { view: tab.view, selectedId: tab.recordId ?? null, ...(tab.context ? { context: tab.context } : {}) };
 }
 
 /** Keep pinned tabs a stable prefix, preserving relative order per group. */

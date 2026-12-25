@@ -1126,6 +1126,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                     navigateTo={navigateTo}
                     currentUser={currentUser}
                     contactsLabel={terminology.clients}
+                    navigationContext={(currentHistoryEntry as any)?.context ?? null}
                     header={<Header />}
                 >
                     {workspaceContent}

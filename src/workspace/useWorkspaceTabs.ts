@@ -61,7 +61,13 @@ const loadTabState = (userId?: string | null): PersistedTabState => {
     if (parsed?.v !== 1 || !Array.isArray(parsed.tabs)) return { ...EMPTY, tabs: [], closed: [] };
     return {
       v: 1,
-      tabs: parsed.tabs.filter((t) => t && typeof t.key === 'string' && typeof t.view === 'string'),
+      tabs: parsed.tabs
+        .filter((t) => t && typeof t.key === 'string' && typeof t.view === 'string')
+        // Persisted contexts ride the tab (DraftPro draft handoff). Only plain
+        // objects survive — anything else is dropped, never trusted.
+        .map((t) => (t.context && typeof t.context === 'object' && !Array.isArray(t.context)
+          ? t
+          : (({ context: _dropped, ...rest }) => rest)(t))),
       activeKey: typeof parsed.activeKey === 'string' ? parsed.activeKey : null,
       closed: Array.isArray(parsed.closed) ? parsed.closed.slice(0, MAX_CLOSED_TABS) : [],
     };
@@ -139,14 +145,18 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab, requestClo
     setState((prev) => {
       const existing = prev.tabs.find((t) => t.key === currentTab.key);
       if (existing) {
-        // Refresh the title (record data can hydrate after restore) and
-        // activate. No-op when nothing changed to avoid render churn.
+        // Refresh the title (record data can hydrate after restore) and the
+        // navigation context (a re-opened DraftPro tab carries its new draft
+        // handoff), then activate. No-op when nothing changed to avoid churn.
         const titleChanged = existing.title !== currentTab.title;
+        const contextChanged = (currentTab.context ?? null) !== (existing.context ?? null);
         const alreadyActive = prev.activeKey === currentTab.key;
-        if (!titleChanged && alreadyActive) return prev;
+        if (!titleChanged && !contextChanged && alreadyActive) return prev;
         return {
           ...prev,
-          tabs: prev.tabs.map((t) => (t.key === currentTab.key ? { ...t, title: currentTab.title } : t)),
+          tabs: prev.tabs.map((t) => (t.key === currentTab.key
+            ? { ...t, title: currentTab.title, ...(currentTab.context ? { context: currentTab.context } : {}) }
+            : t)),
           activeKey: currentTab.key,
         };
       }
@@ -155,10 +165,14 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab, requestClo
         { ...currentTab, isPinned: false },
       ]);
       let closed = prev.closed.filter((c) => c.tab.key !== currentTab.key);
-      // Cap open tabs: drop the OLDEST unpinned non-active tab first
-      // (the stalest context; the user can always reopen it).
+      // Cap open tabs: drop the OLDEST unpinned non-active CLEAN tab first
+      // (the stalest context; the user can always reopen it). A tab holding
+      // unsaved work is NEVER evicted silently — if every candidate is dirty
+      // the strip simply exceeds the cap for this navigation (2026-12-25
+      // DraftPro acceptance defect: cap eviction discarded unsaved drafts).
       while (tabs.length > MAX_OPEN_TABS) {
-        const dropIdx = [...tabs.keys()].find((i) => !tabs[i].isPinned && tabs[i].key !== currentTab.key);
+        const dropIdx = [...tabs.keys()].find((i) =>
+          !tabs[i].isPinned && tabs[i].key !== currentTab.key && !isWorkspaceTabDirty(tabs[i].key));
         if (dropIdx === undefined) break;
         const [dropped] = tabs.splice(dropIdx, 1);
         closed = [{ tab: dropped, closedAt: Date.now() }, ...closed].slice(0, MAX_CLOSED_TABS);

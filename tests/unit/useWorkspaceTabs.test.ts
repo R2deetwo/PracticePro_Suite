@@ -112,6 +112,66 @@ describe('useWorkspaceTabs — model sync', () => {
         expect(tabs.current.tabs.some((t) => t.key === 'dashboard:root')).toBe(false);
         expect(tabs.current.closedTabs.some((c) => c.tab.key === 'dashboard:root')).toBe(true);
     });
+
+    // 2026-12-25 DraftPro acceptance defect: cap eviction ignored the dirty
+    // flag and silently discarded unsaved drafts.
+    it('cap eviction NEVER drops a dirty tab — it skips to the next clean candidate', () => {
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root') });
+        for (let i = 1; i < MAX_OPEN_TABS; i++) {
+            tabs.setTab(TAB(`matters:m${i}`));
+        }
+        expect(tabs.current.tabs.length).toBe(MAX_OPEN_TABS);
+        // The oldest unpinned tab (dashboard:root) holds unsaved work.
+        setWorkspaceTabDirty('dashboard:root', true);
+        try {
+            tabs.setTab(TAB('matters:m99'));
+            expect(tabs.current.tabs.length).toBe(MAX_OPEN_TABS);
+            // The dirty tab survives; a CLEAN tab was dropped instead.
+            expect(tabs.current.tabs.some((t) => t.key === 'dashboard:root')).toBe(true);
+            const dropped = tabs.current.closedTabs.find((c) => c.tab.key !== 'dashboard:root');
+            expect(dropped).toBeTruthy();
+            expect(dropped!.tab.key).toBe('matters:m1');
+        } finally {
+            clearWorkspaceTabDirty('dashboard:root');
+        }
+    });
+
+    it('when every eviction candidate is dirty, the strip exceeds the cap rather than losing work', () => {
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root') });
+        for (let i = 1; i < MAX_OPEN_TABS; i++) {
+            tabs.setTab(TAB(`matters:m${i}`));
+        }
+        const dirtyKeys = tabs.current.tabs.map((t) => t.key);
+        dirtyKeys.forEach((k) => setWorkspaceTabDirty(k, true));
+        try {
+            tabs.setTab(TAB('matters:m99'));
+            // Nothing evictable: all 12 prior tabs kept + the new one = 13.
+            expect(tabs.current.tabs.length).toBe(MAX_OPEN_TABS + 1);
+            expect(tabs.current.tabs.some((t) => t.key === 'matters:m99')).toBe(true);
+            expect(tabs.current.closedTabs).toHaveLength(0);
+        } finally {
+            dirtyKeys.forEach((k) => clearWorkspaceTabDirty(k));
+        }
+    });
+
+    it('a tab opened with navigation context carries it, and a re-open refreshes the context', () => {
+        const tabs = renderTabs({ currentTab: TAB('dashboard:root') });
+        tabs.setTab(TAB('draftpro:root', {
+            appId: 'draftpro', view: 'editor' as any, title: 'Tenancy Agreement',
+            context: { draftKey: 'draft:general:tenancy-1', draftTitle: 'Tenancy Agreement' },
+        }));
+        expect(tabs.current.tabs.find((t) => t.key === 'draftpro:root')?.context).toEqual({
+            draftKey: 'draft:general:tenancy-1', draftTitle: 'Tenancy Agreement',
+        });
+        // A new draft in the same tab replaces the handoff context.
+        tabs.setTab(TAB('draftpro:root', {
+            appId: 'draftpro', view: 'editor' as any, title: 'Affidavit',
+            context: { draftKey: 'draft:general:affidavit-2' },
+        }));
+        expect(tabs.current.tabs.find((t) => t.key === 'draftpro:root')?.context).toEqual({
+            draftKey: 'draft:general:affidavit-2',
+        });
+    });
 });
 
 describe('useWorkspaceTabs — closing', () => {
@@ -373,5 +433,50 @@ describe('useWorkspaceTabs — persistence & restoration', () => {
         const tabs = renderTabs({ userId: 'user_a', currentTab: TAB('dashboard:root') });
         expect(tabs.current.tabs.map((t) => t.key)).toEqual(['dashboard:root']);
         expect(tabs.navigateToTab).not.toHaveBeenCalled();
+    });
+
+    // 2026-12-25 DraftPro acceptance defect: a restored DraftPro tab opened a
+    // blank untitled draft because the draft handoff context was never
+    // persisted with the tab. The context must round-trip through storage and
+    // reach the restore navigation.
+    it('persists navigation context with the tab and restores the tab WITH it', async () => {
+        const tabs = renderTabs({
+            userId: 'user_ctx',
+            currentTab: TAB('draftpro:root', {
+                appId: 'draftpro', view: 'editor' as any, title: 'Tenancy Agreement',
+                context: { draftKey: 'draft:general:tenancy-1', draftTitle: 'Tenancy Agreement' },
+            }),
+        });
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+        const raw = window.localStorage.getItem('practicepro_workspace_tabs_user_ctx');
+        expect(raw).toBeTruthy();
+        const persisted = JSON.parse(raw!);
+        expect(persisted.tabs[0].context).toEqual({
+            draftKey: 'draft:general:tenancy-1', draftTitle: 'Tenancy Agreement',
+        });
+        void tabs;
+
+        // A fresh session restores the strip: the restore navigation must
+        // hand the context back so the editor reopens the EXACT draft.
+        const restored = renderTabs({
+            userId: 'user_ctx',
+            currentTab: TAB('dashboard:root'),
+        });
+        expect(restored.navigateToTab).toHaveBeenCalledWith(expect.objectContaining({
+            key: 'draftpro:root',
+            context: { draftKey: 'draft:general:tenancy-1', draftTitle: 'Tenancy Agreement' },
+        }));
+    });
+
+    it('a malformed persisted context is dropped, never trusted', () => {
+        window.localStorage.setItem('practicepro_workspace_tabs_user_ctx', JSON.stringify({
+            v: 1,
+            tabs: [{ ...TAB('draftpro:root', { appId: 'draftpro', view: 'editor' as any }), context: 'not-an-object' }],
+            activeKey: 'draftpro:root',
+            closed: [],
+        }));
+        const tabs = renderTabs({ userId: 'user_ctx', currentTab: TAB('dashboard:root') });
+        expect(tabs.current.tabs.find((t) => t.key === 'draftpro:root')?.context).toBeUndefined();
     });
 });

@@ -13,11 +13,16 @@
  * tab always comes from `activeKey`, so in-app navigation and the strip
  * can never disagree.
  */
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { Pin, PinOff, X, History, PanelRight } from 'lucide-react';
 import { Menu, MenuItem, MenuSeparator } from '../components/ui';
 import type { ClosedTab, WorkspaceTab } from './tabMapping';
 import type { WorkspaceAppId } from './appRegistry';
+import {
+  getWorkspaceTabDirtySnapshot,
+  isWorkspaceTabDirty,
+  subscribeWorkspaceTabDirty,
+} from './workspaceTabHost';
 
 interface WorkspaceTabBarProps {
   tabs: WorkspaceTab[];
@@ -41,6 +46,11 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [isReopenOpen, setIsReopenOpen] = useState(false);
   const reopenAnchorRef = useRef<HTMLButtonElement>(null);
+  // Unsaved-work indicator: the tab host publishes dirty flags (DraftPro
+  // publishes on every edit); the snapshot subscription re-renders the strip
+  // the moment a tab becomes dirty or clean. Previously the only visible
+  // unsaved signal was the editor's disabled Save button (2026-12-25 defect).
+  useSyncExternalStore(subscribeWorkspaceTabDirty, getWorkspaceTabDirtySnapshot, getWorkspaceTabDirtySnapshot);
 
   if (tabs.length === 0) return null;
 
@@ -93,6 +103,14 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               className="flex h-full max-w-[220px] items-center gap-1.5 focus:outline-none"
             >
               <span className="truncate">{label}</span>
+              {isWorkspaceTabDirty(tab.key) && (
+                <span
+                  aria-hidden="true"
+                  title="Unsaved changes"
+                  data-testid={`tab-dirty-${tab.key}`}
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                />
+              )}
             </button>
             <button
               type="button"

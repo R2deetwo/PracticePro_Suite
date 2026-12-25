@@ -72,11 +72,17 @@ interface ModernWorkspaceShellProps {
   matterTitleOf?: (matterId: string) => string | undefined;
   /** The existing Header, rendered above the tab bar. */
   header?: React.ReactNode;
+  /**
+   * The current navigation's context (UIContext history entry context) —
+   * persisted onto the matching workspace tab so a restored DraftPro tab
+   * reopens its exact draft instead of a blank untitled session.
+   */
+  navigationContext?: Record<string, any> | null;
 }
 
 export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   children, apps, currentView, selectedId, navigateTo, currentUser, contactsLabel, resolveRecordTitle, describeRecord, header,
-  documents, matterTitleOf,
+  documents, matterTitleOf, navigationContext,
 }) => {
   const { openModal } = useUI();
   const [launcherOpen, setLauncherOpen] = useState(false);
@@ -104,14 +110,18 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     const title = recordId && resolveRecordTitle
       ? (resolveRecordTitle(activeApp.id, recordId) ?? fallbackTitle)
       : fallbackTitle;
-    return buildTabDescriptor(activeApp, currentView, recordId ? selectedId : null, title);
-  }, [activeApp, currentView, selectedId, resolveRecordTitle, labelOverrides]);
+    return buildTabDescriptor(activeApp, currentView, recordId ? selectedId : null, title, navigationContext ?? null);
+  }, [activeApp, currentView, selectedId, resolveRecordTitle, labelOverrides, navigationContext]);
 
   // Navigation IS tab creation in this model: the shell's navigateTo is the only
   // tab-opening mechanism. DraftPro launch paths hand their draft over through
   // the workspace tab host — no window.open, no second tab manager.
   const navigateToTab = useCallback((tab: WorkspaceTab) => {
-    navigateTo(tab.view, tab.recordId ?? null);
+    // A tab navigates with ITS persisted context: restoring a DraftPro tab
+    // after a reload hands the draftKey back to the editor, so the exact
+    // document reopens (previously the context died with the in-memory
+    // history and the tab fell back to a blank untitled draft).
+    navigateTo(tab.view, tab.recordId ?? null, tab.context ?? undefined);
   }, [navigateTo]);
 
   useEffect(() => registerWorkspaceTabOpener((target) => {
@@ -312,7 +322,24 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     setRecentIds(loadRecentApps(currentUser?.id));
   }, [currentUser?.id]);
 
-  const handleOpenApp = (app: ResolvedWorkspaceApp) => {
+  // Opening an app from the rail, the launcher or the phone app bar leaves
+  // the current tab — a tab holding unsaved work gets the SAME confirmation
+  // switching away via the strip gets (2026-12-25 DraftPro acceptance defect:
+  // these paths navigated directly and silently discarded unsaved drafts).
+  const guardDirtyNavigation = useCallback(async (): Promise<boolean> => {
+    const active = tabs.find((t) => t.key === activeKey);
+    if (!active || !isWorkspaceTabDirty(active.key)) return true;
+    return confirm({
+      title: 'Unsaved changes',
+      message: `“${active.title}” has unsaved changes. Leave this tab without saving?`,
+      confirmLabel: 'Leave without saving',
+      cancelLabel: 'Stay on this tab',
+      danger: true,
+    });
+  }, [tabs, activeKey, confirm]);
+
+  const handleOpenApp = async (app: ResolvedWorkspaceApp) => {
+    if (!(await guardDirtyNavigation())) return;
     setLauncherOpen(false);
     if (app.locked && app.lockedView) {
       // Data-driven funnel override (Sentry): the generic upgrade-plan modal
@@ -405,7 +432,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
             <button
               key={app.id}
               type="button"
-              onClick={() => handleOpenApp(app)}
+              onClick={() => { void handleOpenApp(app); }}
               aria-label={`Open ${labelOverrides[app.id] ?? app.label}`}
               title={labelOverrides[app.id] ?? app.label}
               className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
@@ -508,7 +535,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
             <button
               key={app.id}
               type="button"
-              onClick={() => handleOpenApp(app)}
+              onClick={() => { void handleOpenApp(app); }}
               aria-label={`Open ${label}`}
               aria-current={isActive ? 'page' : undefined}
               className={`active-press flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 transition-colors ${
