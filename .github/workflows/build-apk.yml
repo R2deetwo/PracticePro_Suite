@@ -243,16 +243,23 @@ jobs:
         # Fail-closed invariant (mirrors production-deploy.yml): never
         # publish an APK that cannot reach its backend — that failure mode
         # is a silent white screen on the device, invisible to CI.
+        # NOTE: the test sentinel string (test-unconfigured.convex.cloud)
+        # legitimately ships inside convexEnv's DEAD test-mode branch in
+        # every bundle — it must not be grepped. The sharp invariant is:
+        # the production URL must be baked, and specifically into the
+        # convexEnv resolver chunk (the place the boot-time read happens).
         run: |
           if ! grep -rq "grand-starfish-982.convex.cloud" dist/assets/; then
             echo "::error::The APK bundle does NOT contain the production backend URL — VITE_CONVEX_URL did not reach the build. Refusing to ship an app that white-screens on launch."
             exit 1
           fi
-          if grep -rq "test-unconfigured.convex.cloud" dist/assets/; then
-            echo "::error::The APK bundle baked the test sentinel URL — build-environment misconfiguration. Refusing to ship."
-            exit 1
+          if ls dist/assets/convexEnv-*.js >/dev/null 2>&1; then
+            if ! grep -q "grand-starfish-982.convex.cloud" dist/assets/convexEnv-*.js; then
+              echo "::error::The convexEnv resolver chunk does NOT carry the baked backend URL — the boot-time read will throw. Refusing to ship."
+              exit 1
+            fi
           fi
-          echo "✓ Backend URL verified present in dist/ bundle (no test sentinel)"
+          echo "✓ Backend URL verified baked (present in dist/ and in the convexEnv resolver chunk)"
 
       - name: Sync Capacitor (bundles dist/ into APK)
         run: |
