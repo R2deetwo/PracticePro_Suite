@@ -373,6 +373,13 @@ const Dashboard: React.FC = () => {
         }
     }, [estateOverview, estateToday]);
 
+    const attentionFollowUps = useQuery(
+        api.invoiceFollowUps.listFollowUps,
+        coreState?.firmDetails?.id
+            ? { firmId: coreState.firmDetails.id, sessionToken: bearerToken ?? undefined }
+            : 'skip',
+    ) as any[] | undefined;
+
     const attentionFeed: AttentionFeed | null = useMemo(() => {
         if (isLoading) return null;
         try {
@@ -388,6 +395,9 @@ const Dashboard: React.FC = () => {
                 serviceCharges: (coreState.serviceCharges || []) as any,
                 insights: showAiSuggestions ? (proactiveInsights as any[]) : [],
                 estateActions: estateActions as any,
+                // ATRIUM FINANCIALS: promise-to-pay / snoozed / disputed states
+                // control feed visibility + resurfacing (never the accounting).
+                followUps: (attentionFollowUps || []) as any,
             });
         } catch {
             return null;
@@ -395,7 +405,7 @@ const Dashboard: React.FC = () => {
     }, [
         isLoading, currentUser?.id, firmWide, canViewBilling, hasPropertyFeatures,
         safeTasks, safeMatters, events, safeInvoices, coreState.serviceCharges,
-        showAiSuggestions, proactiveInsights, estateActions,
+        showAiSuggestions, proactiveInsights, estateActions, attentionFollowUps,
     ]);
 
     const openAttentionItem = (item: AttentionItem) => {
@@ -407,6 +417,16 @@ const Dashboard: React.FC = () => {
         }
         if (record.view === 'operations' && record.context?.target) {
             navigateTo('operations', null, { target: record.context.target });
+            return;
+        }
+        // ATRIUM FINANCIALS deep link (master spec §10.1): an overdue invoice
+        // opens Financials on the Invoices tab, waits for the row, scrolls it
+        // into view and pulses (useHighlight — respects reduced motion via
+        // the app's animation classes). The existing billingTab URL contract
+        // is preserved; the highlight rides the history-entry context.
+        if (record.view === 'invoiceDetail' && record.id) {
+            setHighlightTarget({ view: 'billing', filter: { id: record.id }, color: 'orange' });
+            navigateTo('billing', null, { billingTab: 'invoices', highlightInvoiceId: record.id, openedFrom: 'attentionCentre' });
             return;
         }
         navigateTo(record.view, record.id ?? null, record.context);

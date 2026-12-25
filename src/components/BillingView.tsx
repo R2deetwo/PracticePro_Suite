@@ -4,9 +4,10 @@ import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Invoice, InvoiceStatus, ModalType, AppState } from '../types';
 import { CheckCircleIcon, MailIcon, RevertIcon, BillingIcon, PlusIcon, ExclamationTriangleIcon } from '../constants';
-import { Clock, AlertCircle, CheckCircle, FileText, Ban, Undo2 } from 'lucide-react';
+import { Clock, AlertCircle, CheckCircle, FileText, Ban, Undo2, PenLine, FileX2 } from 'lucide-react';
+import { FollowUpModal, CreditNoteModal } from './modals/FinancialFollowUpModals';
 import Tooltip from './Tooltip';
-import { Select, FinancialStatusBadge } from './ui';
+import { Button, Select, FinancialStatusBadge } from './ui';
 // SIMPLIFY FIX: StatCard import removed with the duplicate KPI row.
 import { formatNaira } from '../utils/formatting';
 import { isActiveFinancialRecord } from '../utils/financialLifecycle';
@@ -40,6 +41,7 @@ import LedgerManager from './atrium/LedgerManager';
 // render inside Financials — see the note below for where each one lives.
 // ROUND F (Wave F1): the financial overview console.
 import FinancialOverview from './atrium/FinancialOverview';
+import FinancialPeriodConsole from './atrium/FinancialPeriodConsole';
 // ROUND F (Wave F2): the interactive reconciliation workflow console.
 import ReconciliationConsole from './atrium/ReconciliationConsole';
 // ROUND F (Wave F3): the report suite + CSV export.
@@ -87,8 +89,11 @@ const InvoiceRow: React.FC<{
     onMarkAsPaid: (id: string) => void,
     onRevertPayment: (id: string) => void,
     onVoidInvoice: (invoice: Invoice) => void,
+    // ATRIUM FINANCIALS §10.2: follow-up + credit-note actions on live money.
+    onFollowUp?: (invoice: Invoice) => void,
+    onCreditNote?: (invoice: Invoice) => void,
     origin?: 'legal' | 'property',
-}> = React.memo(({ invoice, onViewDetails, onSendReminder, onMarkAsPaid, onRevertPayment, onVoidInvoice, origin }) => {
+}> = React.memo(({ invoice, onViewDetails, onSendReminder, onMarkAsPaid, onRevertPayment, onVoidInvoice, onFollowUp, onCreditNote, origin }) => {
     // Safety check: ensure lineItems exists before reducing
     const total = (invoice.lineItems || []).reduce((sum, item) => sum + (item.total || 0), 0);
     const isVoidedRecord = invoice.recordStatus === 'voided' || invoice.status === InvoiceStatus.Void;
@@ -126,10 +131,14 @@ const InvoiceRow: React.FC<{
                 <div className="flex items-center justify-end space-x-2">
                     {isVoidedRecord ? (
                         <Tooltip text="Voided — kept for the audit trail"><span className="p-2"><Ban className="w-4 h-4 text-rose-400" /></span></Tooltip>
-                    ) : invoice.status === InvoiceStatus.Unpaid || invoice.status === InvoiceStatus.Overdue ? (
+                    ) : invoice.status === InvoiceStatus.Unpaid || invoice.status === InvoiceStatus.Overdue || invoice.status === InvoiceStatus.Sent ? (
                         <>
                             <Tooltip text="Send Reminder"><button onClick={(e) => { e.stopPropagation(); onSendReminder(invoice.id); }} className="p-2 rounded-full hover:bg-blue-100 dark:hover:bg-zinc-600"><MailIcon className="w-4 h-4 text-blue-600" /></button></Tooltip>
-                            <Tooltip text="Mark as Paid"><button onClick={(e) => { e.stopPropagation(); onMarkAsPaid(invoice.id); }} className="p-2 rounded-full hover:bg-green-100 dark:hover:bg-zinc-600"><CheckCircleIcon className="w-4 h-4 text-green-600" /></button></Tooltip>
+                            <Tooltip text="Follow-up: promise to pay, dispute, snooze (never changes the balance)"><Button type="button" variant="ghost" iconOnly aria-label="Follow-up actions" onClick={(e) => { e.stopPropagation(); onFollowUp?.(invoice); }} className="!p-2 !rounded-full hover:bg-amber-100 dark:hover:bg-zinc-600"><PenLine className="w-4 h-4 text-amber-600" /></Button></Tooltip>
+                            <Tooltip text="Issue credit note (numbered CN-xxxx, balanced journal)"><Button type="button" variant="ghost" iconOnly aria-label="Issue credit note" onClick={(e) => { e.stopPropagation(); onCreditNote?.(invoice); }} className="!p-2 !rounded-full hover:bg-orange-100 dark:hover:bg-zinc-600"><FileX2 className="w-4 h-4 text-orange-600" /></Button></Tooltip>
+                            {invoice.status !== InvoiceStatus.Sent && (
+                                <Tooltip text="Mark as Paid"><button onClick={(e) => { e.stopPropagation(); onMarkAsPaid(invoice.id); }} className="p-2 rounded-full hover:bg-green-100 dark:hover:bg-zinc-600"><CheckCircleIcon className="w-4 h-4 text-green-600" /></button></Tooltip>
+                            )}
                             <Tooltip text="Void (audited) — retires the invoice, keeps the record"><button onClick={(e) => { e.stopPropagation(); onVoidInvoice(invoice); }} className="p-2 rounded-full hover:bg-rose-100 dark:hover:bg-zinc-600"><Ban className="w-4 h-4 text-rose-500" /></button></Tooltip>
                         </>
                     ) : invoice.status === InvoiceStatus.Paid ? (
@@ -137,7 +146,7 @@ const InvoiceRow: React.FC<{
                             <Tooltip text="Revert Payment"><button onClick={(e) => { e.stopPropagation(); onRevertPayment(invoice.id); }} className="p-2 rounded-full hover:bg-yellow-100 dark:hover:bg-zinc-600"><RevertIcon className="w-4 h-4 text-yellow-600" /></button></Tooltip>
                             <Tooltip text="Void (audited) — retires the invoice, keeps the record"><button onClick={(e) => { e.stopPropagation(); onVoidInvoice(invoice); }} className="p-2 rounded-full hover:bg-rose-100 dark:hover:bg-zinc-600"><Ban className="w-4 h-4 text-rose-500" /></button></Tooltip>
                         </>
-                    ) : invoice.status === InvoiceStatus.Sent || invoice.status === InvoiceStatus.Reversed ? (
+                    ) : invoice.status === InvoiceStatus.Reversed ? (
                         <Tooltip text="Void (audited) — retires the invoice, keeps the record"><button onClick={(e) => { e.stopPropagation(); onVoidInvoice(invoice); }} className="p-2 rounded-full hover:bg-rose-100 dark:hover:bg-zinc-600"><Ban className="w-4 h-4 text-rose-500" /></button></Tooltip>
                     ) : null}
                 </div>
@@ -202,12 +211,44 @@ const InvoiceMobileCard: React.FC<{
 
 
 // Sub-component for the main invoice list logic
-const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolean, originEvidence?: { matters: any[]; properties: any[] }, openModal: any, onViewDetails: any, handleUpdateInvoiceStatus: any, handleSendInvoiceReminder: any, handleRevertPayment: any, handleRecordInvoicePayment: any, onRevertPaymentRequest: any, handleVoidInvoice: any, closeModal: any, openConfirmationModal: any, onNewInvoice?: () => void }> = ({ invoices, showOriginBadges, originEvidence, openModal, onViewDetails, handleUpdateInvoiceStatus, handleSendInvoiceReminder, handleRevertPayment, handleRecordInvoicePayment, onRevertPaymentRequest, handleVoidInvoice, closeModal, openConfirmationModal, onNewInvoice }) => {
+const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolean, originEvidence?: { matters: any[]; properties: any[] }, openModal: any, onViewDetails: any, handleUpdateInvoiceStatus: any, handleSendInvoiceReminder: any, handleRevertPayment: any, handleRecordInvoicePayment: any, onRevertPaymentRequest: any, handleVoidInvoice: any, closeModal: any, openConfirmationModal: any, onNewInvoice?: () => void, highlightInvoiceId?: string | null }> = ({ invoices, showOriginBadges, originEvidence, openModal, onViewDetails, handleUpdateInvoiceStatus, handleSendInvoiceReminder, handleRevertPayment, handleRecordInvoicePayment, onRevertPaymentRequest, handleVoidInvoice, closeModal, openConfirmationModal, onNewInvoice, highlightInvoiceId }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     useHighlight(containerRef, 'billing');
+    const { setHighlightTarget } = useUI();
     const [filter, setFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>('All');
     const { isProperty } = useProduct();
+    // ATRIUM FINANCIALS §10.2: the follow-up + credit-note modals are owned
+    // by the list (they operate on a row's live invoice record).
+    const [followUpModal, setFollowUpModal] = useState<Invoice | null>(null);
+    const [creditNoteModal, setCreditNoteModal] = useState<Invoice | null>(null);
+
+    // ATRIUM FINANCIALS §10.1 — the deep-link contract, additive to the
+    // existing `?billingTab=` convention (never breaking it):
+    //   • history-entry context { highlightInvoiceId } from the Attention
+    //     Centre, and
+    //   • a URL of the form ?tab=invoices&highlight=<invoiceId> (e.g. from
+    //     emails), where ?tab= is an alias for billingTab handled at mount.
+    // The highlight rides useHighlight: it waits for the row to render,
+    // scrolls the correct container, pulses (reduced-motion respected via
+    // the app's animation classes) and removes itself cleanly.
+    useEffect(() => {
+        let urlHighlight: string | null = null;
+        try {
+            const url = new URLSearchParams(window.location.search);
+            urlHighlight = url.get('highlight');
+        } catch { urlHighlight = null; }
+        const targetId = highlightInvoiceId || urlHighlight;
+        if (!targetId) return;
+        setHighlightTarget({ view: 'billing', filter: { id: String(targetId) }, color: 'orange' });
+        if (urlHighlight) {
+            try {
+                const u = new URL(window.location.href);
+                u.searchParams.delete('highlight');
+                window.history.replaceState({}, '', u.toString());
+            } catch { /* not a browser context */ }
+        }
+    }, [highlightInvoiceId, setHighlightTarget]);
 
     // V2 (V-FIN-7/9): mark-paid records a REAL payment through the audited
     // lifecycle (financialIntegrity.recordInvoicePayment) — an amount, a
@@ -328,6 +369,8 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                                                 onMarkAsPaid={onMarkAsPaid}
                                                 onRevertPayment={onRevert}
                                                 onVoidInvoice={handleVoidInvoice}
+                                                onFollowUp={setFollowUpModal}
+                                                onCreditNote={setCreditNoteModal}
                                             />
                                         ))}
                                     </tbody>
@@ -358,6 +401,26 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                     />
                 )}
             </div>
+
+            {followUpModal && (
+                <FollowUpModal
+                    invoice={followUpModal}
+                    onClose={() => setFollowUpModal(null)}
+                    onDone={() => openConfirmationModal('deleteConfirmation', followUpModal.id, {
+                        title: 'Follow-up recorded',
+                        message: 'The follow-up state was recorded. The invoice balance is unchanged — follow-up state is operational only.',
+                        onConfirm: () => closeModal(),
+                        confirmText: 'Got it',
+                        confirmButtonClass: 'bg-primary-600 hover:bg-primary-700',
+                    })}
+                />
+            )}
+            {creditNoteModal && (
+                <CreditNoteModal
+                    invoice={creditNoteModal}
+                    onClose={() => setCreditNoteModal(null)}
+                />
+            )}
         </div>
     );
 }
@@ -396,7 +459,11 @@ export const BillingView: React.FC = () => {
         // is honoured once on mount (the email action effect strips the URL
         // afterward), and unknown values fall through to the product default.
         try {
-            const urlTab = new URLSearchParams(window.location.search).get('billingTab') as FinancialsTab | null;
+            const params = new URLSearchParams(window.location.search);
+            // ATRIUM FINANCIALS §10.1: `?tab=` is an ALIAS of the existing
+            // `?billingTab=` convention (never a replacement — existing links
+            // keep working). ?highlight=<id> is consumed by InvoicesContent.
+            const urlTab = (params.get('billingTab') ?? params.get('tab')) as FinancialsTab | null;
             // 2026-12-17: 'vacancies' / 'automations' / 'maintenance' /
             // 'residents' were removed from the valid set — legacy deep links
             // with those values fall through to the product default instead of
@@ -812,7 +879,10 @@ export const BillingView: React.FC = () => {
 
                 {/* Tab Content */}
                 {activeTab === 'overview' && (isProperty || isUnified) && productScope !== 'legal' && (
-                    <FinancialOverview firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
+                    <div className="space-y-6">
+                        <FinancialPeriodConsole firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
+                        <FinancialOverview firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
+                    </div>
                 )}
                 {activeTab === 'invoices' && (
                     <InvoicesContent
@@ -838,6 +908,7 @@ export const BillingView: React.FC = () => {
                         handleRevertPayment={handleRevertPayment}
                         handleRecordInvoicePayment={handleRecordInvoicePayment}
                         onRevertPaymentRequest={(inv: Invoice) => setRevertModal({ invoice: inv })}
+                        highlightInvoiceId={(currentHistoryEntry?.context as any)?.highlightInvoiceId ?? null}
                         handleVoidInvoice={(inv: Invoice) => setVoidModal({ invoice: inv, mode: inv.recordStatus === 'voided' || inv.status === InvoiceStatus.Void ? 'reinstate' : 'void' })}
                         closeModal={closeModal}
                         openConfirmationModal={openModal}

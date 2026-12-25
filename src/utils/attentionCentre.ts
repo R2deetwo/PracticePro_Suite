@@ -142,6 +142,20 @@ export interface AttentionInvoice {
     recordStatus?: string | null;
     total_amount?: number;
     amountPaid?: number;
+    creditedAmount?: number;
+}
+
+/** ATRIUM FINANCIALS: the follow-up state of a money item (promise to pay,
+ *  disputed, snoozed). OPERATIONAL state only — it never changes the
+ *  accounting record; here it only decides whether/when the item resurfaces.
+ *  Mirrors the server contract in convex/invoiceFollowUps.ts. */
+export interface AttentionFollowUp {
+    targetType: 'invoice' | 'service_charge' | string;
+    targetId: string;
+    status: 'open' | 'promise_to_pay' | 'disputed' | 'snoozed' | 'resolved' | string;
+    snoozedUntil?: string | null;
+    promisedPayDate?: string | null;
+    disputeReason?: string | null;
 }
 
 export interface AttentionServiceCharge {
@@ -189,6 +203,7 @@ export interface AttentionInput {
     serviceCharges?: AttentionServiceCharge[] | null;
     insights?: AttentionInsight[] | null;
     estateActions?: AttentionEstateAction[] | null;
+    followUps?: AttentionFollowUp[] | null;
 }
 
 export interface AttentionScope {
@@ -199,6 +214,44 @@ export interface AttentionScope {
     hasPropertyFeatures: boolean;
     matterTitleById: Map<string, string>;
     visibleMatterIds: Set<string>;
+    followUpByTarget: Map<string, AttentionFollowUp>;
+}
+
+// ─── Follow-up resurfacing (mirrors convex/invoiceFollowUps.ts) ────────────
+
+export type FollowUpSurface = 'visible' | 'waiting' | 'resurface' | 'hidden';
+
+/**
+ * THE resurfacing contract, day-key edition: a snoozed item hides until its
+ * wake-up date, a promise to pay hides until the promised date passes
+ * unpaid, a disputed item NEVER hides (it waits in review). Accounting
+ * status is untouched — this only controls VISIBILITY in the feed.
+ */
+export function followUpSurfaceFor(
+    followUp: AttentionFollowUp | null | undefined,
+    todayDayKey: string,
+): { visible: boolean; surface: FollowUpSurface; reason?: string } {
+    if (!followUp) return { visible: true, surface: 'visible' };
+    switch (followUp.status) {
+        case 'resolved':
+            return { visible: false, surface: 'hidden', reason: 'resolved' };
+        case 'snoozed': {
+            const until = dayKeyOfDate(followUp.snoozedUntil);
+            if (!until) return { visible: true, surface: 'visible' };
+            if (todayDayKey >= until) return { visible: true, surface: 'resurface', reason: 'snooze ended' };
+            return { visible: false, surface: 'waiting', reason: 'snoozed' };
+        }
+        case 'promise_to_pay': {
+            const promised = dayKeyOfDate(followUp.promisedPayDate);
+            if (!promised) return { visible: true, surface: 'visible', reason: 'promise to pay' };
+            if (todayDayKey > promised) return { visible: true, surface: 'resurface', reason: 'promise to pay broken' };
+            return { visible: false, surface: 'waiting', reason: 'promise to pay' };
+        }
+        case 'disputed':
+            return { visible: true, surface: 'visible', reason: 'disputed — in review' };
+        default:
+            return { visible: true, surface: 'visible' };
+    }
 }
 
 // ─── Priority: documented ordinal bases + bounded modifiers ───────────────────
@@ -472,8 +525,14 @@ function collectInvoices(input: AttentionInput, scope: AttentionScope): Attentio
 
         const total = Number(invoice.total_amount ?? 0);
         const paid = Number(invoice.amountPaid ?? 0);
-        const outstanding = Math.max(0, total - paid);
+        const credited = Number(invoice.creditedAmount ?? 0);
+        const outstanding = Math.max(0, total - paid - credited);
         const hasMoney = Number.isFinite(outstanding) && outstanding > 0;
+
+        // ATRIUM FINANCIALS: follow-up states gate VISIBILITY only.
+        const followUp = scope.followUpByTarget.get(`invoice:${String(invoice.id)}`) ?? null;
+        const surface = followUpSurfaceFor(followUp, scope.todayDayKey);
+        if (!surface.visible) continue;
 
         const reasons: string[] = [`${Math.abs(diff)} day(s) past the due date`];
         let score = ATTENTION_BASE_SCORE.invoice_overdue;
@@ -482,6 +541,8 @@ function collectInvoices(input: AttentionInput, scope: AttentionScope): Attentio
             reasons.push('payment outstanding');
             score += MOD_MONEY_AT_RISK;
         }
+        if (surface.reason === 'promise to pay broken') reasons.push('promised payment date passed unpaid');
+        if (followUp?.status === 'disputed') reasons.push('disputed — awaiting review resolution');
 
         pushItem(items, {
             key: `invoice:${invoice.id}`,
@@ -497,7 +558,9 @@ function collectInvoices(input: AttentionInput, scope: AttentionScope): Attentio
             record: { view: 'invoiceDetail', id: invoice.id },
             assigneeIds: [],
             source: 'verified',
-            recommendedAction: 'Follow up on payment or record a payment',
+            recommendedAction: surface.surface === 'resurface'
+                ? 'The deferral expired — follow up, record the payment or re-snooze with a new date'
+                : 'Follow up on payment or record a payment',
         });
     }
     return items;
@@ -525,6 +588,11 @@ function collectServiceCharges(input: AttentionInput, scope: AttentionScope): At
         const balance = Number(charge.outstandingBalance ?? charge.amount ?? 0);
         const hasMoney = Number.isFinite(balance) && balance > 0;
 
+        // ATRIUM FINANCIALS: follow-up states gate VISIBILITY only.
+        const followUp = scope.followUpByTarget.get(`service_charge:${id}`) ?? null;
+        const surface = followUpSurfaceFor(followUp, scope.todayDayKey);
+        if (!surface.visible) continue;
+
         const reasons: string[] = [`${daysLate} day(s) overdue`];
         let score = ATTENTION_BASE_SCORE.service_charge_overdue;
         score += Math.min(MOD_OVERDUE_MAX, daysLate * MOD_OVERDUE_PER_DAY);
@@ -533,6 +601,8 @@ function collectServiceCharges(input: AttentionInput, scope: AttentionScope): At
             score += MOD_MONEY_AT_RISK;
         }
         if (isDefaulter) reasons.push('flagged as defaulter');
+        if (surface.reason === 'promise to pay broken') reasons.push('promised payment date passed unpaid');
+        if (followUp?.status === 'disputed') reasons.push('disputed — awaiting review resolution');
 
         pushItem(items, {
             key: `service_charge:${id}`,
@@ -675,6 +745,13 @@ export function buildAttentionScope(input: AttentionInput): AttentionScope {
             visibleMatterIds.add(String(matter.id));
         }
     }
+    // ATRIUM FINANCIALS: index follow-up states by their target so the money
+    // collectors can honour promise-to-pay / snooze / dispute visibility.
+    const followUpByTarget = new Map<string, AttentionFollowUp>();
+    for (const f of input.followUps || []) {
+        if (!f || !f.targetId) continue;
+        followUpByTarget.set(`${f.targetType}:${String(f.targetId)}`, f);
+    }
     return {
         todayDayKey,
         userId: String(input.userId ?? ''),
@@ -683,6 +760,7 @@ export function buildAttentionScope(input: AttentionInput): AttentionScope {
         hasPropertyFeatures: input.hasPropertyFeatures === true,
         matterTitleById,
         visibleMatterIds,
+        followUpByTarget,
     };
 }
 

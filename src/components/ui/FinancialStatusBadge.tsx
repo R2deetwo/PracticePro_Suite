@@ -68,8 +68,9 @@ function statusToVariant(status: string): BadgeVariant {
     return 'warning';
   }
 
-  // Info states
-  if (['partial', 'partially_paid', 'partially paid', 'partially-paid'].includes(s)) {
+  // Info states ('credited' — ATRIUM FINANCIALS: an invoice fully settled by
+  // approved credit notes; a real document state, not a retirement)
+  if (['partial', 'partially_paid', 'partially paid', 'partially-paid', 'credited'].includes(s)) {
     return 'info';
   }
 

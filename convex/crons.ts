@@ -489,6 +489,19 @@ crons.daily(
   {}
 );
 
+// ─── ATRIUM FINANCIALS (2026-12-26): GL CATCH-UP POSTING ──────────────────
+// Daily at 7:25 UTC (8:25 WAT) — right after the financial reconciliation
+// checker. The GL bridges post journals inline on the hot paths (invoice
+// creation, audited payment recording); this catch-up re-posts anything a
+// legacy flow, a cron writer or a swallowed error missed. IDEMPOTENT per
+// subledger row (by_source dedup), so running daily is safe by design.
+crons.daily(
+  "glSubledgerCatchUp",
+  { hourUTC: 7, minuteUTC: 25 },
+  internal.glPosting.reconcileGlSubledgers,
+  {}
+);
+
 // ─── LEGAL KNOWLEDGE BASE: WEEKLY FRESHNESS SWEEP (owner spec §5) ─────────
 // Mondays 06:10 UTC (07:10 WAT). Requeues every enabled legal_seed_sources
 // index page at FRESHNESS_RECHECK priority; the Python worker then uses

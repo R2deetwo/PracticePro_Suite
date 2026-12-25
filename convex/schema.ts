@@ -128,6 +128,25 @@ export default defineSchema({
     // via the completion celebration), cleared by the Settings → Help
     // "Restore Setup Checklist" affordance.
     checklistDismissedAt: v.optional(v.number()),
+    // ─── ATRIUM FINANCIALS PROGRAMME (2026-12-26) — financial configuration ──
+    // Organisation-level reporting/controls configuration (Phase Nine of the
+    // Atrium Financials master spec). All optional; absence = sensible
+    // defaults (January financial-year start; approvals optional).
+    //   financialYearStartMonth: 1–12, the month the reporting year opens.
+    //   financialApprovalSettings: { requireApprovalAboveKobo?: number,
+    //     approverRoles?: string[], creditNotesRequired?: boolean,
+    //     periodReopenRequired?: boolean, journalReversalRequired?: boolean }
+    //   accountingBasis: 'accrual' | 'cash' (documentation of the policy the
+    //     firm reports under — the GL itself is always double-entry accrual
+    //     capable; cash-basis reporting filters are presentation-level).
+    //   reportingFramework: 'ifrs' | 'ifrs_sme' | 'other' — a CONFIGURATION
+    //     LABEL for report preparation only. The software never claims the
+    //     firm is compliant with a framework; that determination belongs to
+    //     the firm's accountant (master spec §2, non-negotiable principle 12).
+    financialYearStartMonth: v.optional(v.number()),
+    financialApprovalSettings: v.optional(v.any()),
+    accountingBasis: v.optional(v.string()),
+    reportingFramework: v.optional(v.string()),
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_invite", ["inviteCode"])
@@ -875,6 +894,18 @@ export default defineSchema({
     product: v.optional(v.string()),       // 'legal' | 'property' (absent = classify at read time)
     // ATRIUM SHORTLET: optional reservation link for guest-extra invoices.
     shortletReservationId: v.optional(v.string()),
+    // ─── ATRIUM FINANCIALS PROGRAMME (2026-12-26) ──────────────────────
+    // taxPriceMode: 'exclusive' (default — VAT adds on top of the subtotal)
+    // or 'inclusive' (the stated subtotal ALREADY contains the VAT; the
+    // server splits it out). Absent = exclusive (every legacy row).
+    // creditedAmount (naira @2dp): Σ approved credit notes issued against
+    // this invoice. Moves ONLY through convex/creditNotes.ts — never the
+    // generic CRUD path, never the payment lifecycle. The outstanding
+    // contract becomes total − amountPaid − creditedAmount (floor 0) via
+    // invoiceOutstanding (invoiceFinancials), which every reader shares.
+    taxPriceMode: v.optional(v.string()),
+    creditedAmount: v.optional(v.number()),
+    creditNoteCount: v.optional(v.number()),
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"]).index("by_provider_reference", ["providerReference"]).index("by_record_status", ["recordStatus"]).index("by_matter", ["matterId"]).index("by_product", ["product"]),
 
   events: defineTable({
@@ -6443,6 +6474,301 @@ export default defineSchema({
     expiresAt: v.number(),
     consumedAt: v.optional(v.number()),
   })
-    .index("by_email", ["email"])
+    .index("by_email", ["email"]),
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // ATRIUM FINANCIALS PROGRAMME (2026-12-26) — THE DOUBLE-ENTRY FOUNDATION
+  // ═══════════════════════════════════════════════════════════════════════
+  // Master-spec Phase One. The existing money tables (ledger_entries,
+  // invoices, trust_transactions, wallet_transactions…) remain the
+  // OPERATIONAL subledgers and the source of truth for their workflows —
+  // the general ledger below is the accounting representation they post
+  // into, so reports (trial balance, P&L, SOFP, cash-flow) come from ONE
+  // balanced, period-aware, auditable accounting core rather than from
+  // ad-hoc client-side sums. Posting is IDEMPOTENT per source record
+  // (by_source index) and bridges never run the other way: the GL never
+  // rewrites a subledger row.
+  //
+  // Money storage: TRUE INTEGER KOBO in these tables (the tax tables
+  // convention — moneyUtils' Round F note: new accounting code stores
+  // kobo; naira@2dp conversion happens once at the presentation edge).
+  //
+  // Lifecycle: journal entries are NEVER deleted or edited. Corrections
+  // are controlled REVERSALS (a mirrored entry in the current open
+  // period, linked by reversalOf). Periods are locked by closePeriod and
+  // only reopened through financialApprovals (maker-checker).
+
+  // ─── Chart of accounts (firm-scoped, configurable, system-seeded) ──────
+  chart_of_accounts: defineTable({
+    firmId: v.string(),
+    code: v.string(),                    // '1000', '2300' … unique per firm
+    name: v.string(),
+    // 'asset' | 'liability' | 'equity' | 'income' | 'expense'
+    accountClass: v.string(),
+    // 'debit' | 'credit' — the natural balance side of the account
+    normalBalance: v.string(),
+    // TRUE when the account holds money belonging to THIRD PARTIES
+    // (client/estate/owner funds) rather than the management company's
+    // own income or expense — master spec Phase Two: client money must be
+    // distinguishable at the ACCOUNT level, not inferred from context.
+    clientMoney: nullableBoolean,
+    system: nullableBoolean,     // seeded defaults are system:true
+    active: nullableBoolean,     // absent = active; retired accounts stay referable
+    description: nullableString,
+    cashFlowSection: nullableString, // 'operating' | 'investing' | 'financing' | 'cash'
+    createdAt: nullableNumber,
+    updatedAt: nullableNumber,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_code", ["firmId", "code"]),
+
+  // ─── Journal entries (the balanced posting header) ──────────────────────
+  journal_entries: defineTable({
+    firmId: v.string(),
+    journalNumber: v.string(),           // JE-0001 … from financial_counters scope 'journals'
+    date: v.string(),                    // ISO posting date (yyyy-mm-dd)
+    fiscalYear: v.string(),              // 'FY2026' (resolved from firm FY start month)
+    period: v.string(),                  // '2026-01' calendar period key
+    memo: nullableString,
+    // 'manual' | 'opening' | 'invoice_issuance' | 'invoice_payment' |
+    // 'ledger_entry' | 'proof_settlement' | 'credit_note' | 'reversal' |
+    // 'adjustment' | 'bank_adjustment'
+    source: v.string(),
+    sourceTable: nullableString, // e.g. 'invoices'
+    sourceId: nullableString,    // the subledger record that produced this entry
+    status: nullableString,      // 'posted' (absent = posted) — reversals are new entries
+    reversalOf: nullableString,  // journal id this entry reverses
+    reversedBy: nullableString,  // journal id that reversed THIS entry
+    postedByEmail: nullableString,
+    postedByUserId: nullableString,
+    approvalId: nullableString,  // financial_approvals row when gated
+    auditId: nullableString,
+    createdAt: nullableNumber,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_date", ["firmId", "date"])
+    .index("by_firm_period", ["firmId", "period"])
+    .index("by_source", ["firmId", "sourceTable", "sourceId"])
+    .index("by_reversal_of", ["reversalOf"]),
+
+  // ─── Journal lines (exactly one of debitKobo/creditKobo > 0 per line) ───
+  journal_lines: defineTable({
+    firmId: v.string(),
+    entryId: v.string(),                 // journal_entries row id
+    accountId: v.string(),               // chart_of_accounts row id
+    accountCode: v.string(),             // snapshot — fast reporting without a join
+    accountName: nullableString,
+    debitKobo: v.number(),               // ≥ 0
+    creditKobo: v.number(),              // ≥ 0; exactly one side is > 0
+    memo: nullableString,
+    // ─── Accounting dimensions (master spec §3.3): every line can be
+    // traced organisation → estate → property → unit → person → vendor.
+    propertyId: nullableString,
+    unitId: nullableString,
+    ownerId: nullableString,
+    tenantId: nullableString,
+    vendorId: nullableString,
+    category: nullableString,
+    fundingSource: nullableString, // 'client_money' | 'management_company'
+  })
+    .index("by_entry", ["entryId"])
+    .index("by_firm_account", ["firmId", "accountId"])
+    .index("by_firm", ["firmId"])
+    .index("by_firm_property", ["firmId", "propertyId"]),
+
+  // ─── Accounting periods (open / closed + controlled reopen) ─────────────
+  accounting_periods: defineTable({
+    firmId: v.string(),
+    key: v.string(),                     // '2026-01' calendar month key
+    fiscalYear: v.string(),              // 'FY2026'
+    startDate: v.string(),               // ISO
+    endDate: v.string(),                 // ISO (inclusive)
+    status: nullableString,      // 'open' (absent = open) | 'closed'
+    closedAt: nullableNumber,
+    closedByEmail: nullableString,
+    reopenApprovalId: nullableString,
+    reopenedAt: nullableNumber,
+    reopenedByEmail: nullableString,
+    reopenReason: nullableString,
+  })
+    .index("by_firm_key", ["firmId", "key"])
+    .index("by_firm", ["firmId"]),
+
+  // ─── Budgets (approved, versioned; organisation/estate/property scope) ──
+  budgets: defineTable({
+    firmId: v.string(),
+    financialYear: v.string(),           // 'FY2026'
+    scope: v.string(),                   // 'organisation' | 'estate' | 'property'
+    scopeId: nullableString,     // property row id when scoped
+    scopeName: nullableString,
+    accountCode: nullableString, // GL expense/income account when GL-driven
+    category: v.string(),                // budget line label (expense category)
+    periodType: nullableString,  // 'annual' (default) | 'monthly'
+    period: nullableString,      // '2026-03' when monthly
+    amountKobo: v.number(),              // ≥ 0, integer kobo
+    status: nullableString,      // 'draft' (absent) | 'approved'
+    version: nullableNumber,     // bumped on every edit
+    notes: nullableString,
+    createdBy: nullableString,
+    approvedBy: nullableString,
+    approvedAt: nullableNumber,
+    createdAt: nullableNumber,
+    updatedAt: nullableNumber,
+  })
+    .index("by_firm_year", ["firmId", "financialYear"])
+    .index("by_firm", ["firmId"])
+    .index("by_firm_scope", ["firmId", "scope", "scopeId"]),
+
+  // ─── Bank accounts (bookkeeping entities, NOT payment credentials) ──────
+  // Store the last-4 of the account number only; full credentials never
+  // enter the financial tables (master spec §7.1 / §13).
+  bank_accounts: defineTable({
+    firmId: v.string(),
+    name: v.string(),
+    bankName: v.string(),
+    accountLast4: nullableString,
+    currency: nullableString,    // default 'NGN'
+    // 'organisation' (management company's own) | 'client' | 'estate' | 'owner'
+    classification: v.string(),
+    attributionId: nullableString,   // property row id for estate/owner accounts
+    attributionName: nullableString,
+    glAccountCode: nullableString,   // chart_of_accounts code this reconciles to
+    openingBalanceKobo: nullableNumber,
+    active: nullableBoolean,
+    createdBy: nullableString,
+    createdAt: nullableNumber,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_gl", ["firmId", "glAccountCode"]),
+
+  // ─── Bank transactions (imported statement lines to be matched) ─────────
+  bank_transactions: defineTable({
+    firmId: v.string(),
+    bankAccountId: v.string(),
+    txnDate: v.string(),                 // ISO date on the statement
+    description: v.string(),
+    reference: nullableString,
+    amountKobo: v.number(),              // SIGNED: > 0 money into the account, < 0 out
+    direction: v.string(),               // 'money_in' | 'money_out' (derived, kept for filtering)
+    source: nullableString,      // 'csv_import' | 'manual'
+    importBatchId: nullableString,
+    status: nullableString,      // 'unmatched' (absent) | 'matched' | 'adjustment'
+    matchType: nullableString,   // 'invoice_payment' | 'ledger_entry' | 'journal' | 'trust_transaction' | 'wallet_transaction' | 'manual'
+    matchedTable: nullableString,
+    matchedId: nullableString,
+    matchedLabel: nullableString,
+    matchedBy: nullableString,
+    matchedAt: nullableNumber,
+    reconcileId: nullableString, // bank_reconciliations row that swept it
+    duplicateOfId: nullableString,// exact duplicate detected at import
+    note: nullableString,
+    createdAt: nullableNumber,
+  })
+    .index("by_firm_account", ["firmId", "bankAccountId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm", ["firmId"])
+    .index("by_reconcile", ["reconcileId"]),
+
+  // ─── Bank reconciliations (completed positions are immutable history) ───
+  bank_reconciliations: defineTable({
+    firmId: v.string(),
+    bankAccountId: v.string(),
+    statementEndDate: v.string(),        // ISO — the "as at" date
+    statementBalanceKobo: v.number(),
+    ledgerBalanceKobo: v.number(),
+    outstandingDepositsKobo: v.number(),
+    unpresentedPaymentsKobo: v.number(),
+    differenceKobo: v.number(),          // MUST be 0 to complete
+    status: nullableString,      // 'in_progress' (absent) | 'completed' | 'reopened'
+    transactionCount: nullableNumber,
+    completedBy: nullableString,
+    completedAt: nullableNumber,
+    reopenedBy: nullableString,
+    reopenedAt: nullableNumber,
+    reopenReason: nullableString,
+    reopenApprovalId: nullableString,
+    auditId: nullableString,
+    createdAt: nullableNumber,
+  })
+    .index("by_firm_account", ["firmId", "bankAccountId"])
+    .index("by_firm", ["firmId"]),
+
+  // ─── Invoice credit notes (separate documents, linked to the invoice) ───
+  // A credit note REDUCES the invoice's outstanding via invoices.creditedAmount
+  // and posts its own GL journal. It never rewrites the invoice's history —
+  // the original total stays; the credit is a new, audited document.
+  invoice_credit_notes: defineTable({
+    firmId: v.string(),
+    invoiceId: v.string(),               // invoices custom id or row id
+    invoiceNumber: nullableString,
+    creditNumber: v.string(),            // CN-0001 … financial_counters scope 'credit_notes'
+    amountKobo: v.number(),              // > 0
+    taxComponentKobo: nullableNumber, // VAT portion of the credit
+    reason: v.string(),                  // REQUIRED
+    // 'billing_error' | 'goodwill' | 'service_failure' | 'waiver' | 'write_off' | 'other'
+    category: v.string(),
+    status: nullableString,      // 'issued' (absent) | 'voided'
+    journalEntryId: nullableString,
+    issuedBy: nullableString,
+    issuedByEmail: nullableString,
+    approvalId: nullableString,  // financial_approvals row when gated
+    auditId: nullableString,
+    createdAt: nullableNumber,
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_invoice", ["firmId", "invoiceId"])
+    .index("by_firm_status", ["firmId", "status"]),
+
+  // ─── Financial follow-up states (OPERATIONAL, never accounting) ─────────
+  // Promise-to-pay / disputed / snoozed are FOLLOW-UP states only. They
+  // never touch amountPaid, creditedAmount, recordStatus or any money
+  // figure — master spec §10.3: an unpaid invoice must never become paid
+  // because someone snoozed it. One active row per target; history is the
+  // set of rows (a resolve keeps the row with status 'resolved').
+  invoice_follow_ups: defineTable({
+    firmId: v.string(),
+    targetType: v.string(),              // 'invoice' | 'service_charge'
+    targetId: v.string(),
+    targetNumber: nullableString,
+    status: v.string(),                  // 'open' | 'promise_to_pay' | 'disputed' | 'snoozed' | 'resolved'
+    note: nullableString,
+    promisedPayDate: nullableString,   // ISO — resurfaces when passed unpaid
+    snoozedUntil: nullableString,      // ISO — resurfaces when reached
+    disputeReason: nullableString,
+    createdBy: nullableString,
+    createdByEmail: nullableString,
+    createdAt: nullableNumber,
+    updatedAt: nullableNumber,
+    resolvedAt: nullableNumber,
+    resolvedByEmail: nullableString,
+  })
+    .index("by_target", ["firmId", "targetType", "targetId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm", ["firmId"]),
+
+  // ─── Maker-checker financial approvals (master spec §7.3) ────────────────
+  // The REQUESTER can never approve their own request (enforced in
+  // decideApproval). Executed actions stamp executedAt so an approval
+  // cannot be replayed.
+  financial_approvals: defineTable({
+    firmId: v.string(),
+    approvalType: v.string(),            // 'credit_note' | 'period_reopen' | 'journal_reversal' | 'bank_reconciliation_reopen' | 'owner_remittance' | 'refund' | 'write_off'
+    title: v.string(),
+    amountKobo: nullableNumber,
+    payload: v.optional(v.any()),        // the arguments the requester wants executed
+    requestedBy: nullableString,
+    requestedByEmail: nullableString,
+    requestReason: v.string(),
+    status: nullableString,      // 'pending' (absent) | 'approved' | 'rejected' | 'executed'
+    approverEmail: nullableString,
+    decisionNote: nullableString,
+    decidedAt: nullableNumber,
+    executedAt: nullableNumber,
+    executedBy: nullableString,
+    targetTable: nullableString,
+    targetId: nullableString,
+    createdAt: nullableNumber,
+  })
+    .index("by_firm_status", ["firmId", "status"])
     .index("by_firm", ["firmId"]),
 }, { schemaValidation: false });

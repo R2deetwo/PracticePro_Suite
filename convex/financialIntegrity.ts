@@ -59,6 +59,9 @@ import { roundMoney } from "./moneyUtils";
 import { Id } from "./_generated/dataModel";
 // V2 FINANCIAL TRUTH: the one totals/outstanding contract.
 import { invoiceTotalAmount, invoiceAmountPaid } from "./invoiceFinancials";
+// ATRIUM FINANCIALS (2026-12-26): audited money movements post their
+// balanced journals into the general ledger inside the same transaction.
+import { postInvoicePaymentJournal, postInvoiceRevertJournal } from "./glPosting";
 
 // ─── Auth (same contract as sentry.ts requireSentryAuth) ────────────────────
 
@@ -612,6 +615,17 @@ export const recordInvoicePayment = mutation({
       updatedAt: nowISO,
     });
 
+    // ─── ATRIUM FINANCIALS (2026-12-26): GL PAYMENT POSTING ─────────────
+    // The audited payment posts its balanced journal (DR bank, CR
+    // receivable) in the SAME transaction — the ledger and the books can
+    // never disagree about money that was recorded. A closed-period
+    // refusal is CORRECT here: cash cannot be booked into a locked month;
+    // record it with its true date once the period is reopened.
+    await postInvoicePaymentJournal(ctx, auth.firmId, invoice, amount, args.paymentDate || nowISO.slice(0, 10), {
+      email: args.userEmail ?? auth.user?.email ?? null,
+      userId: String(auth.user?._id ?? auth.userId ?? ""),
+    });
+
     return {
       success: true,
       auditId,
@@ -691,6 +705,18 @@ export const revertInvoicePayment = mutation({
       auditId,
       updatedAt: new Date().toISOString(),
     });
+
+    // ─── ATRIUM FINANCIALS (2026-12-26): GL REVERSAL POSTING ───────────
+    // Reverting a payment is an accounting event: the bank receipt comes
+    // off the books with a mirrored journal (DR receivable, CR bank).
+    // History is never erased — the original payment journal stays.
+    if (invoiceAmountPaid(invoice as any) > 0) {
+      await postInvoiceRevertJournal(ctx, auth.firmId, invoice, invoiceAmountPaid(invoice as any), {
+        email: args.userEmail ?? auth.user?.email ?? null,
+        userId: String(auth.user?._id ?? auth.userId ?? ""),
+        reason,
+      });
+    }
 
     return { success: true, auditId };
   },

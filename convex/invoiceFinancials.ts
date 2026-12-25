@@ -178,6 +178,17 @@ export interface ComputedInvoiceTotals {
   total_amount: number;
   /** total_amount − withholdingAmount — what the firm actually collects. */
   netReceivable: number;
+  /** 'exclusive' (VAT added on top) | 'inclusive' (stated prices already
+   *  contain the VAT — persisted so every reader knows the basis). */
+  taxPriceMode: "exclusive" | "inclusive";
+}
+
+export type VatPriceMode = "exclusive" | "inclusive";
+
+/** Normalise a price-mode hint. Absent/unknown → 'exclusive' (every legacy
+ *  invoice and every pre-existing firm is VAT-exclusive by construction). */
+export function normalizeVatPriceMode(raw: unknown): VatPriceMode {
+  return String(raw ?? "").trim().toLowerCase() === "inclusive" ? "inclusive" : "exclusive";
 }
 
 /**
@@ -185,14 +196,25 @@ export interface ComputedInvoiceTotals {
  * Integer kobo throughout; each output is converted back to naira once.
  *
  * Nigerian statutory convention: VAT and WHT are both computed on the FEE
- * (subTotal) — VAT adds to the invoice total, WHT is deducted at source by
+ * — VAT adds to the invoice total, WHT is deducted at source by
  * the client from the amount payable. netReceivable = total − WHT.
+ *
+ * VAT PRICE MODES (Atrium Financials, master spec §6.1):
+ *   • exclusive (default) — the fee excludes VAT; tax = fee × rate; the
+ *     invoice total = fee + VAT. WHT base = the fee (the legacy rule).
+ *   • inclusive — the STATED line amounts already contain VAT: the VAT is
+ *     SPLIT OUT (tax = stated × rate / (100 + rate)), the persisted subTotal
+ *     becomes the net-of-VAT fee and total_amount stays the stated gross —
+ *     so total_amount = subTotal + taxAmount holds for BOTH modes and every
+ *     existing reader stays correct. WHT base = the net-of-VAT fee here.
  */
 export function computeInvoiceTotals(
   lineItems: LineItemLike[] | null | undefined,
   tax: InvoiceTaxInput,
   wht: InvoiceWithholdingInput = { applicable: false, ratePct: DEFAULT_WHT_RATE_PCT },
+  priceMode: unknown = "exclusive",
 ): ComputedInvoiceTotals {
+  const taxPriceMode = normalizeVatPriceMode(priceMode);
   const subTotalKobo = lineItemsSubTotalKobo(lineItems);
   const taxApplicable = tax.applicable === true;
   const taxRate = taxApplicable ? normalizeTaxRate(tax.ratePct, DEFAULT_VAT_RATE_PCT) : 0;
@@ -200,11 +222,24 @@ export function computeInvoiceTotals(
   if (!Number.isFinite(taxRateBasisPoints) || !Number.isSafeInteger(taxRateBasisPoints) || taxRateBasisPoints < 0) {
     throw new Error("VAT rate must be a non-negative percentage with up to two decimal places.");
   }
+  // VAT in kobo (half-up, BigInt):
+  //   exclusive: fee × rate%              → fee·bp / 10⁴
+  //   inclusive: stated × rate/(100+rate) → stated·bp / (10⁴ + bp)
   const taxKoboBig = taxApplicable
-    ? (BigInt(subTotalKobo) * BigInt(taxRateBasisPoints) + 5_000n) / 10_000n
+    ? (taxPriceMode === "inclusive"
+        ? (BigInt(subTotalKobo) * BigInt(taxRateBasisPoints) + BigInt(Math.floor((10_000 + taxRateBasisPoints) / 2)))
+            / BigInt(10_000 + taxRateBasisPoints)
+        : (BigInt(subTotalKobo) * BigInt(taxRateBasisPoints) + 5_000n) / 10_000n)
     : 0n;
   if (taxKoboBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Calculated VAT exceeds the safe integer range in kobo.");
   const taxKobo = Number(taxKoboBig);
+  // The fee every OTHER figure works from: stated gross minus the VAT that
+  // is already inside it (inclusive), or the stated fee itself (exclusive).
+  const feeKobo = taxPriceMode === "inclusive"
+    ? Math.max(0, subTotalKobo - taxKobo)
+    : subTotalKobo;
+  // What the invoice's stated total is: unchanged (inclusive) or fee+VAT.
+  const statedTotalKobo = taxPriceMode === "inclusive" ? subTotalKobo : subTotalKobo + taxKobo;
 
   const whtApplicable = wht.applicable === true;
   const whtRate = whtApplicable ? normalizeTaxRate(wht.ratePct, DEFAULT_WHT_RATE_PCT) : 0;
@@ -213,19 +248,21 @@ export function computeInvoiceTotals(
     throw new Error("Withholding rate must be a non-negative percentage with up to two decimal places.");
   }
   const whtKoboBig = whtApplicable
-    ? (BigInt(subTotalKobo) * BigInt(whtRateBasisPoints) + 5_000n) / 10_000n
+    ? (BigInt(feeKobo) * BigInt(whtRateBasisPoints) + 5_000n) / 10_000n
     : 0n;
   if (whtKoboBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Calculated withholding exceeds the safe integer range in kobo.");
   const whtKobo = Number(whtKoboBig);
 
-  const totalKobo = subTotalKobo + taxKobo;
+  const totalKobo = statedTotalKobo;
   const netKobo = totalKobo - whtKobo;
   if (!Number.isSafeInteger(totalKobo) || !Number.isSafeInteger(netKobo)) {
     throw new Error("Invoice total exceeds the safe integer range in kobo.");
   }
 
   return {
-    subTotal: koboToNairaFloor(subTotalKobo),
+    // PERSISTED subTotal is the net-of-VAT fee in BOTH modes — the invariant
+    // total_amount = subTotal + taxAmount survives every mode.
+    subTotal: koboToNairaFloor(feeKobo),
     taxAmount: koboToNairaFloor(taxKobo),
     taxRate,
     taxApplicable,
@@ -234,6 +271,7 @@ export function computeInvoiceTotals(
     withholdingApplicable: whtApplicable,
     total_amount: koboToNairaFloor(totalKobo),
     netReceivable: koboToNairaFloor(netKobo),
+    taxPriceMode,
   };
 }
 
@@ -283,10 +321,11 @@ export function invoiceAmountPaid(inv: { amountPaid?: number | null }): number {
   return round2(paid);
 }
 
-/** What is still owed on ONE invoice: total − payments recorded, floor 0.
- *  A fully-paid invoice returns 0 regardless of status string; an open
- *  invoice with recorded partial payments returns the true remainder
- *  (V-FIN-9 — partial payments must be visible in what's owed). */
+/** What is still owed on ONE invoice: total − payments recorded − approved
+ *  credit notes, floor 0. A fully-paid invoice returns 0 regardless of
+ *  status string; an open invoice with recorded partial payments returns
+ *  the true remainder (V-FIN-9); approved credits reduce it too (Atrium
+ *  Financials — the credit note is a real document, not a status flip). */
 export function invoiceOutstanding(inv: {
   status?: string | null;
   total_amount?: number | null;
@@ -294,10 +333,13 @@ export function invoiceOutstanding(inv: {
   taxAmount?: number | null;
   lineItems?: LineItemLike[] | null;
   amountPaid?: number | null;
+  creditedAmount?: number | null;
 }): number {
   const total = invoiceTotalAmount(inv);
   const paid = invoiceAmountPaid(inv);
-  const kobo = Math.max(0, toKobo(total) - toKobo(paid));
+  const creditedRaw = inv?.creditedAmount;
+  const credited = typeof creditedRaw === "number" && isFinite(creditedRaw) && creditedRaw > 0 ? creditedRaw : 0;
+  const kobo = Math.max(0, toKobo(total) - toKobo(paid) - toKobo(credited));
   return koboToNairaFloor(kobo);
 }
 

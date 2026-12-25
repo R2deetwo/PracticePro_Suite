@@ -35,7 +35,7 @@
  *   / withholdingRate, all percentages).
  */
 
-import { computeInvoiceTotals, normalizeTaxRate, DEFAULT_VAT_RATE_PCT, DEFAULT_WHT_RATE_PCT } from "./invoiceFinancials";
+import { computeInvoiceTotals, normalizeTaxRate, normalizeVatPriceMode, DEFAULT_VAT_RATE_PCT, DEFAULT_WHT_RATE_PCT } from "./invoiceFinancials";
 import { issueInvoiceNumber } from "./invoiceNumbering";
 
 interface FirmTaxSettings {
@@ -65,13 +65,16 @@ function asNumber(v: any): number | undefined {
 }
 
 /** Shared intent resolution + recomputation. Returns the authoritative money
- *  fields to persist. Pure except for the (already-normalized) inputs. */
+ *  fields to persist. Pure except for the (already-normalized) inputs.
+ *  VAT PRICE MODE (Atrium Financials §6.1): the invoice's own taxPriceMode
+ *  hint wins; the firm's taxSettings.vatPriceMode is the default. */
 export function resolveInvoiceMoney(
   data: {
     lineItems?: any[] | null;
     taxApplicable?: any;
     taxRate?: any;
     taxAmount?: any;
+    taxPriceMode?: any;
     withholdingApplicable?: any;
     withholdingRate?: any;
     withholdingAmount?: any;
@@ -105,17 +108,22 @@ export function resolveInvoiceMoney(
     ? normalizeTaxRate(whtExplicitRate ?? taxSettings?.whtRate, whtPct)
     : 0;
 
+  const taxPriceMode = normalizeVatPriceMode(
+    data.taxPriceMode ?? taxSettings?.vatPriceMode ?? "exclusive",
+  );
+
   const totals = computeInvoiceTotals(
     data.lineItems,
     { applicable: taxApplicable, ratePct },
     { applicable: whtApplicable, ratePct: whtRatePct },
+    taxPriceMode,
   );
   return totals;
 }
 
 /** Fields the update fence recomputes when the patch touches them. */
 export const INVOICE_MONEY_TRIGGER_FIELDS = new Set([
-  "lineItems", "taxApplicable", "taxRate", "withholdingApplicable", "withholdingRate",
+  "lineItems", "taxApplicable", "taxRate", "withholdingApplicable", "withholdingRate", "taxPriceMode",
 ]);
 
 /**
@@ -147,8 +155,10 @@ export async function applyInvoiceCreateFence(
   sanitizedData.withholdingApplicable = totals.withholdingApplicable;
   sanitizedData.withholdingRate = totals.withholdingRate;
   sanitizedData.withholdingAmount = totals.withholdingAmount;
+  sanitizedData.taxPriceMode = totals.taxPriceMode;
   // amountPaid is intentionally NOT set at creation — payments enter only
-  // through the audited recordInvoicePayment lifecycle.
+  // through the audited recordInvoicePayment lifecycle. creditedAmount and
+  // creditNoteCount likewise — only convex/creditNotes.ts moves them.
 }
 
 /**
@@ -161,9 +171,17 @@ export async function applyInvoiceUpdateFence(
   docId: any,
   patchData: Record<string, any>,
 ): Promise<void> {
-  // 1. amountPaid is lifecycle-controlled (audited payment recording only).
+  // 1. amountPaid is lifecycle-controlled (audited payment recording only);
+  //    creditedAmount/creditNoteCount are credit-note-lifecycle-controlled
+  //    (convex/creditNotes.ts only). Generic-path patches can never move them.
   if ("amountPaid" in patchData) {
     delete patchData.amountPaid;
+  }
+  if ("creditedAmount" in patchData) {
+    delete patchData.creditedAmount;
+  }
+  if ("creditNoteCount" in patchData) {
+    delete patchData.creditNoteCount;
   }
 
   let existing: any = null;
@@ -201,10 +219,11 @@ export async function applyInvoiceUpdateFence(
     taxApplicable: existing.taxApplicable,
     taxRate: existing.taxRate,
     taxAmount: existing.taxAmount,
+    taxPriceMode: existing.taxPriceMode,
     withholdingApplicable: existing.withholdingApplicable,
     withholdingRate: existing.withholdingRate,
     withholdingAmount: existing.withholdingAmount,
-    ...pick(patchData, ["lineItems", "taxApplicable", "taxRate", "taxAmount", "withholdingApplicable", "withholdingRate", "withholdingAmount"]),
+    ...pick(patchData, ["lineItems", "taxApplicable", "taxRate", "taxAmount", "taxPriceMode", "withholdingApplicable", "withholdingRate", "withholdingAmount"]),
   };
 
   const totals = resolveInvoiceMoney(merged, firm?.taxSettings);
@@ -217,6 +236,7 @@ export async function applyInvoiceUpdateFence(
   patchData.withholdingApplicable = totals.withholdingApplicable;
   patchData.withholdingRate = totals.withholdingRate;
   patchData.withholdingAmount = totals.withholdingAmount;
+  patchData.taxPriceMode = totals.taxPriceMode;
 }
 
 function pick(obj: Record<string, any>, keys: string[]): Record<string, any> {

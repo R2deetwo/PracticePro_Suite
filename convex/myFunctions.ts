@@ -86,6 +86,9 @@ import { isKnownPlanForProduct } from "./tierLimits";
 // V2 FINANCIAL TRUTH: the invoice money fence — server-side numbering +
 // authoritative tax/total computation for every generic-path invoice write.
 import { applyInvoiceCreateFence, applyInvoiceUpdateFence } from "./invoiceFence";
+// ATRIUM FINANCIALS (2026-12-26): the subledger → general-ledger bridge.
+// An issued invoice posts its balanced journal inside the same transaction.
+import { postInvoiceIssuanceJournal } from "./glPosting";
 // V3 MATTER LIFECYCLE: the status/stage state machine + shared lifecycle
 // helpers, enforced on the generic CRUD paths (V-MATTER-1/2/5/13/14).
 import {
@@ -138,6 +141,21 @@ const FINANCIAL_TABLES = new Set([
   "refundRequests",
   "paystackEvents",
   "financial_audit_log",
+  // ─── ATRIUM FINANCIALS PROGRAMME (2026-12-26): the double-entry core and
+  // its controls are money tables too — the generic CRUD fence applies
+  // (no hard delete, audited edits, lifecycle fields reserved to their
+  // owning modules).
+  "chart_of_accounts",
+  "journal_entries",
+  "journal_lines",
+  "accounting_periods",
+  "budgets",
+  "bank_accounts",
+  "bank_transactions",
+  "bank_reconciliations",
+  "invoice_credit_notes",
+  "invoice_follow_ups",
+  "financial_approvals",
 ]);
 
 // --- PRESENCE ---
@@ -5508,6 +5526,27 @@ export const createItem = mutation({
     };
 
     const id = await ctx.db.insert(table as any, dataWithTimestamp);
+
+    // ─── ATRIUM FINANCIALS (2026-12-26): GL ISSUANCE POSTING ────────────
+    // An issued invoice posts its balanced journal (DR Accounts Receivable,
+    // CR fee income, CR VAT payable) in the SAME transaction — double entry
+    // from the first moment an invoice exists. Posting failure NEVER blocks
+    // the operational save (a legacy data quirk must not stop billing);
+    // the daily GL catch-up reconciler (crons.glSubledgerCatchUp) is
+    // idempotent per invoice and repairs any deferred posting.
+    if (table === "invoices") {
+      try {
+        await postInvoiceIssuanceJournal(ctx, effectiveFirmId, { ...dataWithTimestamp, _id: id }, {
+          email: auth?.user?.email ?? null,
+          userId: auth?.userId ?? null,
+        });
+      } catch (glError) {
+        console.warn(
+          "[glPosting] invoice issuance journal deferred to catch-up:",
+          glError instanceof Error ? glError.message : glError,
+        );
+      }
+    }
 
     // ─── V3 LIFECYCLE + ACTIVITY (V-MATTER-11/12/17) ───────────────────
     // Matter creation records firmActivity and seeds the durable stage
