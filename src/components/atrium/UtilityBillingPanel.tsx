@@ -205,7 +205,7 @@ const UtilityBillingPanel: React.FC<{ property: any; firmId: string }> = ({ prop
             </div>
 
             {/* Tariffs */}
-            <div className="rounded-xl bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
+            <div className="rounded-lg bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
                 <p className="text-3xs font-black uppercase tracking-widest text-slate-400">Tariffs</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     <label className="block">
@@ -267,7 +267,7 @@ const UtilityBillingPanel: React.FC<{ property: any; firmId: string }> = ({ prop
             </div>
 
             {/* Meters */}
-            <div className="rounded-xl bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
+            <div className="rounded-lg bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
                 <p className="text-3xs font-black uppercase tracking-widest text-slate-400">Meters</p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <label className="block">
@@ -306,7 +306,7 @@ const UtilityBillingPanel: React.FC<{ property: any; firmId: string }> = ({ prop
             </div>
 
             {/* Readings */}
-            <div className="rounded-xl bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
+            <div className="rounded-lg bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
                 <p className="text-3xs font-black uppercase tracking-widest text-slate-400">Meter readings — one immutable record per meter per period</p>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     <label className="block sm:col-span-2">
@@ -335,7 +335,7 @@ const UtilityBillingPanel: React.FC<{ property: any; firmId: string }> = ({ prop
             </div>
 
             {/* Bill a period */}
-            <div className="rounded-xl bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
+            <div className="rounded-lg bg-white/60 dark:bg-zinc-900/40 p-2.5 space-y-2">
                 <p className="text-3xs font-black uppercase tracking-widest text-slate-400">Bill a period</p>
                 <div className="flex flex-wrap items-end gap-2">
                     <label className="block">

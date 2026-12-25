@@ -34,6 +34,7 @@ import { Invoice } from '../../types';
 import { invoiceOutstanding, invoiceTotalAmount } from '../../utils/invoiceFinancials';
 import { formatNaira } from '../../utils/formatting';
 import NairaSymbol from '../NairaSymbol';
+import { Z_CLASS } from '../../overlays/constants';
 import { XIcon, CheckCircleIcon, ClockIcon, WarningIcon, DocumentIcon, PauseIcon, NotesIcon, ClipboardListIcon, ChevronRightIcon, DocumentsIcon as BanIcon } from '../../constants';
 
 export interface InvoiceResolutionDrawerProps {
@@ -323,7 +324,7 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
     );
 
     return (
-        <div className="fixed inset-0 z-[70] flex justify-end" role="dialog" aria-modal="true" aria-label={`Resolve invoice ${invoice.invoiceNumber || ''}`}>
+        <div className={`fixed inset-0 ${Z_CLASS.sidePanel} flex justify-end`} role="dialog" aria-modal="true" aria-label={`Resolve invoice ${invoice.invoiceNumber || ''}`}>
             <Button variant="ghost" className="!absolute !inset-0 !bg-black/40 !rounded-none cursor-default" onClick={onClose} aria-label="Close resolution drawer" />
             <aside className="relative h-full w-full max-w-md bg-surface dark:bg-zinc-950 border-l border-hairline dark:border-zinc-800 shadow-2xl flex flex-col">
                 {/* Header — the two status axes, deliberately separate (§4.2). */}
@@ -339,12 +340,12 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
                         </Button>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-2">
-                        <div className="rounded-xl border border-hairline dark:border-zinc-800 p-2.5">
+                        <div className="rounded-lg border border-hairline dark:border-zinc-800 p-2.5">
                             <p className="text-2xs uppercase tracking-widest text-slate-400 font-bold">Accounting status</p>
                             <div className="mt-1"><Badge tone={accountingTone(invoice.status)} size="xs">{invoice.status || '—'}</Badge></div>
                             <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1.5">The real financial position.</p>
                         </div>
-                        <div className="rounded-xl border border-hairline dark:border-zinc-800 p-2.5">
+                        <div className="rounded-lg border border-hairline dark:border-zinc-800 p-2.5">
                             <p className="text-2xs uppercase tracking-widest text-slate-400 font-bold">Follow-up status</p>
                             <div className="mt-1"><Badge tone={FOLLOW_UP_TONE[fuStatus] || 'neutral'} size="xs">{fuStatus.replace(/_/g, ' ')}</Badge></div>
                             <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1.5">Workflow only — never money.</p>
