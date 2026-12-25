@@ -83,10 +83,10 @@ try {
     JSON.stringify(co).slice(0, 160));
 } catch (e) { step('Gatehouse check-out', false, e.message); }
 
-// 7. EXPIRED pass refused at the gate (a 2026-12-24 pass is outside its window).
+// 7. EXPIRED-but-active pass refused at the gate (p4: window closed, row never swept).
 try {
   await m('visitorManagement:checkInVisitor', {
-    tokenCode: '342618', propertyId, stationToken, gatekeeperName: 'Main Gate',
+    tokenCode: '255134', propertyId, stationToken, gatekeeperName: 'Main Gate',
   });
   step('Gatehouse: expired pass refused', false, 'check-in was ALLOWED for an expired pass');
 } catch (e) {
