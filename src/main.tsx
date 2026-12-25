@@ -21,6 +21,12 @@ import { installAppHeightPublisher } from './utils/appHeight';
 // silent `|| 'https://<prod>.convex.cloud'` fallback sent dev servers,
 // previews and misconfigured builds to production. Never returns a default.
 import { convexUrlFromEnv } from './utils/convexEnv';
+// 2026-12-26 white-screen incident: a module-scope throw here happens BEFORE
+// React mounts and before any error boundary exists — in the Android WebView
+// that is a completely blank screen with zero feedback (the reported "all I
+// see is a white screen"). Any boot failure below now paints a visible fatal
+// panel FIRST, then re-throws so logcat/devtools keep the loud signal.
+import { renderFatalBootError } from './utils/fatalBootError';
 // Offline application shell (Offline-First round, Part B1): PWA service
 // worker registration — production/staging WEB builds only; the Android APK
 // ships its shell packaged. Never blocks boot.
@@ -71,7 +77,16 @@ window.addEventListener('unhandledrejection', (event) => {
 // --- DATABASE CONNECTION CONFIGURATION ---
 // 2026-12-21: the ONLY source of truth is the explicitly configured
 // VITE_CONVEX_URL, validated by the shared resolver. No fallback exists.
-const CONVEX_URL = convexUrlFromEnv();
+// 2026-12-26: the resolver's throw is LOUD and now VISIBLE — the fatal panel
+// paints before the re-throw, so an APK built without the variable shows an
+// actionable screen instead of the silent white screen the founder reported.
+let CONVEX_URL: string;
+try {
+    CONVEX_URL = convexUrlFromEnv();
+} catch (bootError) {
+    renderFatalBootError(bootError, 'backend URL (VITE_CONVEX_URL) not baked into this build');
+    throw bootError;
+}
 
 // Initialize Client
 //
@@ -113,7 +128,9 @@ try {
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
-  throw new Error("Could not find root element to mount to");
+  const rootError = new Error("Could not find root element to mount to");
+  renderFatalBootError(rootError, 'missing #root mount element in index.html');
+  throw rootError;
 }
 
 const root = ReactDOM.createRoot(rootElement);
@@ -135,5 +152,14 @@ root.render(
     </GlobalErrorBoundary>
   </React.StrictMode>
 );
+
+// ─── Boot guard release ────────────────────────────────────────────────────
+// The module graph evaluated and React's render has been initiated: every
+// module-scope failure surface (aiTransport, api, AuthContext, the resolver
+// above) has been passed. public/bootGuard.js — armed before ANY module code
+// ran — stands down on this flag so later errors return to the error
+// boundaries where they belong.
+(window as any).__ppBootComplete = true;
+
 
 

@@ -87,7 +87,26 @@ jobs:
           fi
 
       - name: Build web app (shared by all variants)
+        # ─── WHITE-SCREEN FIX (2026-12-26) ────────────────────────────
+        # Same contract as build-apk.yml / build-admin-apk.yml: a bare
+        # `npx vite build` ships a bundle that throws at boot (missing
+        # VITE_CONVEX_URL → white screen on device since 2026-12-21).
+        env:
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
         run: npx vite build
+
+      - name: Verify backend URL is baked into the bundle
+        # Fail-closed invariant (mirrors build-apk.yml + production-deploy.yml).
+        run: |
+          if ! grep -rq "grand-starfish-982.convex.cloud" dist/assets/; then
+            echo "::error::The product APK bundle does NOT contain the production backend URL — VITE_CONVEX_URL did not reach the build. Refusing to ship."
+            exit 1
+          fi
+          if grep -rq "test-unconfigured.convex.cloud" dist/assets/; then
+            echo "::error::The product APK bundle baked the test sentinel URL — build-environment misconfiguration. Refusing to ship."
+            exit 1
+          fi
+          echo "✓ Backend URL verified present in dist/ bundle (no test sentinel)"
 
       - name: Build each product variant
         run: |

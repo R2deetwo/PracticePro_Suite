@@ -225,7 +225,34 @@ jobs:
       # the backend deploy inside an Android build job.
 
       - name: Build web app (bundled into APK)
+        # ─── WHITE-SCREEN FIX (2026-12-26) ────────────────────────────
+        # Since convexEnv.ts (2026-12-21) made a missing VITE_CONVEX_URL a
+        # boot-time THROW, a bare `npx vite build` produced an APK whose
+        # bundle crashed at module scope — React never mounted and EVERY
+        # install showed a dead white screen after the splash (builds
+        # ~1660 → 1685). The web deploy (production-deploy.yml) and the
+        # founder APK (build-admin-apk.yml) already inject the URL; the
+        # MAIN user APK must too. Same contract as build-admin-apk.yml:
+        # secret override, explicit production fallback (the deployment
+        # URL is public — it ships in every web bundle).
+        env:
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
         run: npx vite build
+
+      - name: Verify backend URL is baked into the APK bundle
+        # Fail-closed invariant (mirrors production-deploy.yml): never
+        # publish an APK that cannot reach its backend — that failure mode
+        # is a silent white screen on the device, invisible to CI.
+        run: |
+          if ! grep -rq "grand-starfish-982.convex.cloud" dist/assets/; then
+            echo "::error::The APK bundle does NOT contain the production backend URL — VITE_CONVEX_URL did not reach the build. Refusing to ship an app that white-screens on launch."
+            exit 1
+          fi
+          if grep -rq "test-unconfigured.convex.cloud" dist/assets/; then
+            echo "::error::The APK bundle baked the test sentinel URL — build-environment misconfiguration. Refusing to ship."
+            exit 1
+          fi
+          echo "✓ Backend URL verified present in dist/ bundle (no test sentinel)"
 
       - name: Sync Capacitor (bundles dist/ into APK)
         run: |

@@ -484,6 +484,14 @@
   })();
 </script>
 
+<!-- BOOT GUARD (2026-12-26 white-screen fix): classic script = guaranteed to
+     run BEFORE the whole deferred ES module graph, several of whose chunks
+     (aiTransport, api, AuthContext) resolve the Convex URL at module scope.
+     If any of them throws before React mounts, this paints a visible fatal
+     panel instead of the silent blank page the founder reported on the APK.
+     Inactive once main.tsx sets window.__ppBootComplete. -->
+<script src="/bootGuard.js"></script>
+
 <body>
   <!-- PP BOOT OVERLAY — visible from the very first HTML paint until React
        commits (App.tsx removes it; a 20s safety fade covers crash paths).
