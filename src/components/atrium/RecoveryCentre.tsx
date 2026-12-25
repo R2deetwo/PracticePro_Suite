@@ -159,20 +159,18 @@ export const RecoveryCentre: React.FC<RecoveryCentreProps> = ({
             {/* Filters */}
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Recovery filters">
                 {FILTERS.map((f) => (
-                    <button
+                    <Button
                         key={f.key}
                         type="button"
+                        size="sm"
+                        variant={filter === f.key ? 'primary' : 'secondary'}
                         role="tab"
                         aria-selected={filter === f.key}
                         onClick={() => setFilter(f.key)}
-                        className={`px-2.5 py-1 rounded-full text-2xs font-bold transition-colors ${
-                            filter === f.key
-                                ? 'bg-primary-600 text-white'
-                                : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700'
-                        }`}
+                        className="!rounded-full !px-2.5 !py-1 !h-auto !text-2xs !font-bold"
                     >
                         {f.label}
-                    </button>
+                    </Button>
                 ))}
             </div>
 
@@ -222,19 +220,17 @@ export const RecoveryCentre: React.FC<RecoveryCentreProps> = ({
                                         </TableCell>
                                         <TableCell className="px-3 py-2 whitespace-nowrap">
                                             {item.kind === 'invoice' && nextStage ? (
-                                                <button
+                                                <Button
                                                     type="button"
+                                                    size="sm"
+                                                    variant={canEmail ? 'secondary' : 'ghost'}
                                                     disabled={!canEmail}
                                                     onClick={(e) => { e.stopPropagation(); void sendReminder(item); }}
                                                     title={!email ? 'No email address on file' : sendState[item.key] === 'sent' ? 'Reminder already sent in this session' : REMINDER_STAGE_LABEL[nextStage as ReminderStage]}
-                                                    className={`px-2 py-1 rounded-md text-2xs font-bold border transition-colors ${
-                                                        canEmail
-                                                            ? 'border-primary-300 text-primary-700 hover:bg-primary-50 dark:border-primary-700 dark:text-primary-300'
-                                                            : 'border-slate-200 text-slate-400 cursor-not-allowed dark:border-zinc-700 dark:text-zinc-500'
-                                                    }`}
+                                                    className="!px-2 !py-1 !h-auto !text-2xs !font-bold"
                                                 >
                                                     {!email ? 'No email on file' : sendState[item.key] === 'sent' ? 'Sent' : sendState[item.key] === 'sending' ? 'Sending…' : REMINDER_STAGE_LABEL[nextStage as ReminderStage]}
-                                                </button>
+                                                </Button>
                                             ) : (
                                                 <span className="text-xs text-slate-400">Open record</span>
                                             )}
