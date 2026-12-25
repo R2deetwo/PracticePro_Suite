@@ -198,6 +198,18 @@ describe("DEB-01 — prose-slot furniture guard: captions vs incidental referenc
     expect(v.ok).toBe(false);
   });
 
+  it("scrubs markdown markers but keeps the prose (DEB-01: formatting artefacts must not kill generations)", () => {
+    const v = validateProseFill(
+      anySpec,
+      "The premises are **the shop at Wuse Zone 5, Abuja**. # Covenants follow per the tenancy.",
+      []
+    );
+    expect(v.ok).toBe(true);
+    expect(v.text).not.toMatch(/\*\*/);
+    expect(v.text).not.toMatch(/(^|\n)\s*#/);
+    expect(v.text).toContain("the shop at Wuse Zone 5, Abuja");
+  });
+
   it("accepts a single incidental suit-number reference inside dictated prose", () => {
     const v = validateProseFill(
       anySpec,

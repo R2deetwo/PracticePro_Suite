@@ -199,14 +199,25 @@ export function validateProseFill(
       return { ok: false, reason: "court furniture detected in prose slot", text: "" };
     }
   }
+  // DEB-01 (2026-12-25): markdown here is a FORMATTING artefact, not a
+  // substance violation — the model wrote **bold** or a # heading inside an
+  // otherwise valid slot. It used to REJECT the fill, which deterministically
+  // killed whole generations (found live: tenancy_or_lease_agreement failed
+  // 2/2 runs). Strip the markers and keep the prose — same spirit as the
+  // citation scrub below; the assembler owns real formatting anyway.
+  let scrubbedText = t;
   if (/(^|\n)\s*#{1,6}\s|\*\*|__(?!\w)/.test(t)) {
-    return { ok: false, reason: "markdown formatting detected", text: "" };
+    scrubbedText = t
+      .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')
+      .replace(/\*\*/g, '')
+      .replace(/(^|\n)\s*__(?=[A-Z])/gm, '$1')
+      .trim();
   }
   if (spec.factsOnly && AFFIDAVIT_ARGUMENT_RE.test(t)) {
     return { ok: false, reason: "argument/opinion in facts-only (affidavit) slot", text: "" };
   }
   // Scrub unverified citations — they NEVER reach the AST as literal text.
-  const scrubbed = scrubUnverifiedCitations(t, library);
+  const scrubbed = scrubUnverifiedCitations(scrubbedText, library);
   return { ok: true, text: scrubbed.text.slice(0, spec.maxLength) };
 }
 

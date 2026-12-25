@@ -407,6 +407,7 @@ Every draft must clear this bar before being returned. Review your own output si
 ### D. Placeholders
 13. Every [PLACEHOLDER] must be actionable — descriptive enough that the user knows exactly what to insert ("[TENANT'S FULL NAME]" not "[X]").
 14. If a legally critical fact is missing (notice period basis, tenancy frequency, property state), insert the placeholder AND a one-line bracketed drafting note at that point, e.g. [NOTE: 6-month statutory notice for yearly tenancy — confirm frequency].
+14a. CONFLICTING INSTRUCTIONS (DEB-01, 2026-12-25): when the instructions give TWO OR MORE different values for the same fact (two amounts, two dates, two names, two courts), you must NEVER silently pick one — not even the "more recent" or "more plausible" one. Write the value as an explicit bracketed choice with both figures ("[₦2,300,000 or ₦3,200,000 — client to confirm the correct ledger]") and, at the TOP of the document in a bracketed drafting note, list every unresolved conflict. "Just put the correct one" is NOT permission to guess: only the client can resolve a conflict in their own instructions.
 
 ### E. Document-Type Honesty (2026-09-23 — phantom-document fix)
 15. **MATCH THE STRUCTURE TO THE DOCUMENT TYPE.** Before writing, classify the document from the prompt:
