@@ -349,6 +349,26 @@ export const runDraftingPipeline = action({
       },
     });
 
+    // ── DEB-01 INTENT-MISMATCH GATE (2026-12-25) ─────────────────────────
+    // A non-court classification (contract, correspondence) whose finished
+    // draft opens with a COURT CAPTION is a wrong-document generation
+    // (found live: a contract REVIEW request came back as a bare statement
+    // of claim skeleton). The deterministic QC cannot see intent — it
+    // scores against the CHOSEN category. The gate marks such drafts
+    // requiresRevision with an explicit editor-visible note; it never
+    // deletes the draft.
+    if (
+      result.status === "completed" &&
+      result.draft &&
+      (result.classification?.category === "contract" || result.classification?.category === "legal_opinion" || result.classification?.category === "business_report") &&
+      /\bIN THE\b[\s\S]{0,120}\bCOURT\b/i.test(result.draft.replace(/<[^>]+>/g, " "))
+    ) {
+      result.requiresRevision = true;
+      result.draft +=
+        `\n<div class="no-print" style="border:1px solid #dc2626;background:#fef2f2;color:#7f1d1d;padding:12px 16px;margin-top:20px;border-radius:8px;font-family:Georgia,serif;font-size:11pt">` +
+        `<p style="margin:0"><strong>WRONG DOCUMENT TYPE — DO NOT USE AS DRAFTED.</strong> The instructions called for a ${result.classification?.category ?? "non-court"} document, but this generation came back in court-process form. Regenerate with clearer instructions or correct the document type before any further use.</p></div>`;
+    }
+
     // ── DEB-01 CITATION HONESTY GATE (2026-12-25) ────────────────────────
     // The chat path runs the authority-verification skill contract; the
     // server pipeline had NO citation visibility — a generated document

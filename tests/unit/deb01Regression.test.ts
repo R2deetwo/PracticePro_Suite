@@ -64,6 +64,14 @@ describe('DEB-01 — pipeline citation honesty gate', () => {
         expect(source).toMatch(/class="no-print citation-verification-caveat"/);
     });
 
+    it('the intent-mismatch gate flags a court caption on a non-court classification', () => {
+        const source = read('convex/agentExecution.ts');
+        expect(source).toMatch(/INTENT-MISMATCH GATE/);
+        expect(source).toMatch(/WRONG DOCUMENT TYPE/);
+        // It downgrades to requiresRevision — never deletes the draft.
+        expect(source).toMatch(/result\.requiresRevision = true/);
+    });
+
     it('extractCitationsFromText handles the Nigerian report patterns', () => {
         const src = read('src/legal/citations/extractCitations.ts');
         expect(src).toMatch(/N\?WLR/);
