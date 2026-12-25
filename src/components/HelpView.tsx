@@ -527,7 +527,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Initial estate/property setup</h4>
-                                            <p>Begin in <strong>Properties</strong>: add the estate or property, then add its units and the residents named on each lease. Set rent and service-charge details in <strong>Financials</strong>, and the estate's operating details in <strong>Operations</strong>.</p>
+                                            <p>Begin in <strong>Properties</strong>: add the estate or property, then add its units and the residents named on each lease. Set rent and service-charge details in <strong>Accounts</strong>, and the estate's operating details in <strong>Operations</strong>.</p>
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Understanding the dashboard</h4>
@@ -543,7 +543,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Understanding billing and service charges</h4>
-                                            <p><strong>Financials</strong> records rent, service charges and receipts. The Revenue Monitor shows arrears and the ledger, and automatic reminders help keep collection on schedule. Service charges cover shared estate costs such as security, waste and utilities.</p>
+                                            <p><strong>Accounts</strong> records rent, service charges and receipts. The Revenue Monitor shows arrears and the ledger, and automatic reminders help keep collection on schedule. Service charges cover shared estate costs such as security, waste and utilities.</p>
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Managing estate operations</h4>
@@ -567,7 +567,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         {hasPropertyFeatures && (
                                             <div>
                                                 <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Properties and residents</h4>
-                                                <p>Use <strong>Properties</strong> for estates, properties, units and leases, <strong>Residents</strong> for the people occupying them, and <strong>Financials</strong> for rent, service charges and receipts.</p>
+                                                <p>Use <strong>Properties</strong> for estates, properties, units and leases, <strong>Residents</strong> for the people occupying them, and <strong>Accounts</strong> for rent, service charges and receipts.</p>
                                             </div>
                                         )}
                                         {hasLegalFeatures && (
@@ -582,7 +582,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Documents, billing and AI</h4>
-                                            <p><strong>Documents</strong> stores and links files, <strong>Financials</strong> records invoices and payments, and <strong>{assistantName}</strong> helps with drafting, analysis and everyday questions.</p>
+                                            <p><strong>Documents</strong> stores and links files, <strong>Accounts</strong> records invoices and payments, and <strong>{assistantName}</strong> helps with drafting, analysis and everyday questions.</p>
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Getting assistance</h4>
@@ -617,7 +617,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Billing and trust workflows</h4>
-                                            <p><strong>Financials</strong> records billable time, invoices and payments. Trust accounting is available for client funds: deposits, withdrawals and transfers stay in an auditable ledger.</p>
+                                            <p><strong>Accounts</strong> records billable time, invoices and payments. Trust accounting is available for client funds: deposits, withdrawals and transfers stay in an auditable ledger.</p>
                                         </div>
                                         <div>
                                             <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Research and AI assistance</h4>
@@ -1074,7 +1074,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
                             <div className="space-y-6">
                                 <div>
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Trust Ledger</h4>
-                                    <p className="text-sm">Track client funds held in trust with a dedicated trust accounting ledger. Available as a tab within the Matter detail view (Financials section).</p>
+                                    <p className="text-sm">Track client funds held in trust with a dedicated trust accounting ledger. Available as a tab within the Matter detail view (Accounts section).</p>
                                 </div>
 
                                 <div>
@@ -1089,7 +1089,7 @@ const HelpView: React.FC<HelpViewProps> = ({ initialSection }) => {
 
                                 <div>
                                     <h4 className="font-bold text-lg text-slate-800 dark:text-white mb-2">Enabling Trust Accounting</h4>
-                                    <p className="text-sm">Trust accounting can be toggled on/off in Settings → Firm Details. When enabled, a Trust tab appears in each matter's Financials section.</p>
+                                    <p className="text-sm">Trust accounting can be toggled on/off in Settings → Firm Details. When enabled, a Trust tab appears in each matter's Accounts section.</p>
                                 </div>
                             </div>
                         </AccordionItem>}

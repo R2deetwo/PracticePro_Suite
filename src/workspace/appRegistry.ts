@@ -196,7 +196,7 @@ export const WORKSPACE_APPS: readonly WorkspaceApp[] = [
   },
   {
     id: 'billing',
-    label: 'Financials',
+    label: 'Accounts',
     description: 'Billing, invoices and payments',
     view: 'billing',
     group: 'operations',

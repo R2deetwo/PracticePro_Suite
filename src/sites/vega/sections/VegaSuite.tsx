@@ -365,7 +365,7 @@ export const PAGE_GROUPS: LightboxGroup[] = [
     },
     {
         id: 'financials',
-        label: 'Financials',
+        label: 'Accounts',
         exhibits: [
             { ...shot('billing', '/assets/landing/app/billing.jpg'), label: 'Billing' },
             { ...shot('billing', '/assets/landing/app/invoice-bank.jpg'), label: 'Invoice' },

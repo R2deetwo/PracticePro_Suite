@@ -49,7 +49,7 @@ const navItemsList: NavItemDef[] = [
     // now the third tab inside Research (AI Notes / Practice Notes /
     // Contract Analyzer, owner direction). Mobile users reach it via the
     // Research tab; the /analyzer route still deep-links correctly.
-    { view: 'billing', text: 'Financials', icon: <BillingIcon />, permission: (p) => p.canViewBilling },
+    { view: 'billing', text: 'Accounts', icon: <BillingIcon />, permission: (p) => p.canViewBilling },
     { view: 'reporting', text: 'Analytics', icon: <ReportingIcon />, permission: (p) => p.canViewBilling },
     { view: 'properties', text: 'Properties', icon: <OfficeBuildingIcon />, permission: () => true },
     // D2 Residents lens (owner decision 2026-12-18): the tenancy-ledger

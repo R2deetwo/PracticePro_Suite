@@ -275,7 +275,7 @@ describe('V7 §H-12 — mobile reachability', () => {
 
     it('BottomNav exposes Financials and Analytics through the More sheet with the SAME permission gates as desktop', () => {
         const bottom = read('src/components/BottomNav.tsx');
-        expect(bottom).toMatch(/view:\s*'billing',\s*text:\s*'Financials'/);
+        expect(bottom).toMatch(/view:\s*'billing',\s*text:\s*'Accounts'/);
         expect(bottom).toMatch(/permission:\s*\(p\)\s*=>\s*p\.canViewBilling/);
         expect(bottom).toContain('More Options');
     });

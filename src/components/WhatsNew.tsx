@@ -299,7 +299,7 @@ export const CHANGELOG: ChangelogEntry[] = [
             { icon: 'pen', label: 'Color-Coded Placeholders', text: 'DraftPro placeholders are now color-coded by category: blue (parties), purple (dates), green (financial), teal (location), rose (court), indigo (firm), amber (free text).' },
             { icon: 'bolt', label: 'Auto-Fill from Matter', text: 'Fill Blanks modal now has an "Auto-fill from matter" button that pulls client name, suit number, court name, and firm details automatically.' },
             { icon: 'document', label: 'Litigation Skeletons', text: '8 Nigerian litigation document templates with mandatory boilerplate, section ordering, and never-omit checklists: Affidavit, Motion on Notice, Motion Ex Parte, Statement of Claim/Defence, Witness Statement, Written Address, Recovery of Premises.' },
-            { icon: 'shield', label: 'Trust Accounting', text: 'Toggleable trust account ledger in Financials. Record deposits, withdrawals, and transfers with running balance tracking. Enable in Settings → Firm.' },
+            { icon: 'shield', label: 'Trust Accounting', text: 'Toggleable trust account ledger in Accounts. Record deposits, withdrawals, and transfers with running balance tracking. Enable in Settings → Firm.' },
             { icon: 'portal', label: 'Visitor Management System', text: 'Gated estate residents generate 6-digit visitor access codes. Gatekeepers verify at the gate with a lightweight interface. Codes can be shared straight to WhatsApp, with offline fallback and grace periods.' },
             { icon: 'bolt', label: 'AI Request Queue', text: 'Deterministic sequential processing — no more race conditions or out-of-order responses. 15-second timeout prevents UI freezes on mobile.' },
         ],

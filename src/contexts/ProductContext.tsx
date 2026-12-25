@@ -108,57 +108,25 @@ export function ProductProvider({ children }: { children?: ReactNode }) {
       // Demo switcher takes highest priority — but only for the demo user
       rawProduct = demoProd;
     } else if (currentUser && isDataLoaded && appState?.firmDetails) {
-      // Fall back to firm's saved product setting
-      rawProduct = (appState.firmDetails as any).product || "unified";
-
-      // ─── SAFETY NET (Komplete/Enterprise plan enforcement) ──────────────
-      // If ANY of the following signals indicate Komplete/Enterprise, force
-      // the product to 'unified'. This is the LAST line of defense against
-      // the recurring "properties disappearing for Komplete firms" bug.
+      // ─── PRODUCT IDENTITY — authoritative record only (brief §5.1) ──────
+      // The firm's stored `product` field is the product identity record.
+      // It is the ONLY signal that may classify a workspace as Komplete
+      // (unified). The previous "safety net" ALSO forced unified when a firm
+      // had an Enterprise/Komplete subscription plan, when an old USER row
+      // carried a stale 'unified'/'komplete' value, or merely when the firm
+      // had property records — so a standalone Atrium workspace on an
+      // Enterprise plan was silently re-labelled Komplete.
       //
-      // Signals checked:
-      // 1. firmDetails.subscriptionPlan === 'Komplete' or 'Enterprise'
-      // 2. firmDetails.product === 'komplete' or 'unified'
-      // 3. currentUser.product === 'unified' or 'komplete'
-      // 4. firmDetails has property data (properties array exists and non-empty)
-      //
-      // WHY SO AGGRESSIVE: The user has reported property features disappearing
-      // from Komplete firms MULTIPLE times. Each time, the root cause is that
-      // firmDetails.product is stale ('vega') and the subscriptionPlan field
-      // is missing or not set to 'Komplete'. Rather than rely on a single
-      // field, we check ALL available signals.
-      const plan = (appState.firmDetails as any).subscriptionPlan;
-      const planStr = typeof plan === 'string' ? plan.toLowerCase() : '';
-      const firmProduct = (appState.firmDetails as any).product;
-      const userProduct = currentUser?.product;
-
-      // Check 1: subscription plan
-      const planIsKomplete = planStr === 'komplete' || planStr === 'enterprise';
-
-      // Check 2: firm product field
-      const firmProductIsUnified = firmProduct === 'komplete' || firmProduct === 'unified';
-
-      // Check 3: user product field (the user's own record)
-      // Cast to string because the type doesn't include 'komplete' but
-      // the database might store it.
-      const userProductStr = typeof userProduct === 'string' ? userProduct.toLowerCase() : '';
-      const userProductIsUnified = userProductStr === 'unified' || userProductStr === 'komplete';
-
-      // Check 4: firm has property data (if properties array exists and is
-      // non-empty, this firm DOES property management — so they should be
-      // unified or atrium, never pure vega)
-      const hasPropertyData = Array.isArray((appState as any).properties) && (appState as any).properties.length > 0;
-
-      if (planIsKomplete || firmProductIsUnified || userProductIsUnified) {
+      // An Enterprise subscription is a BILLING entitlement, not a product
+      // identity: it must never turn an explicitly Atrium workspace into
+      // Komplete. Property records are equally not evidence of Komplete —
+      // Atrium itself is a property product. Genuine legacy Komplete firms
+      // keep working because their firm record says so.
+      const firmProduct = String((appState.firmDetails as any).product || '').toLowerCase();
+      if (firmProduct === 'komplete' || firmProduct === 'unified') {
         rawProduct = 'unified';
-      }
-      // Additional safety: if the firm has property data but product is 'vega',
-      // they SHOULD be unified (you can't have properties on a legal-only plan).
-      // This catches the case where a Komplete firm downgraded in the DB but
-      // still has property records.
-      else if (hasPropertyData && firmProduct === 'vega') {
-        console.warn('[ProductContext] Firm has property data but product=vega — forcing unified. Check the firms table in Convex.');
-        rawProduct = 'unified';
+      } else {
+        rawProduct = firmProduct || 'unified';
       }
     } else if (currentUser?.product) {
       // Portal users may not have firmDetails loaded (firm data queries are skipped for them),

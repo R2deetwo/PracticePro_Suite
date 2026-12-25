@@ -24,12 +24,13 @@
  * the other. Resurfacing is server-owned (invoiceFollowUps resurfaces a
  * snoozed item on its wake-up date and a broken promise after its date).
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
 import { Button, Input, Select, Textarea, Badge } from '../ui';
+import { SectionErrorBoundary } from '../ui/SectionErrorBoundary';
 import { Invoice } from '../../types';
 import { invoiceOutstanding, invoiceTotalAmount } from '../../utils/invoiceFinancials';
 import { formatNaira } from '../../utils/formatting';
@@ -100,28 +101,29 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
     const role = String((currentUser as any)?.role || '');
     const canIssueCreditsDirectly = role === 'Admin' || role === 'Founder';
 
-    // Live workflow state.
-    const followUp = useQuery(
-        api.invoiceFollowUps.getFollowUp,
-        firmId ? { firmId, targetType: 'invoice', targetId: String(invoice.id) } : 'skip',
-    ) as any | undefined;
-
-    const audit = useQuery(
-        api.financialIntegrity.getFinancialAuditLog,
-        firmId
-            ? { firmId, tableName: 'invoices', recordId: String(invoice.id), limit: 60, userEmail: currentUser?.email ?? undefined, sessionToken: bearerToken ?? undefined }
-            : 'skip',
-    ) as any[] | undefined;
-
-    const credits = useQuery(
-        api.creditNotes.listCreditNotes,
-        firmId ? { firmId, invoiceId: String(invoice.id), limit: 50, userEmail: currentUser?.email ?? undefined, sessionToken: bearerToken ?? undefined } : 'skip',
-    ) as any[] | undefined;
+    // Live workflow state. NOTE: the query itself lives in <FollowUpStatus>
+    // below, NOT here — a useQuery error is thrown by the component that
+    // calls the hook, so keeping it in this component would let a failed
+    // supplementary query take the whole drawer (and the page behind it)
+    // down. Each query is isolated behind its own SectionErrorBoundary.
 
     const recordPayment = useMutation(api.financialIntegrity.recordInvoicePayment);
     const issueCredit = useMutation(api.creditNotes.issueCreditNote);
     const setFollowUp = useMutation(api.invoiceFollowUps.setFollowUpStatus);
     const requestApproval = useMutation(api.financialApprovals.requestApproval);
+
+    // Brief §2.3: Escape closes the drawer, but NEVER while a financial
+    // mutation is in flight — a payment or credit note must not be abandoned
+    // half-recorded by a stray keypress.
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || busy) return;
+            event.preventDefault();
+            onClose();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [busy, onClose]);
 
     // ── Local sub-form state ────────────────────────────────────────────
     const [amountInput, setAmountInput] = useState<string>('');
@@ -287,17 +289,6 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
 
     // ── Rendering ───────────────────────────────────────────────────────
 
-    const fuStatus = String(followUp?.status || 'open');
-    const fuMeta: Record<string, string | null> = {
-        promise_to_pay: followUp?.promisedPayDate ? `payment promised by ${followUp.promisedPayDate}` : null,
-        snoozed: followUp?.snoozedUntil ? `follow-up resumes ${followUp.snoozedUntil}` : null,
-        disputed: followUp?.disputeReason || null,
-        resolved: followUp?.resolvedAt ? 'resolved' : null,
-    };
-
-    const auditRows = useMemo(() => Array.isArray(audit) ? audit : [], [audit]);
-    const creditRows = useMemo(() => Array.isArray(credits) ? credits : [], [credits]);
-
     const actionButton = (
         icon: React.ReactNode, label: string, hint: string,
         onClick: () => void,
@@ -325,7 +316,7 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
 
     return (
         <div className={`fixed inset-0 ${Z_CLASS.sidePanel} flex justify-end`} role="dialog" aria-modal="true" aria-label={`Resolve invoice ${invoice.invoiceNumber || ''}`}>
-            <Button variant="ghost" className="!absolute !inset-0 !bg-black/40 !rounded-none cursor-default" onClick={onClose} aria-label="Close resolution drawer" />
+            <Button variant="ghost" className="!absolute !inset-0 !bg-black/40 !rounded-none cursor-default" onClick={() => { if (!busy) onClose(); }} aria-label="Close resolution drawer" />
             <aside className="relative h-full w-full max-w-md bg-surface dark:bg-zinc-950 border-l border-hairline dark:border-zinc-800 shadow-2xl flex flex-col">
                 {/* Header — the two status axes, deliberately separate (§4.2). */}
                 <div className="px-5 pt-4 pb-3 border-b border-hairline dark:border-zinc-800">
@@ -347,7 +338,11 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
                         </div>
                         <div className="rounded-lg border border-hairline dark:border-zinc-800 p-2.5">
                             <p className="text-2xs uppercase tracking-widest text-slate-400 font-bold">Follow-up status</p>
-                            <div className="mt-1"><Badge tone={FOLLOW_UP_TONE[fuStatus] || 'neutral'} size="xs">{fuStatus.replace(/_/g, ' ')}</Badge></div>
+                            <div className="mt-1">
+                                <SectionErrorBoundary sectionName="Invoice follow-up status">
+                                    <FollowUpStatus firmId={firmId} invoiceId={String(invoice.id)} variant="badge" />
+                                </SectionErrorBoundary>
+                            </div>
                             <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1.5">Workflow only — never money.</p>
                         </div>
                     </div>
@@ -365,9 +360,9 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
                             <p className={`text-xs font-black ${outstanding > 0 ? 'text-status-danger' : 'text-status-success'}`}><NairaSymbol />{formatNaira(outstanding)}</p>
                         </div>
                     </div>
-                    {fuMeta[fuStatus] && (
-                        <p className="mt-2 text-2xs text-slate-500 dark:text-zinc-400">{fuMeta[fuStatus]}</p>
-                    )}
+                    <SectionErrorBoundary sectionName="Invoice follow-up status">
+                        <FollowUpStatus firmId={firmId} invoiceId={String(invoice.id)} variant="meta" />
+                    </SectionErrorBoundary>
                 </div>
 
                 {/* Pane tabs */}
@@ -532,42 +527,125 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
                     )}
 
                     {pane === 'history' && (
-                        <div className="space-y-4">
-                            {creditRows.length > 0 && (
-                                <div>
-                                    <p className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-1.5">Credit notes</p>
-                                    <ul className="space-y-1.5">
-                                        {creditRows.map((c: any) => (
-                                            <li key={String(c._id)} className="rounded-lg border border-hairline dark:border-zinc-800 px-3 py-2">
-                                                <p className="text-xs font-bold text-slate-800 dark:text-white">{c.creditNumber} — <NairaSymbol />{formatNaira((c.amountKobo || 0) / 100)} <span className="text-slate-400 font-normal">({String(c.category || 'other').replace(/_/g, ' ')})</span></p>
-                                                <p className="text-2xs text-slate-500 dark:text-zinc-400">{c.reason}</p>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            )}
-                            <div>
-                                <p className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-1.5">Audit trail</p>
-                                {auditRows.length === 0 ? (
-                                    <p className="text-2xs text-slate-400">No recorded actions on this invoice yet.</p>
-                                ) : (
-                                    <ul className="space-y-1.5">
-                                        {auditRows.map((row: any) => (
-                                            <li key={String(row._id)} className="rounded-lg border border-hairline dark:border-zinc-800 px-3 py-2">
-                                                <p className="text-xs font-bold text-slate-800 dark:text-white">{String(row.action || row.operation || 'event').replace(/_/g, ' ')}</p>
-                                                <p className="text-2xs text-slate-500 dark:text-zinc-400">
-                                                    {row.actorEmail || row.userEmail || 'system'} · {row.createdAt ? new Date(Number(row.createdAt) || row.createdAt).toLocaleString() : ''}
-                                                </p>
-                                                {row.reason && <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">Reason: {row.reason}</p>}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </div>
-                        </div>
+                        <SectionErrorBoundary sectionName="Invoice transaction history">
+                            <HistoryPane firmId={firmId} invoiceId={String(invoice.id)} />
+                        </SectionErrorBoundary>
                     )}
                 </div>
             </aside>
+        </div>
+    );
+};
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * Isolated query sections (brief §1.2).
+ *
+ * Each of these owns exactly one Convex query and is mounted inside a
+ * SectionErrorBoundary, so a failed supplementary query degrades to an
+ * inline, retryable card instead of unmounting the drawer (and the page
+ * behind it). Authentication failures surface as the error card — they are
+ * never coerced into a successful-looking empty list.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+const followUpQueryArgs = (firmId: string, invoiceId: string, sessionToken: string | undefined, userEmail: string | undefined) =>
+    ({ firmId, targetType: 'invoice' as const, targetId: String(invoiceId), sessionToken, userEmail });
+
+/** The live follow-up state, as either a badge or the one-line explanation. */
+const FollowUpStatus: React.FC<{
+    firmId: string;
+    invoiceId: string;
+    variant: 'badge' | 'meta';
+}> = ({ firmId, invoiceId, variant }) => {
+    const { currentUser, bearerToken } = useAuth() as { currentUser: any; bearerToken: string | null };
+    // THE FIX (brief §1.1): this query previously omitted sessionToken, so
+    // requireStaffCaller (strict identity mode) rejected it and the drawer
+    // crashed on open. The bearer token is the verified session credential —
+    // a caller-supplied email is never an acceptable substitute.
+    const followUp = useQuery(
+        api.invoiceFollowUps.getFollowUp,
+        followUpQueryArgs(firmId, invoiceId, bearerToken ?? undefined, currentUser?.email ?? undefined),
+    ) as any | undefined;
+
+    const status = String(followUp?.status || 'open');
+
+    if (variant === 'badge') {
+        if (followUp === undefined) return <span className="text-2xs text-slate-400">Loading…</span>;
+        return <Badge tone={FOLLOW_UP_TONE[status] || 'neutral'} size="xs">{status.replace(/_/g, ' ')}</Badge>;
+    }
+
+    const meta: Record<string, string | null> = {
+        promise_to_pay: followUp?.promisedPayDate ? `payment promised by ${followUp.promisedPayDate}` : null,
+        snoozed: followUp?.snoozedUntil ? `follow-up resumes ${followUp.snoozedUntil}` : null,
+        disputed: followUp?.disputeReason || null,
+        resolved: followUp?.resolvedAt ? 'resolved' : null,
+    };
+    if (!meta[status]) return null;
+    return <p className="mt-2 text-2xs text-slate-500 dark:text-zinc-400">{meta[status]}</p>;
+};
+
+/** Credit notes + audit trail for the invoice, each query isolated. */
+const HistoryPane: React.FC<{ firmId: string; invoiceId: string }> = ({ firmId, invoiceId }) => {
+    const { currentUser, bearerToken } = useAuth() as { currentUser: any; bearerToken: string | null };
+
+    const audit = useQuery(
+        api.financialIntegrity.getFinancialAuditLog,
+        {
+            firmId,
+            tableName: 'invoices',
+            recordId: String(invoiceId),
+            limit: 60,
+            userEmail: currentUser?.email ?? undefined,
+            sessionToken: bearerToken ?? undefined,
+        },
+    ) as any[] | undefined;
+
+    const credits = useQuery(
+        api.creditNotes.listCreditNotes,
+        {
+            firmId,
+            invoiceId: String(invoiceId),
+            limit: 50,
+            userEmail: currentUser?.email ?? undefined,
+            sessionToken: bearerToken ?? undefined,
+        },
+    ) as any[] | undefined;
+
+    const creditRows = useMemo(() => (Array.isArray(credits) ? credits : []), [credits]);
+    const auditRows = useMemo(() => (Array.isArray(audit) ? audit : []), [audit]);
+
+    return (
+        <div className="space-y-4">
+            {creditRows.length > 0 && (
+                <div>
+                    <p className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-1.5">Credit notes</p>
+                    <ul className="space-y-1.5">
+                        {creditRows.map((c: any) => (
+                            <li key={String(c._id)} className="rounded-lg border border-hairline dark:border-zinc-800 px-3 py-2">
+                                <p className="text-xs font-bold text-slate-800 dark:text-white">{c.creditNumber} — <NairaSymbol />{formatNaira((c.amountKobo || 0) / 100)} <span className="text-slate-400 font-normal">({String(c.category || 'other').replace(/_/g, ' ')})</span></p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400">{c.reason}</p>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+            <div>
+                <p className="text-2xs font-black uppercase tracking-widest text-slate-400 mb-1.5">Audit trail</p>
+                {auditRows.length === 0 ? (
+                    <p className="text-2xs text-slate-400">No recorded actions on this invoice yet.</p>
+                ) : (
+                    <ul className="space-y-1.5">
+                        {auditRows.map((row: any) => (
+                            <li key={String(row._id)} className="rounded-lg border border-hairline dark:border-zinc-800 px-3 py-2">
+                                <p className="text-xs font-bold text-slate-800 dark:text-white">{String(row.action || row.operation || 'event').replace(/_/g, ' ')}</p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400">
+                                    {row.actorEmail || row.userEmail || 'system'} · {row.createdAt ? new Date(Number(row.createdAt) || row.createdAt).toLocaleString() : ''}
+                                </p>
+                                {row.reason && <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5">Reason: {row.reason}</p>}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
         </div>
     );
 };

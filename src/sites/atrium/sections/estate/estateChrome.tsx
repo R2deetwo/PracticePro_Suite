@@ -1303,7 +1303,7 @@ export const WORKSPACE_NAV: { label: string; icon: React.ReactNode }[] = [
 ];
 
 export const WORKSPACE_NAV_OPS: { label: string; icon: React.ReactNode }[] = [
-    { label: 'Financials', icon: <Wallet className="w-3.5 h-3.5" /> },
+    { label: 'Accounts', icon: <Wallet className="w-3.5 h-3.5" /> },
     { label: 'Analytics', icon: <BarChart3 className="w-3.5 h-3.5" /> },
     { label: 'Settings', icon: <Cog className="w-3.5 h-3.5" /> },
 ];

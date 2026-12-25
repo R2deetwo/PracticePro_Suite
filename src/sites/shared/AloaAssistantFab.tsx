@@ -445,7 +445,7 @@ function buildTopics(product: LandingProduct, name: string): AssistantTopic[] {
                 // C-A (2026-12-18): the Free line no longer advertises billing
                 // (Financials is locked on Free); Growth names its money hub.
                 'Free — ₦0: 1 user, 10 active matters, matters, documents, tasks and the calendar, and the standard DraftPro contract analyzer. Billing starts with Growth. No card needed.',
-                'Growth — ₦45,000/month (₦432,000/year): 5 users, unlimited matters, the Financials money hub (invoices, payments, receipts), court rules intelligence, Client Portal for up to 20 clients, ALOA copilot, automated retainer billing and court date reminders.',
+                'Growth — ₦45,000/month (₦432,000/year): 5 users, unlimited matters, the Accounts money hub (invoices, payments, receipts), court rules intelligence, Client Portal for up to 20 clients, ALOA copilot, automated retainer billing and court date reminders.',
                 'Pro — ₦80,000/month (₦768,000/year): everything in Growth, plus unlimited users, Vox voice capture and the hybrid Legal Pad, uncapped Client Portal, priority ALOA copilot, advanced billing analytics and the Billing Monitor.',
                 'Enterprise — custom: the regulatory cross-referencing engine, custom court document archives, and sales-assisted onboarding.',
                 'Getting started: create the firm workspace, invite your associates and staff, and matters can start the same day.',

@@ -213,7 +213,7 @@ describe('AppLauncher — grid contract', () => {
         // Pinned card is rendered and marked as pinned.
         expect(html).toContain('Unpin Matters');
         // Recent card is rendered in its own section.
-        expect(html).toContain('Open Financials');
+        expect(html).toContain('Open Accounts');
     });
 
     it('keeps locked apps visible with an upgrade label', () => {
@@ -285,7 +285,7 @@ describe('ModernWorkspaceShell — mobile app bar (Round 6)', () => {
         // Launcher entry + seeded pinned app (matters) + seeded recent app (billing).
         expect(html).toContain('>Apps</span>');
         expect(html).toContain('aria-label="Open Matters"');
-        expect(html).toContain('aria-label="Open Financials"');
+        expect(html).toContain('aria-label="Open Accounts"');
         // The active app's slot is marked for assistive tech.
         expect(html).toContain('aria-current="page"');
     });

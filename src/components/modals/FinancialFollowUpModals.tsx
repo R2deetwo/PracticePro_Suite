@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { formatNaira } from '../../utils/formatting';
 import { invoiceOutstanding } from '../../utils/invoiceFinancials';
 import { Button, Input, MoneyInput, Select, Textarea } from '../ui';
+import { useModalDismiss } from '../../hooks/useModalDismiss';
 
 // ── ATRIUM FINANCIALS (master spec §10.2): follow-up + credit-note actions ──
 // Two OPERATIONAL controls that live beside (never inside) the accounting:
@@ -40,6 +41,13 @@ export const FollowUpModal: React.FC<{
     const [busy, setBusy] = useState(false);
     const { currentUser, bearerToken } = useAuth() as { currentUser: any; bearerToken: string | null };
     const setFollowUpStatus = useMutation(api.invoiceFollowUps.setFollowUpStatus);
+    // Brief §2.3: click-outside / Escape / focus restore, blocked while busy.
+    const { onBackdropClick, panelProps } = useModalDismiss({
+        open: true,
+        onClose,
+        busy,
+        ariaLabel: `Follow up on ${invoice.invoiceNumber}`,
+    });
 
     const todayISO = new Date().toISOString().slice(0, 10);
     const needsDate = action === 'promise_to_pay' || action === 'snoozed';
@@ -81,8 +89,8 @@ export const FollowUpModal: React.FC<{
     };
 
     return (
-        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`}>
-            <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-2xl max-w-lg w-full p-6" onClick={(e) => e.stopPropagation()}>
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`} onClick={onBackdropClick}>
+            <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-2xl max-w-lg w-full p-6" {...panelProps}>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
                     <PenLine className="w-5 h-5 text-primary-500" /> Follow up on {invoice.invoiceNumber}
                 </h3>
@@ -164,6 +172,13 @@ export const CreditNoteModal: React.FC<{
     const [busy, setBusy] = useState(false);
     const { currentUser, bearerToken } = useAuth() as { currentUser: any; bearerToken: string | null };
     const issueCreditNote = useMutation(api.creditNotes.issueCreditNote);
+    // Brief §2.3: click-outside / Escape / focus restore, blocked while busy.
+    const { onBackdropClick, panelProps } = useModalDismiss({
+        open: true,
+        onClose,
+        busy,
+        ariaLabel: `Credit note for ${invoice.invoiceNumber}`,
+    });
 
     const outstanding = useMemo(() => invoiceOutstanding(invoice as any), [invoice]);
     const vatComponent = useMemo(() => {
@@ -205,8 +220,8 @@ export const CreditNoteModal: React.FC<{
     };
 
     return (
-        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`}>
-            <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-2xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center bg-black/60 p-4`} onClick={onBackdropClick}>
+            <div className="bg-white dark:bg-zinc-800 rounded-2xl shadow-2xl max-w-md w-full p-6" {...panelProps}>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
                     <FileX2 className="w-5 h-5 text-amber-500" /> Credit note — {invoice.invoiceNumber}
                 </h3>

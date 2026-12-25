@@ -485,7 +485,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                 if (!inv) return null;
                 return {
                     title: inv.invoiceNumber,
-                    appLabel: 'Financials',
+                    appLabel: 'Accounts',
                     rows: [
                         row('Client', inv.client?.name),
                         row('Status', inv.status),

@@ -437,7 +437,7 @@ export const BankRecConsole: React.FC<BankRecConsoleProps> = ({ firmId }) => {
                                                                 targetId: String(r._id),
                                                                 ...auth,
                                                             });
-                                                            throw new Error('Reopen needs maker-checker: a reopen request was raised — another Admin/Founder must approve it (Financials → Approvals), then press reopen again.');
+                                                            throw new Error('Reopen needs maker-checker: a reopen request was raised — another Admin/Founder must approve it (Accounts → Approvals), then press reopen again.');
                                                         }
                                                         await reopenRec({ firmId, reconciliationId: String(r._id), reason: 'Approved reopen to correct the statement position.', approvalId: String(pending._id), ...auth });
                                                     }, () => 'Reconciliation reopened — its lines are matchable again.')}

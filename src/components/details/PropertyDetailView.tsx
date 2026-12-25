@@ -1275,7 +1275,7 @@ const PropertyDetailViewContent: React.FC = () => {
                                     {/* SIMPLIFY FIX: "Auto Rent Demands" status card removed —
                                         automationSettings.autoRentDemand is never written by any
                                         form or flow, so this permanently displayed "Not enabled"
-                                        (a lie). Real arrears automation lives in Financials →
+                                        (a lie). Real arrears automation lives in Accounts →
                                         Reminder Rules. */}
                                     {!isLeased && !isSale && (
                                         <p className="text-xs text-slate-400 italic">No automations configured for this property type.</p>

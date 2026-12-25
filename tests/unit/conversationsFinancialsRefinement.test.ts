@@ -155,7 +155,7 @@ describe('3 — Financials focus (remove non-financial tabs)', () => {
 
     it('legacy deep links to removed tabs fall through safely (no tab id leak into the valid set)', () => {
         expect(billing).toContain("'overview', 'invoices', 'revenue', 'payments',");
-        expect(billing).toContain("'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'tax',");
+        expect(billing).toContain("'inbox', 'reconcile', 'reports', 'recovery', 'monitor', 'trust', 'tax',");
     });
 });
 

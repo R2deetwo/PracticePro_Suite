@@ -128,7 +128,7 @@ const CommandPalette: React.FC = () => {
         // UX-26 (palette permission parity): Financials/Analytics nav entries
         // previously absent here — desktop palette users had no keyboard path
         // to the money surfaces. Added with the SAME lock rules as Sidebar.
-        ...(permissions.canViewBilling ? ([{ id: 'nav-billing', title: billingLocked ? 'Financials (Upgrade)' : 'Go to Financials', type: 'Navigation', icon: <DashboardIcon />, action: () => billingLocked ? openModal('upgradePlan') : navigateTo('billing') }] as SearchResult[]) : []),
+        ...(permissions.canViewBilling ? ([{ id: 'nav-billing', title: billingLocked ? 'Accounts (Upgrade)' : 'Go to Accounts', type: 'Navigation', icon: <DashboardIcon />, action: () => billingLocked ? openModal('upgradePlan') : navigateTo('billing') }] as SearchResult[]) : []),
         ...(permissions.canViewBilling ? ([{ id: 'nav-reporting', title: reportingLocked ? 'Analytics (Upgrade)' : 'Go to Analytics', type: 'Navigation', icon: <DashboardIcon />, action: () => reportingLocked ? openModal('upgradePlan') : navigateTo('reporting') }] as SearchResult[]) : []),
         { id: 'nav-settings', title: 'Go to Settings', type: 'Navigation', icon: <CogIcon />, action: () => navigateTo('settings') },
 

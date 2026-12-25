@@ -192,7 +192,7 @@ const FirmDetailsForm: React.FC<FirmDetailsFormProps> = ({ firmDetails, onUpdate
               </div>
               
                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
-                <p className="font-semibold">Tax configuration moved to Financials → Tax &amp; Compliance.</p>
+                <p className="font-semibold">Tax configuration moved to Accounts → Tax &amp; Compliance.</p>
                 <p className="mt-1 text-xs">This form no longer assigns a default VAT rate. Existing invoice tax values are retained as historical records and should be reconciled against a reviewed rule.</p>
               </div>
 

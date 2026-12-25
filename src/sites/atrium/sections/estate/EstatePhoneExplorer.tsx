@@ -131,7 +131,7 @@ export const EstatePhoneExplorer: React.FC<{ scale?: number }> = ({ scale = 1 })
                 <nav className="h-[62px] flex-shrink-0 bg-white/95 backdrop-blur border-t border-slate-200 flex items-start">
                     <BottomNavItem label="Home" icon={<Home className="w-4 h-4" />} onClick={() => state.showToast('Preview keeps to Properties — Home opens in the product.')} />
                     <BottomNavItem label="Properties" icon={<Building2 className="w-4 h-4" />} active onClick={() => state.closeProperty()} />
-                    <BottomNavItem label="Financials" icon={<Wallet className="w-4 h-4" />} onClick={() => state.showToast('Preview keeps to Properties — Financials opens in the product.')} />
+                    <BottomNavItem label="Accounts" icon={<Wallet className="w-4 h-4" />} onClick={() => state.showToast('Preview keeps to Properties — Accounts opens in the product.')} />
                     <BottomNavItem label="Tasks" icon={<ListTodo className="w-4 h-4" />} onClick={() => state.showToast('Preview keeps to Properties — Tasks opens in the product.')} />
                     <BottomNavItem label="More" icon={<MoreHorizontal className="w-4 h-4" />} onClick={() => state.showToast('Preview keeps to Properties — the full menu opens in the product.')} />
                 </nav>

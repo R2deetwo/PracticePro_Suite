@@ -57,7 +57,7 @@ describe("estate band (R41) — the two playable frames", () => {
     expect(estatePhone).toContain("transform: `scale(${scale})`");
     expect(estatePhone).not.toMatch(/<img[\s\S]*>/);
     // The bottom nav is the Atrium product's own primary bar.
-    for (const item of ["Home", "Properties", "Financials", "Tasks", "More"]) {
+    for (const item of ["Home", "Properties", "Accounts", "Tasks", "More"]) {
       expect(estatePhone).toContain(`label="${item}"`);
     }
   });

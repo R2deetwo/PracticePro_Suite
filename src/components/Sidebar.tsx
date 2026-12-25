@@ -376,7 +376,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     )}
                     {permissions.canViewBilling && (
                     <NavItemLink
-                        item={{ view: 'billing', text: 'Financials', icon: <BillingIcon /> }}
+                        item={{ view: 'billing', text: 'Accounts', icon: <BillingIcon /> }}
                         setView={setView} currentView={currentView} isSidebarRetracted={isSidebarRetracted} counts={counts}
                         // C-A (2026-12-18): the lock reads the Financials
                         // entitlement itself — paying Growth opens the hub

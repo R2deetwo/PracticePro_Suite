@@ -801,7 +801,7 @@ const ClientDashboard: React.FC = () => {
                         { icon: <LargeFolderIcon className="w-5 h-5" />, label: 'Documents', tab: 'documents' as PortalTab, color: 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400', badge: sharedDocsCount },
                         { icon: <ChatAltIcon className="w-5 h-5" />, label: 'Messages', tab: 'messages' as PortalTab, color: 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400', badge: unreadMessagesCount },
                         { icon: <ClipboardListIcon className="w-5 h-5" />, label: 'Requests', tab: 'requests' as PortalTab, color: 'bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400', badge: openRequestsCount },
-                        { icon: <Receipt className="w-5 h-5" />, label: 'Financials', tab: 'financials' as PortalTab, color: 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400', badge: outstandingInvoicesCount },
+                        { icon: <Receipt className="w-5 h-5" />, label: 'Accounts', tab: 'financials' as PortalTab, color: 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400', badge: outstandingInvoicesCount },
                     ].map(service => (
                         <button
                             key={service.label}

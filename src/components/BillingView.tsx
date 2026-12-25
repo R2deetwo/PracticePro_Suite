@@ -4,16 +4,18 @@ import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Invoice, InvoiceStatus, ModalType, AppState } from '../types';
 import { CheckCircleIcon, MailIcon, RevertIcon, BillingIcon, PlusIcon, ExclamationTriangleIcon } from '../constants';
-import { Clock, AlertCircle, CheckCircle, FileText, Ban, Undo2, PenLine, FileX2, ClipboardList } from 'lucide-react';
+import { Clock, AlertCircle, CheckCircle, FileText, Ban, Undo2, PenLine, FileX2, ClipboardList, MoreHorizontal } from 'lucide-react';
 import { FollowUpModal, CreditNoteModal } from './modals/FinancialFollowUpModals';
 import { InvoiceResolutionDrawer } from './modals/InvoiceResolutionDrawer';
 import Tooltip from './Tooltip';
-import { Button, Select, FinancialStatusBadge } from './ui';
+import { Button, Select, FinancialStatusBadge, Menu, MenuItem } from './ui';
 // SIMPLIFY FIX: StatCard import removed with the duplicate KPI row.
 import { formatNaira } from '../utils/formatting';
 import { isActiveFinancialRecord } from '../utils/financialLifecycle';
 import { computeClientFinancialSummary, invoiceOutstanding, invoiceTotalAmount } from '../utils/invoiceFinancials';
 import { partitionInvoicesByOrigin, invoiceBusinessOrigin, invoiceOriginBadge } from '../utils/invoiceOrigin';
+import { buildRecoveryItems, countRecoveryItems } from '../utils/accountsRecovery';
+import { isInCurrentMonth, CURRENT_MONTH_PERIOD_LABEL } from '../utils/reportingPeriod';
 import { useMatterState } from '../contexts/MatterContext';
 import NairaSymbol from './NairaSymbol';
 import { useHighlight } from '../hooks/useHighlight';
@@ -23,7 +25,9 @@ import { trackModuleOpen } from '../utils/usageTelemetry';
 import { useAuth } from '../contexts/AuthContext';
 import { useCoreState } from '../contexts/CoreContext';
 import { useDataActions } from '../contexts/DataContext';
+import { useDataState } from '../contexts/DataContext';
 import { useFinanceState } from '../contexts/FinanceContext';
+import { readResolveParam, resolveTargetIsValid, withResolveParam } from '../utils/invoiceResolutionDeepLink';
 import { useProduct } from '../contexts/ProductContext';
 import { useFeatures } from '../hooks/useFeatures';
 import EmptyState from './EmptyState';
@@ -48,6 +52,7 @@ import ReconciliationConsole from './atrium/ReconciliationConsole';
 // ROUND F (Wave F3): the report suite + CSV export.
 import FinancialReportsConsole from './atrium/FinancialReportsConsole';
 import AccountingReports from './atrium/AccountingReports';
+import RecoveryCentre from './atrium/RecoveryCentre';
 import { ApprovalsQueue } from './atrium/ApprovalsQueue';
 // MESSAGES OVERHAUL: the unified composer is hosted here so the Service
 // Charges tab's per-charge WhatsApp button opens it (prefilled) — one
@@ -104,6 +109,9 @@ const InvoiceRow: React.FC<{
     const total = (invoice.lineItems || []).reduce((sum, item) => sum + (item.total || 0), 0);
     const isVoidedRecord = invoice.recordStatus === 'voided' || invoice.status === InvoiceStatus.Void;
     const originBadge = origin ? invoiceOriginBadge(origin) : null;
+    // Brief §2.4: the overflow menu state for this row.
+    const [rowMenuOpen, setRowMenuOpen] = useState(false);
+    const rowMenuAnchorRef = useRef<HTMLButtonElement | null>(null);
 
     return (
         <tr
@@ -134,28 +142,97 @@ const InvoiceRow: React.FC<{
                 <FinancialStatusBadge status={invoice.status} size="md" />
             </td>
             <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                <div className="flex items-center justify-end space-x-2">
+                {/* ── Brief §2.4 — a clean row, every action still reachable ──
+                    Desktop: the primary action and the overflow trigger are
+                    revealed on row hover OR keyboard focus (group-focus-within),
+                    so the table reads cleanly while staying fully keyboard
+                    accessible. Mobile: they are always visible — nothing here
+                    depends on hover, and the menu is a normal touch target. */}
+                <div className="flex items-center justify-end gap-1">
                     {isVoidedRecord ? (
                         <Tooltip text="Voided — kept for the audit trail"><span className="p-2"><Ban className="w-4 h-4 text-rose-400" /></span></Tooltip>
-                    ) : invoice.status === InvoiceStatus.Unpaid || invoice.status === InvoiceStatus.Overdue || invoice.status === InvoiceStatus.Sent ? (
+                    ) : (
                         <>
-                            <Tooltip text="Resolve — payments, credit notes, waivers, disputes, promises (§4 workflow)"><Button type="button" variant="ghost" iconOnly aria-label="Open resolution workflow" onClick={(e) => { e.stopPropagation(); onResolve?.(invoice); }} className="!p-2 !rounded-full hover:bg-emerald-100 dark:hover:bg-zinc-600"><ClipboardList className="w-4 h-4 text-emerald-600" /></Button></Tooltip>
-                            <Tooltip text="Send Reminder"><button onClick={(e) => { e.stopPropagation(); onSendReminder(invoice.id); }} className="p-2 rounded-full hover:bg-blue-100 dark:hover:bg-zinc-600"><MailIcon className="w-4 h-4 text-blue-600" /></button></Tooltip>
-                            <Tooltip text="Follow-up: promise to pay, dispute, snooze (never changes the balance)"><Button type="button" variant="ghost" iconOnly aria-label="Follow-up actions" onClick={(e) => { e.stopPropagation(); onFollowUp?.(invoice); }} className="!p-2 !rounded-full hover:bg-amber-100 dark:hover:bg-zinc-600"><PenLine className="w-4 h-4 text-amber-600" /></Button></Tooltip>
-                            <Tooltip text="Issue credit note (numbered CN-xxxx, balanced journal)"><Button type="button" variant="ghost" iconOnly aria-label="Issue credit note" onClick={(e) => { e.stopPropagation(); onCreditNote?.(invoice); }} className="!p-2 !rounded-full hover:bg-orange-100 dark:hover:bg-zinc-600"><FileX2 className="w-4 h-4 text-orange-600" /></Button></Tooltip>
-                            {invoice.status !== InvoiceStatus.Sent && (
-                                <Tooltip text="Mark as Paid"><button onClick={(e) => { e.stopPropagation(); onMarkAsPaid(invoice.id); }} className="p-2 rounded-full hover:bg-green-100 dark:hover:bg-zinc-600"><CheckCircleIcon className="w-4 h-4 text-green-600" /></button></Tooltip>
-                            )}
-                            <Tooltip text="Void (audited) — retires the invoice, keeps the record"><button onClick={(e) => { e.stopPropagation(); onVoidInvoice(invoice); }} className="p-2 rounded-full hover:bg-rose-100 dark:hover:bg-zinc-600"><Ban className="w-4 h-4 text-rose-500" /></button></Tooltip>
+                            {invoice.status === InvoiceStatus.Unpaid || invoice.status === InvoiceStatus.Overdue || invoice.status === InvoiceStatus.Sent ? (
+                                <Tooltip text="Resolve — payments, credit notes, waivers, disputes, promises (§4 workflow)">
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        iconOnly
+                                        aria-label="Open resolution workflow"
+                                        onClick={(e) => { e.stopPropagation(); onResolve?.(invoice); }}
+                                        className="!p-2 !rounded-full hover:bg-emerald-100 dark:hover:bg-zinc-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
+                                    >
+                                        <ClipboardList className="w-4 h-4 text-emerald-600" />
+                                    </Button>
+                                </Tooltip>
+                            ) : null}
+                            <Tooltip text="More actions">
+                                <button
+                                    ref={rowMenuAnchorRef}
+                                    type="button"
+                                    aria-label={`More actions for ${invoice.invoiceNumber}`}
+                                    aria-haspopup="menu"
+                                    aria-expanded={rowMenuOpen}
+                                    onClick={(e) => { e.stopPropagation(); setRowMenuOpen((v) => !v); }}
+                                    className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-zinc-600 focus-visible:ring-2 focus-visible:ring-primary-500 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
+                                >
+                                    <MoreHorizontal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                                </button>
+                            </Tooltip>
+                            <Menu anchorRef={rowMenuAnchorRef} open={rowMenuOpen} onClose={() => setRowMenuOpen(false)}>
+                                {(invoice.status === InvoiceStatus.Unpaid || invoice.status === InvoiceStatus.Overdue || invoice.status === InvoiceStatus.Sent) && (
+                                    <>
+                                        <MenuItem
+                                            icon={<MailIcon className="w-4 h-4" />}
+                                            onClick={() => { setRowMenuOpen(false); onSendReminder(invoice.id); }}
+                                        >
+                                            Send reminder
+                                        </MenuItem>
+                                        <MenuItem
+                                            icon={<PenLine className="w-4 h-4" />}
+                                            description="Promise to pay, dispute or snooze — never changes the balance"
+                                            onClick={() => { setRowMenuOpen(false); onFollowUp?.(invoice); }}
+                                        >
+                                            Follow-up
+                                        </MenuItem>
+                                        <MenuItem
+                                            icon={<FileX2 className="w-4 h-4" />}
+                                            description="Numbered CN-xxxx with its own balanced journal"
+                                            onClick={() => { setRowMenuOpen(false); onCreditNote?.(invoice); }}
+                                        >
+                                            Issue credit note
+                                        </MenuItem>
+                                        {invoice.status !== InvoiceStatus.Sent && (
+                                            <MenuItem
+                                                icon={<CheckCircleIcon className="w-4 h-4" />}
+                                                onClick={() => { setRowMenuOpen(false); onMarkAsPaid(invoice.id); }}
+                                            >
+                                                Mark as paid
+                                            </MenuItem>
+                                        )}
+                                    </>
+                                )}
+                                {invoice.status === InvoiceStatus.Paid && (
+                                    <MenuItem
+                                        icon={<RevertIcon className="w-4 h-4" />}
+                                        description="Audited reversal — reason required"
+                                        onClick={() => { setRowMenuOpen(false); onRevertPayment(invoice.id); }}
+                                    >
+                                        Revert payment
+                                    </MenuItem>
+                                )}
+                                <MenuItem
+                                    danger
+                                    icon={<Ban className="w-4 h-4" />}
+                                    description="Audited — retires the invoice, keeps the record"
+                                    onClick={() => { setRowMenuOpen(false); onVoidInvoice(invoice); }}
+                                >
+                                    Void invoice
+                                </MenuItem>
+                            </Menu>
                         </>
-                    ) : invoice.status === InvoiceStatus.Paid ? (
-                        <>
-                            <Tooltip text="Revert Payment"><button onClick={(e) => { e.stopPropagation(); onRevertPayment(invoice.id); }} className="p-2 rounded-full hover:bg-yellow-100 dark:hover:bg-zinc-600"><RevertIcon className="w-4 h-4 text-yellow-600" /></button></Tooltip>
-                            <Tooltip text="Void (audited) — retires the invoice, keeps the record"><button onClick={(e) => { e.stopPropagation(); onVoidInvoice(invoice); }} className="p-2 rounded-full hover:bg-rose-100 dark:hover:bg-zinc-600"><Ban className="w-4 h-4 text-rose-500" /></button></Tooltip>
-                        </>
-                    ) : invoice.status === InvoiceStatus.Reversed ? (
-                        <Tooltip text="Void (audited) — retires the invoice, keeps the record"><button onClick={(e) => { e.stopPropagation(); onVoidInvoice(invoice); }} className="p-2 rounded-full hover:bg-rose-100 dark:hover:bg-zinc-600"><Ban className="w-4 h-4 text-rose-500" /></button></Tooltip>
-                    ) : null}
+                    )}
                 </div>
             </td>
         </tr>
@@ -166,11 +243,22 @@ const InvoiceMobileCard: React.FC<{
     invoice: Invoice,
     onViewDetails: (id: string) => void,
     onVoidInvoice?: (invoice: Invoice) => void,
+    onSendReminder?: (id: string) => void,
+    onMarkAsPaid?: (id: string) => void,
+    onRevertPayment?: (id: string) => void,
+    onFollowUp?: (invoice: Invoice) => void,
+    onCreditNote?: (invoice: Invoice) => void,
+    onResolve?: (invoice: Invoice) => void,
     origin?: 'legal' | 'property',
-}> = React.memo(({ invoice, onViewDetails, onVoidInvoice, origin }) => {
+}> = React.memo(({ invoice, onViewDetails, onVoidInvoice, onSendReminder, onMarkAsPaid, onRevertPayment, onFollowUp, onCreditNote, onResolve, origin }) => {
     const total = (invoice.lineItems || []).reduce((sum, item) => sum + (item.total || 0), 0);
     const isVoidedRecord = invoice.recordStatus === 'voided' || invoice.status === InvoiceStatus.Void;
     const originBadge = origin ? invoiceOriginBadge(origin) : null;
+    // Brief §2.4: mobile never depends on hover — the overflow menu is a
+    // plain touch target, and the primary action sits beside it.
+    const [menuOpen, setMenuOpen] = useState(false);
+    const menuAnchorRef = useRef<HTMLButtonElement | null>(null);
+    const isOpenMoney = invoice.status === InvoiceStatus.Unpaid || invoice.status === InvoiceStatus.Overdue || invoice.status === InvoiceStatus.Sent;
 
     return (
         <div
@@ -200,14 +288,59 @@ const InvoiceMobileCard: React.FC<{
                     <p>Due: {new Date(invoice.dueDate).toLocaleDateString('en-GB')}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                    {!isVoidedRecord && onVoidInvoice && (
+                    {!isVoidedRecord && isOpenMoney && onResolve && (
                         <button
-                            onClick={(e) => { e.stopPropagation(); onVoidInvoice(invoice); }}
-                            title="Void (audited) — retires the invoice, keeps the record"
-                            className="p-2 rounded-full hover:bg-rose-100 dark:hover:bg-zinc-600"
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); onResolve(invoice); }}
+                            aria-label="Open resolution workflow"
+                            title="Resolve — payments, credit notes, waivers, disputes"
+                            className="p-2 rounded-full hover:bg-emerald-100 dark:hover:bg-zinc-600"
                         >
-                            <Ban className="w-4 h-4 text-rose-500" />
+                            <ClipboardList className="w-4 h-4 text-emerald-600" />
                         </button>
+                    )}
+                    {!isVoidedRecord && (
+                        <>
+                            <button
+                                ref={menuAnchorRef}
+                                type="button"
+                                aria-label={`More actions for ${invoice.invoiceNumber}`}
+                                aria-haspopup="menu"
+                                aria-expanded={menuOpen}
+                                onClick={(e) => { e.stopPropagation(); setMenuOpen((v) => !v); }}
+                                className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-zinc-600"
+                            >
+                                <MoreHorizontal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                            </button>
+                            <Menu anchorRef={menuAnchorRef} open={menuOpen} onClose={() => setMenuOpen(false)}>
+                                {isOpenMoney && (
+                                    <>
+                                        <MenuItem icon={<MailIcon className="w-4 h-4" />} onClick={() => { setMenuOpen(false); onSendReminder?.(invoice.id); }}>
+                                            Send reminder
+                                        </MenuItem>
+                                        <MenuItem icon={<PenLine className="w-4 h-4" />} onClick={() => { setMenuOpen(false); onFollowUp?.(invoice); }}>
+                                            Follow-up
+                                        </MenuItem>
+                                        <MenuItem icon={<FileX2 className="w-4 h-4" />} onClick={() => { setMenuOpen(false); onCreditNote?.(invoice); }}>
+                                            Issue credit note
+                                        </MenuItem>
+                                        {invoice.status !== InvoiceStatus.Sent && (
+                                            <MenuItem icon={<CheckCircleIcon className="w-4 h-4" />} onClick={() => { setMenuOpen(false); onMarkAsPaid?.(invoice.id); }}>
+                                                Mark as paid
+                                            </MenuItem>
+                                        )}
+                                    </>
+                                )}
+                                {invoice.status === InvoiceStatus.Paid && (
+                                    <MenuItem icon={<RevertIcon className="w-4 h-4" />} onClick={() => { setMenuOpen(false); onRevertPayment?.(invoice.id); }}>
+                                        Revert payment
+                                    </MenuItem>
+                                )}
+                                <MenuItem danger icon={<Ban className="w-4 h-4" />} onClick={() => { setMenuOpen(false); onVoidInvoice?.(invoice); }}>
+                                    Void invoice
+                                </MenuItem>
+                            </Menu>
+                        </>
                     )}
                     <p className="text-lg font-bold text-slate-900 dark:text-white"><NairaSymbol />{formatNaira(total)}</p>
                 </div>
@@ -218,7 +351,7 @@ const InvoiceMobileCard: React.FC<{
 
 
 // Sub-component for the main invoice list logic
-const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolean, originEvidence?: { matters: any[]; properties: any[] }, openModal: any, onViewDetails: any, handleUpdateInvoiceStatus: any, handleSendInvoiceReminder: any, handleRevertPayment: any, handleRecordInvoicePayment: any, onRevertPaymentRequest: any, handleVoidInvoice: any, closeModal: any, openConfirmationModal: any, onNewInvoice?: () => void, highlightInvoiceId?: string | null, resolutionInvoiceId?: string | null, firmId?: string | null, initialStatusFilter?: 'All' | InvoiceStatus }> = ({ invoices, showOriginBadges, originEvidence, openModal, onViewDetails, handleUpdateInvoiceStatus, handleSendInvoiceReminder, handleRevertPayment, handleRecordInvoicePayment, onRevertPaymentRequest, handleVoidInvoice, closeModal, openConfirmationModal, onNewInvoice, highlightInvoiceId, resolutionInvoiceId, firmId, initialStatusFilter }) => {
+const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolean, originEvidence?: { matters: any[]; properties: any[] }, openModal: any, onViewDetails: any, handleUpdateInvoiceStatus: any, handleSendInvoiceReminder: any, handleRevertPayment: any, handleRecordInvoicePayment: any, onRevertPaymentRequest: any, handleVoidInvoice: any, closeModal: any, openConfirmationModal: any, onNewInvoice?: () => void, highlightInvoiceId?: string | null, resolutionInvoiceId?: string | null, onResolutionClosed?: () => void, firmId?: string | null, initialStatusFilter?: 'All' | InvoiceStatus }> = ({ invoices, showOriginBadges, originEvidence, openModal, onViewDetails, handleUpdateInvoiceStatus, handleSendInvoiceReminder, handleRevertPayment, handleRecordInvoicePayment, onRevertPaymentRequest, handleVoidInvoice, closeModal, openConfirmationModal, onNewInvoice, highlightInvoiceId, resolutionInvoiceId, onResolutionClosed, firmId, initialStatusFilter }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     useHighlight(containerRef, 'billing');
     const { setHighlightTarget } = useUI();
@@ -226,7 +359,7 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
     // ATRIUM §5.2: a KPI card (Outstanding / Defaults) deep-links with a
     // pre-selected status filter so the card lands on its records, not on
     // the full list.
-    const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>(() => (initialStatusFilter && initialStatusFilter !== 'All' ? initialStatusFilter : 'All'));
+    const [statusFilter, setStatusFilter] = useState<'All' | 'Open' | InvoiceStatus>(() => (initialStatusFilter && initialStatusFilter !== 'All' ? initialStatusFilter : 'All'));
     const { isProperty } = useProduct();
     // ATRIUM FINANCIALS §10.2: the follow-up + credit-note modals are owned
     // by the list (they operate on a row's live invoice record).
@@ -315,7 +448,14 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
 
     const filteredInvoices = useMemo(() => {
         let items = [...(invoices || [])];
-        if (statusFilter !== 'All') {
+        if (statusFilter === 'Open') {
+            // Brief §3.4: the Outstanding KPI card opens every obligation that
+            // still owes money — unpaid, sent, overdue and partially paid.
+            items = items.filter(i =>
+                i.status === InvoiceStatus.Unpaid || i.status === InvoiceStatus.Sent
+                || i.status === InvoiceStatus.Overdue || i.status === InvoiceStatus.PartiallyPaid,
+            );
+        } else if (statusFilter !== 'All') {
             items = items.filter(i => i.status === statusFilter);
         }
         if (filter) {
@@ -414,6 +554,12 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                                     invoice={invoice}
                                     origin={showOriginBadges ? invoiceBusinessOrigin(invoice as any, originEvidence) : undefined}
                                     onViewDetails={onViewDetails}
+                                    onSendReminder={handleSendInvoiceReminder}
+                                    onMarkAsPaid={onMarkAsPaid}
+                                    onRevertPayment={onRevert}
+                                    onFollowUp={setFollowUpModal}
+                                    onCreditNote={setCreditNoteModal}
+                                    onResolve={setResolutionInvoice}
                                     onVoidInvoice={handleVoidInvoice}
                                 />
                             ))}
@@ -453,7 +599,7 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                 <InvoiceResolutionDrawer
                     invoice={resolutionInvoice}
                     firmId={firmIdForDrawer}
-                    onClose={() => setResolutionId(null)}
+                    onClose={() => { setResolutionId(null); onResolutionClosed?.(); }}
                 />
             )}
         </div>
@@ -478,11 +624,62 @@ export const BillingView: React.FC = () => {
     // V2: the audited payment-revert flow (reason required, part of the trail)
     const [revertModal, setRevertModal] = useState<{ invoice: Invoice } | null>(null);
 
+    // ─── Durable invoice-resolution deep link (brief §1.4) ──────────────
+    // /billing?billingTab=invoices&resolve=INVOICE_ID is the addressable
+    // form of the resolution drawer. The URL is the durable source of truth
+    // (it survives a refresh and works as a direct link); the history-entry
+    // `openResolution` context stays supported for in-app navigation.
+    // The target is validated against the ACTIVE FIRM's live invoices before
+    // the drawer is allowed to mount — a foreign, deleted or voided-away id
+    // is dropped from the URL instead of opening a broken drawer.
+    const [deepLinkResolveId, setDeepLinkResolveId] = useState<string | null>(null);
+    const { isDataLoaded } = useDataState();
+    const activeFirmId = coreState.firmDetails?.id || currentUser?.firmId || '';
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const requested = readResolveParam(window.location.search);
+        if (!requested) { setDeepLinkResolveId(null); return; }
+        if (!isDataLoaded) return; // wait for the invoice list before validating
+        if (resolveTargetIsValid(requested, financeState.invoices, activeFirmId)) {
+            setDeepLinkResolveId(requested);
+            // A resolution always lands on the invoice register.
+            setActiveTab('invoices');
+        } else {
+            setDeepLinkResolveId(null);
+            try {
+                const next = withResolveParam(window.location.search, null);
+                window.history.replaceState({}, '', `${window.location.pathname}${next}${window.location.hash}`);
+            } catch { /* not a browser context */ }
+        }
+    }, [isDataLoaded, financeState.invoices, activeFirmId]);
+    // Brief §4: the Recovery centre hands an invoice id to the invoice list,
+    // which opens the EXISTING resolution drawer for it (no second workflow).
+    const [recoveryOpenId, setRecoveryOpenId] = useState<string | null>(null);
+    // Contact emails keyed by id — the missing-email guard in the Recovery
+    // centre (a reminder is never sent to an empty or fabricated recipient).
+    const contactEmailsById = useMemo(() => {
+        const map: Record<string, string | undefined> = {};
+        for (const c of (coreState as any).contacts || []) {
+            if (c?.id) map[String(c.id)] = c.email || undefined;
+        }
+        return map;
+    }, [(coreState as any).contacts]);
+
+    /** Close the drawer AND clear the durable URL parameter, keeping the tab. */
+    const closeResolution = React.useCallback(() => {
+        setDeepLinkResolveId(null);
+        setRecoveryOpenId(null);
+        try {
+            const next = withResolveParam(window.location.search, null);
+            window.history.replaceState({}, '', `${window.location.pathname}${next}${window.location.hash}`);
+        } catch { /* not a browser context */ }
+    }, []);
+
     // ─── Product scope toggle (Legal / Properties / Combined) ───────
     type ProductScope = 'legal' | 'property' | 'combined';
     const [productScope, setProductScope] = useState<ProductScope>(isUnified ? 'combined' : isProperty ? 'property' : 'legal');
 
-    type FinancialsTab = 'overview' | 'invoices' | 'revenue' | 'payments' | 'inbox' | 'reconcile' | 'reports' | 'monitor' | 'trust' | 'tax';
+    type FinancialsTab = 'overview' | 'invoices' | 'revenue' | 'payments' | 'inbox' | 'reconcile' | 'reports' | 'recovery' | 'monitor' | 'trust' | 'tax';
     const [activeTab, setActiveTab] = useState<FinancialsTab>(() => {
         const t = currentHistoryEntry.context?.billingTab as FinancialsTab | undefined;
         // UX-38: a pure-property firm lands on Overview (its money dashboard),
@@ -505,7 +702,7 @@ export const BillingView: React.FC = () => {
             // landing on a tab that no longer exists.
             if (urlTab && [
                 'overview', 'invoices', 'revenue', 'payments',
-                'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'tax',
+                'inbox', 'reconcile', 'reports', 'recovery', 'monitor', 'trust', 'tax',
             ].includes(urlTab)) return urlTab;
         } catch { /* no query params / not a browser context */ }
         return isProperty && !isUnified ? 'overview' : 'invoices';
@@ -520,7 +717,7 @@ export const BillingView: React.FC = () => {
     // below remains the final authority for product-conditional tabs.
     useEffect(() => {
         const t = currentHistoryEntry.context?.billingTab as FinancialsTab | undefined;
-        if (t && (['overview', 'invoices', 'revenue', 'payments', 'inbox', 'reconcile', 'reports', 'monitor', 'trust', 'tax'] as const).includes(t as any)) {
+        if (t && (['overview', 'invoices', 'revenue', 'payments', 'inbox', 'reconcile', 'reports', 'recovery', 'monitor', 'trust', 'tax'] as const).includes(t as any)) {
             setActiveTab(t);
         }
     }, [currentHistoryEntry.context?.billingTab]);
@@ -535,6 +732,10 @@ export const BillingView: React.FC = () => {
         // ROUND F (Wave F1): the unified money console — first tab for property firms.
         { id: 'overview', label: 'Overview', productTag: 'Property' },
         { id: 'invoices', label: 'Invoices & Demands' },
+        // Brief §4: the Defaulters / Recovery centre. It reads the same
+        // invoice and service-charge records the rest of Accounts uses — it
+        // owns no ledger and creates no competing record.
+        { id: 'recovery', label: 'Defaulters & Recovery' },
     ];
     if (isProperty || isUnified) {
         allTabs.push(
@@ -664,19 +865,23 @@ export const BillingView: React.FC = () => {
         //    VAT. Every surface now derives from the same helpers the
         //    server uses (equivalence-tested against convex/invoiceFinancials).
         const legalSummary = computeClientFinancialSummary(legalInvoices as any);
-        const paidThisMonth = legalInvoices.filter(i => {
-            if (i.status !== InvoiceStatus.Paid || !i.paidDate) return false;
-            const d = new Date(i.paidDate);
-            const now = new Date();
-            return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        }).reduce((s, i) => s + invoiceTotalAmount(i as any), 0);
+        // ─── §3.3 — ONE reporting period on both sides ────────────────────
+        // Legal collections: payments actually received in the current month.
+        // (Previously: also month-scoped — this side was already correct.)
+        const paidThisMonth = legalInvoices.filter(i =>
+            i.status === InvoiceStatus.Paid && isInCurrentMonth(i.paidDate),
+        ).reduce((s, i) => s + invoiceTotalAmount(i as any), 0);
 
         const outstanding = legalSummary.outstandingBalance;
 
         // Property-side KPIs (ledger + service charges + property-origin
         // invoices — management fees are property revenue, not legal).
+        // §3.3 FIX: cleared ledger entries are now filtered to the SAME
+        // current-month period as the legal side (by their receipt
+        // timestamp). Before this the property figure summed every cleared
+        // entry ever, so "Collected" mixed a month with all-time.
         const propertyCollected = ledgerEntries
-            .filter((e: any) => e.status === 'cleared')
+            .filter((e: any) => e.status === 'cleared' && isInCurrentMonth(e.timestamp))
             .reduce((s: number, e: any) => s + (e.amount || 0), 0);
 
         const propertyLedgerOutstanding = ledgerEntries
@@ -685,7 +890,16 @@ export const BillingView: React.FC = () => {
 
         const propertyInvoiceOutstanding = computeClientFinancialSummary(propertyInvoices as any).outstandingBalance;
 
-        const criticalDefaulters = serviceCharges.filter((d: any) => d.isDefaulter && (d.daysOverdue ?? 0) > 14).length;
+        // §4.1 — "Defaults" is the recovery queue, derived from the SAME
+        // classification the Defaulters / Recovery view uses (due date +
+        // current outstanding), not the legacy `isDefaulter` boolean.
+        const recoveryItems = buildRecoveryItems({
+            invoices: invoices as any,
+            serviceCharges,
+            origin: productScope === 'combined' ? 'combined' : (productScope as 'legal' | 'property'),
+            invoiceOrigin: (inv) => invoiceBusinessOrigin(inv as any, originEvidence),
+        });
+        const criticalDefaulters = countRecoveryItems(recoveryItems);
 
         // ─── Filter KPIs by product scope ───────────────────────────
         // Legal: legal-origin invoice numbers only
@@ -788,13 +1002,9 @@ export const BillingView: React.FC = () => {
         <div className="h-full overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-zinc-900 pb-32">
             <div className="sticky top-0 z-30 glass flex-shrink-0 py-2.5 px-4 sm:px-6 lg:px-8 shadow-sm border-b border-slate-200 dark:border-zinc-700 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-2">
                 <div className="min-w-0">
-                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Financials</h2>
+                    <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Accounts</h2>
                     <p className="text-2xs sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                        {productScope === 'legal' ? 'Legal billing & invoices'
-                         : productScope === 'property' ? 'Property revenue & billing'
-                         : isUnified ? 'Unified revenue & billing — Legal + Property'
-                         : isProperty ? 'Property revenue & billing'
-                         : 'Legal billing & invoices'}
+                        Manage invoices, demands, collections, receipts, property charges, reconciliations and financial reports.
                     </p>
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -827,24 +1037,45 @@ export const BillingView: React.FC = () => {
             </div>
 
             <div className="px-4 sm:px-6 lg:px-8">
-                {/* KPI Strip — unified across legal + property */}
+                {/* KPI Strip — unified across legal + property (brief §3.4:
+                    every card is actionable and navigates within Accounts). */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
-                    <div className="p-3 rounded-lg bg-white dark:bg-zinc-800 border border-emerald-200 dark:border-emerald-800/30 shadow-sm">
-                        <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1">Collected</p>
-                        <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">{formatNaira(kpiData.collected)}</p>
-                    </div>
-                    <div className="p-3 rounded-lg bg-white dark:bg-zinc-800 border border-amber-200 dark:border-amber-800/30 shadow-sm">
+                    <button
+                        type="button"
+                        onClick={() => navigateTo('billing', null, { billingTab: 'payments' })}
+                        className="text-left p-3 rounded-lg bg-white dark:bg-zinc-800 border border-emerald-200 dark:border-emerald-800/30 shadow-sm hover:border-emerald-400 dark:hover:border-emerald-600 focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors"
+                        aria-label={`${CURRENT_MONTH_PERIOD_LABEL} — open payments and receipts`}
+                    >
+                        <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1">{CURRENT_MONTH_PERIOD_LABEL}</p>
+                        <p className="text-lg font-black text-emerald-600 dark:text-emerald-400" data-testid="kpi-collected"><NairaSymbol />{formatNaira(kpiData.collected)}</p>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => navigateTo('billing', null, { billingTab: 'invoices', invoiceStatusFilter: 'Open' })}
+                        className="text-left p-3 rounded-lg bg-white dark:bg-zinc-800 border border-amber-200 dark:border-amber-800/30 shadow-sm hover:border-amber-400 dark:hover:border-amber-600 focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors"
+                        aria-label="Outstanding — open unpaid and partially paid obligations"
+                    >
                         <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1">Outstanding</p>
-                        <p className="text-lg font-black text-amber-600 dark:text-amber-400">{formatNaira(kpiData.outstanding)}</p>
-                    </div>
-                    <div className="p-3 rounded-lg bg-white dark:bg-zinc-800 border border-rose-200 dark:border-rose-800/30 shadow-sm">
+                        <p className="text-lg font-black text-amber-600 dark:text-amber-400" data-testid="kpi-outstanding"><NairaSymbol />{formatNaira(kpiData.outstanding)}</p>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => navigateTo('billing', null, { billingTab: 'recovery' })}
+                        className="text-left p-3 rounded-lg bg-white dark:bg-zinc-800 border border-rose-200 dark:border-rose-800/30 shadow-sm hover:border-rose-400 dark:hover:border-rose-600 focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors"
+                        aria-label="Defaults — open the Defaulters and Recovery view"
+                    >
                         <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1">Defaults</p>
-                        <p className="text-lg font-black text-rose-600 dark:text-rose-400">{kpiData.defaults}</p>
-                    </div>
-                    <div className="p-3 rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-sm">
+                        <p className="text-lg font-black text-rose-600 dark:text-rose-400" data-testid="kpi-defaults">{kpiData.defaults}</p>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => navigateTo('billing', null, { billingTab: 'invoices' })}
+                        className="text-left p-3 rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-sm hover:border-slate-400 dark:hover:border-zinc-500 focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors"
+                        aria-label="Invoices — open the invoice register"
+                    >
                         <p className="text-2xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1">Invoices</p>
-                        <p className="text-lg font-black text-slate-900 dark:text-white">{kpiData.invoiceCount}</p>
-                    </div>
+                        <p className="text-lg font-black text-slate-900 dark:text-white" data-testid="kpi-invoices">{kpiData.invoiceCount}</p>
+                    </button>
                 </div>
 
                 {/* ── Komplete combined executive position (2026-12-17 owner
@@ -919,6 +1150,21 @@ export const BillingView: React.FC = () => {
                         <FinancialOverview firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
                     </div>
                 )}
+                {activeTab === 'recovery' && (
+                    <RecoveryCentre
+                        firmId={coreState.firmDetails?.id || currentUser?.firmId || ''}
+                        invoices={(financeState.invoices || []).filter(i => isActiveFinancialRecord(i.recordStatus))}
+                        serviceCharges={(coreState as any).serviceCharges || []}
+                        contactEmails={contactEmailsById}
+                        invoiceOrigin={(inv) => invoiceBusinessOrigin(inv as any, originEvidence)}
+                        origin={productScope === 'combined' ? 'combined' : (productScope as 'legal' | 'property')}
+                        onOpenInvoice={(id) => {
+                            setActiveTab('invoices');
+                            setRecoveryOpenId(String(id));
+                        }}
+                        onSendReminder={handleSendInvoiceReminder}
+                    />
+                )}
                 {activeTab === 'invoices' && (
                     <InvoicesContent
                         // K-4: the invoice LIST is now origin-scoped like the
@@ -936,7 +1182,8 @@ export const BillingView: React.FC = () => {
                             // a scope-partitioned list would silently drop the
                             // target row and the highlight would never land.
                             const deepLinked = !!(currentHistoryEntry?.context as any)?.highlightInvoiceId
-                                || !!(currentHistoryEntry?.context as any)?.openResolution;
+                                || !!(currentHistoryEntry?.context as any)?.openResolution
+                                || !!deepLinkResolveId;
                             if (deepLinked || productScope === 'combined') return active;
                             const { legal, property } = partitionInvoicesByOrigin(active, originEvidence);
                             return productScope === 'legal' ? legal : property;
@@ -951,7 +1198,8 @@ export const BillingView: React.FC = () => {
                         handleRecordInvoicePayment={handleRecordInvoicePayment}
                         onRevertPaymentRequest={(inv: Invoice) => setRevertModal({ invoice: inv })}
                         highlightInvoiceId={(currentHistoryEntry?.context as any)?.highlightInvoiceId ?? null}
-                        resolutionInvoiceId={(currentHistoryEntry?.context as any)?.openResolution ?? null}
+                        resolutionInvoiceId={deepLinkResolveId ?? recoveryOpenId ?? (currentHistoryEntry?.context as any)?.openResolution ?? null}
+                        onResolutionClosed={closeResolution}
                         initialStatusFilter={(currentHistoryEntry?.context as any)?.invoiceStatusFilter ?? 'All'}
                         firmId={coreState.firmDetails?.id || currentUser?.firmId || null}
                         handleVoidInvoice={(inv: Invoice) => setVoidModal({ invoice: inv, mode: inv.recordStatus === 'voided' || inv.status === InvoiceStatus.Void ? 'reinstate' : 'void' })}

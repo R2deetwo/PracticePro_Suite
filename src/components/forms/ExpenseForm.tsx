@@ -144,7 +144,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ matter, expenseToEdit, onAddE
                     </div>
                     <div className="flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
                         <InfoIcon className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                        <p>Tax deductibility is not determined here. Record supporting details and review the classification in Operations → Financials → Tax &amp; Compliance.</p>
+                        <p>Tax deductibility is not determined here. Record supporting details and review the classification in Operations → Accounts → Tax &amp; Compliance.</p>
                     </div>
                 </div>
             </div>
