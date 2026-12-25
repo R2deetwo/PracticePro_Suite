@@ -1929,6 +1929,30 @@ export const checkInVisitor = mutation({
       throw new Error(`Token is ${token.status}, cannot check in`);
     }
 
+    // ─── EXPIRY ENFORCEMENT AT THE GATE (2026-12-25 defect closure) ──────
+    // verifyToken (the public validation) has always enforced the pass's
+    // validity window with grace — but the CHECK-IN write only tested
+    // `status === "active"`, so a pass past its expiresAt (+ grace) was
+    // still admitted. Found in live production verification: a pass issued
+    // for 2026-12-24 was checked in on 2026-12-25. The gate now applies the
+    // SAME window verifyToken applies, and persists the refusal as a
+    // security event exactly like the other denied paths.
+    {
+      const graceMs = (token.gracePeriodMinutes || 30) * 60 * 1000;
+      const visitStart = new Date(`${String(token.visitDate).slice(0, 10)}T00:00:00`).getTime();
+      const validFrom = visitStart - graceMs;
+      const validUntil = Number(token.expiresAt) + graceMs;
+      const checkMs = Date.now();
+      if (checkMs < validFrom) {
+        await failAudit("sentry_pass_attempt_rejected", "checkin_not_yet_valid");
+        throw new Error("Code is not valid yet — cannot check in");
+      }
+      if (checkMs > validUntil) {
+        await failAudit("sentry_pass_attempt_rejected", "checkin_expired");
+        throw new Error("Code has expired — cannot check in");
+      }
+    }
+
     const now = Date.now();
     await ctx.db.patch(token._id, {
       status: "used",

@@ -553,6 +553,38 @@ describe('ACCEPTANCE (§14-PH2) — the standalone visitor journey, admin-author
     // the anonymous terminal (no session) could never have done any of this on a locked estate
     await expect(h(verifyToken)(ctx, { tokenCode: pass.tokenCode, propertyId: 'prop_1' })).rejects.toThrow(/GATEHOUSE_SESSION_REQUIRED/);
   });
+
+  // 2026-12-25 defect closure (found in LIVE production verification): the
+  // gate's CHECK-IN write never applied the pass's validity window — only
+  // `status === "active"` — so an expired pass was admitted at the gate
+  // while the public verifyToken refused it. The gate now enforces the SAME
+  // window (visit date − grace … expiresAt + grace) and persists refusals
+  // as security events like every other denied path.
+  it('the GATE refuses an expired pass (not just verifyToken) and logs the refusal', async () => {
+    const { ctx, tables } = makeCtx(baseTables());
+    // Anchor the clock INSIDE the pass's validity window for the issue.
+    const realNow = Date.now();
+    const fixedNow = new Date(`${TODAY}T12:00:00Z`).getTime();
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
+    try {
+      const pass: any = await h(issueVisitorPass)(ctx, { ...ISSUE, visitDate: TODAY, expiryWindowHours: 2 });
+      // The window closes; the pass row stays "active" (no sweeper ran).
+      vi.setSystemTime(fixedNow + 10 * 60 * 60 * 1000); // 10h later > 2h window + 30m grace
+      await expect(h(checkInVisitor)(ctx, { tokenCode: pass.tokenCode, propertyId: 'prop_1', stationToken: STATION_TOKEN, gatekeeperName: 'Main Gate' }))
+        .rejects.toThrow(/expired/i);
+      expect(tables.visitor_tokens[0].status).toBe('active'); // not admitted
+      const denied = tables.securityEvents.find((e: any) => String(e.details).includes('checkin_expired'));
+      expect(denied).toBeTruthy(); // the refusal is auditable
+      // Well before the visit date: not valid yet.
+      vi.setSystemTime(new Date(`${TODAY}T00:00:00Z`).getTime() - 24 * 60 * 60 * 1000);
+      await expect(h(checkInVisitor)(ctx, { tokenCode: pass.tokenCode, propertyId: 'prop_1', stationToken: STATION_TOKEN, gatekeeperName: 'Main Gate' }))
+        .rejects.toThrow(/not valid yet/i);
+    } finally {
+      vi.useRealTimers();
+      void realNow;
+    }
+  });
 });
 
 describe('ACCEPTANCE (§14-PH2) — the walk-in journey, gate-authored', () => {
