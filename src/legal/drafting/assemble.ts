@@ -184,7 +184,20 @@ export function validateProseFill(
   const t = (text || "").trim();
   if (!t) return { ok: false, reason: "empty fill", text: "" };
   if (FURNITURE_RE.test(t)) {
-    return { ok: false, reason: "court furniture detected in prose slot", text: "" };
+    // DEB-01 refinement (2026-12-25): the guard exists to stop the model
+    // writing the document CAPTION into a prose slot — but a single
+    // incidental reference to a suit/motion number inside dictated prose
+    // ("the judgment in Suit No FHC/LCS/1145/2024 delivered on …") is
+    // legitimate body content and used to fail ENTIRE generations when the
+    // instruction itself quoted the case reference (found live on the
+    // garnishee blueprint: both reliefs and grounds rejected, generation
+    // dead). Reject only CAPTION-shaped fills (start with "IN THE … COURT")
+    // or multi-marker furniture blocks; keep single incidental references.
+    const startsWithCaption = /^\s*IN THE\s+\w*(\s+\w*)?\s*COURT\b/i.test(t);
+    const furnitureHits = (t.match(new RegExp(FURNITURE_RE.source, "gi")) || []).length;
+    if (startsWithCaption || furnitureHits >= 2) {
+      return { ok: false, reason: "court furniture detected in prose slot", text: "" };
+    }
   }
   if (/(^|\n)\s*#{1,6}\s|\*\*|__(?!\w)/.test(t)) {
     return { ok: false, reason: "markdown formatting detected", text: "" };

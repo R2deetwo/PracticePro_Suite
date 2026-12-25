@@ -1811,19 +1811,9 @@ export interface DraftReviewResult {
 
 /** Extract citation-shaped strings from a draft: Nigerian law-report and
  *  LPELR patterns, plus statute references. Used by the cross-check. */
-export const extractCitationsFromText = (text: string): string[] => {
-    const patterns = [
-        /\((?:19|20)\d{2}\)\s*\d*\s*(?:N?WLR|SC|NWLR|NSC|NCC|Q?LR)\s*(?:\(Pt\.?\s*\d+\))?[^<\n.;]{0,40}/g,
-        /\[(?:19|20)\d{2}\]\s*(?:SC|CA|LPELR|NWLR)[^\s<]{0,30}/g,
-        /LPELR-\d{4,6}-[A-Z]{0,3}\d{0,2}/g,
-    ];
-    const found: string[] = [];
-    for (const p of patterns) {
-        const m = text.match(p);
-        if (m) found.push(...m);
-    }
-    return [...new Set(found.map(s => s.trim()))];
-};
+import { extractCitationsFromText } from '../legal/citations/extractCitations';
+
+export { extractCitationsFromText };
 
 /** Layer 1 — deterministic checks. Always runs; never throws. */
 const deterministicReview = (

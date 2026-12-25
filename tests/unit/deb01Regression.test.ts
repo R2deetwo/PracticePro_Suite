@@ -41,6 +41,24 @@ describe('DEB-01 — pipeline AI calls carry the caller session', () => {
     });
 });
 
+// ─── 3. The citation honesty gate (fabricated-authority critical failure) ──
+describe('DEB-01 — pipeline citation honesty gate', () => {
+    it('the pipeline extracts citations through the shared extractor and audits unverified ones', () => {
+        const source = read('convex/agentExecution.ts');
+        expect(source).toMatch(/import \{ extractCitationsFromText, unverifiedCitations \}\s+from "\.\.\/src\/legal\/citations\/extractCitations\.ts"/);
+        expect(source).toMatch(/citationAudit/);
+        expect(source).toMatch(/UNVERIFIED AUTHORITIES/);
+        // The caveat must be editor-visible but never print into the filed document.
+        expect(source).toMatch(/class="no-print citation-verification-caveat"/);
+    });
+
+    it('extractCitationsFromText handles the Nigerian report patterns', () => {
+        const src = read('src/legal/citations/extractCitations.ts');
+        expect(src).toMatch(/N\?WLR/);
+        expect(src).toMatch(/LPELR/);
+    });
+});
+
 // ─── 2. Selection contract (the exact matcher ALOA uses per turn) ───────────
 // matchSkills(text) against the 16-skill catalogue — the DEB-01 fixtures'
 // expectations, pinned so a catalogue edit cannot silently change which

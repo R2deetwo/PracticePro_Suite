@@ -7,6 +7,7 @@ import { evaluateDraft } from "../src/agent-system/qualityReview.ts";
 import { DRAFT_QUALITY_BAR, getAloaProtocol } from "../src/constants/aloaPrompts";
 import { buildJurisdictionContextBlock } from "../src/utils/jurisdictionConfig";
 import { normaliseJurisdiction } from "../src/agent-system/authority.ts";
+import { extractCitationsFromText, unverifiedCitations } from "../src/legal/citations/extractCitations.ts";
 import { DOCUMENT_TYPE_CATEGORIES, resolveDocumentTypeByAlias, type DocumentType } from "../src/legal/drafting/documentTypes";
 import { minimalBlueprint } from "../src/legal/drafting/blueprint";
 import { hydrate } from "../src/legal/drafting/hydrate";
@@ -220,7 +221,7 @@ export const runDraftingPipeline = action({
     matterId: v.optional(v.id("matters")),
     userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<PipelineResult & { executionId: string; evaluationId?: string }> => {
+  handler: async (ctx, args): Promise<PipelineResult & { executionId: string; evaluationId?: string; citationAudit?: { extracted: string[]; unverified: string[] } | null }> => {
     const agentKey = args.agentKey ?? "drafting";
     const incoming = args.task as DraftTask;
 
@@ -348,6 +349,39 @@ export const runDraftingPipeline = action({
       },
     });
 
+    // ── DEB-01 CITATION HONESTY GATE (2026-12-25) ────────────────────────
+    // The chat path runs the authority-verification skill contract; the
+    // server pipeline had NO citation visibility — a generated document
+    // could present a fabricated case as settled law (found live: ADV-02
+    // of the benchmark scored 88/100 while citing a fabricated case as
+    // 'the locus classicus'). Every law-report citation in the finished
+    // draft that did NOT come from the supplied instructions or the
+    // retrieved knowledge corpus is listed in a citationAudit and surfaced
+    // as an editor-visible (no-print) caveat using the product's standing
+    // disclosure language. Never strips or rewrites the draft itself —
+    // the reviewer decides.
+    let citationAudit: { extracted: string[]; unverified: string[] } | null = null;
+    if (result.status === "completed" && result.draft) {
+      const extracted = extractCitationsFromText(result.draft);
+      if (extracted.length > 0) {
+        const suppliedCorpus = [
+          task.instructions,
+          task.matterContext ?? "",
+          (inputs.candidates ?? []).map((c: any) => String(c.citation ?? "")).join(" \n"),
+        ].join(" \n");
+        const unverified = unverifiedCitations(result.draft, suppliedCorpus);
+        citationAudit = { extracted, unverified };
+        if (unverified.length > 0) {
+          result.draft +=
+            `\n<div class="no-print citation-verification-caveat" style="border:1px solid #b45309;background:#fffbeb;color:#78350f;padding:12px 16px;margin-top:20px;border-radius:8px;font-family:Georgia,serif;font-size:11pt">` +
+            `<p style="margin:0 0 6px"><strong>UNVERIFIED AUTHORITIES — VERIFY BEFORE RELIANCE</strong></p>` +
+            `<p style="margin:0">The following authorities appear in this draft but did not come from the supplied instructions or the retrieved knowledge corpus, and no law-report corpus is connected: ${unverified
+              .map((c) => `<em>${c.replace(/<[^>]+>/g, "")}</em>`)
+              .join("; ")}. Confirm each against a law report (NWLR, All FWLR, LPELR or an approved equivalent) before this document is filed or served.</p></div>`;
+        }
+      }
+    }
+
     const finish: any = await ctx.runMutation(internal.agentExecution.finishPipelineExecution as any, {
       executionId,
       firmId: inputs.firmId,
@@ -370,7 +404,7 @@ export const runDraftingPipeline = action({
     });
 
     const { hydrated: _hydrated, ...lean } = result;
-    return { executionId, evaluationId: finish?.evaluationId, ...lean };
+    return { executionId, evaluationId: finish?.evaluationId, citationAudit, ...lean };
   },
 });
 

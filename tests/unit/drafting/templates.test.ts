@@ -174,6 +174,40 @@ describe("AC3.3 — affidavit prose-slot validator rejects argument", () => {
   });
 });
 
+// ─── DEB-01 (2026-12-25): the furniture guard must reject CAPTIONS, not
+// legitimate dictated references to a case number inside body prose.
+describe("DEB-01 — prose-slot furniture guard: captions vs incidental references", () => {
+  const anySpec = { key: "x", label: "X", maxLength: 2000, shape: "paragraphs", contract: "", factsOnly: false } as never;
+
+  it("still rejects a caption-shaped fill (the model writing the court heading)", () => {
+    const v = validateProseFill(
+      anySpec,
+      "IN THE FEDERAL HIGH COURT OF NIGERIA\nIN THE LAGOS JUDICIAL DIVISION\nSUIT NO: FHC/L/CS/1145/2024\nBETWEEN: Kano Textiles v. Bode Fabrics",
+      []
+    );
+    expect(v.ok).toBe(false);
+    expect(v.reason).toContain("court furniture");
+  });
+
+  it("still rejects multi-marker furniture blocks", () => {
+    const v = validateProseFill(
+      anySpec,
+      "Reliefs: Suit No: FHC/L/CS/1145/2024 and Motion No: FHC/L/M/551/2027 shall both be served.",
+      []
+    );
+    expect(v.ok).toBe(false);
+  });
+
+  it("accepts a single incidental suit-number reference inside dictated prose", () => {
+    const v = validateProseFill(
+      anySpec,
+      "The Applicant is the judgment creditor in Suit No: FHC/L/CS/1145/2024 delivered on 10 November 2027, by which the Respondent was ordered to pay ₦19,700,000.",
+      []
+    );
+    expect(v.ok).toBe(true);
+  });
+});
+
 // ─── AC3.4: party capacity mapping with ordinals ────────────────────────────
 
 describe("AC3.4 — party capacity mapping", () => {
