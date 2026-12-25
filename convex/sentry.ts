@@ -320,6 +320,26 @@ export const collectRentPayment = mutation({
     const now = Date.now();
     const paidDate = args.paymentDate || new Date(now).toISOString();
 
+    // ── RENT-MANAGEMENT SCOPE (2026-12-25): money follows the SAME three
+    //    rules as the tenancy writes and the resident statement. A
+    //    management-only estate — or a mixed-estate unit without a
+    //    "managed" override — never has rent booked, however the request is
+    //    shaped. (The statement and reminders were already scope-gated; the
+    //    collection write was not, so a management-only unit could still
+    //    receive a rent obligation it never had.)
+    {
+      const mode = String((prop as any).rentCollectionMode ?? "").trim();
+      const estateOnly = mode === "Management Only (No Rent)";
+      const mixed = mode === "Mixed (Varies by Unit)";
+      const unitManaged =
+        String(((prop as any).rentalDetails?.rentManagement) ?? "").trim() === "managed";
+      if (estateOnly || (mixed && !unitManaged)) {
+        throw new Error(
+          "Not authorized: this estate does not collect rent — management-only arrangement."
+        );
+      }
+    }
+
     // ── M8: server-side sequential receipt number, unique per firm. The
     //    financial_counters row is read-modify-written INSIDE this
     //    transaction — Convex's serializable isolation makes concurrent
@@ -688,7 +708,12 @@ export const markChargeAsPaid = mutation({
       tenantId: sc.tenantId,
       amount: validatedPaidAmount,
       type: "service_charge",
-      status: newStatus === "PAID_FULLY" ? "cleared" : "pending",
+      // A PARTIAL payment is money RECEIVED — it books cleared exactly like a
+      // full one (the charge's own serviceChargeStatus tracks completion).
+      // Booking partials as "pending" hid them from the resident statement,
+      // which credits only cleared rows: a part-paid charge showed the full
+      // debit and no credit, overstating the balance (2026-12-25 defect).
+      status: "cleared",
       timestamp,
       txHash,
       channel,

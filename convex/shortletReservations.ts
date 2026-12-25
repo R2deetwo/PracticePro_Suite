@@ -217,7 +217,12 @@ export const createManualReservation = mutation({
         .first();
       if (existing) {
         const state = String((existing as any).state);
-        if (state === "held" || state === "reserved" || state === "confirmed") {
+        // OCCUPYING_STATES (convex/shortlet/nights.ts): every state except
+        // "available" holds the night. The old check listed only
+        // held/reserved/confirmed, so a manual booking silently OVERWROTE a
+        // blocked or maintenance night into "confirmed" (2026-12-25 defect —
+        // inconsistent with the hold/public paths, which refuse correctly).
+        if (state !== "available") {
           throw new Error(`NIGHT_UNAVAILABLE: ${night} is already ${state}.`);
         }
         await ctx.db.patch(existing._id, {

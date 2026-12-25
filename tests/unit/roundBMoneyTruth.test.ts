@@ -568,6 +568,71 @@ describe('M5 — server-side amount validation + overpayment credit carry', () =
     const ledgerInsert = writes.inserts.find((w) => w.table === 'ledger_entries');
     expect(ledgerInsert.value.amount).toBe(100000.01);
   });
+
+  // 2026-12-25: a partial service-charge payment is money RECEIVED. It used
+  // to book as ledger status "pending", which the resident statement skips —
+  // a part-paid charge showed its FULL debit and no credit, overstating the
+  // balance by every partial payment ever made.
+  it('a PARTIAL payment books cleared so the resident statement credits it', async () => {
+    const { ctx, writes, tables } = makeCtx({
+      user: ADMIN, session: ADMIN_SESSION,
+      tables: { service_charges: [charge()] },
+    });
+    await (markChargeAsPaid as any)._handler(ctx, {
+      serviceChargeId: 'sc1', paidAmount: 40000, firmId: 'firm-1', channel: 'Bank Transfer',
+      isPartialPayment: true, sessionToken: ADMIN_SESSION.token, idempotencyKey: 'pay-partial-1',
+    });
+    const sc = tables.service_charges[0];
+    expect(sc.serviceChargeStatus).toBe('PARTIALLY_PAID');
+    expect(sc.outstandingBalance).toBe(60000);
+    const ledgerInsert = writes.inserts.find((w) => w.table === 'ledger_entries');
+    expect(ledgerInsert.value.status).toBe('cleared');
+    expect(ledgerInsert.value.amount).toBe(40000);
+    expect(ledgerInsert.value.description).toMatch(/partial payment/i);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 2026-12-25 — rent-management scope gates the rent COLLECTION write too
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('Rent-management scope — collectRentPayment refuses out-of-scope units', () => {
+  it('a management-only estate can never have rent booked, however the request is shaped', async () => {
+    const { ctx, writes } = makeCtx({
+      user: ADMIN, session: ADMIN_SESSION,
+      tables: { properties: [{ _id: 'p1', id: 'p1', firmId: 'firm-1', address: '8 Admiralty Way', rentPaymentHistory: [], status: 'Occupied', rentCollectionMode: 'Management Only (No Rent)' }] },
+    });
+    await expect((collectRentPayment as any)._handler(ctx, {
+      firmId: 'firm-1', propertyId: 'p1', unitId: 'u1', amount: 500000,
+      sessionToken: ADMIN_SESSION.token, idempotencyKey: 'collect-sc-1',
+    })).rejects.toThrow(/does not collect rent/i);
+    // Nothing was written — no receipt, no ledger row, no history append.
+    expect(writes.inserts.filter((w) => w.table === 'ledger_entries')).toHaveLength(0);
+  });
+
+  it('a mixed-estate unit without the managed override is refused the same way', async () => {
+    const { ctx } = makeCtx({
+      user: ADMIN, session: ADMIN_SESSION,
+      tables: { properties: [{ _id: 'p1', id: 'p1', firmId: 'firm-1', address: '1 Bourdillon Rd', rentPaymentHistory: [], status: 'Occupied', rentCollectionMode: 'Mixed (Varies by Unit)', rentalDetails: { rentManagement: 'not_managed' } }] },
+    });
+    await expect((collectRentPayment as any)._handler(ctx, {
+      firmId: 'firm-1', propertyId: 'p1', unitId: 'u1', amount: 500000,
+      sessionToken: ADMIN_SESSION.token,
+    })).rejects.toThrow(/does not collect rent/i);
+  });
+
+  it('a mixed-estate unit WITH the managed override collects rent normally', async () => {
+    const { ctx, writes } = makeCtx({
+      user: ADMIN, session: ADMIN_SESSION,
+      tables: { properties: [{ _id: 'p1', id: 'p1', firmId: 'firm-1', address: '1 Bourdillon Rd', rentPaymentHistory: [], status: 'Occupied', rentCollectionMode: 'Mixed (Varies by Unit)', rentalDetails: { rentManagement: 'managed' } }] },
+    });
+    const result: any = await (collectRentPayment as any)._handler(ctx, {
+      firmId: 'firm-1', propertyId: 'p1', unitId: 'u1', amount: 500000,
+      sessionToken: ADMIN_SESSION.token, idempotencyKey: 'collect-sc-2',
+    });
+    expect(result.success).toBe(true);
+    expect(writes.inserts.some((w) => w.table === 'ledger_entries')).toBe(true);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

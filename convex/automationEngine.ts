@@ -236,6 +236,61 @@ export function periodKeyFor(ts: number): string {
 }
 
 /**
+ * Billing cadence in months for a rent frequency — the SAME mapping the
+ * statement bills on (tenancyLifecycle.monthsForFrequency; pinned in both
+ * places by tests). "Bi-Annually" is tested before "annual" on purpose:
+ * the string contains "annual".
+ */
+export function rentCadenceMonths(freq: unknown): number {
+  const f = String(freq ?? "").toLowerCase();
+  if (!f) return 12;
+  if (f.includes("bi") || f.includes("6-month") || f.includes("semi")) return 6;
+  if (f.includes("year") || f.includes("annual")) return 12;
+  if (f.includes("quarter")) return 3;
+  if (f.includes("month")) return 1;
+  return 12;
+}
+
+function addMonthsUtc(dayMs: number, months: number): number {
+  const d = new Date(dayMs);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.getTime();
+}
+
+/**
+ * The billing window that `nowMs` falls in (or the first upcoming one) for a
+ * lease billed every `months` months from its start — the ₦2.8M-class
+ * annual-rent fix applied to the reminder ladder (2026-12-25). The old
+ * ladder anchored EVERY month and quoted the full per-period amount, so a
+ * single annual payment in January still produced twelve "₦X due" reminders
+ * (and arrears escalations) through December. Returns null when the lease
+ * has no usable start or has already ended.
+ */
+export function currentRentWindow(args: {
+  leaseStart: number | null;
+  leaseEnd: number | null;
+  months: number;
+  nowMs: number;
+}): { startMs: number; endMs: number } | null {
+  const { leaseStart, leaseEnd, months, nowMs } = args;
+  if (leaseStart == null || !Number.isFinite(leaseStart)) return null;
+  if (leaseEnd != null && leaseEnd < nowMs) return null; // lease already ended
+  for (let k = 0; k < 600; k++) {
+    const startMs = addMonthsUtc(leaseStart, k * months);
+    const rawEnd = addMonthsUtc(startMs, months) - 86_400_000;
+    const endMs = leaseEnd != null ? Math.min(rawEnd, leaseEnd) : rawEnd;
+    if (leaseEnd != null && startMs > leaseEnd) return null;
+    if (nowMs >= startMs && nowMs <= endMs) return { startMs, endMs };
+    if (startMs > nowMs) return { startMs, endMs }; // first upcoming window
+  }
+  return null;
+}
+
+/**
  * The rent due day-of-month for a unit: derived from the lease start
  * (rent is due on the same day each month), defaulting to the 1st.
  */
@@ -366,16 +421,37 @@ async function resolveRentTargets(ctx: any, firmId: string): Promise<EngineTarge
       const rent = Number(unit?.rentAmount ?? rd.rentAmount ?? propRd.rentAmount ?? 0) || null;
 
       // Anchor: the unit's rent due date for the CURRENT billing period.
+      // CADENCE-AWARE (2026-12-25): monthly leases keep the historical
+      // monthly ladder (day-of-month + YYYY-MM period key — the dispatch
+      // ledger's dedup contract is unchanged). Quarterly / half-yearly /
+      // annual leases anchor on their actual billing window instead, so one
+      // annual payment silences reminders for the whole year it covers (the
+      // old ladder re-raised the full annual amount every calendar month).
       const leaseStart = parseDateField(unit?.leaseStart || rd.leaseStart || propRd.leaseStart);
-      const dueDay = rentDueDayOfMonth(leaseStart);
-      const anchorTs = nextRentDueTimestamp(now, dueDay);
-      // If the anchor is ~today, reminders reference THIS cycle. If the
-      // anchor passed >14 days ago the arrears ladder anchors there too —
-      // nextRentDueTimestamp already rolls forward, so late steps only fire
-      // when the overdue anchor is still the current period (a charge that
-      // is chronically unpaid re-anchors every month; the dispatch ledger
-      // period key (YYYY-MM) still guarantees one message per period).
-      const period = periodKeyFor(anchorTs);
+      const leaseEnd = parseDateField(unit?.leaseEnd || rd.leaseEnd || propRd.leaseEnd);
+      const frequency =
+        unit?.rentFrequency ?? unit?.paymentFrequency ??
+        rd.rentFrequency ?? rd.paymentFrequency ??
+        propRd.rentFrequency ?? propRd.paymentFrequency ?? null;
+      const cadenceMonths = rentCadenceMonths(frequency);
+      let anchorTs: number;
+      let period: string;
+      let windowStart: number;
+      let windowEnd: number;
+      if (cadenceMonths === 1 || leaseStart == null) {
+        const dueDay = rentDueDayOfMonth(leaseStart);
+        anchorTs = nextRentDueTimestamp(now, dueDay);
+        period = periodKeyFor(anchorTs);
+        windowStart = anchorTs;
+        windowEnd = addMonthsUtc(anchorTs, 1) - 86_400_000;
+      } else {
+        const win = currentRentWindow({ leaseStart, leaseEnd, months: cadenceMonths, nowMs: now });
+        if (!win) continue; // lease not started cleanly / already ended
+        anchorTs = win.startMs;
+        period = dayKey(win.startMs);
+        windowStart = win.startMs;
+        windowEnd = win.endMs;
+      }
 
       const tenantRef = await resolver.tenantFor({
         property: p, unit, propertyId: String(p._id), customId: p.id ?? null,
@@ -384,14 +460,25 @@ async function resolveRentTargets(ctx: any, firmId: string): Promise<EngineTarge
       const canonical = canonicalTenantId(tenantRef);
       const tenantKey = canonical || email?.toLowerCase() || phone || unitId;
 
-      // Paid gate: latest rentPaymentHistory entry for this period marked paid.
+      // Paid gate: a payment covers the CURRENT billing window when its
+      // explicit period overlaps it; otherwise a payment recorded in the
+      // window's start month matches (the monthly YYYY-MM contract, and an
+      // annual payment recorded in its start month); otherwise its paid date
+      // falls inside the window. The old gate matched only the monthly
+      // period key, so an annual payment never silenced later months.
       const history: any[] = Array.isArray(unit?.rentPaymentHistory)
         ? unit.rentPaymentHistory
         : Array.isArray(p.rentPaymentHistory) ? p.rentPaymentHistory : [];
       const paidThisPeriod = history.some((h: any) => {
-        const hMonth = String(h?.month || h?.period || "").slice(0, 7);
         const hStatus = String(h?.status || "").toLowerCase();
-        return hMonth === period && (hStatus === "paid" || hStatus === "paid on time" || hStatus === "paid_ontime");
+        if (!(hStatus === "paid" || hStatus === "paid on time" || hStatus === "paid_ontime")) return false;
+        const ps = parseDateField(h?.periodStart);
+        const pe = parseDateField(h?.periodEnd);
+        if (ps != null && pe != null) return ps <= windowEnd && pe >= windowStart;
+        const hMonth = String(h?.month || h?.period || "").slice(0, 7);
+        if (hMonth && hMonth === periodKeyFor(windowStart)) return true;
+        const paidTs = parseDateField(h?.paidDate || h?.dueDate);
+        return paidTs != null && paidTs >= windowStart && paidTs <= windowEnd;
       });
 
       // Payment link — personal portal deep link when the resident has an

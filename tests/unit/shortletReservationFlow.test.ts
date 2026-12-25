@@ -397,6 +397,33 @@ describe('Shortlet reservation lifecycle (Stage 1)', () => {
     })).rejects.toThrow(/NIGHT_UNAVAILABLE/);
   });
 
+  // 2026-12-25: a manual booking used to overwrite BLOCKED and MAINTENANCE
+  // nights into "confirmed" (only held/reserved/confirmed were refused) —
+  // inconsistent with the hold/public paths and with OCCUPYING_STATES.
+  it('a manual booking NEVER overwrites a blocked or maintenance night', async () => {
+    const { ctx, tables } = makeCtx({ user: STAFF, firm: FIRM });
+    await seedListing(ctx);
+    // One night under maintenance, one blocked by the operator.
+    await ctx.db.insert('shortlet_availability_nights', {
+      firmId: FIRM._id, listingId: 'shortlet_listings_l1', nightDate: '2027-09-01',
+      state: 'maintenance', createdAt: Date.now(), updatedAt: Date.now(),
+    } as any);
+    await ctx.db.insert('shortlet_availability_nights', {
+      firmId: FIRM._id, listingId: 'shortlet_listings_l1', nightDate: '2027-09-02',
+      state: 'blocked', createdAt: Date.now(), updatedAt: Date.now(),
+    } as any);
+
+    await expect((createManualReservation as any)._handler(ctx, {
+      ...STAFF_ARGS, listingId: 'shortlet_listings_l1', checkIn: '2027-09-01', checkOut: '2027-09-03', guests: 2,
+      guestName: 'Walkover guest', source: 'manual',
+    })).rejects.toThrow(/NIGHT_UNAVAILABLE/);
+
+    // The occupying states survive untouched.
+    const nights = tables.shortlet_availability_nights.filter((n) => n.nightDate === '2027-09-01' || n.nightDate === '2027-09-02');
+    expect(nights.map((n) => n.state).sort()).toEqual(['blocked', 'maintenance']);
+    expect(nights.every((n) => !n.reservationId)).toBe(true);
+  });
+
   it('weekend + extra-guest + deposit math is exact (no float drift)', async () => {
     const { ctx } = makeCtx({ user: STAFF, firm: FIRM });
     await seedListing(ctx);
