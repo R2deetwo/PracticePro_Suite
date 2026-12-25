@@ -42,7 +42,7 @@ export function recentFinancialYears(todayISO: string, fyStartMonth: number | nu
     return out;
 }
 
-export type ReportingGranularity = 'month' | 'quarter' | 'ytd' | 'annual';
+export type ReportingGranularity = 'month' | 'quarter' | 'ytd' | 'annual' | 'custom';
 
 export interface ReportingPeriod {
     granularity: ReportingGranularity;
@@ -52,6 +52,18 @@ export interface ReportingPeriod {
     endISO: string;
     /** The human label every figure must display next to its numbers. */
     label: string;
+}
+
+/** ATRIUM §5.1 — custom date range. Validates and normalises; the label
+ *  names the exact window so no figure is ever shown without its context. */
+export function resolveCustomPeriod(startISO: string, endISO: string): ReportingPeriod {
+    const s = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(startISO || '').trim());
+    const e = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(endISO || '').trim());
+    if (!s || !e) throw new Error('Custom range needs yyyy-mm-dd start and end dates.');
+    const start = `${s[1]}-${s[2]}-${s[3]}`;
+    const end = `${e[1]}-${e[2]}-${e[3]}`;
+    if (start > end) throw new Error('The custom range start must not be after its end.');
+    return { granularity: 'custom', startISO: start, endISO: end, label: `Custom range (${start} – ${end})` };
 }
 
 /** Resolve the concrete date window of a granularity choice within a FY. */

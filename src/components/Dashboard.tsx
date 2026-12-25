@@ -239,7 +239,7 @@ const Dashboard: React.FC = () => {
     const { executionState } = useExecutionState();
     const { financeState } = useFinanceState();
     const { currentUser, bearerToken } = useAuth();
-    const { navigateTo, openModal, setHighlightTarget } = useUI();
+    const { navigateTo, openModal, setHighlightTarget, addToast } = useUI();
     const { canViewBilling } = usePermissions();
     const { isLegal, isUnified, isProperty, hasPropertyFeatures } = useProduct();
     // Unified (Komplete) dashboard tab switch — Legal Matters vs Real Estate
@@ -362,21 +362,48 @@ const Dashboard: React.FC = () => {
             : 'skip',
     ) as any | undefined;
 
-    const estateActions = useMemo(() => {
-        if (!estateOverview) return [];
+    // ATRIUM §1.2: compute the estate buckets ONCE — the bands carry the
+    // operational state into the Attention Centre, and the flattened
+    // priority actions (operations strip) still derive from the same
+    // buckets. One opinion, two renderings, no duplication.
+    const estateBuckets = useMemo(() => {
+        if (!estateOverview) return null;
         try {
-            const buckets = deriveBuckets(estateOverview as OverviewQueryResult, estateToday, null);
-            return derivePriorityActions(buckets);
+            return deriveBuckets(estateOverview as OverviewQueryResult, estateToday, null);
         } catch {
             // A malformed overview must never take the dashboard down.
-            return [];
+            return null;
         }
     }, [estateOverview, estateToday]);
+
+    const estateActions = useMemo(() => {
+        if (!estateBuckets) return [];
+        try {
+            return derivePriorityActions(estateBuckets as any);
+        } catch {
+            return [];
+        }
+    }, [estateBuckets]);
 
     const attentionFollowUps = useQuery(
         api.invoiceFollowUps.listFollowUps,
         coreState?.firmDetails?.id
             ? { firmId: coreState.firmDetails.id, sessionToken: bearerToken ?? undefined }
+            : 'skip',
+    ) as any[] | undefined;
+
+    // ATRIUM §1.1 — pending financial approvals (maker-checker queue: credit
+    // notes, waivers, period reopens). They are MONEY gates, so they are
+    // billing-scoped exactly like the invoice lane.
+    const pendingApprovals = useQuery(
+        api.financialApprovals.listApprovals,
+        canViewBilling && coreState?.firmDetails?.id
+            ? {
+                firmId: coreState.firmDetails.id,
+                status: 'pending',
+                sessionToken: bearerToken ?? undefined,
+                userEmail: currentUser?.email ?? undefined,
+            }
             : 'skip',
     ) as any[] | undefined;
 
@@ -395,6 +422,12 @@ const Dashboard: React.FC = () => {
                 serviceCharges: (coreState.serviceCharges || []) as any,
                 insights: showAiSuggestions ? (proactiveInsights as any[]) : [],
                 estateActions: estateActions as any,
+                // ATRIUM §1.2: bucket bands carry the operational state
+                // (needs attention / in progress / upcoming / completed).
+                estateBuckets: (estateBuckets as any) || null,
+                // ATRIUM §1.1: lease-expiry lane + the approval queue.
+                tenancies: (hasPropertyFeatures ? (coreState.tenancies || []) : []) as any,
+                pendingApprovals: (pendingApprovals || []) as any,
                 // ATRIUM FINANCIALS: promise-to-pay / snoozed / disputed states
                 // control feed visibility + resurfacing (never the accounting).
                 followUps: (attentionFollowUps || []) as any,
@@ -405,7 +438,8 @@ const Dashboard: React.FC = () => {
     }, [
         isLoading, currentUser?.id, firmWide, canViewBilling, hasPropertyFeatures,
         safeTasks, safeMatters, events, safeInvoices, coreState.serviceCharges,
-        showAiSuggestions, proactiveInsights, estateActions, attentionFollowUps,
+        coreState.tenancies, showAiSuggestions, proactiveInsights, estateActions,
+        estateBuckets, pendingApprovals, attentionFollowUps,
     ]);
 
     const openAttentionItem = (item: AttentionItem) => {
@@ -429,7 +463,66 @@ const Dashboard: React.FC = () => {
             navigateTo('billing', null, { billingTab: 'invoices', highlightInvoiceId: record.id, openedFrom: 'attentionCentre' });
             return;
         }
+        // ATRIUM §1.1 — a pending approval opens the Financials reports tab
+        // where the approvals queue lives (AccountingReports approvals panel).
+        if (record.view === 'billing' && record.context?.approvalsPanel) {
+            navigateTo('billing', null, {
+                billingTab: 'reports',
+                approvalsPanel: true,
+                openedFrom: 'attentionCentre',
+            });
+            return;
+        }
         navigateTo(record.view, record.id ?? null, record.context);
+    };
+
+    // ATRIUM §4 — open the invoice RESOLUTION workflow (payments, credit
+    // notes, waivers, disputes, promises, snooze) for a money row. This is
+    // the ONLY way a money row is "handled" from the feed — there is no
+    // visual-only dismiss on an unpaid obligation.
+    const resolveInvoiceFromFeed = (item: AttentionItem) => {
+        const id = item.record?.id || (item.key.startsWith('invoice:') ? item.key.slice('invoice:'.length) : null);
+        if (!id) return;
+        setHighlightTarget({ view: 'billing', filter: { id }, color: 'orange' });
+        navigateTo('billing', null, {
+            billingTab: 'invoices',
+            highlightInvoiceId: id,
+            openResolution: id,
+            openedFrom: 'attentionCentre',
+        });
+    };
+
+    // ATRIUM §1.3 — complete a task FROM the feed. Writes the SOURCE task
+    // record (who via userEmail, when via completedAt, the status transition
+    // open→done) through the same dedicated mutation the Kanban uses — a
+    // visual-only toggle would drift the feed from the truth.
+    const completeTaskMutation = useMutation(api.myFunctions.updateTaskStatus);
+    const [completingTaskKey, setCompletingTaskKey] = useState<string | null>(null);
+    const handleCompleteTaskFromFeed = async (item: AttentionItem) => {
+        const taskId = item.record?.id || item.key.replace(/^task:/, '');
+        if (!taskId) return;
+        setCompletingTaskKey(item.key);
+        try {
+            await completeTaskMutation({
+                taskId,
+                status: 'done',
+                completionNote: 'Completed from the dashboard Attention Centre',
+                userEmail: currentUser?.email ?? undefined,
+                sessionToken: bearerToken ?? undefined,
+            } as any);
+            addToast('Task completed — the task record has been updated.', { type: 'success' });
+        } catch (e: any) {
+            addToast(e?.message || 'Failed to complete the task.', { type: 'error' });
+        } finally {
+            setCompletingTaskKey(null);
+        }
+    };
+
+    // ATRIUM §1.3 — WHO may complete: the assignee or a firm-wide role.
+    const canCompleteTaskFromFeed = (item: AttentionItem) => {
+        if (completingTaskKey === item.key) return false;
+        const assignees = item.assigneeIds || [];
+        return firmWide || (!!currentUser?.id && assignees.includes(String(currentUser.id)));
     };
 
     const dismissInsightFromDashboard = useMutation(api.proactive.dismissInsight);
@@ -658,6 +751,9 @@ const Dashboard: React.FC = () => {
                         isLoading={isLoading}
                         onOpen={openAttentionItem}
                         onDismissInsight={handleDismissInsight}
+                        onCompleteTask={handleCompleteTaskFromFeed}
+                        canCompleteTask={canCompleteTaskFromFeed}
+                        onResolveInvoice={resolveInvoiceFromFeed}
                     />
                 </ErrorBoundary>
 

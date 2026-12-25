@@ -344,7 +344,7 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
     // PRODUCT BOUNDARY (Atrium isolation): pure Atrium workspaces have no
     // legal surfaces — the quickCapture (ALOA Vox) view and its boot
     // redirect are legal-only. isProperty === pure Atrium (ARIA branding).
-    const { product, isProperty, isLegal, hasPropertyFeatures, terminology } = useProduct();
+    const { product, isProperty, isLegal, hasPropertyFeatures, terminology, isProductResolved } = useProduct();
     // MODERN WORKSPACE (Round 2): the presentation-layer switch. Classic is
     // the default and stays byte-for-byte the existing shell; Modern is an
     // opt-in launcher + tabs shell for desktop. Both render the same view
@@ -632,6 +632,23 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
             navigateTo('dashboard');
         }
     }, [isProperty, view, navigateTo]);
+
+    // ── PURE ATRIUM PRODUCT BOUNDARY (§7.1, server-backed) ────────────────
+    // The VEGA legal views (matters, matter detail) are fenced server-side
+    // by the generic-CRUD product gate and getFirmData stripping; this
+    // client-side intercept keeps a pure Atrium user who types /matters or
+    // opens a stale legal deep link out of the legal shell entirely — the
+    // same interception pattern quickCapture uses. Komplete (isLegal true)
+    // and every legal session are untouched; a sentry-only firm is treated
+    // like Atrium (isLegal false). The server remains the authority: this
+    // is presentation-level defence on top of the data-plane fence.
+
+    useEffect(() => {
+        if (!isProductResolved) return; // never act on the hydration default
+        if (!isLegal && (view === 'matters' || view === 'matterDetail')) {
+            navigateTo('dashboard');
+        }
+    }, [isProductResolved, isLegal, view, navigateTo]);
 
     const renderView = () => {
         // Portal users (Client/Tenant) load data from dedicated portal queries — they

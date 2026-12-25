@@ -41,6 +41,8 @@ export interface CoreState {
     properties: Property[];
     ledgerEntries: LedgerEntry[];
     serviceCharges: ServiceCharge[];
+    /** ATRIUM §1.1: lease-expiry lane (property-capable firms only). */
+    tenancies: any[];
     leadsPipeline: LeadPipelineEntry[];
     automationLogs: AutomationLog[];
 }
@@ -201,6 +203,7 @@ export const CoreProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         properties: appState.properties || [],
         ledgerEntries: appState.ledgerEntries || [],
         serviceCharges: appState.serviceCharges || [],
+        tenancies: appState.tenancies || [],
         leadsPipeline: appState.leadsPipeline || [],
         automationLogs: appState.automationLogs || [],
     }), [appState, productCategories.contactCategories, productCategories.documentCategories]);

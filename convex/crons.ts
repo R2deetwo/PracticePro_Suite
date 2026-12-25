@@ -502,6 +502,21 @@ crons.daily(
   {}
 );
 
+// ─── ATRIUM §3 (2026-12-26): CONSOLIDATED SERVICE-CHARGE DEMANDS ──────────
+// Daily at 0:40 UTC (1:40 WAT), just after the legacy monthly reset window
+// opens. For every ACTIVE Monthly plan configured demandMode:'consolidated'
+// this issues ONE demand per unit per billing period into service_charges,
+// keyed by demandKey ("sc:{firm}:{unitKey}:{period}") — IDEMPOTENT: a
+// demand already issued for the period is never rewritten, so a retried
+// run can never double-bill. The legacy reset skips consolidated-plan
+// units (sentry.ts), so the two writers can never both bill a unit.
+crons.daily(
+  "consolidatedServiceChargeDemands",
+  { hourUTC: 0, minuteUTC: 40 },
+  internal.serviceChargeDemand.generateConsolidatedDemands,
+  {}
+);
+
 // ─── LEGAL KNOWLEDGE BASE: WEEKLY FRESHNESS SWEEP (owner spec §5) ─────────
 // Mondays 06:10 UTC (07:10 WAT). Requeues every enabled legal_seed_sources
 // index page at FRESHNESS_RECHECK priority; the Python worker then uses

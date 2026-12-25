@@ -142,6 +142,7 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
           { key: 'all', label: 'All Charges' },
           { key: 'service_charge', label: 'Service Charge' },
           { key: 'electricity', label: 'Electricity' },
+          { key: 'utilities', label: 'Utilities' },
           { key: 'internet', label: 'Internet' },
           { key: 'waste', label: 'Waste Mgmt' },
           { key: 'rent', label: 'Rent' },
@@ -225,12 +226,19 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
 
       {/* Service Charges Section — filtered by selected sub-tab */}
       {hasServiceCharges && (() => {
+        // ATRIUM §3.4: utility demands (utilityKind stamp) are a SEPARATE
+        // category from the standard bundle and from add-ons — the resident
+        // always sees what the charge is (Electricity / Water / other) with
+        // its consumption breakdown attached.
+        const utilityRows = tenantServiceCharges.filter((sc: any) => !!sc.utilityKind);
         const filteredCharges = ledgerSubTab === 'all'
           ? tenantServiceCharges
           : ledgerSubTab === 'service_charge'
-          ? tenantServiceCharges.filter((sc: any) => !sc.isMinimumVend && !sc.addonId)
+          ? tenantServiceCharges.filter((sc: any) => !sc.isMinimumVend && !sc.addonId && !sc.utilityKind)
           : ledgerSubTab === 'electricity'
           ? tenantServiceCharges.filter((sc: any) => sc.isMinimumVend)
+          : ledgerSubTab === 'utilities'
+          ? utilityRows
           : ledgerSubTab === 'rent'
           ? [] // Rent entries come from ledger_entries, not service_charges
           : []; // internet, waste — filtered from ledger entries below
@@ -264,15 +272,24 @@ export const LedgerTab: React.FC<{ tenantInfo: any; effectiveFirmId?: string }> 
                   {filteredCharges.map((sc: any) => {
                     const isMV = sc.isMinimumVend;
                     const isAddon = !!sc.addonId; // PHASE 5d: separately-identifiable add-on demand
+                    // ATRIUM §3.4: a separately-billed utility demand (tariff +
+                    // reading provenance stamped server-side) — labelled with
+                    // its kind and billing period, never merged into the
+                    // standard bundle.
+                    const isUtility = !!sc.utilityKind;
+                    const utilityKindLabel = String(sc.utilityKind || '').charAt(0).toUpperCase() + String(sc.utilityKind || '').slice(1);
                     const statusLabel = sc.serviceChargeStatus === 'PAID_FULLY'
                       ? 'Paid' : sc.serviceChargeStatus === 'PARTIALLY_PAID'
                       ? 'Partial' : 'Unpaid';
                     return (
                       <tr key={sc._id}>
                         <TableCell className="font-medium text-slate-800 dark:text-zinc-200">
-                          {isAddon
+                          {isUtility
+                            ? `${utilityKindLabel}${sc.billingPeriod ? ` — ${sc.billingPeriod}` : ''}`
+                            : isAddon
                             ? (sc.addonName || 'Add-on')
                             : isMV ? (sc.category === 'Other' ? 'Minimum Vend' : sc.category) : sc.category}
+                          {isUtility && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-400 text-3xs font-bold uppercase tracking-wide">Utility</span>}
                           {isAddon && <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-900/20 text-sky-600 dark:text-sky-400 text-3xs font-bold uppercase tracking-wide">Add-on</span>}
                           {isMV && <span className="ml-1 text-3xs text-emerald-500 font-bold">(MV)</span>}
                         </TableCell>

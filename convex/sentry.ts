@@ -1777,6 +1777,15 @@ export const resetMonthlyServiceCharges = internalMutation({
       const flatPlan = (!charge.isMinimumVend && !charge.addonId)
         ? planByUnitId.get(String(charge.unitId))
         : undefined;
+      // ATRIUM §3: a unit under a CONSOLIDATED plan is billed per period by
+      // serviceChargeDemand.generateConsolidatedDemands (its own cron, its
+      // own per-period demand rows). The legacy per-component reset must
+      // never ALSO bill that unit — the two writers are mutually exclusive
+      // by configuration, enforced here.
+      if (flatPlan && flatPlan.demandMode === "consolidated") {
+        skippedCount++;
+        continue;
+      }
       const effectiveAmount = flatPlan
         ? (flatPlan.amount ?? charge.amount)
         : charge.amount;

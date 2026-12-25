@@ -390,8 +390,8 @@ export const resolveProductSurfaceAccess = query({
     // client mirror (ProductSurfaceGate) renders the honest
     // PWA_PRODUCT_UNRESOLVED screen and never mounts a workspace identity
     // the server could not establish. A legitimately-known organisation is
-    // repaired with the specifically-scoped repairFirmProduct mutation
-    // (owner-triggered via the demo/repair workflow) — never mass-converted.
+    // corrected only through the owner's specifically-scoped repair workflow
+    // (a single, targeted product fix — never mass-converted).
     const productNormalized =
       normalizeServerProduct(rawProduct) ?? null;
 

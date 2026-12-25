@@ -115,3 +115,39 @@ export function canonicalStoredProduct(raw?: string | null): CanonicalStoredProd
   if (!raw) return null;
   return ALIAS_TO_CANONICAL[String(raw).toLowerCase().trim()] ?? null;
 }
+
+// ── PRODUCT CAPABILITY POLICY (ATRIUM §7 — server-side product isolation) ──
+//
+// The ONE policy source for "which product may touch which data plane".
+// Pure, tested, and consumed by the data-plane fences (getFirmData table
+// stripping, the generic-CRUD product gate). Mirrors the capability matrix
+// already encoded in convex/search.ts — kept in lockstep by tests.
+//
+//   legal-capable   : Vega + Komplete (matters, legal notes, research…)
+//   property-capable: Atrium + Komplete + Sentry + Shortlet (estates,
+//                     units, tenancies, service charges, ledger…)
+//
+// UNKNOWN products are fail-closed (no capability) — a firm with a corrupt
+// product field gets an empty legal plane, never the wrong one.
+
+/** True when the firm's product may read/write the VEGA legal data plane. */
+export function isLegalCapableProduct(raw?: string | null): boolean {
+  const rawStr = String(raw ?? '').toLowerCase().trim();
+  // ABSENT product = a LEGACY firm created before products existed (§7.2:
+  // existing accounts keep working — they are grandfathered combined
+  // workspaces). It is NOT the same as an unknown value: a corrupt/garbled
+  // string fails CLOSED.
+  if (!rawStr) return true;
+  const p = canonicalStoredProduct(rawStr);
+  if (!p) return false;
+  return p === 'legal' || p === 'unified';
+}
+
+/** True when the firm's product may read/write the ATRIUM property data plane. */
+export function isPropertyCapableProduct(raw?: string | null): boolean {
+  const rawStr = String(raw ?? '').toLowerCase().trim();
+  if (!rawStr) return true; // legacy firm — both planes (see above)
+  const p = canonicalStoredProduct(rawStr);
+  if (!p) return false;
+  return p === 'property' || p === 'unified' || p === 'sentry' || p === 'shortlet';
+}

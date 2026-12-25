@@ -586,6 +586,12 @@ export default defineSchema({
     idempotencyKey: v.optional(v.string()),
     createdAt: nullableString,
     updatedAt: nullableString,
+    // ATRIUM §1.3 — task completion audit: WHO completed it, WHEN, and the
+    // optional completion note. Written ONLY by the dedicated task mutations
+    // (updateTaskStatus / updateTask) — never by the generic CRUD plane.
+    completedAt: nullableString,
+    completedByEmail: nullableString,
+    completionNote: nullableString,
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"])
     .index("by_status", ["firmId", "status"])
     .index("by_dueDate", ["firmId", "dueDate"])
@@ -2527,6 +2533,19 @@ export default defineSchema({
       label: v.string(),
       amount: v.optional(v.number()),
     }))),
+    // ATRIUM §3 — consolidated demand + utility stamps (additive; never
+    // written by the legacy per-component path). demandKey is the PER-PERIOD
+    // dedupe identity ("sc:{firm}:{unitKey}:{period}") — one demand row per
+    // unit per billing period, so a retried writer can never double-bill.
+    // billingPeriod is the human label ("January 2026"). The utility fields
+    // carry the tariff/reading provenance of a metered or flat utility
+    // demand — utilities are billed OUTSIDE the standard bundle (§3.3).
+    demandKey: v.optional(v.string()),
+    billingPeriod: v.optional(v.string()),
+    utilityKind: v.optional(v.string()),
+    tariffId: v.optional(v.string()),
+    tariffVersion: v.optional(v.number()),
+    consumptionSnapshot: v.optional(v.any()),
     // Outstanding balance when PARTIALLY_PAID
     outstandingBalance: v.optional(v.number()),
     // Amount paid so far in current cycle
@@ -2558,7 +2577,11 @@ export default defineSchema({
     .index("by_firm_defaulter", ["firmId", "isDefaulter"])
     .index("by_status", ["serviceChargeStatus"])
     .index("by_firm_status", ["firmId", "serviceChargeStatus"])
-    .index("by_reminders_paused", ["remindersPaused"]),
+    .index("by_reminders_paused", ["remindersPaused"])
+    // ATRIUM §3: per-period demand identity — the consolidated-demand and
+    // utility writers look up by (firmId, demandKey) so a replayed write
+    // patches the original demand instead of creating a duplicate.
+    .index("by_firm_demand", ["firmId", "demandKey"]),
 
   // ─── PHASE 5: SERVICE CHARGE PLANS & OPTIONAL ADD-ONS ────────────────
   // Owner-approved design (2026-12-18): NEW firm-scoped additive tables —
@@ -2592,6 +2615,14 @@ export default defineSchema({
     // Bumped on every edit; demands snapshot the version they were billed
     // under — a tariff change NEVER rewrites historical demands.
     version: v.number(),
+    // ATRIUM §3.1/§3.2 — the estate's billing arrangement for the STANDARD
+    // bundle: 'per_component' (legacy: one demand row per shared-service
+    // category) or 'consolidated' (one demand per unit per billing period
+    // carrying the full component breakdown). Absent on legacy plans =
+    // per_component; nothing is migrated.
+    demandMode: v.optional(v.union(
+      v.literal("per_component"), v.literal("consolidated"),
+    )),
     createdAt: v.optional(v.number()),
     updatedAt: v.optional(v.number()),
   })
@@ -2641,6 +2672,79 @@ export default defineSchema({
     .index("by_firm", ["firmId"])
     .index("by_firm_addon", ["firmId", "addonId"])
     .index("by_firm_unit_key", ["firmId", "unitKey"]),
+
+  // ─── ATRIUM §3.3 — UTILITY BILLING (separately configured, never part of
+  // the standard service-charge bundle). Three additive records: the tariff
+  // (how a utility is charged), the meter (what measures it) and the
+  // reading (what was measured). Billing lands in service_charges with
+  // utility/tariff provenance stamps — utilities ride the SAME obligation,
+  // payment and receipt rails as every other estate charge; this is NOT a
+  // parallel billing system. Tariffs are effective-dated + versioned (the
+  // plan pattern): a demand snapshots the tariff version it was billed
+  // under. NOTHING is invented — metered amounts derive from recorded
+  // readings only; a unit without a reading for the period is skipped, not
+  // estimated.
+  utility_tariffs: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    utilityKind: v.string(),      // 'electricity' | 'water' | 'other'
+    label: v.string(),
+    chargeMode: v.union(v.literal("metered"), v.literal("flat"), v.literal("allocation")),
+    // metered: per consumed unit (kWh / litres…), integer kobo for exactness
+    unitRateKobo: v.optional(v.number()),
+    // flat: the per-unit flat amount per period (kobo). allocation: the
+    // POOL to distribute across units for the period (kobo).
+    flatAmountKobo: v.optional(v.number()),
+    allocationBasis: v.optional(v.union(
+      v.literal("equal"), v.literal("unit_size"), v.literal("occupancy"),
+    )),
+    cycle: v.union(
+      v.literal("Monthly"), v.literal("Quarterly"),
+      v.literal("Bi-Annually"), v.literal("Annually"),
+    ),
+    effectiveFrom: v.optional(v.number()),
+    effectiveTo: v.optional(v.number()),
+    active: v.boolean(),
+    version: v.number(),
+    notes: v.optional(v.string()),
+    createdBy: v.optional(v.string()),
+    createdAt: v.optional(v.number()),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_property", ["firmId", "propertyId"]),
+
+  utility_meters: defineTable({
+    firmId: v.string(),
+    propertyId: v.string(),
+    unitKey: v.string(),          // canonical unit identity (tenancy-ledger shape)
+    unitLabel: v.optional(v.string()),
+    utilityKind: v.string(),      // 'electricity' | 'water' | 'other'
+    meterNumber: v.optional(v.string()),
+    label: v.optional(v.string()),
+    active: v.boolean(),
+    createdAt: v.optional(v.number()),
+    updatedAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_firm_property", ["firmId", "propertyId"])
+    .index("by_firm_unit_key", ["firmId", "unitKey"]),
+
+  utility_meter_readings: defineTable({
+    firmId: v.string(),
+    meterId: v.string(),
+    periodKey: v.string(),        // 'YYYY-MM' — the billing period the reading closes
+    previousValue: v.number(),    // meter units (kWh / litres…)
+    currentValue: v.number(),
+    consumption: v.number(),      // currentValue − previousValue (≥ 0)
+    readDate: v.string(),         // ISO — when the meter was read
+    readByEmail: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    createdAt: v.optional(v.number()),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_meter", ["meterId"])
+    .index("by_meter_period", ["meterId", "periodKey"]),
 
   // ─────────────────────────────────────────────────────────────────────────────
   // CHARGE TYPE REGISTRY (Task 51) — firm-scoped, extensible charge types so

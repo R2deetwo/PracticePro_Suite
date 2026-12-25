@@ -35,9 +35,29 @@ const writeStorage = (key: string, value: string) => {
   }
 };
 
-export const loadWorkspaceMode = (userId?: string | null): WorkspaceMode => {
+/**
+ * ATRIUM §8 — which products default to the Modern tabbed workspace when a
+ * user has never made an explicit choice. Atrium (property/shortlet) only:
+ * "new Atrium users default to Modern … Do not change VEGA defaults
+ * unintentionally" — Vega, Komplete and Sentry keep the Classic default,
+ * and a STORED preference (Classic or Modern) always wins over any default.
+ */
+export const isModernDefaultProduct = (raw?: string | null): boolean => {
+  const p = String(raw || '').toLowerCase().trim();
+  return p === 'property' || p === 'atrium' || p === 'shortlet';
+};
+
+export const loadWorkspaceMode = (
+  userId?: string | null,
+  opts?: { defaultForProduct?: string | null }
+): WorkspaceMode => {
   const stored = readStorage(storageKey(userId));
-  return stored === 'modern' ? 'modern' : 'classic';
+  // An explicit stored choice ALWAYS wins — existing users never see an
+  // unwanted interface change, and an explicit Classic selection is sticky.
+  if (stored === 'modern' || stored === 'classic') return stored;
+  // ATRIUM §8: brand-new Atrium users (no stored key) get the Modern shell.
+  if (opts?.defaultForProduct && isModernDefaultProduct(opts.defaultForProduct)) return 'modern';
+  return 'classic';
 };
 
 export const saveWorkspaceMode = (userId: string | null | undefined, mode: WorkspaceMode) => {

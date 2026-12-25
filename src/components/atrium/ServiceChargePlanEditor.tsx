@@ -8,6 +8,7 @@ import { formatNumberWithCommas, parseFormattedNumber } from '../../utils/format
 import { MoneyInput } from '../ui';
 import { Input, Select, Button, ToggleSwitch } from '../ui';
 import { PlusIcon, TrashIcon, CheckCircleIcon } from '../../constants';
+import UtilityBillingPanel from './UtilityBillingPanel';
 
 /**
  * ServiceChargePlanEditor — PHASE 5b (owner-approved design, 2026-12-18).
@@ -73,6 +74,10 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
   const [planAmount, setPlanAmount] = useState('');
   const [planFrequency, setPlanFrequency] = useState<(typeof FREQUENCIES)[number]>('Monthly');
   const [planAllocation, setPlanAllocation] = useState<'flat' | 'unit_override'>('flat');
+  // ATRIUM §3.1 — how the estate bills the standard bundle: 'per_component'
+  // (legacy — one demand row per shared-service category) or 'consolidated'
+  // (ONE demand per unit per billing period carrying the full breakdown).
+  const [planDemandMode, setPlanDemandMode] = useState<'per_component' | 'consolidated'>('per_component');
   const [components, setComponents] = useState<PlanComponentDraft[]>([{ label: '', amount: '' }]);
   const [planActive, setPlanActive] = useState(true);
   const [planBusy, setPlanBusy] = useState(false);
@@ -104,6 +109,7 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
         billingFrequency: planFrequency,
         amount: planAmount.trim() !== '' ? (parseFormattedNumber(planAmount) || 0) : undefined,
         allocationMethod: planAllocation,
+        demandMode: planDemandMode,
         active: planActive,
       });
       setPlanSaved(`Saved — plan version ${res.version}. Bills from the next cycle snapshot this version.`);
@@ -246,7 +252,27 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
             onClick={() => setComponents(prev => [...prev, { label: '', amount: '' }])}>
             Add component
           </Button>
-          {reconciliationError && (
+          {/* ATRIUM §3.1 — billing arrangement for the standard bundle. */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="block">
+            <span className="text-3xs font-black uppercase tracking-widest text-slate-400">Billing arrangement</span>
+            <Select
+              value={planDemandMode}
+              onChange={(e) => setPlanDemandMode((e.target as HTMLSelectElement).value as 'per_component' | 'consolidated')}
+              selectClassName={bareInput + " mt-0.5"}
+              options={[
+                { value: 'per_component', label: 'Per service component (legacy)' },
+                { value: 'consolidated', label: 'One consolidated demand per unit per period' },
+              ]}
+            />
+          </label>
+          <p className="text-3xs text-slate-500 dark:text-zinc-400 self-end leading-relaxed">
+            {planDemandMode === 'consolidated'
+              ? 'Each unit receives ONE demand per billing period with the full component breakdown attached. The itemised components must reconcile to the total.'
+              : 'Each shared-service component is demanded separately, as configured today.'}
+          </p>
+        </div>
+        {reconciliationError && (
             <p className="text-2xs font-bold text-red-600 dark:text-red-400" role="alert">{reconciliationError}</p>
           )}
         </div>
@@ -346,7 +372,10 @@ const ServiceChargePlanEditor: React.FC<{ property: Property; firmId: string }> 
           </Button>
         </div>
       )}
-    </div>
+      {/* ATRIUM §3.3 — utilities are configured and billed SEPARATELY from
+      the standard bundle (their own tariffs, meters and readings). */}
+  <UtilityBillingPanel property={property} firmId={firmId} />
+</div>
   );
 };
 

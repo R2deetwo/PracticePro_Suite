@@ -126,6 +126,7 @@ export const EMPTY_APP_STATE: AppState = {
     properties: [],
     ledgerEntries: [],
     serviceCharges: [],
+    tenancies: [],
     leadsPipeline: [],
     automationLogs: [],
 };

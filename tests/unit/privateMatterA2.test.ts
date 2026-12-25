@@ -55,7 +55,7 @@ describe("A2: getFirmData filters the full-state payload", () => {
   });
 
   it("filters matters by canSee and every linked table via filterByMatter", () => {
-    expect(myFunctions).toContain("(matters || []).filter((m: any) => scope.canSee(m))");
+    expect(myFunctions).toContain("(mattersOut as any[] || []).filter((m: any) => scope.canSee(m))");
     for (const t of ["tasks", "events", "timeEntries", "expenses", "noteNotebooks", "notePages", "researchNotebooks", "chatConversations", "clientMessages", "properties", "externalCounselInvites"]) {
       expect(myFunctions).toContain(`fetchByFirm("${t}")`);
     }

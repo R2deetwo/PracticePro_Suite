@@ -92,6 +92,17 @@ function isSafeQueryForWorkspacePath(pathname: string, search: string): boolean 
     } else if (key === 'billingTab' && pathname === '/billing') {
       const v = params.get(key) || '';
       if (!SAFE_BILLING_TABS.has(v)) return false;
+    } else if (key === 'tab' && pathname === '/billing') {
+      // ATRIUM §2: '?tab=' is the accepted alias of billingTab (BillingView
+      // reads both) — emailed invoice links may use either spelling.
+      const v = params.get(key) || '';
+      if (!SAFE_BILLING_TABS.has(v)) return false;
+    } else if (key === 'highlight' && pathname === '/billing') {
+      // ATRIUM §2: the exact-row highlight for an emailed invoice link.
+      // Validated to a plain record id (uuid-ish / slug) — never a
+      // path-shaped payload, script or selector.
+      const v = params.get(key) || '';
+      if (!/^[-\w:]{1,64}$/.test(v)) return false;
     } else {
       return false; // any other param is not one an email CTA ever carries
     }

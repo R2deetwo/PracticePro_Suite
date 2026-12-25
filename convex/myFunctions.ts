@@ -30,7 +30,7 @@ import {
 // 2026-09-14 (reset-link round): one-click password-reset tokens are stored
 // hashed (sha256Hex runs in every Convex runtime — see convex/sha256.ts).
 import { sha256Hex } from "./sha256";
-import { canonicalizeIngestProduct } from "./productPolicy";
+import { canonicalizeIngestProduct, isPropertyCapableProduct, isLegalCapableProduct } from "./productPolicy";
 // Task 20: login-code verification rules (normalize, TTL, hint, copy)
 import { normalizeCode, isCodeExpired, codeHint, wrongCodeMessage } from "./codeVerification";
 // Task 21: shared user-record resolution + NDPA privacy projection
@@ -157,6 +157,51 @@ const FINANCIAL_TABLES = new Set([
   "invoice_follow_ups",
   "financial_approvals",
 ]);
+
+// ─── ATRIUM §7 — PRODUCT CAPABILITY FENCE (server-side, 2026-12-26) ─────
+// Pure product isolation: which product may touch which data plane. Hiding
+// a menu item is NOT sufficient (brief §7.1) — the data plane itself is
+// fenced here, in the ONE generic-CRUD chokepoint every client write
+// flows through, and in getFirmData (the one firm payload read).
+//
+//   legal-capable   → the VEGA legal plane: matters, practice notes,
+//                     research, time entries.
+//   property-capable→ the ATRIUM estate plane: properties, tenancies,
+//                     service charges (+ plans/add-ons/selections),
+//                     ledger entries, maintenance tickets, utility
+//                     billing records.
+// Komplete (unified) has BOTH capabilities. Sentry/shortlet are property-
+// capable. Unknown products are fail-closed (no capability) — a firm with
+// a corrupt product field can never reach either plane.
+// Existing combined accounts keep every record they hold (nothing is
+// deleted or migrated — §7.2); a pure product simply cannot CREATE into
+// or READ the other product's plane.
+const LEGAL_ONLY_TABLES = new Set([
+  "matters", "noteNotebooks", "noteSections", "notePages",
+  "researchNotebooks", "researchSources", "timeEntries",
+]);
+const PROPERTY_ONLY_TABLES = new Set([
+  "properties", "tenancies", "service_charges", "service_charge_plans",
+  "service_charge_addons", "unit_addon_selections", "ledger_entries",
+  "maintenance_tickets", "utility_tariffs", "utility_meters", "utility_meter_readings",
+]);
+
+async function assertTableProductCapability(ctx: any, firmId: string, table: string): Promise<void> {
+  if (!LEGAL_ONLY_TABLES.has(table) && !PROPERTY_ONLY_TABLES.has(table)) return;
+  let firm: any = null;
+  try { firm = await ctx.db.get(firmId as any); } catch {}
+  const product = (firm as any)?.product ?? null;
+  if (LEGAL_ONLY_TABLES.has(table) && !isLegalCapableProduct(product)) {
+    throw new Error(
+      "This module is part of the VEGA legal product and is not available on this workspace. "
+    );
+  }
+  if (PROPERTY_ONLY_TABLES.has(table) && !isPropertyCapableProduct(product)) {
+    throw new Error(
+      "This module is part of the ATRIUM estate product and is not available on this workspace. "
+    );
+  }
+}
 
 // --- PRESENCE ---
 
@@ -741,7 +786,7 @@ export const getFirmData = query({
       documentCategories, checklistTemplates, documentTemplates,
       documentTemplateCategories, externalCounselInvites, automationRules,
       intakeForms, archive, noteSections, notePages, researchSources, properties,
-      ledgerEntries, serviceCharges, documentFolders
+      ledgerEntries, serviceCharges, tenancies, documentFolders
     ] = await Promise.all([
       fetchByFirm("matters"),
       fetchByFirm("contacts"),
@@ -790,12 +835,42 @@ export const getFirmData = query({
       fetchByFirm("properties"),
       fetchByFirm("ledger_entries"),
       fetchByFirm("service_charges"),
+      // ATRIUM §1.1 + §7: tenancies ride the SAME payload, but ONLY for
+      // property-capable firms — the lease-expiry lane needs them client-side,
+      // and a pure Vega firm must not receive estate rows at all (pure-Atrium
+      // isolation is symmetric: capability gates run BOTH ways).
+      isPropertyCapableProduct((firmDetails as any)?.product)
+        ? fetchByFirm("tenancies")
+        : Promise.resolve([]),
       // Round 39 (2026-12-01): user-created custom folders for the
       // Drive-style Documents file manager (matter folders are virtual).
       fetchByFirm("documentFolders")
     ]);
 
     // Nested tables are now fetched directly by firmId to catch items outside notebooks (e.g. endorsements)
+
+    // ─── ATRIUM §7 — the firm payload is PRODUCT-FENCED (server-side) ────
+    // A pure Atrium workspace never receives the VEGA legal plane
+    // (matters, practice notes, research, time entries) and a pure Vega
+    // workspace never receives the ATRIUM estate plane (properties,
+    // tenancies, service charges, ledger entries). Hiding the menu is not
+    // isolation — the payload itself stops crossing the boundary. Existing
+    // combined (Komplete) accounts keep BOTH planes: nothing is deleted,
+    // merged or migrated (§7.2).
+    const firmProduct = (firmDetails as any)?.product ?? null;
+    const legalCapable = isLegalCapableProduct(firmProduct);
+    const propertyCapable = isPropertyCapableProduct(firmProduct);
+    const mattersOut = legalCapable ? matters : [];
+    const noteNotebooksOut = legalCapable ? noteNotebooks : [];
+    const noteSectionsOut = legalCapable ? noteSections : [];
+    const notePagesOut = legalCapable ? notePages : [];
+    const researchNotebooksOut = legalCapable ? researchNotebooks : [];
+    const researchSourcesOut = legalCapable ? researchSources : [];
+    const timeEntriesOut = legalCapable ? timeEntries : [];
+    const propertiesOut = propertyCapable ? properties : [];
+    const ledgerEntriesOut = propertyCapable ? ledgerEntries : [];
+    const serviceChargesOut = propertyCapable ? serviceCharges : [];
+    const tenanciesOut = propertyCapable ? tenancies : [];
 
     // ── ROUND 1-A2 (private-matter visibility) ────────────────────────────
     // The full-state payload is filtered through the caller's visibility
@@ -805,7 +880,7 @@ export const getFirmData = query({
     // or the contacts matterIds array) names a hidden private matter.
     // Unlinked rows are untouched (filterByMatter contract).
     const scope = await loadVisibility(ctx, authUser, targetFirmId);
-    const fMatters = (matters || []).filter((m: any) => scope.canSee(m));
+    const fMatters = (mattersOut as any[] || []).filter((m: any) => scope.canSee(m));
     const fContacts = filterByMatterRefs(
       contacts || [], scope,
       (c: any) => [...(Array.isArray(c.matterIds) ? c.matterIds : []), c.matterId]
@@ -819,14 +894,14 @@ export const getFirmData = query({
     const invoiceMatterRef = (i: any) =>
       i.matterId || (i.matter ? (typeof i.matter === "object" ? i.matter.id : i.matter) : null);
     const fInvoices = filterByMatter(invoices || [], scope, invoiceMatterRef);
-    const fTimeEntries = filterByMatter(timeEntries || [], scope, (t: any) => t.matterId);
+    const fTimeEntries = filterByMatter(timeEntriesOut, scope, (t: any) => t.matterId);
     const fExpenses = filterByMatter(expenses || [], scope, (e: any) => e.matterId);
-    const fNoteNotebooks = filterByMatter(noteNotebooks || [], scope, (n: any) => n.matterId);
-    const fNotePages = filterByMatter(notePages || [], scope, (n: any) => n.matterId);
-    const fResearchNotebooks = filterByMatter(researchNotebooks || [], scope, (n: any) => n.matterId);
+    const fNoteNotebooks = filterByMatter(noteNotebooksOut, scope, (n: any) => n.matterId);
+    const fNotePages = filterByMatter(notePagesOut, scope, (n: any) => n.matterId);
+    const fResearchNotebooks = filterByMatter(researchNotebooksOut, scope, (n: any) => n.matterId);
     const fChatConversations = filterByMatter(chatConversations || [], scope, (c: any) => c.matterId);
     const fClientMessages = filterByMatter(clientMessages || [], scope, (c: any) => c.matterId);
-    const fProperties = filterByMatter(properties || [], scope, (p: any) => p.matterId);
+    const fProperties = filterByMatter(propertiesOut, scope, (p: any) => p.matterId);
     const fExternalCounselInvites = filterByMatter(externalCounselInvites || [], scope, (e: any) => e.matterId);
 
     // --- PHASE 1: DATA MINIMIZATION (SERVER-SIDE PROJECTIONS) ---
@@ -842,7 +917,7 @@ export const getFirmData = query({
     });
 
     // Do NOT strip content from notePages as it's used directly in lists and inline editors
-    const lightNotePages = notePages || [];
+    const lightNotePages = notePagesOut;
 
     // Research Sources: strip ONLY the heavy binary 'file' object, but KEEP
     // the 'content' field (text). Previously both were stripped, which broke
@@ -851,7 +926,7 @@ export const getFirmData = query({
     // is needed by useResearch.handleSendResearchMessage to build the AI
     // prompt with source text. The 'file' field (binary PDF data) is still
     // stripped for bandwidth and fetched on-demand via getResearchSourceContent.
-    const lightResearchSources = (researchSources || []).map((src: any) => {
+    const lightResearchSources = (researchSourcesOut as any[] || []).map((src: any) => {
       const { file, ...lightSrc } = src;
       return lightSrc;
     });
@@ -921,8 +996,12 @@ export const getFirmData = query({
       intakeForms: intakeForms || [],
       archive: archive || [],
       properties: fProperties,
-      ledgerEntries: ledgerEntries || [],
-      serviceCharges: serviceCharges || [],
+      ledgerEntries: ledgerEntriesOut || [],
+      serviceCharges: serviceChargesOut || [],
+      // ATRIUM §1.1 + §7: lease-expiry lane, fenced to property-capable
+      // firms (legal firms receive an empty array — the client merge treats
+      // undefined as absent, so the explicit [] matters).
+      tenancies: tenanciesOut || [],
       documentFolders: documentFolders || [],
       // V7 (B: overflow marker) — tables whose firm-scoped reads hit the
       // 1000-row cap; the client surfaces this so truncation is visible
@@ -5288,6 +5367,11 @@ export const createItem = mutation({
     const firmId = auth.firmId;
     const { table, data } = args;
 
+    // ATRIUM §7: the product-capability fence — a pure Atrium workspace
+    // cannot create VEGA legal rows, and a pure Vega workspace cannot
+    // create ATRIUM estate rows. Server-side, not a hidden menu item.
+    await assertTableProductCapability(ctx, firmId, table);
+
     // Strip Convex-managed internal fields that cannot be inserted
     const { _id, _creationTime, ...rest } = data;
 
@@ -6866,6 +6950,8 @@ export const updateItem = mutation({
     }
 
     const { firmId, user: callerUser } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
+    // ATRIUM §7: product-capability fence on the generic EDIT path too.
+    await assertTableProductCapability(ctx, firmId, table);
     const { docId } = await resolveRecordForUpdate(ctx, table, id, firmId);
 
     // ─── SERVER-SIDE REVISION CHECK (data-portability upgrade 2026-12-23) ──
@@ -7594,6 +7680,9 @@ export const updateTaskStatus = mutation({
     sessionToken: v.optional(v.string()),
     status: v.string(),
     userEmail: v.optional(v.string()),
+    // ATRIUM §1.3 — optional completion note, recorded with the completion
+    // audit stamps when the new status is a DONE status.
+    completionNote: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
@@ -7637,10 +7726,25 @@ export const updateTaskStatus = mutation({
       throw new Error("Unauthorized. This task belongs to another organization.");
     }
 
-    // Patch ONLY the status field — never touch `id` or other fields
+    // Patch ONLY the status field — never touch `id` or other fields.
+    // ATRIUM §1.3: a DONE transition also stamps the completion audit —
+    // who (the authenticated caller's email), when (server clock), and the
+    // optional note. A reopened task CLEARS the stamps: the record always
+    // answers "who completed this, and when" honestly.
+    const nowISO = new Date().toISOString();
+    const isDoneStatus = ['done', 'completed', 'complete'].includes(
+      String(args.status || '').trim().toLowerCase()
+    );
     await ctx.db.patch(task._id, {
       status: args.status,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowISO,
+      ...(isDoneStatus
+        ? {
+            completedAt: nowISO,
+            completedByEmail: args.userEmail ? String(args.userEmail) : undefined,
+            completionNote: args.completionNote ? String(args.completionNote) : undefined,
+          }
+        : { completedAt: undefined, completedByEmail: undefined, completionNote: undefined }),
     });
 
     // Workflow Intelligence: a REAL open→closed transition is a recorded
@@ -8008,6 +8112,9 @@ export const deleteItem = mutation({
     const auth = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
     const { firmId } = auth;
     const { table, id } = args;
+
+    // ATRIUM §7: product-capability fence on the generic DELETE path too.
+    await assertTableProductCapability(ctx, firmId, table);
 
     // ─── FINANCIAL TABLE FENCE (accounting-integrity round, 2026-09-14) ──
     // Booked money rows are NEVER hard-deleted — deletion would falsify

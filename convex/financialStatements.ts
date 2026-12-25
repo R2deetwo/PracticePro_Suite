@@ -717,3 +717,126 @@ export const getWithholdingSchedule = query({
     };
   },
 });
+
+// ─── ATRIUM §5 — the Financials dashboard KPI aggregate ─────────────────────
+//
+// THE one server-side KPI source for the Financials dashboard (brief §5.2:
+// "Do not calculate competing dashboard figures on the client"). Every
+// figure is derived from the SAME records the statements use — GL journals
+// for money-movement figures, the invoice subledger for receivables — so a
+// KPI card, its drill-down and the accounting reports can never disagree.
+
+export const getFinancialKpis = query({
+  args: {
+    firmId: v.string(),
+    fromDate: v.string(),
+    toDate: v.string(),
+    asOfDate: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireStaffCaller(ctx, { userEmail: args.userEmail, sessionToken: args.sessionToken, firmId: args.firmId });
+    const asOf = args.asOfDate || args.toDate;
+
+    const accounts = await loadAccounts(ctx, args.firmId);
+    const cashAccounts: any[] = accounts.filter((a: any) =>
+      a.accountClass === "asset" && (a.cashFlowSection === "cash" || CASH_RE.test(String(a.name))));
+    const cashIds = new Set(cashAccounts.map((a: any) => String(a._id)));
+
+    // GL figures — same loaders/aggregators as the P&L and balance sheet,
+    // so the dashboard KPIs reconcile with those reports by construction.
+    const windowLines = await loadActiveLines(ctx, args.firmId, args.fromDate, args.toDate);
+    const upToDateLines = await loadActiveLines(ctx, args.firmId, undefined, asOf);
+    const windowRows = aggregateByAccount(windowLines, accounts);
+    const upToDateRows = aggregateByAccount(upToDateLines, accounts);
+
+    const incomeKobo = windowRows.filter((r) => r.accountClass === "income")
+      .reduce((s, r) => s + (r.normalBalance === "credit" ? r.netKobo : -r.netKobo), 0);
+    const expensesKobo = windowRows.filter((r) => r.accountClass === "expense")
+      .reduce((s, r) => s + (r.normalBalance === "debit" ? r.netKobo : -r.netKobo), 0);
+    const clientFundedExpenseKobo = windowRows.filter((r) => r.accountClass === "expense" && r.clientMoney)
+      .reduce((s, r) => s + (r.normalBalance === "debit" ? r.netKobo : -r.netKobo), 0);
+    const netSurplusKobo = incomeKobo - expensesKobo;
+
+    // Collected = gross cash RECEIPTS in the window (debits to bank/cash
+    // accounts across every source — invoice payments, estate collections).
+    // Reconciles with the cash-flow statement's inflow side.
+    const collectedKobo = windowRows.filter((r) => cashIds.has(String(r.accountId)))
+      .reduce((s, r) => s + r.debitKobo, 0);
+
+    // Cash position = the cash accounts' balance as of the date (same
+    // definition as the balance sheet's cash accounts).
+    const cashPositionKobo = upToDateRows.filter((r) => cashIds.has(String(r.accountId)))
+      .reduce((s, r) => s + r.balanceKobo, 0);
+
+    // Receivables — the invoice subledger, credit-aware, exactly the AR
+    // ageing's arithmetic (so Outstanding reconciles with that report).
+    const invoices = await ctx.db
+      .query("invoices")
+      .withIndex("by_firm", (q: any) => q.eq("firmId", args.firmId))
+      .collect();
+    let outstandingKobo = 0;
+    let overdueKobo = 0;
+    let overdueCount = 0;
+    let issuedCount = 0;
+    let issuedTotalKobo = 0;
+    const asOfMs = Date.parse(asOf);
+    for (const inv of invoices as any[]) {
+      if (inv.recordStatus === "voided" || inv.recordStatus === "test") continue;
+      if (String(inv.status ?? "").toLowerCase() === "void") continue;
+      const totalKobo = KOBA(invoiceTotalAmount(inv as any));
+      const paidKobo = KOBA(invoiceAmountPaid(inv as any));
+      const creditedKobo = KOBA(typeof inv.creditedAmount === "number" ? inv.creditedAmount : 0);
+      const invOutstanding = Math.max(0, totalKobo - paidKobo - creditedKobo);
+      if (isOpenInvoiceStatus(inv.status) || String(inv.status ?? "").toLowerCase() === "credited") {
+        if (invOutstanding > 0) {
+          outstandingKobo += invOutstanding;
+          const due = inv.dueDate ? Date.parse(String(inv.dueDate)) : NaN;
+          if (!isNaN(due) && due < asOfMs) {
+            overdueKobo += invOutstanding;
+            overdueCount += 1;
+          }
+        }
+      }
+      // Issued in the window (accrual view — reconciles with GL income for
+      // non-VAT firms; VAT firms see the VAT-exclusive fee accounts plus
+      // 2400 output VAT, which the P&L view breaks out).
+      const issue = inv.issueDate ? String(inv.issueDate) : null;
+      if (issue && issue >= args.fromDate && issue <= args.toDate && totalKobo > 0) {
+        issuedCount += 1;
+        issuedTotalKobo += totalKobo;
+      }
+    }
+
+    return {
+      fromDate: args.fromDate,
+      toDate: args.toDate,
+      asOfDate: asOf,
+      // GL-derived
+      incomeKobo,
+      expensesKobo,
+      clientFundedExpenseKobo,
+      netSurplusKobo,
+      collectedKobo,
+      cashPositionKobo,
+      cashAccountCount: cashAccounts.length,
+      // Subledger-derived
+      outstandingKobo,
+      overdueKobo,
+      overdueCount,
+      invoicesIssuedCount: issuedCount,
+      invoicesIssuedTotalKobo: issuedTotalKobo,
+      // Provenance labels so the UI can never show an ambiguous figure.
+      sources: {
+        collectedKobo: "general_ledger",
+        cashPositionKobo: "general_ledger",
+        incomeKobo: "general_ledger",
+        expensesKobo: "general_ledger",
+        outstandingKobo: "invoices_subledger",
+        overdueKobo: "invoices_subledger",
+        invoicesIssuedTotalKobo: "invoices_subledger",
+      } as Record<string, string>,
+    };
+  },
+});

@@ -138,6 +138,10 @@ export const savePlan = mutation({
     billingFrequency: v.string(),
     amount: v.optional(v.number()),
     allocationMethod: v.union(v.literal("flat"), v.literal("unit_override")),
+    // ATRIUM §3.1 — the estate's billing arrangement for the standard
+    // bundle: 'per_component' (legacy) or 'consolidated' (one demand per
+    // unit per billing period, components breakdown attached).
+    demandMode: v.optional(v.union(v.literal("per_component"), v.literal("consolidated"))),
     effectiveFrom: v.optional(v.number()),
     active: v.boolean(),
     userEmail: v.optional(v.string()),
@@ -177,6 +181,7 @@ export const savePlan = mutation({
         billingFrequency,
         amount: args.amount,
         allocationMethod: args.allocationMethod,
+        demandMode: args.demandMode,
         effectiveFrom: args.effectiveFrom,
         active: args.active,
         version: (existing.version ?? 1) + 1,
@@ -218,6 +223,7 @@ export const savePlan = mutation({
       billingFrequency,
       amount: args.amount,
       allocationMethod: args.allocationMethod,
+      demandMode: args.demandMode,
       effectiveFrom: args.effectiveFrom,
       effectiveTo: undefined,
       active: args.active,

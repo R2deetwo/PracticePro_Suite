@@ -10,6 +10,7 @@
  */
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { useProduct } from '../contexts/ProductContext';
 import {
   loadWorkspaceMode,
   saveWorkspaceMode,
@@ -26,11 +27,21 @@ const WorkspaceModeContext = createContext<WorkspaceModeContextValue | undefined
 
 export const WorkspaceModeProvider: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { currentUser } = useAuth();
+  // ATRIUM §8: the Modern default is PRODUCT-aware (new Atrium users). The
+  // product is passed only once RESOLVED (isProductResolved) — before the
+  // firm record arrives every workspace would look 'unified' (the hydration
+  // default), and acting on that guess would flip the shell mid-load. The
+  // provider sits after ProductProvider in AppProvider, so the hook is safe.
+  const { product, isProductResolved } = useProduct() as { product: string; isProductResolved: boolean };
   const [mode, setModeState] = useState<WorkspaceMode>(() => loadWorkspaceMode(currentUser?.id));
 
   useEffect(() => {
-    setModeState(loadWorkspaceMode(currentUser?.id));
-  }, [currentUser?.id]);
+    setModeState(loadWorkspaceMode(currentUser?.id, {
+      // A stored preference always wins inside loadWorkspaceMode; this only
+      // supplies the default for a user who has never chosen.
+      defaultForProduct: isProductResolved ? product : null,
+    }));
+  }, [currentUser?.id, isProductResolved, product]);
 
   const value = useMemo<WorkspaceModeContextValue>(() => ({
     mode,

@@ -51,10 +51,21 @@ export type AttentionKind =
     | 'review_due'
     | 'invoice_overdue'
     | 'service_charge_overdue'
+    | 'tenancy_expiry'
+    | 'maintenance_issue'
+    | 'pending_approval'
     | 'estate_operations'
     | 'insight';
 
 export type AttentionSource = 'verified' | 'insight';
+
+/** ATRIUM OPERATIONAL CONTROL PANEL (brief §1.2): the four questions the
+ *  Attention Centre must answer — what needs attention NOW, what is already
+ *  BEING HANDLED, what is COMING DUE, and what has been COMPLETED. The state
+ *  is DERIVED from the source record (follow-up state, ticket status, lease
+ *  dates) — it is never a free visual toggle, and an item may never read
+ *  'completed' while its underlying obligation is still open. */
+export type AttentionOperationalState = 'needs_attention' | 'in_progress' | 'upcoming' | 'completed';
 
 export interface AttentionRecordRef {
     /** The workspace view the item routes to. */
@@ -86,6 +97,15 @@ export interface AttentionItem {
     source: AttentionSource;
     /** The recommended next action, in plain language. */
     recommendedAction: string;
+    /** ATRIUM §1.2: derived operational state (see AttentionOperationalState). */
+    operationalState: AttentionOperationalState;
+    /** For completed rows: the would-be ACTIVE key this row supersedes
+     *  (e.g. 'invoice:INV-1'). When that active row exists the completed row
+     *  is dropped — a paid obligation and its settlement note must never
+     *  both appear. Null for completed rows with no active counterpart. */
+    completedFor?: string | null;
+    /** For completed rows: when it was completed (day key), for 'N days ago'. */
+    completedDayKey?: string | null;
 }
 
 export interface AttentionCounts {
@@ -100,6 +120,11 @@ export interface AttentionFeed {
     counts: AttentionCounts;
     byKind: Partial<Record<AttentionKind, number>>;
     total: number;
+    /** Items that still ask something of the user (everything but the
+     *  Completed section) — the number the section badge shows. */
+    actionableTotal: number;
+    /** Rows in the Completed section. */
+    completedCount: number;
 }
 
 // ─── Inputs (loose on purpose: the model reads records, it does not own them) ─
@@ -138,6 +163,7 @@ export interface AttentionInvoice {
     invoiceNumber?: string;
     status?: string | null;
     dueDate?: string | number | null;
+    paidDate?: string | number | null;
     matter?: { id?: string; title?: string } | null;
     recordStatus?: string | null;
     total_amount?: number;
@@ -156,6 +182,10 @@ export interface AttentionFollowUp {
     snoozedUntil?: string | null;
     promisedPayDate?: string | null;
     disputeReason?: string | null;
+    note?: string | null;
+    /** Completion timestamp (epoch ms or ISO) — drives the Completed section. */
+    resolvedAt?: number | string | null;
+    updatedAt?: number | string | null;
 }
 
 export interface AttentionServiceCharge {
@@ -165,10 +195,56 @@ export interface AttentionServiceCharge {
     category?: string;
     amount?: number;
     nextDueDate?: number | string | null;
+    lastPaidDate?: number | string | null;
     isDefaulter?: boolean;
     daysOverdue?: number;
     serviceChargeStatus?: 'PAID_FULLY' | 'PARTIALLY_PAID' | 'UNPAID' | string;
     outstandingBalance?: number;
+}
+
+/** ATRIUM §1.1 — tenancy rows (lease expiry lane). Only the fields the
+ *  expiry collector reads; anything else on the record is ignored. */
+export interface AttentionTenancy {
+    id?: string;
+    _id?: string;
+    propertyId?: string | null;
+    propertyCustomId?: string | null;
+    unitName?: string | null;
+    unitKey?: string | null;
+    tenantName?: string | null;
+    status?: string | null;
+    endDate?: string | number | null;
+}
+
+/** ATRIUM §1.1 — pending financial approvals (maker-checker queue). */
+export interface AttentionPendingApproval {
+    _id?: string;
+    id?: string;
+    approvalType?: string;
+    title?: string;
+    amountKobo?: number | null;
+    requestedByEmail?: string | null;
+    requestReason?: string | null;
+    createdAt?: number | null;
+}
+
+/** One row of the estate-ops buckets (overviewModel.deriveBuckets), passed
+ *  through so the feed can place estate work in the correct OPERATIONAL
+ *  state instead of flattening everything into "needs attention". */
+export interface AttentionBucketRow {
+    key: string;
+    label: string;
+    count: number;
+    target: string;
+    tone: 'danger' | 'warning' | 'info' | 'neutral' | 'success';
+}
+
+export interface AttentionEstateBuckets {
+    needsAttention?: AttentionBucketRow[] | null;
+    overdue?: AttentionBucketRow[] | null;
+    inProgress?: AttentionBucketRow[] | null;
+    upcoming?: AttentionBucketRow[] | null;
+    completed?: AttentionBucketRow[] | null;
 }
 
 export interface AttentionInsight {
@@ -203,6 +279,13 @@ export interface AttentionInput {
     serviceCharges?: AttentionServiceCharge[] | null;
     insights?: AttentionInsight[] | null;
     estateActions?: AttentionEstateAction[] | null;
+    /** ATRIUM §1.2 — richer estate input: bands map to operational states.
+     *  When present it REPLACES the flattened estateActions (which carry no
+     *  state) — the same deriveBuckets output feeds both, so there is no
+     *  second opinion and no duplicate row. */
+    estateBuckets?: AttentionEstateBuckets | null;
+    tenancies?: AttentionTenancy[] | null;
+    pendingApprovals?: AttentionPendingApproval[] | null;
     followUps?: AttentionFollowUp[] | null;
 }
 
@@ -273,8 +356,11 @@ export const ATTENTION_BASE_SCORE: Record<AttentionKind, number> = {
     task_overdue: 100,
     hearing_due: 94,
     service_charge_overdue: 88,
+    maintenance_issue: 84,
     invoice_overdue: 82,
+    pending_approval: 78,
     review_due: 76,
+    tenancy_expiry: 72,
     task_due: 66,
     estate_operations: 58,
     insight: 40,
@@ -290,6 +376,14 @@ const MOD_MONEY_AT_RISK = 8;
 
 /** How many days ahead a due task still counts as actionable rather than upcoming. */
 export const TASK_DUE_SOON_DAYS = 3;
+
+/** ATRIUM §1.1: a lease inside this window is "coming due"; past it while
+ *  the tenancy row is still active, the lease has lapsed and needs action. */
+export const TENANCY_EXPIRY_WINDOW_DAYS = 60;
+
+/** ATRIUM §1.2: how recent a settlement/resolution must be to answer
+ *  "what has been completed?" — older history lives in the records, not here. */
+export const ATTENTION_COMPLETED_WINDOW_DAYS = 14;
 
 /** The event types the practice treats as a court appearance. */
 export const HEARING_EVENT_TYPES: readonly string[] = [
@@ -395,6 +489,7 @@ function collectTasks(input: AttentionInput, scope: AttentionScope): AttentionIt
             assigneeIds: assignees,
             source: 'verified',
             recommendedAction: overdue ? 'Review and complete or reassign' : 'Complete before the due date',
+            operationalState: overdue || daysUntil === 0 ? 'needs_attention' : 'upcoming',
         });
     }
     return items;
@@ -443,6 +538,7 @@ function collectHearings(input: AttentionInput, scope: AttentionScope): Attentio
             assigneeIds: Array.isArray(event.assignedUsers) ? event.assignedUsers : [],
             source: 'verified',
             recommendedAction: 'Confirm appearance and case file',
+            operationalState: diff === 0 ? 'needs_attention' : 'upcoming',
         });
     }
     return items;
@@ -505,6 +601,7 @@ function collectMatterPostures(input: AttentionInput, scope: AttentionScope): At
             assigneeIds: Array.isArray(matter.assignedUsers) ? matter.assignedUsers : [],
             source: 'verified',
             recommendedAction: 'Complete or reschedule the review',
+            operationalState: overdue || daysUntil === 0 ? 'needs_attention' : 'upcoming',
         });
     }
     return items;
@@ -532,7 +629,12 @@ function collectInvoices(input: AttentionInput, scope: AttentionScope): Attentio
         // ATRIUM FINANCIALS: follow-up states gate VISIBILITY only.
         const followUp = scope.followUpByTarget.get(`invoice:${String(invoice.id)}`) ?? null;
         const surface = followUpSurfaceFor(followUp, scope.todayDayKey);
-        if (!surface.visible) continue;
+        // ATRIUM §4.3 GUARD: a RESOLVED follow-up must never bury an unpaid
+        // obligation. Snoozes and promises hide until their date BY DESIGN
+        // (they return automatically); "resolved" has no date to return on,
+        // so if money is still outstanding the row stays visible.
+        const resolvedButOwing = !!followUp && String(followUp.status || '').toLowerCase() === 'resolved' && hasMoney;
+        if (!surface.visible && !resolvedButOwing) continue;
 
         const reasons: string[] = [`${Math.abs(diff)} day(s) past the due date`];
         let score = ATTENTION_BASE_SCORE.invoice_overdue;
@@ -543,6 +645,7 @@ function collectInvoices(input: AttentionInput, scope: AttentionScope): Attentio
         }
         if (surface.reason === 'promise to pay broken') reasons.push('promised payment date passed unpaid');
         if (followUp?.status === 'disputed') reasons.push('disputed — awaiting review resolution');
+        if (resolvedButOwing) reasons.push('follow-up was resolved but the balance is still outstanding');
 
         pushItem(items, {
             key: `invoice:${invoice.id}`,
@@ -558,9 +661,14 @@ function collectInvoices(input: AttentionInput, scope: AttentionScope): Attentio
             record: { view: 'invoiceDetail', id: invoice.id },
             assigneeIds: [],
             source: 'verified',
-            recommendedAction: surface.surface === 'resurface'
-                ? 'The deferral expired — follow up, record the payment or re-snooze with a new date'
-                : 'Follow up on payment or record a payment',
+            recommendedAction: resolvedButOwing
+                ? 'The follow-up was closed without settlement — record the payment or reopen the follow-up'
+                : surface.surface === 'resurface'
+                    ? 'The deferral expired — follow up, record the payment or re-snooze with a new date'
+                    : 'Follow up on payment or record a payment',
+            // ATRIUM §1.2/§4.2: a disputed invoice is BEING HANDLED (it sits in
+            // the review queue) — but it is never completed while money is owed.
+            operationalState: followUp?.status === 'disputed' ? 'in_progress' : 'needs_attention',
         });
     }
     return items;
@@ -591,7 +699,10 @@ function collectServiceCharges(input: AttentionInput, scope: AttentionScope): At
         // ATRIUM FINANCIALS: follow-up states gate VISIBILITY only.
         const followUp = scope.followUpByTarget.get(`service_charge:${id}`) ?? null;
         const surface = followUpSurfaceFor(followUp, scope.todayDayKey);
-        if (!surface.visible) continue;
+        // ATRIUM §4.3 GUARD (mirrors the invoice collector): a resolved
+        // follow-up never buries money that is still owed.
+        const resolvedButOwing = !!followUp && String(followUp.status || '').toLowerCase() === 'resolved' && hasMoney;
+        if (!surface.visible && !resolvedButOwing) continue;
 
         const reasons: string[] = [`${daysLate} day(s) overdue`];
         let score = ATTENTION_BASE_SCORE.service_charge_overdue;
@@ -619,6 +730,7 @@ function collectServiceCharges(input: AttentionInput, scope: AttentionScope): At
             assigneeIds: [],
             source: 'verified',
             recommendedAction: 'Follow up with the resident or record a payment',
+            operationalState: followUp?.status === 'disputed' ? 'in_progress' : 'needs_attention',
         });
     }
     return items;
@@ -627,6 +739,59 @@ function collectServiceCharges(input: AttentionInput, scope: AttentionScope): At
 function collectEstateActions(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
     if (!scope.hasPropertyFeatures) return [];
     const items: AttentionItem[] = [];
+
+    // ATRIUM §1.2 — the bucket bands CARRY the operational state: what is
+    // waiting (needs attention), what is moving (in progress), what is on the
+    // calendar (upcoming) and what has been dealt with (completed). One
+    // deriveBuckets output feeds both this lane and the operations command
+    // centre — there is no second opinion and no duplicated row.
+    const buckets = input.estateBuckets;
+    if (buckets) {
+        const bands: Array<[AttentionBucketRow[] | null | undefined, AttentionOperationalState]> = [
+            [buckets.overdue, 'needs_attention'],
+            [buckets.needsAttention, 'needs_attention'],
+            [buckets.inProgress, 'in_progress'],
+            [buckets.upcoming, 'upcoming'],
+            [buckets.completed, 'completed'],
+        ];
+        for (const [rows, state] of bands) {
+            for (const row of rows || []) {
+                if (!row || !row.key || !row.label || !(row.count > 0)) continue;
+                const kind: AttentionKind = row.target === 'maintenance' ? 'maintenance_issue' : 'estate_operations';
+                const urgency: AttentionUrgency = row.tone === 'danger'
+                    ? 'critical'
+                    : row.tone === 'warning'
+                        ? 'warning'
+                        : row.tone === 'success'
+                            ? 'info'
+                            : 'notice';
+                const score = ATTENTION_BASE_SCORE[kind] + (row.tone === 'danger' ? MOD_HIGH_PRIORITY : 0);
+                pushItem(items, {
+                    key: `estate:${row.key}`,
+                    kind,
+                    title: row.label,
+                    detail: row.target === 'maintenance' ? 'Maintenance & repairs' : 'Estate operations',
+                    urgency,
+                    score,
+                    reasons: [`${row.count} item(s) waiting`, `area: ${row.target}`],
+                    dueDayKey: null,
+                    daysUntil: null,
+                    dueLabel: '',
+                    record: { view: 'operations', context: { target: row.target } },
+                    assigneeIds: [],
+                    source: 'verified',
+                    recommendedAction: state === 'completed'
+                        ? 'Nothing to do — handled in Estate Operations'
+                        : 'Open Estate Operations to action it',
+                    operationalState: state,
+                });
+            }
+        }
+        return items;
+    }
+
+    // Legacy fallback (assistant parity + callers that only pass the
+    // flattened priority actions): everything reads as needing attention.
     for (const action of input.estateActions || []) {
         if (!action || !action.key || !(action.count > 0)) continue;
         const urgency: AttentionUrgency = action.tone === 'danger' ? 'critical' : action.tone === 'warning' ? 'warning' : 'notice';
@@ -647,6 +812,7 @@ function collectEstateActions(input: AttentionInput, scope: AttentionScope): Att
             assigneeIds: [],
             source: 'verified',
             recommendedAction: 'Open Estate Operations to action it',
+            operationalState: 'needs_attention',
         });
     }
     return items;
@@ -703,6 +869,7 @@ function collectInsights(input: AttentionInput, scope: AttentionScope): Attentio
             assigneeIds: [],
             source: 'insight',
             recommendedAction: 'Review the underlying record',
+            operationalState: 'needs_attention',
         });
     }
     return items;
@@ -728,6 +895,248 @@ function insightRecordRef(
             : { view: 'calendar', id: entityId };
     }
     return { view: 'dashboard' };
+}
+
+// ─── ATRIUM §1.1 — lease expiry, approvals, completions ───────────────────
+
+function collectTenancies(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    if (!scope.hasPropertyFeatures) return [];
+    const items: AttentionItem[] = [];
+    for (const tenancy of input.tenancies || []) {
+        if (!tenancy) continue;
+        const id = String(tenancy.id ?? tenancy._id ?? '');
+        if (!id) continue;
+        const status = (tenancy.status || '').toLowerCase();
+        // An ended tenancy is history — its lease date cannot expire again.
+        if (status && status !== 'active' && status !== 'suspended') continue;
+
+        const dayKey = dayKeyOfDate(tenancy.endDate);
+        const diff = dayDiff(dayKey, scope.todayDayKey);
+        if (diff == null) continue;
+        if (diff > TENANCY_EXPIRY_WINDOW_DAYS) continue;
+
+        const expired = diff < 0;
+        const who = tenancy.unitName || tenancy.tenantName || tenancy.unitKey || '';
+        const reasons: string[] = expired
+            ? [`lease expired ${Math.abs(diff)} day(s) ago — the tenancy row is still active`]
+            : [`lease ends in ${diff} day(s)`];
+        let score = ATTENTION_BASE_SCORE.tenancy_expiry;
+        if (expired) {
+            score += Math.min(MOD_OVERDUE_MAX, Math.abs(diff) * MOD_OVERDUE_PER_DAY);
+        } else if (diff <= 14) {
+            reasons.push('renewal decision needed soon');
+            score += MOD_DUE_TODAY;
+        }
+
+        pushItem(items, {
+            key: `tenancy:${id}`,
+            kind: 'tenancy_expiry',
+            title: expired ? `Lease expired${who ? ` — ${who}` : ''}` : `Lease expiring${who ? ` — ${who}` : ''}`,
+            detail: 'Tenancy lease',
+            urgency: expired ? 'warning' : diff <= 14 ? 'warning' : 'notice',
+            score,
+            reasons,
+            dueDayKey: dayKey,
+            daysUntil: diff,
+            dueLabel: describeDaysUntil(diff),
+            record: tenancy.propertyId || tenancy.propertyCustomId
+                ? {
+                    view: 'propertyDetail',
+                    id: String(tenancy.propertyId || tenancy.propertyCustomId),
+                    context: { tab: 'units', reason: 'lease_expired', openedFrom: 'attentionCentre' },
+                }
+                : { view: 'properties' },
+            assigneeIds: [],
+            source: 'verified',
+            recommendedAction: expired
+                ? 'Renew, transfer or formally end the tenancy'
+                : 'Open the lease and start the renewal decision',
+            operationalState: expired ? 'needs_attention' : 'upcoming',
+        });
+    }
+    return items;
+}
+
+function collectPendingApprovals(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    if (!scope.canViewBilling) return [];
+    const items: AttentionItem[] = [];
+    for (const approval of input.pendingApprovals || []) {
+        if (!approval) continue;
+        const id = String(approval._id ?? approval.id ?? '');
+        if (!id) continue;
+        const type = approval.approvalType || 'approval';
+        const kobo = Number(approval.amountKobo ?? 0);
+        const reasons: string[] = [`type: ${type.replace(/_/g, ' ')}`];
+        if (Number.isFinite(kobo) && kobo > 0) reasons.push('money gated behind this decision');
+        if (approval.requestedByEmail) reasons.push(`requested by ${approval.requestedByEmail}`);
+
+        pushItem(items, {
+            key: `approval:${id}`,
+            kind: 'pending_approval',
+            title: approval.title || `${type.replace(/_/g, ' ')} awaiting decision`,
+            detail: 'Financial approval queue',
+            urgency: 'warning',
+            score: ATTENTION_BASE_SCORE.pending_approval,
+            reasons,
+            dueDayKey: null,
+            daysUntil: null,
+            dueLabel: '',
+            record: {
+                view: 'billing',
+                context: { billingTab: 'reports', approvalsPanel: true, openedFrom: 'attentionCentre' },
+            },
+            assigneeIds: [],
+            source: 'verified',
+            recommendedAction: 'Approve or reject the request',
+            operationalState: 'needs_attention',
+        });
+    }
+    return items;
+}
+
+/** ATRIUM §1.2 "What has been completed?" — recent, REAL settlements and
+ *  resolutions read straight off the source records. A row appears here ONLY
+ *  because the underlying record says it is done (follow-up resolved with a
+ *  timestamp, invoice fully paid with a paid date, service charge PAID_FULLY
+ *  with a payment date) — never because someone toggled a card. */
+function collectCompletedWork(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
+    const items: AttentionItem[] = [];
+
+    const withinWindow = (dayKey: string): number | null => {
+        const diff = dayDiff(dayKey, scope.todayDayKey);
+        if (diff == null) return null;
+        if (diff > 0 || diff < -ATTENTION_COMPLETED_WINDOW_DAYS) return null;
+        return Math.abs(diff);
+    };
+
+    // Resolved follow-ups — the audited, accounting-safe "handled" record.
+    if (scope.canViewBilling) {
+        for (const followUp of input.followUps || []) {
+            if (!followUp || !followUp.targetId) continue;
+            if ((followUp.status || '').toLowerCase() !== 'resolved') continue;
+            const resolvedOn = dayKeyOfDate(followUp.resolvedAt ?? followUp.updatedAt);
+            const ago = withinWindow(resolvedOn);
+            if (ago == null) continue;
+            const isInvoice = String(followUp.targetType) === 'invoice';
+            const activeKey = `${isInvoice ? 'invoice' : 'service_charge'}:${String(followUp.targetId)}`;
+            pushItem(items, {
+                key: `followup-resolved:${followUp.targetType}:${followUp.targetId}`,
+                kind: isInvoice ? 'invoice_overdue' : 'service_charge_overdue',
+                title: isInvoice ? `Invoice ${followUp.targetId} follow-up resolved` : 'Service charge follow-up resolved',
+                detail: 'Marked resolved in the follow-up workflow',
+                urgency: 'info',
+                score: 20,
+                reasons: [`resolved ${ago === 0 ? 'today' : `${ago} day(s) ago`}`],
+                dueDayKey: null,
+                daysUntil: null,
+                dueLabel: '',
+                record: isInvoice
+                    ? { view: 'invoiceDetail', id: String(followUp.targetId) }
+                    : { view: 'billing' },
+                assigneeIds: [],
+                source: 'verified',
+                recommendedAction: 'Nothing further to do',
+                operationalState: 'completed',
+                completedFor: activeKey,
+                completedDayKey: resolvedOn || null,
+            });
+        }
+    }
+
+    // Invoices settled in full — a REAL paid record, recent only.
+    if (scope.canViewBilling) {
+        for (const invoice of input.invoices || []) {
+            if (!invoice || !invoice.id) continue;
+            if (invoice.recordStatus === 'voided' || invoice.recordStatus === 'test') continue;
+            const status = (invoice.status || '').toLowerCase();
+            if (status !== 'paid') continue;
+            const paidOn = dayKeyOfDate(invoice.paidDate);
+            const ago = withinWindow(paidOn);
+            if (ago == null) continue;
+            pushItem(items, {
+                key: `invoice-paid:${invoice.id}`,
+                kind: 'invoice_overdue',
+                title: invoice.invoiceNumber ? `Invoice ${invoice.invoiceNumber} paid in full` : 'Invoice paid in full',
+                detail: invoice.matter?.title ? `Billing on ${invoice.matter.title}` : 'Billing',
+                urgency: 'info',
+                score: 20,
+                reasons: [`paid ${ago === 0 ? 'today' : `${ago} day(s) ago`}`],
+                dueDayKey: null,
+                daysUntil: null,
+                dueLabel: '',
+                record: { view: 'invoiceDetail', id: invoice.id },
+                assigneeIds: [],
+                source: 'verified',
+                recommendedAction: 'Nothing further to do',
+                operationalState: 'completed',
+                completedFor: `invoice:${String(invoice.id)}`,
+                completedDayKey: paidOn || null,
+            });
+        }
+    }
+
+    // Service charges settled in full this window.
+    if (scope.hasPropertyFeatures) {
+        for (const charge of input.serviceCharges || []) {
+            if (!charge) continue;
+            const id = String(charge._id ?? charge.id ?? '');
+            if (!id) continue;
+            if ((charge.serviceChargeStatus || '').toUpperCase() !== 'PAID_FULLY') continue;
+            const paidOn = dayKeyOfDate(charge.lastPaidDate);
+            const ago = withinWindow(paidOn);
+            if (ago == null) continue;
+            pushItem(items, {
+                key: `service_charge-paid:${id}`,
+                kind: 'service_charge_overdue',
+                title: charge.category ? `Service charge — ${charge.category} — settled` : 'Service charge settled',
+                detail: 'Estate service charge',
+                urgency: 'info',
+                score: 20,
+                reasons: [`paid ${ago === 0 ? 'today' : `${ago} day(s) ago`}`],
+                dueDayKey: null,
+                daysUntil: null,
+                dueLabel: '',
+                record: { view: 'billing' },
+                assigneeIds: [],
+                source: 'verified',
+                recommendedAction: 'Nothing further to do',
+                operationalState: 'completed',
+                completedFor: `service_charge:${id}`,
+                completedDayKey: paidOn || null,
+            });
+        }
+    }
+
+    // Tasks completed this window — only when the record carries a real
+    // completion timestamp (updateTaskStatus stamps completedAt).
+    for (const task of input.tasks || []) {
+        if (!task || !task.id || !task.title) continue;
+        if (!isTaskDone(task.status)) continue;
+        const completedOn = dayKeyOfDate((task as any).completedAt);
+        const ago = withinWindow(completedOn);
+        if (ago == null) continue;
+        pushItem(items, {
+            key: `task-done:${task.id}`,
+            kind: 'task_overdue',
+            title: task.title,
+            detail: 'Task completed',
+            urgency: 'info',
+            score: 20,
+            reasons: [`completed ${ago === 0 ? 'today' : `${ago} day(s) ago`}`],
+            dueDayKey: null,
+            daysUntil: null,
+            dueLabel: '',
+            record: { view: 'tasks', id: task.id, context: { openTask: task.id, openedFrom: 'dashboard' } },
+            assigneeIds: Array.isArray(task.assignedUsers) ? task.assignedUsers : [],
+            source: 'verified',
+            recommendedAction: 'Nothing further to do',
+            operationalState: 'completed',
+            completedFor: `task:${String(task.id)}`,
+            completedDayKey: completedOn || null,
+        });
+    }
+
+    return items;
 }
 
 // ─── The feed ────────────────────────────────────────────────────────────────
@@ -771,15 +1180,38 @@ export function buildAttentionScope(input: AttentionInput): AttentionScope {
  */
 export function buildAttentionFeed(input: AttentionInput): AttentionFeed {
     const scope = buildAttentionScope(input);
-    const items: AttentionItem[] = [
+    let items: AttentionItem[] = [
         ...collectTasks(input, scope),
         ...collectHearings(input, scope),
         ...collectMatterPostures(input, scope),
         ...collectInvoices(input, scope),
         ...collectServiceCharges(input, scope),
+        ...collectTenancies(input, scope),
+        ...collectPendingApprovals(input, scope),
         ...collectEstateActions(input, scope),
         ...collectInsights(input, scope),
+        ...collectCompletedWork(input, scope),
     ];
+
+    // ATRIUM §1.2 DEDUP GUARD: a completed row whose obligation is STILL
+    // represented by an active row is dropped (e.g. a resolved follow-up on
+    // an invoice that is again overdue), and of two completed rows for the
+    // same obligation (a paid invoice AND its resolved follow-up) the first
+    // wins. An obligation may never appear in two states at once.
+    const activeKeys = new Set<string>(
+        items.filter((i) => i.operationalState !== 'completed').map((i) => i.key),
+    );
+    const seenCompletedFor = new Set<string>();
+    items = items.filter((item) => {
+        if (item.operationalState !== 'completed') return true;
+        const target = item.completedFor || null;
+        if (target) {
+            if (activeKeys.has(target)) return false;
+            if (seenCompletedFor.has(target)) return false;
+            seenCompletedFor.add(target);
+        }
+        return true;
+    });
 
     // Deduplicate defensively (a malformed record could produce the same key).
     // Insight rows ALSO collapse on headline (case/whitespace folded): the
@@ -811,12 +1243,24 @@ export function buildAttentionFeed(input: AttentionInput): AttentionFeed {
 
     const counts: AttentionCounts = { critical: 0, warning: 0, notice: 0, info: 0 };
     const byKind: Partial<Record<AttentionKind, number>> = {};
+    let actionableTotal = 0;
+    let completedCount = 0;
     for (const item of ordered) {
         counts[item.urgency] = (counts[item.urgency] ?? 0) + 1;
         byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
+        if (item.operationalState === 'completed') completedCount += 1;
+        else actionableTotal += 1;
     }
 
-    return { items: ordered, counts, byKind, total: ordered.length };
+    return {
+        items: ordered,
+        counts,
+        byKind,
+        total: ordered.length,
+        // ATRIUM §1.2: the badge counts WORK, not settlement history.
+        actionableTotal,
+        completedCount,
+    };
 }
 
 /** The subset worth showing by default: the most urgent items first. */
@@ -835,6 +1279,9 @@ export const ATTENTION_GROUP_LABELS: Record<AttentionKind, string> = {
     hearing_due: 'Hearings & court dates',
     service_charge_overdue: 'Service charge arrears',
     invoice_overdue: 'Overdue invoices',
+    tenancy_expiry: 'Expiring & expired tenancies',
+    maintenance_issue: 'Maintenance issues',
+    pending_approval: 'Pending approvals',
     review_due: 'File reviews',
     task_due: 'Due & upcoming tasks',
     estate_operations: 'Estate operations',
@@ -876,6 +1323,59 @@ export function groupAttentionItems(items: AttentionItem[]): AttentionGroup[] {
             items: groupItems,
         };
     });
+}
+
+// ─── ATRIUM §1.2 — operational-state sections (the control panel lanes) ───
+
+export const ATTENTION_STATE_LABELS: Record<AttentionOperationalState, string> = {
+    needs_attention: 'Needs attention',
+    in_progress: 'In progress',
+    upcoming: 'Upcoming',
+    completed: 'Completed',
+};
+
+const ATTENTION_STATE_ORDER: AttentionOperationalState[] = ['needs_attention', 'in_progress', 'upcoming', 'completed'];
+
+export interface AttentionStateSection {
+    state: AttentionOperationalState;
+    label: string;
+    /** Kind lanes for the three active sections. */
+    groups: AttentionGroup[];
+    /** The Completed section renders a flat, most-recent-first list. */
+    items: AttentionItem[];
+}
+
+/** Partition the feed into the four operational-state sections. The active
+ *  sections keep the kind lanes; Completed is one flat history list — it is
+ *  an answer ("what has been done"), not a work queue. Pure and
+ *  deterministic: fixed section order, fixed lane ladder inside. */
+export function groupAttentionByState(items: AttentionItem[]): AttentionStateSection[] {
+    const byState = new Map<AttentionOperationalState, AttentionItem[]>();
+    for (const item of items || []) {
+        const state = item.operationalState || 'needs_attention';
+        const list = byState.get(state);
+        if (list) list.push(item);
+        else byState.set(state, [item]);
+    }
+    return ATTENTION_STATE_ORDER
+        .filter((state) => (byState.get(state) || []).length > 0)
+        .map((state) => {
+            const stateItems = byState.get(state)!;
+            return {
+                state,
+                label: ATTENTION_STATE_LABELS[state],
+                groups: state === 'completed' ? [] : groupAttentionItems(stateItems),
+                items:
+                    state === 'completed'
+                        ? [...stateItems].sort((a, b) => {
+                            const ak = a.completedDayKey || '';
+                            const bk = b.completedDayKey || '';
+                            if (ak !== bk) return bk.localeCompare(ak);
+                            return b.score - a.score;
+                        })
+                        : [],
+            };
+        });
 }
 
 /** True when the feed has anything at or above warning urgency. */

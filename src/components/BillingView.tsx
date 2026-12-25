@@ -4,8 +4,9 @@ import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { Invoice, InvoiceStatus, ModalType, AppState } from '../types';
 import { CheckCircleIcon, MailIcon, RevertIcon, BillingIcon, PlusIcon, ExclamationTriangleIcon } from '../constants';
-import { Clock, AlertCircle, CheckCircle, FileText, Ban, Undo2, PenLine, FileX2 } from 'lucide-react';
+import { Clock, AlertCircle, CheckCircle, FileText, Ban, Undo2, PenLine, FileX2, ClipboardList } from 'lucide-react';
 import { FollowUpModal, CreditNoteModal } from './modals/FinancialFollowUpModals';
+import { InvoiceResolutionDrawer } from './modals/InvoiceResolutionDrawer';
 import Tooltip from './Tooltip';
 import { Button, Select, FinancialStatusBadge } from './ui';
 // SIMPLIFY FIX: StatCard import removed with the duplicate KPI row.
@@ -46,6 +47,8 @@ import FinancialPeriodConsole from './atrium/FinancialPeriodConsole';
 import ReconciliationConsole from './atrium/ReconciliationConsole';
 // ROUND F (Wave F3): the report suite + CSV export.
 import FinancialReportsConsole from './atrium/FinancialReportsConsole';
+import AccountingReports from './atrium/AccountingReports';
+import { ApprovalsQueue } from './atrium/ApprovalsQueue';
 // MESSAGES OVERHAUL: the unified composer is hosted here so the Service
 // Charges tab's per-charge WhatsApp button opens it (prefilled) — one
 // compose experience across the whole app.
@@ -92,8 +95,11 @@ const InvoiceRow: React.FC<{
     // ATRIUM FINANCIALS §10.2: follow-up + credit-note actions on live money.
     onFollowUp?: (invoice: Invoice) => void,
     onCreditNote?: (invoice: Invoice) => void,
+    // ATRIUM §4: the unified resolution workflow (payments, credits, waivers,
+    // disputes, promises, snooze, notes, history).
+    onResolve?: (invoice: Invoice) => void,
     origin?: 'legal' | 'property',
-}> = React.memo(({ invoice, onViewDetails, onSendReminder, onMarkAsPaid, onRevertPayment, onVoidInvoice, onFollowUp, onCreditNote, origin }) => {
+}> = React.memo(({ invoice, onViewDetails, onSendReminder, onMarkAsPaid, onRevertPayment, onVoidInvoice, onFollowUp, onCreditNote, onResolve, origin }) => {
     // Safety check: ensure lineItems exists before reducing
     const total = (invoice.lineItems || []).reduce((sum, item) => sum + (item.total || 0), 0);
     const isVoidedRecord = invoice.recordStatus === 'voided' || invoice.status === InvoiceStatus.Void;
@@ -133,6 +139,7 @@ const InvoiceRow: React.FC<{
                         <Tooltip text="Voided — kept for the audit trail"><span className="p-2"><Ban className="w-4 h-4 text-rose-400" /></span></Tooltip>
                     ) : invoice.status === InvoiceStatus.Unpaid || invoice.status === InvoiceStatus.Overdue || invoice.status === InvoiceStatus.Sent ? (
                         <>
+                            <Tooltip text="Resolve — payments, credit notes, waivers, disputes, promises (§4 workflow)"><Button type="button" variant="ghost" iconOnly aria-label="Open resolution workflow" onClick={(e) => { e.stopPropagation(); onResolve?.(invoice); }} className="!p-2 !rounded-full hover:bg-emerald-100 dark:hover:bg-zinc-600"><ClipboardList className="w-4 h-4 text-emerald-600" /></Button></Tooltip>
                             <Tooltip text="Send Reminder"><button onClick={(e) => { e.stopPropagation(); onSendReminder(invoice.id); }} className="p-2 rounded-full hover:bg-blue-100 dark:hover:bg-zinc-600"><MailIcon className="w-4 h-4 text-blue-600" /></button></Tooltip>
                             <Tooltip text="Follow-up: promise to pay, dispute, snooze (never changes the balance)"><Button type="button" variant="ghost" iconOnly aria-label="Follow-up actions" onClick={(e) => { e.stopPropagation(); onFollowUp?.(invoice); }} className="!p-2 !rounded-full hover:bg-amber-100 dark:hover:bg-zinc-600"><PenLine className="w-4 h-4 text-amber-600" /></Button></Tooltip>
                             <Tooltip text="Issue credit note (numbered CN-xxxx, balanced journal)"><Button type="button" variant="ghost" iconOnly aria-label="Issue credit note" onClick={(e) => { e.stopPropagation(); onCreditNote?.(invoice); }} className="!p-2 !rounded-full hover:bg-orange-100 dark:hover:bg-zinc-600"><FileX2 className="w-4 h-4 text-orange-600" /></Button></Tooltip>
@@ -211,17 +218,37 @@ const InvoiceMobileCard: React.FC<{
 
 
 // Sub-component for the main invoice list logic
-const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolean, originEvidence?: { matters: any[]; properties: any[] }, openModal: any, onViewDetails: any, handleUpdateInvoiceStatus: any, handleSendInvoiceReminder: any, handleRevertPayment: any, handleRecordInvoicePayment: any, onRevertPaymentRequest: any, handleVoidInvoice: any, closeModal: any, openConfirmationModal: any, onNewInvoice?: () => void, highlightInvoiceId?: string | null }> = ({ invoices, showOriginBadges, originEvidence, openModal, onViewDetails, handleUpdateInvoiceStatus, handleSendInvoiceReminder, handleRevertPayment, handleRecordInvoicePayment, onRevertPaymentRequest, handleVoidInvoice, closeModal, openConfirmationModal, onNewInvoice, highlightInvoiceId }) => {
+const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolean, originEvidence?: { matters: any[]; properties: any[] }, openModal: any, onViewDetails: any, handleUpdateInvoiceStatus: any, handleSendInvoiceReminder: any, handleRevertPayment: any, handleRecordInvoicePayment: any, onRevertPaymentRequest: any, handleVoidInvoice: any, closeModal: any, openConfirmationModal: any, onNewInvoice?: () => void, highlightInvoiceId?: string | null, resolutionInvoiceId?: string | null, firmId?: string | null, initialStatusFilter?: 'All' | InvoiceStatus }> = ({ invoices, showOriginBadges, originEvidence, openModal, onViewDetails, handleUpdateInvoiceStatus, handleSendInvoiceReminder, handleRevertPayment, handleRecordInvoicePayment, onRevertPaymentRequest, handleVoidInvoice, closeModal, openConfirmationModal, onNewInvoice, highlightInvoiceId, resolutionInvoiceId, firmId, initialStatusFilter }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     useHighlight(containerRef, 'billing');
     const { setHighlightTarget } = useUI();
     const [filter, setFilter] = useState('');
-    const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>('All');
+    // ATRIUM §5.2: a KPI card (Outstanding / Defaults) deep-links with a
+    // pre-selected status filter so the card lands on its records, not on
+    // the full list.
+    const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>(() => (initialStatusFilter && initialStatusFilter !== 'All' ? initialStatusFilter : 'All'));
     const { isProperty } = useProduct();
     // ATRIUM FINANCIALS §10.2: the follow-up + credit-note modals are owned
     // by the list (they operate on a row's live invoice record).
     const [followUpModal, setFollowUpModal] = useState<Invoice | null>(null);
     const [creditNoteModal, setCreditNoteModal] = useState<Invoice | null>(null);
+    // ATRIUM §4 — the unified resolution drawer. It holds the INVOICE ID (not
+    // the record) and looks the live record up from `invoices` on every
+    // render, so a payment recorded inside the drawer immediately reflects
+    // the new balance — no stale copy of the money.
+    const [resolutionId, setResolutionId] = useState<string | null>(null);
+    useEffect(() => {
+        // The deep link (Attention Centre → openResolution context) can arrive
+        // on mount or later; either way the drawer opens once and stays
+        // user-closable.
+        if (resolutionInvoiceId) setResolutionId(String(resolutionInvoiceId));
+    }, [resolutionInvoiceId]);
+    const resolutionInvoice = useMemo(
+        () => (resolutionId ? (invoices || []).find((i) => i.id === resolutionId) || null : null),
+        [resolutionId, invoices],
+    );
+    const setResolutionInvoice = (inv: Invoice) => setResolutionId(String(inv.id));
+    const firmIdForDrawer = firmId || null;
 
     // ATRIUM FINANCIALS §10.1 — the deep-link contract, additive to the
     // existing `?billingTab=` convention (never breaking it):
@@ -371,6 +398,7 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                                                 onVoidInvoice={handleVoidInvoice}
                                                 onFollowUp={setFollowUpModal}
                                                 onCreditNote={setCreditNoteModal}
+                                                onResolve={setResolutionInvoice}
                                             />
                                         ))}
                                     </tbody>
@@ -419,6 +447,13 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                 <CreditNoteModal
                     invoice={creditNoteModal}
                     onClose={() => setCreditNoteModal(null)}
+                />
+            )}
+            {resolutionInvoice && firmIdForDrawer && (
+                <InvoiceResolutionDrawer
+                    invoice={resolutionInvoice}
+                    firmId={firmIdForDrawer}
+                    onClose={() => setResolutionId(null)}
                 />
             )}
         </div>
@@ -895,7 +930,14 @@ export const BillingView: React.FC = () => {
                         // landlord's property invoices (and vice versa).
                         invoices={(() => {
                             const active: Invoice[] = (financeState.invoices || []).filter(i => isActiveFinancialRecord(i.recordStatus));
-                            if (productScope === 'combined') return active;
+                            // ATRIUM §2: a deep-linked invoice (Attention Centre
+                            // highlight / resolution drawer) must be reachable
+                            // regardless of the current Legal/Properties scope —
+                            // a scope-partitioned list would silently drop the
+                            // target row and the highlight would never land.
+                            const deepLinked = !!(currentHistoryEntry?.context as any)?.highlightInvoiceId
+                                || !!(currentHistoryEntry?.context as any)?.openResolution;
+                            if (deepLinked || productScope === 'combined') return active;
                             const { legal, property } = partitionInvoicesByOrigin(active, originEvidence);
                             return productScope === 'legal' ? legal : property;
                         })()}
@@ -909,6 +951,9 @@ export const BillingView: React.FC = () => {
                         handleRecordInvoicePayment={handleRecordInvoicePayment}
                         onRevertPaymentRequest={(inv: Invoice) => setRevertModal({ invoice: inv })}
                         highlightInvoiceId={(currentHistoryEntry?.context as any)?.highlightInvoiceId ?? null}
+                        resolutionInvoiceId={(currentHistoryEntry?.context as any)?.openResolution ?? null}
+                        initialStatusFilter={(currentHistoryEntry?.context as any)?.invoiceStatusFilter ?? 'All'}
+                        firmId={coreState.firmDetails?.id || currentUser?.firmId || null}
                         handleVoidInvoice={(inv: Invoice) => setVoidModal({ invoice: inv, mode: inv.recordStatus === 'voided' || inv.status === InvoiceStatus.Void ? 'reinstate' : 'void' })}
                         closeModal={closeModal}
                         openConfirmationModal={openModal}
@@ -938,7 +983,22 @@ export const BillingView: React.FC = () => {
                     <ReconciliationConsole firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
                 )}
                 {activeTab === 'reports' && (isProperty || isUnified) && productScope !== 'legal' && (
-                    <FinancialReportsConsole firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
+                    <div className="space-y-5">
+                        {/* ATRIUM §1.1/§4: the maker-checker queue lives at the
+                            top of Reports — the Attention Centre's pending-
+                            approval lane and the credit-note/waiver drawer
+                            both deep-link here. */}
+                        <ApprovalsQueue
+                            firmId={coreState.firmDetails?.id || currentUser?.firmId || ''}
+                            autoExpand={!!(currentHistoryEntry?.context as any)?.approvalsPanel}
+                        />
+                        {/* ATRIUM §5: the accounting report suite (trial balance,
+                            P&L, balance sheet, cash flow, AR ageing, expense
+                            analysis…) — the figures the dashboard KPI cards
+                            reconcile against. */}
+                        <AccountingReports firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
+                        <FinancialReportsConsole firmId={coreState.firmDetails?.id || currentUser?.firmId || ''} />
+                    </div>
                 )}
 
                 {activeTab === 'inbox' && (isProperty || isUnified) && productScope !== 'legal' && (

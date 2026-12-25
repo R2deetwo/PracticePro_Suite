@@ -142,7 +142,11 @@ export const seed = mutation({
       const firmDoc: any = await ctx.db.insert("firms", {
         name: firmName,
         product: "atrium",
-        subscriptionPlan: "Komplete",
+        // ATRIUM §9 DEMO HYGIENE: an atrium-product fixture carries an
+        // ATRIUM plan — the old "Komplete" plan on a property firm was an
+        // inconsistency that tripped the client product safety net into
+        // treating the pure-Atrium fixture as a combined workspace.
+        subscriptionPlan: "Growth",
         subscriptionAddons: {
           vms: { status: "trial", trialEndsAt: now + 30 * 24 * 60 * 60 * 1000 },
         },

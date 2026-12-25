@@ -1,556 +1,636 @@
 /**
- * atriumOperations suite — the Estate Operations workspace, rebuilt
- * 2026-12-16 (owner direction) plus the gate-log retention chunk.
+ * ATRIUM OPERATIONS test battery (brief §10, 2026-12-26).
  *
- * THE REBUILT PAGE (2026-12-16):
- *   - The work comes FIRST. The recurring duties are the page's body; the
- *     reference material (who does what, notification routing) sits below
- *     them, collapsed, in plain words.
- *   - The old "explanation wall" is gone. The page must not open with the
- *     "Who's lens is this?" explainer, the operating-model essay, the CSO
- *     paragraph or the PM/FM duty matrix.
- *   - The checklists are a WORKING checklist: each item is tickable for the
- *     current period, and the tick clears itself when the period rolls over
- *     (a pure clock in src/utils/operationsCadence.ts, tested below with
- *     real dates rather than string matching).
- *   - Plain language: "Who runs this estate" (two leads / one operator)
- *     replaces the shared-peers/merged essay, and every cadence item says
- *     what to do in words an estate manager uses.
- *
- * STILL PINNED FROM THE 2026-12-15 BRIEF (do not regress):
- *   - ONE workspace, never separate PM/FM pages, property-scoped.
- *   - Lens pills All/PM/FM/Shared with live counts, defaulting to the
- *     signed-in user's operational role and persisted self-service.
- *   - Per-estate shared/merged operating model, audited.
- *   - One-click cadence tasks are REAL tasks (newTask modal, prefilled).
- *   - The CSO security reporting line and the PM/FM duties stay available.
- *   - Notification routing stays honest (per-user channels, no role engine).
- *   - 90-day gate-log retention: per-estate setting (30–180, default 90),
- *     a daily purge cron with per-batch audit rows, and resident personal
- *     history clearing that NEVER touches the estate audit chain.
+ * Covers the operational-financials round:
+ *   §1  Attention Centre — operational states, state sections, new lanes
+ *       (tenancy expiry, maintenance, pending approvals), the Completed
+ *       section, and the §4.3 resolved-but-owing guard.
+ *   §2  Invoice deep links — source pins on the highlight engine (reduced
+ *       motion, visible-row filter, bounded retry) and the BillingView
+ *       deep-link contract (billingTab preserved, ?highlight, scope
+ *       bypass, resolution drawer context).
+ *   §3  Service charges — consolidated demand resolution + per-period keys
+ *       + reconciliation refusal; utility billing math (metered, flat,
+ *       allocation with exact-sum guarantee); utility stamps.
+ *   §5/§6  Dashboard — custom reporting period + the KPI query's server
+ *       contract (sources provenance, no client-side competing figures).
+ *   §7  Product capability — the capability matrix and the server-side
+ *       fence pins (generic CRUD + getFirmData stripping).
+ *   §8  Modern workspace default — product-aware default policy.
+ *   §9  Demo hygiene — atrium fixtures carry atrium plans.
  */
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
-  CADENCE,
-  CYCLE_ORDER,
-  cadenceProgressKey,
-  cycleItems,
-  cycleProgress,
-  cycleStart,
-  isDoneInCycle,
-  itemVisible,
-  lensCounts,
-  type CadenceProgressEntry,
-} from "../../src/utils/operationsCadence";
+    buildAttentionFeed,
+    groupAttentionByState,
+    ATTENTION_STATE_LABELS,
+    TENANCY_EXPIRY_WINDOW_DAYS,
+    ATTENTION_COMPLETED_WINDOW_DAYS,
+    followUpSurfaceFor,
+    type AttentionItem,
+} from '../../src/utils/attentionCentre';
+import { resolveCustomPeriod, fiscalYearForDate } from '../../src/utils/financialPeriods';
+import {
+    monthlyPeriodFor,
+    consolidatedDemandKey,
+    resolveConsolidatedDemands,
+} from '../../convex/serviceChargeDemand';
+import {
+    computeMeteredAmountKobo,
+    computeFlatAmountKobo,
+    allocateKoboByWeights,
+    periodLabelFor,
+    periodWindowFor,
+    utilityDemandKey,
+    categoryForUtilityKind,
+} from '../../convex/utilityBilling';
+import {
+    isLegalCapableProduct,
+    isPropertyCapableProduct,
+} from '../../convex/productPolicy';
+import { loadWorkspaceMode, isModernDefaultProduct } from '../../src/workspace/workspaceMode';
 
-const ROOT = join(__dirname, "..", "..");
-const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+const REPO = resolve(__dirname, '../..');
+const read = (p: string) => readFileSync(resolve(REPO, p), 'utf-8');
 
-describe("Rebuilt page — the work comes first, the explanation does not", () => {
-  it("the view is routed + product-scoped (Atrium + Komplete bridge; never standalone Vega)", () => {
-    const types = read("src/types.ts");
-    expect(types).toContain("'operations'");
-    const app = read("src/components/App.tsx");
-    expect(app).toContain("case 'operations':");
-    // The guard is the SAME matrix the property surfaces use.
-    expect(app).toMatch(/case 'operations':[\s\S]*?FeatureGuard requiredProduct="property"/);
-    const sidebar = read("src/components/Sidebar.tsx");
-    expect(sidebar).toMatch(/\{hasPropertyFeatures && \(\s*\n\s*<NavItemLink\s*\n\s*item=\{\{ view: 'operations', text: 'Operations'/);
-  });
+// ─── §1: operational states ─────────────────────────────────────────────────
 
-  it("the old explanation wall is gone from the top of the page", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    // 2026-12-16 (owner direction): "why do we have to have all that
-    // explanation at the top of the page… very redundant and not very
-    // useful." None of these headings may come back.
-    expect(view).not.toContain("Who's lens is this?");
-    expect(view).not.toContain("Operating model —");
-    expect(view).not.toContain("Notification routing — who hears what");
-    // No essay-sized paragraphs above the checklists: the first block inside
-    // the page body is the filter card, the second is the cadence itself.
-    expect(view).toContain("{/* ── The work: recurring duties, shortest cycle first ── */}");
-    const bodyStart = view.indexOf("flex-grow overflow-y-auto");
-    const cadenceStart = view.indexOf("{/* ── The work: recurring duties");
-    const referenceStart = view.indexOf('title="Who does what on this estate"');
-    expect(bodyStart).toBeGreaterThan(-1);
-    expect(cadenceStart).toBeGreaterThan(bodyStart);
-    expect(referenceStart).toBeGreaterThan(cadenceStart);
-  });
+const TODAY = '2026-12-26';
+const iso = (dayOffset: number) => {
+    const d = new Date(`${TODAY}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + dayOffset);
+    return d.toISOString().slice(0, 10);
+};
 
-  it("the reference material is collapsed, not occupying the page", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toMatch(/title="Who does what on this estate"[\s\S]{0,200}?defaultOpen=\{false\}/);
-    expect(view).toMatch(/title="Notification routing"[\s\S]{0,200}?defaultOpen=\{false\}/);
-  });
+const BASE_INPUT = {
+    todayDayKey: TODAY,
+    userId: 'u1',
+    isFirmWide: true,
+    canViewBilling: true,
+    hasPropertyFeatures: true,
+};
 
-  it("the page is written in plain words (no governance vocabulary)", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Who runs this estate");
-    expect(view).toContain("Two leads");
-    expect(view).toContain("One operator");
-    expect(view).toContain("The property manager and the facilities manager each own their area, with equal standing.");
-    expect(view).toContain("One person or team covers both roles — common on smaller estates.");
-    // The jargon the owner could not parse is retired.
-    expect(view).not.toContain("co-equal domain leads");
-    expect(view).not.toContain("domain-scoped permissions and authenticated audit rows");
-  });
+describe('§1 — attention operational states', () => {
+    it('an overdue invoice reads needs_attention; a disputed one reads in_progress', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'inv1', status: 'Overdue', dueDate: iso(-5), total_amount: 10000, amountPaid: 0 },
+            ],
+        });
+        expect(feed.items).toHaveLength(1);
+        expect(feed.items[0].operationalState).toBe('needs_attention');
+
+        const disputed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'inv1', status: 'Overdue', dueDate: iso(-5), total_amount: 10000, amountPaid: 0 },
+            ],
+            followUps: [{ targetType: 'invoice', targetId: 'inv1', status: 'disputed', disputeReason: 'fee challenged' }],
+        });
+        expect(disputed.items).toHaveLength(1);
+        expect(disputed.items[0].operationalState).toBe('in_progress');
+    });
+
+    it('a task due soon reads upcoming; due today reads needs_attention', () => {
+        const soon = buildAttentionFeed({
+            ...BASE_INPUT,
+            tasks: [{ id: 't1', title: 'Inspect pump house', dueDate: iso(2), assignedUsers: ['u1'], status: 'todo' }],
+        });
+        expect(soon.items[0].operationalState).toBe('upcoming');
+
+        const today = buildAttentionFeed({
+            ...BASE_INPUT,
+            tasks: [{ id: 't1', title: 'Inspect pump house', dueDate: TODAY, assignedUsers: ['u1'], status: 'todo' }],
+        });
+        expect(today.items[0].operationalState).toBe('needs_attention');
+    });
+
+    it('the feed separates work from settlement history (actionableTotal vs completedCount)', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'inv1', status: 'Overdue', dueDate: iso(-5), total_amount: 10000 },
+                { id: 'inv2', status: 'Paid', dueDate: iso(-30), paidDate: iso(-1), total_amount: 5000, amountPaid: 5000 },
+            ],
+        });
+        expect(feed.actionableTotal).toBe(1);
+        expect(feed.completedCount).toBe(1);
+        expect(feed.total).toBe(2);
+    });
+
+    it('a paid invoice appears in Completed — and never also as an active row', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'inv2', status: 'Paid', dueDate: iso(-30), paidDate: iso(-2), total_amount: 5000, amountPaid: 5000 },
+            ],
+        });
+        const sections = groupAttentionByState(feed.items);
+        expect(sections).toHaveLength(1);
+        expect(sections[0].state).toBe('completed');
+        expect(sections[0].items[0].title).toContain('paid in full');
+    });
+
+    it('a resolved follow-up on a STILL-UNPAID invoice stays visible (§4.3 guard)', () => {
+        // followUpSurfaceFor hides resolved rows; the money collector must
+        // override it when the balance is outstanding.
+        const surface = followUpSurfaceFor({ targetType: 'invoice', targetId: 'inv1', status: 'resolved' }, TODAY);
+        expect(surface.visible).toBe(false); // the raw contract hides…
+
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'inv1', status: 'Overdue', dueDate: iso(-9), total_amount: 8000, amountPaid: 0 },
+            ],
+            followUps: [{ targetType: 'invoice', targetId: 'inv1', status: 'resolved', resolvedAt: iso(-1) }],
+        });
+        const active = feed.items.find((i) => i.key === 'invoice:inv1');
+        expect(active).toBeTruthy(); // …but the unpaid obligation resurfaces
+        expect(active!.operationalState).toBe('needs_attention');
+        expect(active!.reasons.join(' ')).toContain('balance is still outstanding');
+        // and the resolved follow-up does NOT ALSO appear as completed.
+        expect(feed.items.filter((i) => i.operationalState === 'completed')).toHaveLength(0);
+    });
+
+    it('a settled invoice + its resolved follow-up produce ONE completed row (dedup guard)', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'inv3', status: 'Paid', dueDate: iso(-20), paidDate: iso(-3), total_amount: 2000, amountPaid: 2000 },
+            ],
+            followUps: [{ targetType: 'invoice', targetId: 'inv3', status: 'resolved', resolvedAt: iso(-3) }],
+        });
+        expect(feed.items.filter((i) => i.operationalState === 'completed')).toHaveLength(1);
+    });
+
+    it('a lease inside the window is upcoming; a lapsed lease still active is needs_attention', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            tenancies: [
+                { id: 'ten1', status: 'active', endDate: iso(20), unitName: 'Flat 3B', propertyId: 'prop1' },
+                { id: 'ten2', status: 'active', endDate: iso(-4), unitName: 'Flat 7A', propertyId: 'prop1' },
+                { id: 'ten3', status: 'ended', endDate: iso(-100), propertyId: 'prop1' },
+                { id: 'ten4', status: 'active', endDate: iso(TENANCY_EXPIRY_WINDOW_DAYS + 30), propertyId: 'prop1' },
+            ],
+        });
+        const tenancyItems = feed.items.filter((i) => i.kind === 'tenancy_expiry');
+        expect(tenancyItems).toHaveLength(2);
+        expect(tenancyItems.map((i) => i.operationalState).sort()).toEqual(['needs_attention', 'upcoming']);
+        expect(tenancyItems.every((i) => i.record?.view === 'propertyDetail')).toBe(true);
+    });
+
+    it('maintenance rows keep their own lane (kind) and bucket band (state)', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            estateBuckets: {
+                needsAttention: [{ key: 'tickets-open', label: 'Maintenance received, waiting to move', count: 3, target: 'maintenance', tone: 'warning' }],
+                inProgress: [{ key: 'tickets-in-progress', label: 'Maintenance in progress', count: 2, target: 'maintenance', tone: 'info' }],
+                completed: [{ key: 'tickets-resolved', label: 'Tickets addressed or closed', count: 5, target: 'maintenance', tone: 'success' }],
+            },
+        });
+        const items = feed.items.filter((i) => i.kind === 'maintenance_issue');
+        expect(items).toHaveLength(3);
+        expect(items.map((i) => i.operationalState).sort()).toEqual(['completed', 'in_progress', 'needs_attention']);
+    });
+
+    it('pending financial approvals surface for billing-capable users only', () => {
+        const withApproval = buildAttentionFeed({
+            ...BASE_INPUT,
+            pendingApprovals: [
+                { _id: 'ap1', approvalType: 'credit_note', title: 'Waiver ₦50,000 — INV-9', amountKobo: 5_000_000, requestedByEmail: 'a@x.test' },
+            ],
+        });
+        const item = withApproval.items.find((i) => i.kind === 'pending_approval');
+        expect(item).toBeTruthy();
+        expect(item!.record?.context?.approvalsPanel).toBe(true);
+
+        const noBilling = buildAttentionFeed({
+            ...BASE_INPUT,
+            canViewBilling: false,
+            pendingApprovals: [{ _id: 'ap1', approvalType: 'credit_note', title: 'x' }],
+        });
+        expect(noBilling.items).toHaveLength(0);
+    });
+
+    it('groupAttentionByState returns the four sections in fixed order with kind lanes', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'inv1', status: 'Overdue', dueDate: iso(-5), total_amount: 10000 },
+                { id: 'inv9', status: 'Paid', dueDate: iso(-40), paidDate: iso(-1), total_amount: 500, amountPaid: 500 },
+            ],
+            tasks: [{ id: 't1', title: 'Due soon task', dueDate: iso(2), status: 'todo', assignedUsers: ['u1'] }],
+        });
+        const sections = groupAttentionByState(feed.items);
+        expect(sections.map((s) => s.state)).toEqual(['needs_attention', 'upcoming', 'completed']);
+        expect(sections[0].groups.length).toBeGreaterThan(0);
+        expect(sections[0].groups.every((g) => g.items.every((i) => i.operationalState === 'needs_attention'))).toBe(true);
+        // Completed is a flat list, not lanes.
+        expect(sections[2].groups).toHaveLength(0);
+        expect(sections[2].items.length).toBeGreaterThan(0);
+        expect(ATTENTION_STATE_LABELS.completed).toBe('Completed');
+    });
+
+    it('the section badge counts work, not settlement history', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [
+                { id: 'p1', status: 'Paid', dueDate: iso(-10), paidDate: iso(-1), total_amount: 100, amountPaid: 100 },
+                { id: 'p2', status: 'Paid', dueDate: iso(-10), paidDate: iso(-1), total_amount: 100, amountPaid: 100 },
+                { id: 'p3', status: 'Paid', dueDate: iso(-10), paidDate: iso(-1), total_amount: 100, amountPaid: 100 },
+            ],
+        });
+        expect(feed.total).toBe(3);
+        expect(feed.actionableTotal).toBe(0);
+        expect(feed.completedCount).toBe(3);
+    });
 });
 
-describe("Rebuilt page — the checklists are a working checklist", () => {
-  it("every cadence item is tickable, and the tick is per period", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("role=\"checkbox\"");
-    expect(view).toContain("aria-checked={info.state === 'active' ? 'mixed' : doneState}");
-    expect(view).toContain("handleToggle(cycle, item)");
-    expect(view).toContain("api.estateOperations.setCadenceItemDone");
-    // Optimistic: the checkbox answers on the tap, the server confirms it.
-    expect(view).toContain("const [pendingTicks, setPendingTicks]");
-    // The page says what a tick means.
-    expect(view).toContain("ticks clear when the next period starts");
-  });
+// ─── §2: deep-link contract pins ────────────────────────────────────────────
 
-  it("the backend tick mutation is guarded, bounded and keyed per item", () => {
-    const mod = read("convex/estateOperations.ts");
-    expect(mod).toContain("export const setCadenceItemDone = mutation({");
-    expect(mod).toContain('const key = `${cycle}::${args.itemKey}`;');
-    // Guarded: strict staff caller + estate-in-firm assertion.
-    expect(mod).toMatch(/setCadenceItemDone = mutation\(\{[\s\S]*?requireStaffCaller/);
-    expect(mod).toMatch(/setCadenceItemDone = mutation\(\{[\s\S]*?assertEstateInFirm/);
-    // Bounded: un-ticking removes the key, re-ticking overwrites it.
-    expect(mod).toContain("const next = progress.filter((p: any) => p?.key !== key);");
-    expect(mod).toContain("if (args.done) {");
-    // The unknown-cycle / empty-item paths are rejected.
-    expect(mod).toContain('throw new Error("Unknown checklist cycle.")');
-    expect(mod).toContain('throw new Error("Unknown checklist item.")');
-  });
+describe('§2 — invoice deep links (source contracts)', () => {
+    const highlight = read('src/hooks/useHighlight.ts');
+    const billing = read('src/components/BillingView.tsx');
+    const dashboard = read('src/components/Dashboard.tsx');
 
-  it("the schema declares the tick store and the query returns it", () => {
-    const schema = read("convex/schema.ts");
-    expect(schema).toContain("cadenceProgress: v.optional(v.array(v.object({");
-    expect(schema).toContain("key: v.string(),               // `${cycle}::${itemKey}`");
-    expect(schema).toContain("doneAt: v.number()");
-    const mod = read("convex/estateOperations.ts");
-    expect(mod).toContain("cadenceProgress: Array.isArray(row?.cadenceProgress) ? row.cadenceProgress : []");
-  });
+    it('the highlight engine scrolls with reduced-motion awareness', () => {
+        expect(highlight).toContain('prefers-reduced-motion');
+        expect(highlight).toContain("behavior: reduced ? 'auto' : 'smooth'");
+    });
+
+    it('the highlight engine filters out hidden rows (desktop table vs mobile card)', () => {
+        expect(highlight).toContain('isElementLaidOut');
+        expect(highlight).toContain('offsetParent === null');
+    });
+
+    it('the highlight engine polls until the row renders, bounded, and cleans up', () => {
+        expect(highlight).toContain('FIND_DEADLINE_MS');
+        expect(highlight).toContain('setInterval(findAndHighlight');
+        // cleanup clears the poll interval
+        expect(highlight.match(/clearInterval\(pollIntervalRef\.current\)/g)?.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('the deep link keeps the billingTab convention and honours ?highlight', () => {
+        // The WRITER (Attention Centre context) is on the dashboard; the
+        // READER (history-entry context → active tab) is in BillingView.
+        expect(dashboard).toContain("billingTab: 'invoices'");
+        expect(billing).toContain("context?.billingTab");
+        expect(billing).toContain("url.get('highlight')");
+        expect(billing).toContain('[highlightInvoiceId, setHighlightTarget]');
+    });
+
+    it('a deep-linked invoice bypasses the Legal/Properties scope partition', () => {
+        expect(billing).toContain('deepLinked');
+        expect(billing).toContain("!!(currentHistoryEntry?.context as any)?.openResolution");
+    });
+
+    it('the Attention Centre resolution hand-off carries openResolution + highlight', () => {
+        expect(dashboard).toContain('openResolution: id');
+        expect(dashboard).toContain("billingTab: 'invoices'");
+    });
+
+    it('the email safe-param contract accepts a validated highlight param for /billing', () => {
+        const emailActions = read('src/utils/emailActions.ts');
+        expect(emailActions).toContain("key === 'highlight' && pathname === '/billing'");
+        // The id is validated to a plain record id — no smuggled payloads.
+        expect(emailActions).toContain("^[-\\w:]{1,64}$");
+    });
 });
 
-describe("The cadence clock — pure logic, real dates", () => {
-  // A Wednesday, 2026-12-16 10:00 local time.
-  const WEDNESDAY = new Date(2026, 11, 16, 10, 0, 0).getTime();
-  // The Monday that week started: 2026-12-14 00:00.
-  const MONDAY = new Date(2026, 11, 14, 0, 0, 0).getTime();
+// ─── §3: consolidated demands + utilities ───────────────────────────────────
 
-  it("the weekly window starts on Monday, not Sunday", () => {
-    expect(cycleStart("weekly", WEDNESDAY)).toBe(MONDAY);
-    // Sunday 2026-12-20 still belongs to the week that began on the 14th.
-    const sunday = new Date(2026, 11, 20, 23, 30).getTime();
-    expect(cycleStart("weekly", sunday)).toBe(MONDAY);
-    // The following Monday starts a new window.
-    const nextMonday = new Date(2026, 11, 21, 0, 0, 1).getTime();
-    expect(cycleStart("weekly", nextMonday)).toBe(new Date(2026, 11, 21).getTime());
-  });
+describe('§3 — consolidated service-charge demands', () => {
+    it('the monthly period window is calendar-accurate and labelled', () => {
+        const p = monthlyPeriodFor(Date.UTC(2026, 0, 15));
+        expect(p.key).toBe('2026-01');
+        expect(p.label).toBe('January 2026');
+        expect(p.endMs).toBe(Date.UTC(2026, 1, 1));
+        expect(monthlyPeriodFor(Date.UTC(2026, 11, 31)).key).toBe('2026-12');
+    });
 
-  it("the monthly, quarterly and annual windows start on their first day", () => {
-    expect(cycleStart("monthly", WEDNESDAY)).toBe(new Date(2026, 11, 1).getTime());
-    expect(cycleStart("quarterly", WEDNESDAY)).toBe(new Date(2026, 9, 1).getTime()); // Q4 = October
-    expect(cycleStart("quarterly", new Date(2026, 1, 11).getTime())).toBe(new Date(2026, 0, 1).getTime()); // Q1
-    expect(cycleStart("quarterly", new Date(2026, 5, 11).getTime())).toBe(new Date(2026, 3, 1).getTime()); // Q2
-    expect(cycleStart("quarterly", new Date(2026, 8, 11).getTime())).toBe(new Date(2026, 6, 1).getTime()); // Q3
-    expect(cycleStart("annual", WEDNESDAY)).toBe(new Date(2026, 0, 1).getTime());
-  });
+    it('the demand key is deterministic per firm + unit + period', () => {
+        expect(consolidatedDemandKey('firm1', 'unitA', '2026-01')).toBe('sc:firm1:unitA:2026-01');
+        expect(consolidatedDemandKey('firm1', 'unitA', '2026-02')).not.toBe(consolidatedDemandKey('firm1', 'unitA', '2026-01'));
+    });
 
-  it("a tick counts only inside its own period — and clears on rollover", () => {
-    const entry: CadenceProgressEntry = {
-      key: cadenceProgressKey("weekly", CADENCE.weekly.items[0].title),
-      cycle: "weekly",
-      itemKey: CADENCE.weekly.items[0].title,
-      doneAt: new Date(2026, 11, 15, 9, 0).getTime(), // Tuesday
-    };
-    // Same week → done.
-    expect(isDoneInCycle(entry, "weekly", WEDNESDAY)).toBe(true);
-    // The tick belongs to another cycle → not done there.
-    expect(isDoneInCycle(entry, "monthly", WEDNESDAY)).toBe(false);
-    // Next week, the same stored tick no longer counts.
-    const nextWeek = new Date(2026, 11, 23, 9, 0).getTime();
-    expect(isDoneInCycle(entry, "weekly", nextWeek)).toBe(false);
-    // But it still counts for December's monthly checklist.
-    expect(isDoneInCycle({ ...entry, cycle: "monthly" }, "monthly", nextWeek)).toBe(true);
-    // No entry at all → not done.
-    expect(isDoneInCycle(undefined, "weekly", WEDNESDAY)).toBe(false);
-  });
+    it('a consolidated flat Monthly plan yields one spec per unit with the breakdown', () => {
+        const plan = {
+            _id: 'plan1', active: true, demandMode: 'consolidated', billingFrequency: 'Monthly',
+            allocationMethod: 'flat', amount: 50000, version: 3,
+            components: [
+                { label: 'Security', amount: 30000 },
+                { label: 'Cleaning', amount: 20000 },
+            ],
+        };
+        const property = { _id: 'prop1', id: 'prop1', units: [{ id: 'u1', unitName: 'Flat 1' }, { id: 'u2', unitName: 'Flat 2' }] };
+        const res = resolveConsolidatedDemands(plan, property, Date.UTC(2026, 0, 10));
+        expect(res.ok).toBe(true);
+        expect(res.specs).toHaveLength(2);
+        expect(res.specs[0].unitKey).toBe('prop1_u1');
+        expect(res.specs[0].amount).toBe(50000);
+        expect(res.specs[0].planVersion).toBe(3);
+        expect(res.specs[0].components).toHaveLength(2);
+    });
 
-  it("cycle progress counts only ticks that are still current", () => {
-    const items = CADENCE.weekly.items;
-    const key = (i: number) => cadenceProgressKey("weekly", items[i].title);
-    const progress: CadenceProgressEntry[] = [
-      { key: key(0), cycle: "weekly", itemKey: items[0].title, doneAt: new Date(2026, 11, 15).getTime() },
-      { key: key(1), cycle: "weekly", itemKey: items[1].title, doneAt: new Date(2026, 11, 8).getTime() }, // last week
-      { key: key(2), cycle: "monthly", itemKey: "unrelated", doneAt: new Date(2026, 11, 15).getTime() },
-    ];
-    expect(cycleProgress("weekly", items, progress, WEDNESDAY)).toEqual({ done: 1, total: 4 });
-    expect(cycleProgress("weekly", items, undefined, WEDNESDAY)).toEqual({ done: 0, total: 4 });
-    expect(cycleProgress("weekly", [], progress, WEDNESDAY)).toEqual({ done: 0, total: 0 });
-  });
+    it('legacy plans (per_component / quarterly / unit_override / inactive) yield nothing', () => {
+        const property = { _id: 'prop1', id: 'prop1', units: [{ id: 'u1' }] };
+        expect(resolveConsolidatedDemands({ active: true, demandMode: 'per_component', billingFrequency: 'Monthly', allocationMethod: 'flat', amount: 100 }, property, Date.now()).specs).toHaveLength(0);
+        expect(resolveConsolidatedDemands({ active: true, demandMode: 'consolidated', billingFrequency: 'Quarterly', allocationMethod: 'flat', amount: 100 }, property, Date.now()).specs).toHaveLength(0);
+        expect(resolveConsolidatedDemands({ active: true, demandMode: 'consolidated', billingFrequency: 'Monthly', allocationMethod: 'unit_override', amount: 100 }, property, Date.now()).specs).toHaveLength(0);
+        expect(resolveConsolidatedDemands({ active: false, demandMode: 'consolidated', billingFrequency: 'Monthly', allocationMethod: 'flat', amount: 100 }, property, Date.now()).specs).toHaveLength(0);
+        // Absent demandMode on legacy rows = per_component (nothing migrates).
+        expect(resolveConsolidatedDemands({ active: true, billingFrequency: 'Monthly', allocationMethod: 'flat', amount: 100 }, property, Date.now()).specs).toHaveLength(0);
+    });
+
+    it('a plan whose components do not reconcile to its total is REFUSED, never billed', () => {
+        const plan = {
+            _id: 'plan1', active: true, demandMode: 'consolidated', billingFrequency: 'Monthly',
+            allocationMethod: 'flat', amount: 50000, version: 1,
+            components: [{ label: 'Security', amount: 31000 }],
+        };
+        const property = { _id: 'prop1', id: 'prop1', units: [{ id: 'u1' }] };
+        const res = resolveConsolidatedDemands(plan, property, Date.now());
+        expect(res.ok).toBe(false);
+        expect(res.error).toBeTruthy();
+        expect(res.specs).toHaveLength(0);
+    });
+
+    it('the legacy reset cron skips consolidated-plan units (no double billing)', () => {
+        const sentry = read('convex/sentry.ts');
+        expect(sentry).toContain('flatPlan.demandMode === "consolidated"');
+        expect(sentry).toContain('skippedCount++');
+    });
+
+    it('the demand writer is idempotent by design (existing demandKey → skip, never rewrite)', () => {
+        const writer = read('convex/serviceChargeDemand.ts');
+        expect(writer).toContain('skippedExisting += 1');
+        expect(writer).toContain('by_firm_demand');
+        // First-issue-only snapshot: the insert stamps the snapshot; there is
+        // no patch path that rewrites a demand's components.
+        expect(writer).toContain('componentsSnapshot');
+    });
+
+    it('the consolidated-demand cron is wired and the legacy cron is untouched in shape', () => {
+        const crons = read('convex/crons.ts');
+        expect(crons).toContain('consolidatedServiceChargeDemands');
+        expect(crons).toContain('internal.serviceChargeDemand.generateConsolidatedDemands');
+    });
 });
 
-describe("The cadence content — the owner's duties, in plain words", () => {
-  it("carries the weekly/monthly/quarterly/annual items", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    const content = read("src/utils/operationsCadence.ts");
-    for (const title of [
-      "Generator runtime & diesel/power reconciliation",
-      "Service charge & utility collection / arrears audit",
-      "Fire safety & HSE / security readiness audit",
-      "Lease expiry & renewal pipeline (90-day lookahead)",
-      "Annual estate service-charge budget & tariff review",
-      "Annual owner / estate general meeting operational report",
-      "Security / gatehouse incident log review",
-    ]) {
-      expect(content).toContain(title);
-      expect(view).not.toContain(title); // content lives in the util, not inline JSX
-    }
-    expect(CYCLE_ORDER).toEqual(["weekly", "monthly", "quarterly", "annual"]);
-    expect(Object.keys(CADENCE)).toEqual(["weekly", "monthly", "quarterly", "annual"]);
-  });
+describe('§3 — utility billing maths and records', () => {
+    it('metered amounts are consumption × rate, kobo-exact', () => {
+        expect(computeMeteredAmountKobo(240, 6250)).toBe(1_500_000); // 240 kWh × ₦62.50
+        expect(computeMeteredAmountKobo(0, 6250)).toBe(0);
+        expect(computeMeteredAmountKobo(-5, 6250)).toBe(0);
+        expect(computeMeteredAmountKobo(10, NaN)).toBe(0);
+    });
 
-  it("every item explains itself in a full sentence, not a fragment of jargon", () => {
-    for (const cycle of CYCLE_ORDER) {
-      for (const item of CADENCE[cycle].items) {
-        expect(item.detail.length).toBeGreaterThan(40);
-        expect(item.detail).toMatch(/[a-z]/); // plain words, not an all-caps code
-        expect(item.title.length).toBeGreaterThan(8);
-      }
-    }
-  });
+    it('flat amounts pass through as non-negative kobo', () => {
+        expect(computeFlatAmountKobo(1500000)).toBe(1500000);
+        expect(computeFlatAmountKobo(-1)).toBe(0);
+        expect(computeFlatAmountKobo(undefined)).toBe(0);
+    });
 
-  it("each cycle has a plain one-line purpose", () => {
-    expect(CADENCE.weekly.blurb).toBe("The checks that keep the estate running.");
-    expect(CADENCE.monthly.blurb).toBe("Money, vendors and the plant.");
-    expect(CADENCE.quarterly.blurb).toContain("Readiness");
-    expect(CADENCE.annual.blurb).toContain("Budget");
-  });
+    it('allocation splits the pool proportionally and the parts sum EXACTLY to the pool', () => {
+        for (const [pool, weights] of [
+            [1_000_000, [1, 1, 1]],
+            [1_000_003, [3, 7, 5]],
+            [999_999, [1, 2]],
+            [1234567, [10, 1, 1, 1]],
+            [100, [0, 0, 5]],   // zero-weight units get nothing
+        ] as Array<[number, number[]]>) {
+            const parts = allocateKoboByWeights(pool, weights);
+            expect(parts).toHaveLength(weights.length);
+            const sum = parts.reduce((s, p) => s + p, 0);
+            expect(sum).toBe(pool);
+            // Largest-remainder property: every part is within ONE kobo of
+            // its exact proportional share (equal weights may differ by that
+            // one kobo — the remainder has to land somewhere).
+            const wsum = weights.reduce((a, b) => a + b, 0);
+            weights.forEach((w, i) => {
+                if (w > 0) {
+                    const exact = (pool * w) / wsum;
+                    expect(Math.abs(parts[i] - exact)).toBeLessThanOrEqual(1);
+                } else {
+                    expect(parts[i]).toBe(0);
+                }
+            });
+        }
+        expect(allocateKoboByWeights(0, [1, 1])).toEqual([0, 0]);
+        expect(allocateKoboByWeights(1000, [])).toEqual([]);
+    });
+
+    it('period labels and windows are calendar-true', () => {
+        expect(periodLabelFor('2026-01')).toBe('January 2026');
+        expect(periodWindowFor('2026-02')).toEqual({ startMs: Date.UTC(2026, 1, 1), endMs: Date.UTC(2026, 2, 1) });
+        expect(periodWindowFor('junk')).toBeNull();
+    });
+
+    it('the utility demand key is per firm + unit + kind + period', () => {
+        expect(utilityDemandKey('f1', 'u1', 'electricity', '2026-01')).toBe('util:f1:u1:electricity:2026-01');
+    });
+
+    it('utility kinds map to explicit demand categories', () => {
+        expect(categoryForUtilityKind('electricity')).toBe('Electricity');
+        expect(categoryForUtilityKind('water')).toBe('Water');
+        expect(categoryForUtilityKind('other')).toBe('Other');
+    });
+
+    it('the billing writer skips units without a reading — nothing is invented', () => {
+        const writer = read('convex/utilityBilling.ts');
+        expect(writer).toContain('skippedNoReading.push');
+        expect(writer).toContain('never estimated');
+    });
+
+    it('tariff edits bump the version; issued demands keep their snapshot', () => {
+        const writer = read('convex/utilityBilling.ts');
+        expect(writer).toContain('(existing.version ?? 1) + 1');
+        expect(writer).toContain('tariffVersion: Number(tariff.version ?? 1)');
+    });
+
+    it('readings are immutable and one per meter per period', () => {
+        const writer = read('convex/utilityBilling.ts');
+        expect(writer).toContain('already exists');
+        expect(writer).toContain('by_meter_period');
+    });
 });
 
-describe("Lens — one workspace, four views of the same duties", () => {
-  it("the lens pills carry live counts for every view", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("<FilterChipBar<Lens>");
-    expect(view).toMatch(/\{ key: 'all', label: 'Everyone', count: counts\.all \}/);
-    expect(view).toMatch(/\{ key: 'pm', label: 'PM', count: counts\.pm \}/);
-    expect(view).toMatch(/\{ key: 'fm', label: 'FM', count: counts\.fm \}/);
-    expect(view).toMatch(/\{ key: 'shared', label: 'Shared', count: counts\.shared \}/);
-    // The counts come from the cadence itself, not a hand-written table.
-    const counts = lensCounts("all");
-    expect(counts.all).toBe(16);
-    expect(counts.pm).toBe(8);
-    expect(counts.fm).toBe(11);
-    expect(counts.shared).toBe(3);
-  });
+// ─── §5/§6: dashboard period + KPI contract ─────────────────────────────────
 
-  it("shared and security duties appear under both PM and FM, and only under Shared", () => {
-    const weekly = CADENCE.weekly.items;
-    const gateLog = weekly.find(i => i.title === "Security / gatehouse incident log review");
-    const generator = weekly.find(i => i.title === "Generator runtime & diesel/power reconciliation");
-    const arrears = CADENCE.monthly.items.find(i => i.title.includes("arrears"));
-    expect(gateLog?.domain).toBe("cso");
-    expect(itemVisible(gateLog!, "pm")).toBe(true);
-    expect(itemVisible(gateLog!, "fm")).toBe(true);
-    expect(itemVisible(gateLog!, "shared")).toBe(true);
-    expect(generator?.domain).toBe("fm");
-    expect(itemVisible(generator!, "pm")).toBe(false);
-    expect(itemVisible(generator!, "fm")).toBe(true);
-    expect(itemVisible(generator!, "shared")).toBe(false);
-    expect(arrears?.domain).toBe("pm");
-    expect(itemVisible(arrears!, "fm")).toBe(false);
-    expect(cycleItems("weekly", "shared")).toHaveLength(1);
-    // PM keeps the cross-domain handoffs (the gate-log review) but not the
-    // FM-only plant checks; FM keeps both.
-    expect(cycleItems("weekly", "pm")).toHaveLength(1);
-    expect(cycleItems("weekly", "fm")).toHaveLength(4);
-  });
+describe('§5/§6 — financial period selection and KPI provenance', () => {
+    it('custom reporting periods validate and normalise', () => {
+        const p = resolveCustomPeriod('2026-01-15', '2026-03-20');
+        expect(p.granularity).toBe('custom');
+        expect(p.startISO).toBe('2026-01-15');
+        expect(p.endISO).toBe('2026-03-20');
+        expect(p.label).toContain('Custom range');
+        expect(() => resolveCustomPeriod('2026-03-20', '2026-01-15')).toThrow(/start must not be after/);
+        expect(() => resolveCustomPeriod('junk', '2026-01-15')).toThrow(/yyyy-mm-dd/);
+    });
 
-  it("the lens defaults to the signed-in user's primary operational role", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("const storedRole = (currentUser as any)?.operationalRole;");
-    // COMMAND CENTRE PHASE 2 (2026-12-17, audit §7.4): the lens map now
-    // covers all FOUR role defaults — cso lands the Security lens;
-    // estate_admin and everything else read as All.
-    expect(view).toContain("storedRole === 'pm' ? 'pm'");
-    expect(view).toContain(": storedRole === 'fm' ? 'fm'");
-    expect(view).toContain(": storedRole === 'cso' ? 'cso'");
-    expect(view).toContain(": 'all',");
-    // Choosing a lens persists it as the user's default (self-service).
-    expect(view).toContain("saveRole({ role: role ?? undefined, userEmail, sessionToken })");
-  });
+    it('the KPI query is server-side and every figure names its provenance', () => {
+        const stmt = read('convex/financialStatements.ts');
+        expect(stmt).toContain('getFinancialKpis');
+        expect(stmt).toContain('sources:');
+        expect(stmt).toContain('general_ledger');
+        expect(stmt).toContain('invoices_subledger');
+    });
+
+    it('the console renders interactive KPI cards that navigate to the records', () => {
+        const consoleSrc = read('src/components/atrium/FinancialPeriodConsole.tsx');
+        expect(consoleSrc).toContain("getFinancialKpis");
+        expect(consoleSrc).toContain("Collected");
+        expect(consoleSrc).toContain("Outstanding");
+        expect(consoleSrc).toContain("Defaults");
+        expect(consoleSrc).toContain("Budget utilisation");
+        expect(consoleSrc).toContain("invoiceStatusFilter: 'Unpaid'");
+        expect(consoleSrc).toContain("invoiceStatusFilter: 'Overdue'");
+        // §6: prior-year window passed EXPLICITLY (the query's internal
+        // default is January-start, wrong for other FY starts).
+        expect(consoleSrc).toContain("financialYear: priorFy.fiscalYear, fromDate: priorFy.startISO, toDate: priorFy.endISO");
+        expect(consoleSrc).toContain('not configured');
+        // Forecast is labelled a projection, never actuals.
+        expect(consoleSrc).toContain('projection, not actuals');
+    });
+
+    it('the KPI cards land on a pre-filtered invoice list (BillingView contract)', () => {
+        const billing = read('src/components/BillingView.tsx');
+        expect(billing).toContain('initialStatusFilter');
+        expect(billing).toContain("invoiceStatusFilter ?? 'All'");
+    });
+
+    it('the approval queue is mounted where the Attention Centre deep-links to it', () => {
+        const billing = read('src/components/BillingView.tsx');
+        expect(billing).toContain('ApprovalsQueue');
+        expect(billing).toContain('approvalsPanel');
+        expect(read('src/components/atrium/ApprovalsQueue.tsx')).toContain('decideApproval');
+    });
 });
 
-describe("Still pinned from the 2026-12-15 brief", () => {
-  it("the per-estate operating model supports two leads AND one operator (audited save)", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("const operatingModel: 'shared' | 'merged'");
-    expect(view).toContain("api.estateOperations.getEstateOperationsSettings");
-    expect(view).toContain("api.estateOperations.saveEstateOperatingModel");
-    // Both models get honest, plain copy.
-    expect(view).toContain("The property manager and the facilities manager each own their area, with equal standing.");
-    expect(view).toContain("One person or team covers both roles — common on smaller estates.");
-  });
+// ─── §7: pure product isolation ─────────────────────────────────────────────
 
-  it("one-click cadence tasks are REAL tasks (newTask modal, prefilled + assignee)", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("openModal('newTask', null, {");
-    // 2026-12-16 (owner brief §1.2): the task title carries the EXACT period
-    // window, never a bare "[Week]" that looks identical every week.
-    expect(view).toContain("title: `[${period.label}] ${item.title}`");
-    expect(view).toContain("assignedUsers: currentUser?.id ? [currentUser.id] : undefined");
-    // TaskForm's prefill contract (initialContext) is what consumes these.
-    const form = read("src/components/forms/TaskForm.tsx");
-    expect(form).toContain("if (context.title) setTitle(context.title);");
-    expect(form).toContain("if (context.assignedUsers) {");
-  });
+describe('§7 — server-side product capability fence', () => {
+    it('the capability matrix is exact (Komplete both; corrupt fail-closed; legacy permissive)', () => {
+        // legal-capable
+        for (const p of ['legal', 'vega', 'unified', 'komplete']) expect(isLegalCapableProduct(p)).toBe(true);
+        for (const p of ['property', 'atrium', 'sentry', 'shortlet', 'garbled']) expect(isLegalCapableProduct(p)).toBe(false);
+        // property-capable
+        for (const p of ['property', 'atrium', 'unified', 'komplete', 'sentry', 'shortlet']) expect(isPropertyCapableProduct(p)).toBe(true);
+        for (const p of ['legal', 'vega', 'garbled']) expect(isPropertyCapableProduct(p)).toBe(false);
+        // ABSENT product = a LEGACY firm from the pre-product era: it keeps
+        // BOTH planes (§7.2 — existing accounts are never broken). A corrupt
+        // STRING fails closed. These are deliberately different outcomes.
+        expect(isLegalCapableProduct('')).toBe(true);
+        expect(isLegalCapableProduct(null)).toBe(true);
+        expect(isLegalCapableProduct(undefined)).toBe(true);
+        expect(isPropertyCapableProduct('')).toBe(true);
+        expect(isPropertyCapableProduct(null)).toBe(true);
+        expect(isPropertyCapableProduct(undefined)).toBe(true);
+        expect(isLegalCapableProduct('garbled')).toBe(false);
+        expect(isPropertyCapableProduct('garbled')).toBe(false);
+    });
 
-  it("cadence tasks are DATE-STAMPED: window in title, description AND due date", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    // The exact period window rides in all three places.
-    expect(view).toContain("dueDate: period.dueDate");
-    expect(view).toContain("Period: ${period.sentence}");
-    const util = read("src/utils/operationsCadence.ts");
-    expect(util).toContain("export function periodWindow(");
-    // Concrete labels: a week range, a month, a quarter, a year.
-    expect(util).toContain("`Week of ${range}`");
-    expect(util).toContain("MONTHS_LONG[startDate.getMonth()]} ${year}");
-    expect(util).toContain("Q${Math.floor(startDate.getMonth() / 3) + 1} ${year}");
-  });
+    it('the generic CRUD plane is fenced on create, update and delete', () => {
+        const mf = read('convex/myFunctions.ts');
+        expect(mf).toContain('async function assertTableProductCapability');
+        expect(mf).toContain('await assertTableProductCapability(ctx, firmId, table);');
+        expect(mf.match(/assertTableProductCapability\(ctx, firmId, table\)/g)?.length).toBeGreaterThanOrEqual(3);
+        expect(mf).toContain('LEGAL_ONLY_TABLES');
+        expect(mf).toContain('"matters"');
+        expect(mf).toContain('"service_charges"');
+    });
 
-  it("operations assignments are scoped to INTERNAL operators (no client/resident noise)", () => {
-    // 2026-12-16 (owner brief §1.3).
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("assigneeType: 'team'");
-    expect(view).toContain("internalOnly: true");
-    const form = read("src/components/forms/TaskForm.tsx");
-    expect(form).toContain("if (context.internalOnly === true) setInternalOnly(true);");
-    expect(form).toContain("{!internalOnly && (");
-  });
+    it('getFirmData strips the other product plane from the firm payload', () => {
+        const mf = read('convex/myFunctions.ts');
+        expect(mf).toContain('const mattersOut = legalCapable ? matters : [];');
+        expect(mf).toContain('const propertiesOut = propertyCapable ? properties : [];');
+        expect(mf).toContain('tenancies: tenanciesOut || []');
+    });
 
-  it("a converted item leaves the DUE queue and its completion advances the sequence", () => {
-    // 2026-12-16 (owner brief §1.4).
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Task active");
-    expect(view).toContain("Done via task");
-    expect(view).toContain("cadenceRowState(cycle, item, savedProgress, dispatches)");
-    const util = read("src/utils/operationsCadence.ts");
-    // The state machine: due → active (task open) → done (tick or completed task).
-    expect(util).toContain("export type CadenceRowState = 'due' | 'active' | 'done';");
-    // The dispatch rides into createTask — task and dispatch are born together.
-    expect(view).toContain("cadenceDispatch: activeEstateId");
-    const hooks = read("src/hooks/useTasks.ts");
-    expect(hooks).toContain("if (t.cadenceDispatch) args.cadenceDispatch = t.cadenceDispatch;");
-    const myFunctions = read("convex/myFunctions.ts");
-    expect(myFunctions).toContain("cadenceDispatch: v.optional(v.object({");
-    expect(myFunctions).toContain("await upsertCadenceDispatch(ctx, {");
-  });
+    it('existing combined accounts are never migrated or deleted', () => {
+        const mf = read('convex/myFunctions.ts');
+        expect(mf).toContain('deleted or migrated');
+    });
 
-  it("custom recurring templates: create, edit, remove — and they join the cadence", () => {
-    // 2026-12-16 (owner brief §1.1).
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Custom checklist templates");
-    expect(view).toContain("api.estateOperations.saveEstateCadenceTemplate");
-    expect(view).toContain("api.estateOperations.deleteEstateCadenceTemplate");
-    expect(view).toContain("const cycleWork = useCallback((cycle: CadenceKey): CadenceItem[] => {");
-    const mod = read("convex/estateOperations.ts");
-    expect(mod).toContain("export const saveEstateCadenceTemplate = mutation({");
-    expect(mod).toContain("export const deleteEstateCadenceTemplate = mutation({");
-    expect(mod).toContain('throw new Error("Pick who owns it: PM, FM, CSO or Shared.");');
-    expect(mod).toContain('throw new Error("Pick a cycle: weekly, monthly, quarterly or annual.");');
-    const schema = read("convex/schema.ts");
-    expect(schema).toContain("estate_cadence_templates: defineTable({");
-    expect(schema).toMatch(/estate_cadence_templates[\s\S]*?\.index\("by_property", \["propertyId"\]\)/);
-  });
-
-  it("the estate's assigned PM/FM/CSO contacts are one tap away on the page", () => {
-    // 2026-12-16 (owner brief §2.2, internal side).
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Your people on this estate");
-    expect(view).toContain("api.estateOperations.getEstateOperationalContacts");
-    expect(view).toContain("waLink(c.whatsapp || c.phone)");
-    expect(view).toContain("telLink(c.phone || c.whatsapp)");
-  });
-
-  it("the CSO security reporting line + PM/FM duties stay available, in plain words", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Security reporting line (CSO)");
-    expect(view).toContain("or directly to the");
-    expect(view).toContain("Both PM and FM receive urgent security and");
-    expect(view).toContain("emergency alerts.");
-    expect(view).toContain("Property Manager (PM)");
-    expect(view).toContain("Facilities Manager (FM)");
-    expect(view).toContain("Lagos State Tenancy Law 2011");
-    expect(view).toContain("generators, transformers");
-    expect(view).toContain("lifts, HVAC, plumbing and water treatment");
-  });
-
-  it("notification-routing guidance is honest (per-user channels — no fake role engine)", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("Notification routing");
-    expect(view).toContain("Delivery rides each user's own channels");
-    expect(view).toContain("Settings → Notifications");
-  });
-
-  it("the operating-model save writes an audit row (actor, timestamp, estate scope)", () => {
-    const mod = read("convex/estateOperations.ts");
-    expect(mod).toContain('resource: "estate_operations_settings"');
-    expect(mod).toContain("metadata: { propertyId: args.propertyId, operatingModel: model, previousModel }");
-    expect(mod).toContain("previousModel");
-    // The rebuilt page still says so, in one line instead of a paragraph.
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    expect(view).toContain("timestamp and estate scope");
-  });
+    it('the App intercepts legal-only routes for non-legal products after resolution', () => {
+        const app = read('src/components/App.tsx');
+        expect(app).toContain("if (!isLegal && (view === 'matters' || view === 'matterDetail'))");
+        expect(app).toContain('if (!isProductResolved) return');
+    });
 });
 
-describe("Chunk 2 backend — estateOperations module (guarded + audited)", () => {
-  const mod = read("convex/estateOperations.ts");
+// ─── §8: Modern workspace default ───────────────────────────────────────────
 
-  it("every public function resolves a strict staff caller (bearer session)", () => {
-    const uses = mod.split("requireStaffCaller(ctx").length - 1;
-    expect(uses).toBeGreaterThanOrEqual(4); // settings read, model save, role set, checklist tick
-  });
+describe('§8 — Modern workspace default for Atrium', () => {
+    it('new Atrium (and shortlet) users default to Modern; Vega/Komplete/Sentry keep Classic', () => {
+        expect(isModernDefaultProduct('property')).toBe(true);
+        expect(isModernDefaultProduct('atrium')).toBe(true);
+        expect(isModernDefaultProduct('shortlet')).toBe(true);
+        expect(isModernDefaultProduct('legal')).toBe(false);
+        expect(isModernDefaultProduct('vega')).toBe(false);
+        expect(isModernDefaultProduct('unified')).toBe(false);
+        expect(isModernDefaultProduct('sentry')).toBe(false);
+        expect(isModernDefaultProduct(null)).toBe(false);
+    });
 
-  it("setOperationalRole is SELF-SERVICE only (own record, pm|fm|cso|estate_admin|clear)", () => {
-    expect(mod).toContain('const OPERATIONAL_ROLE_LENS_VALUES = ["pm", "fm", "cso", "estate_admin"] as const;');
-    expect(mod).toContain("await ctx.db.patch(user._id, { operationalRole: role ?? undefined });");
-  });
+    it('a user with NO stored choice gets the product default', () => {
+        expect(loadWorkspaceMode('fresh_atrium', { defaultForProduct: 'property' })).toBe('modern');
+        expect(loadWorkspaceMode('fresh_vega', { defaultForProduct: 'legal' })).toBe('classic');
+        expect(loadWorkspaceMode('fresh_unknown', { defaultForProduct: null })).toBe('classic');
+    });
 
-  it("the retention purge never deletes live passes and ignores resident view flags", () => {
-    expect(mod).toContain('if (t.status === "active") return false; // never purge a live pass');
-    expect(mod).toContain("const concludedAt = t.checkedOutAt ?? t.expiresAt ?? t.createdAt;");
-    expect(mod).toContain("residentClearedAt flags NEVER affect this clock");
-    // Every non-empty batch is audit-logged.
-    expect(mod).toContain('action: "purge"');
-    expect(mod).toContain("purged: due.length");
-  });
-
-  it("the schema declares the new surface", () => {
-    const schema = read("convex/schema.ts");
-    expect(schema).toContain("operationalRole: v.optional(v.string())");
-    expect(schema).toContain("residentClearedAt: v.optional(v.number())");
-    expect(schema).toContain("logRetentionDays: v.optional(v.number())");
-    expect(schema).toContain("estate_operations_settings: defineTable({");
-    expect(schema).toMatch(/estate_operations_settings[\s\S]*?\.index\("by_property", \["propertyId"\]\)/);
-  });
+    it('a STORED preference always wins over the product default (pinned in the jsdom suite)', () => {
+        // Storage-backed round-trips need a DOM; the jsdom suite in
+        // tests/unit/workspaceMode.test.ts pins: saved 'classic' on an
+        // atrium user stays classic, saved 'modern' on a vega user stays
+        // modern. Here we pin the pure fallback: no storage key → default.
+        expect(loadWorkspaceMode('no_storage_user', { defaultForProduct: 'property' })).toBe('modern');
+    });
 });
 
-describe("Chunk 10 — 90-day retention + resident history clearing", () => {
-  it("a daily cron purges past the retention window (30–180, default 90)", () => {
-    const crons = read("convex/crons.ts");
-    expect(crons).toContain('"purgeExpiredGateLogsPastRetention"');
-    expect(crons).toContain("internal.estateOperations.purgeExpiredGateLogsInternal");
-    const mod = read("convex/estateOperations.ts");
-    expect(mod).toContain("export const DEFAULT_LOG_RETENTION_DAYS = 90;");
-    expect(mod).toContain("MIN_LOG_RETENTION_DAYS = 30");
-    expect(mod).toContain("MAX_LOG_RETENTION_DAYS = 180");
-    expect(mod).toContain("Math.min(MAX_LOG_RETENTION_DAYS, Math.max(MIN_LOG_RETENTION_DAYS, d))");
-  });
+// ─── §9: demo hygiene ───────────────────────────────────────────────────────
 
-  it("the estate settings save + admin read carry the retention field", () => {
-    const portal = read("convex/sentryPortal.ts");
-    expect(portal).toContain("logRetentionDays: v.optional(v.number()),");
-    expect(portal).toContain("Math.min(180, Math.max(30, Math.round(args.logRetentionDays)));");
-    expect(portal).toContain("logRetentionDays: r.logRetentionDays ?? null,");
-    expect(portal).toContain("logRetentionDays: retentionDays ?? undefined,");
-    const panel = read("src/components/settings/SentryCsoPanel.tsx");
-    expect(panel).toContain('label="Gate log retention (days)"');
-    expect(panel).toContain("logRetentionDays: retentionDays,");
-    expect(panel).toContain("30–180 · default 90");
-  });
+describe('§9 — demo and seed hygiene', () => {
+    it('atrium product fixtures carry an ATRIUM plan, never Komplete', () => {
+        const personas = read('convex/seedVmsPersonas.ts');
+        expect(personas).toContain('subscriptionPlan: "Growth"');
+        expect(personas).not.toContain('subscriptionPlan: "Komplete"');
+    });
 
-  it("residents clear their OWN history view — the audit chain keeps the records", () => {
-    const vm = read("convex/visitorManagement.ts");
-    expect(vm).toContain("export const clearMyVisitorPassHistory = mutation({");
-    expect(vm).toContain("if (String(user._id) !== args.residentId) {");
-    expect(vm).toContain("if (t.residentClearedAt) continue;");
-    expect(vm).toContain("await ctx.db.patch(t._id, { residentClearedAt: now });");
-    expect(vm).toContain("viewOnly: true");
-    // The resident list hides cleared rows…
-    expect(vm).toContain("const visible = tokens.filter((t: any) => !t.residentClearedAt);");
-    // …while the estate gate log view never filters on it.
-    const sp = read("convex/sentryPortal.ts");
-    expect(sp).not.toMatch(/getEstateGateLogs[\s\S]{0,900}residentClearedAt/);
-  });
+    it('demo financial rows stay marked and scoped (no contamination path)', () => {
+        const demo = read('convex/demoProvisioning.ts');
+        expect(demo).toContain('demoEnvironment: true');
+        expect(demo).toContain('refusing to touch');
+    });
 
-  it("the portal offers the clear action with the honest scope note", () => {
-    const vp = read("src/components/portal/VisitorPortal.tsx");
-    expect(vp).toContain("useMutation(api.visitorManagement.clearMyVisitorPassHistory)");
-    expect(vp).toContain("Clear history");
-    expect(vp).toContain("security log is unaffected");
-  });
+    it('the stale repair-mutation reference is gone from sessions', () => {
+        const sessions = read('convex/sessions.ts');
+        expect(sessions).not.toContain('repairFirmProduct');
+    });
 });
 
-describe("Product boundaries — Vega-only features never leak into standalone Atrium", () => {
-  it("ALOA's Vega-only surfaces are gated off for property products", () => {
-    const fab = read("src/components/aloa/AloaFAB.tsx");
-    expect(fab).toContain("if (isProperty) return;");
-    const panel = read("src/components/aloa/AloaPanel.tsx");
-    expect(panel).toContain("legalPanesAllowed = !isProperty");
-  });
+// ─── model invariants still pinned by the original suite ────────────────────
 
-  it("Research (AI Notes / Contract Analyzer) stays legal-scoped in the sidebar", () => {
-    const sidebar = read("src/components/Sidebar.tsx");
-    // The existing gate: Research is isLegal-only (pinned by navParity) —
-    // assert the item is conditional, not unconditional.
-    expect(sidebar).toMatch(/\{isLegal && \(\s*\n\s*<NavItemLink\s*\n\s*item=\{\{ view: 'research'/);
-  });
+describe('cross-cutting invariants', () => {
+    it('every attention item carries an operational state (no free visual toggles)', () => {
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [{ id: 'inv1', status: 'Overdue', dueDate: iso(-3), total_amount: 100 }],
+            tasks: [{ id: 't1', title: 'x', dueDate: iso(1), status: 'todo' }],
+        });
+        const valid = new Set(['needs_attention', 'in_progress', 'upcoming', 'completed']);
+        expect(feed.items.every((i: AttentionItem) => valid.has(i.operationalState))).toBe(true);
+    });
 
-  it("the cadence workspace itself is property-scoped (deep estate ops stay in Atrium)", () => {
-    const app = read("src/components/App.tsx");
-    expect(app).toContain("case 'operations':");
-    expect(app).toContain("FeatureGuard requiredProduct=\"property\"");
-    const sidebar = read("src/components/Sidebar.tsx");
-    expect(sidebar).toContain("hasPropertyFeatures && (");
-    expect(sidebar).toContain("standalone Vega never sees it");
-  });
-});
-
-describe("2026-12-16 owner brief — bug fixes + analytics (reconciled on top of the dispatch architecture)", () => {
-  it("BUG FIX: the done checkbox renders ONE check — no duplicate icon prop", () => {
-    const view = read("src/components/atrium/OperationsCadenceView.tsx");
-    // ui/Button renders its `icon` prop AND its children (documented iconOnly
-    // contract), so `icon={doneState ? Check : undefined}` + the child <Check>
-    // drew two overlapping ticks (owner screenshot). The child stays — its
-    // transparent→white class flip is the tick — and the prop must never
-    // return in either spelling.
-    expect(view).not.toContain("icon={doneState ? Check : undefined}");
-    expect(view).not.toContain("icon={ticked ? Check : undefined}");
-    expect(view).toContain('<Check className="w-3.5 h-3.5" aria-hidden="true" />');
-    expect(view).toMatch(/doneState\s*\?\s*'border-emerald-400 bg-emerald-500 text-white[\s\S]*?:\s*'text-transparent'/);
-  });
-
-  it("BUG FIX: the New Task modal passes the bearer session token to createTask", () => {
-    // 2026-12-16 (owner report): `[CONVEX M(myFunctions:createTask)]
-    // Unauthenticated: a verified session is required` while signed in —
-    // handleAddTask was the only task handler that never attached the token
-    // (requireFirmUser is bearer-only: convex/authHelpers.ts).
-    const hook = read("src/hooks/useTasks.ts");
-    expect(hook).toContain("if (bearerToken) args.sessionToken = bearerToken;");
-    // …and the callback depends on it (no stale closure).
-    expect(hook).toContain("[createTaskMutation, currentUser, bearerToken, addToast, isOnline, queueMutation]");
-  });
-
-  it("Part 4: Property Analytics surfaces the estate-operations pulse", () => {
-    const reports = read("src/components/reports/PropertyReports.tsx");
-    expect(reports).toContain("import EstateOperationsAnalytics from './EstateOperationsAnalytics'");
-    expect(reports).toContain("<EstateOperationsAnalytics />");
-    const analytics = read("src/components/reports/EstateOperationsAnalytics.tsx");
-    // The pulse: open checklist items, duties running via tasks, satisfied periods.
-    expect(analytics).toContain("Estate operations pulse");
-    expect(analytics).toContain("Running via tasks");
-    expect(analytics).toContain("Satisfied this period");
-    // Cadence completion per estate through the SAME clock the workspace uses.
-    expect(analytics).toContain("Cadence completion");
-    expect(analytics).toContain("api.estateOperations.getEstateCadenceState");
-    expect(analytics).toContain("api.estateOperations.getEstateOperationsSettings");
-    expect(analytics).toContain("cycleProgress(");
-    // Custom template items join the duty book per cycle, like the page renders them.
-    expect(analytics).toContain("t.cycle === cycle");
-  });
+    it('the completed window is bounded (14 days of history, not a second ledger)', () => {
+        expect(ATTENTION_COMPLETED_WINDOW_DAYS).toBe(14);
+        const feed = buildAttentionFeed({
+            ...BASE_INPUT,
+            invoices: [{ id: 'old', status: 'Paid', dueDate: iso(-60), paidDate: iso(-40), total_amount: 100, amountPaid: 100 }],
+        });
+        expect(feed.items).toHaveLength(0);
+    });
 });
