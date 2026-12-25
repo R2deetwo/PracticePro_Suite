@@ -376,7 +376,7 @@ Vega includes robust timekeeping and invoicing tools tailored to Nigerian billin
 
 ### 1. Setting Hourly Rates
 You can set default rates per role and override them per member or per matter.
-- Go to **Settings** > **Billing & Financials**
+- Go to **Settings** > **Billing & Accounts**
 - Set the default rates for Partners, Senior Associates, and Associates.
 - These rates will auto-populate when time entries are logged.
 

@@ -538,7 +538,7 @@ const FirmSettings: React.FC<FirmSettingsProps> = ({ firmDetails, onUpdateFirmDe
                         <div className="flex-1">
                             <p className="font-semibold text-slate-900 dark:text-white text-sm">Enable Trust Account</p>
                             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-                                Track client funds held in trust separately from your operating account. Adds a "Trust Account" tab to your Financials page where you can record deposits, withdrawals, and transfers with running balance tracking.
+                                Track client funds held in trust separately from your operating account. Adds a "Trust Account" tab to your Accounts page where you can record deposits, withdrawals, and transfers with running balance tracking.
                             </p>
                             <p className="text-2xs text-slate-400 mt-2">
                                 You can turn this off anytime — existing trust transactions are preserved.

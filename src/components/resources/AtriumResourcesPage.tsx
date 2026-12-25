@@ -346,12 +346,12 @@ Once your physical spaces are mapped, it's time to bring in the occupants.
 - Input the tenant's primary contact details, emergency contacts, and upload the signed lease agreement.
 - **Lease Terms:** Set the rent cycle (monthly, annually), the commencement date, and the expiration date. Atrium will automatically calculate when the next payment is due.
 
-### 3. Automated Invoicing & Financials
+### 3. Automated Invoicing & Accounts
 
 The true power of Atrium lies in its financial automation.
 - As leases approach their expiration or payment dates, Atrium will generate pending invoices.
 - You can log payments directly against these invoices, which instantly updates the property's financial dashboard.
-- For "Managed" properties, navigate to the **Financials** tab to view your automatically calculated Management Fees Earned, separating your revenue from the landlord's yield.
+- For "Managed" properties, navigate to the **Accounts** tab to view your automatically calculated Management Fees Earned, separating your revenue from the landlord's yield.
 
 ### Next Steps
 

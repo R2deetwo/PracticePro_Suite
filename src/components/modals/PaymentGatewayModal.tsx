@@ -263,7 +263,7 @@ const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
       // The reactive getOrgPayoutDetails query refetches and this checkout
       // re-renders into the working transfer card — no further action.
     } catch (err: any) {
-      setConfigError(err?.message || 'Failed to save the account. Try again, or configure it in the Founder app under Financials.');
+      setConfigError(err?.message || 'Failed to save the account. Try again, or configure it in the Founder app under Accounts.');
     } finally {
       setIsSavingConfig(false);
     }

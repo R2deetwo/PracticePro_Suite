@@ -293,7 +293,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser }) 
                     {/* Property Navigation — shown for Atrium AND Komplete
                         (unified).
                         NOTE: Standalone "Revenue Monitor" nav item removed.
-                        Revenue Monitor is now a tab inside the Financials page,
+                        Revenue Monitor is now a tab inside the Accounts page,
                         unified with billing for both legal and property firms. */}
                     {hasPropertyFeatures && (
                         <NavItemLink
