@@ -224,8 +224,31 @@ jobs:
       # silently swallowed deploy failures (Round 6 root cause) and buried
       # the backend deploy inside an Android build job.
 
+      - name: Assert release backend (configured, allowed, live)
+        # RELEASE-IDENTITY GATE (2026-12-25): the APK must not ship wired to
+        # a missing or disabled backend — a bundle without a serving backend
+        # throws at boot and React never mounts (the white-screen defect
+        # class). The gate resolves the same VITE_CONVEX_URL the build uses,
+        # refuses the known-disabled deployments, and pings the backend live
+        # before Gradle spends 20 minutes building.
+        env:
+          RELEASE_ENV: apk
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          PRODUCT_NAME: universal
+        run: node scripts/assert-release-config.mjs
+
       - name: Build web app (bundled into APK)
-        run: npx vite build
+        # `npm run prebuild` matters: it regenerates public/version.json for
+        # THIS commit (sha, backend identity, build number, environment).
+        # `npx vite build` alone skipped prebuild and bundled the stale
+        # checked-in manifest — the APK's own identity was wrong even when
+        # the app itself worked.
+        run: npm run prebuild && npx vite build
+        env:
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          RELEASE_ENV: apk
+          BUILD_NUMBER: ${{ github.run_number }}
+          PRODUCT_NAME: universal
 
       - name: Sync Capacitor (bundles dist/ into APK)
         run: |

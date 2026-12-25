@@ -86,8 +86,24 @@ jobs:
             echo "⚠ Setup: docs/brand/BRAND_CLARITY_RUNBOOK.md"
           fi
 
+      - name: Assert release backend (configured, allowed, live)
+        # RELEASE-IDENTITY GATE (2026-12-25): same contract as build-apk.yml —
+        # product APKs must not ship wired to a missing or disabled backend.
+        env:
+          RELEASE_ENV: apk
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          PRODUCT_NAME: universal
+        run: node scripts/assert-release-config.mjs
+
       - name: Build web app (shared by all variants)
-        run: npx vite build
+        # `npm run prebuild` regenerates version.json for this commit; a bare
+        # `vite build` bundles the stale checked-in manifest.
+        run: npm run prebuild && npx vite build
+        env:
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          RELEASE_ENV: apk
+          BUILD_NUMBER: ${{ github.run_number }}
+          PRODUCT_NAME: universal
 
       - name: Build each product variant
         run: |

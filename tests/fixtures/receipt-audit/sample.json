@@ -1,0 +1,30 @@
+{
+  "_comment": "Synthetic fixture for the read-only R1-R5 classifier. Contains no production data. Shapes mirror the inline query in scripts/audit-receipts.mjs.",
+  "firmId": "fixture-firm",
+  "scannedProperties": 3,
+  "scannedMessages": 7,
+  "scannedNotifications": 4,
+  "stamps": [
+    { "receiptNumber": "RC-100001-1", "propertyId": "prop-a", "unitName": "Unit A", "rail": "mvPeriods", "index": 1 },
+    { "receiptNumber": "RC-100002-1", "propertyId": "prop-a", "unitName": "Unit A", "rail": "mvPeriods", "index": 1 },
+    { "receiptNumber": "RC-100003-2", "propertyId": "prop-b", "unitName": "Unit B", "rail": "scPeriods", "index": 2 },
+    { "receiptNumber": "RC-100005-3", "propertyId": "prop-c", "unitName": "Unit C", "rail": "mvPeriods", "index": 3 },
+    { "receiptNumber": "RC-100006-4", "propertyId": "prop-c", "unitName": "Unit C", "rail": "mvPeriods", "index": 4 },
+    { "receiptNumber": "RC-100007-5", "propertyId": "prop-c", "unitName": "Unit C", "rail": "mvPeriods", "index": 5 }
+  ],
+  "messages": [
+    { "id": "msg-1", "conversationId": "conv-1", "createdAt": 1700000000000, "subject": "Receipt", "receiptNumbers": ["RC-100001-1"] },
+    { "id": "msg-2", "conversationId": "conv-1", "createdAt": 1700000001000, "subject": "Receipt", "receiptNumbers": ["RC-100002-1"] },
+    { "id": "msg-3", "conversationId": "conv-2", "createdAt": 1700000002000, "subject": "Receipt", "receiptNumbers": ["RC-100003-2"] },
+    { "id": "msg-4", "conversationId": "conv-2", "createdAt": 1700000003000, "subject": "Receipt (retry)", "receiptNumbers": ["RC-100003-2"] },
+    { "id": "msg-5", "conversationId": "conv-3", "createdAt": 1700000004000, "subject": "Receipt", "receiptNumbers": ["RC-100004-9"] },
+    { "id": "msg-6", "conversationId": "conv-4", "createdAt": 1700000005000, "subject": "Receipt", "receiptNumbers": ["RC-100006-4"] },
+    { "id": "msg-7", "conversationId": "conv-5", "createdAt": 1700000006000, "subject": "Receipt", "receiptNumbers": ["RC-100007-5"] }
+  ],
+  "notifications": [
+    { "id": "notif-1", "isRead": false, "createdAt": 1700000000000, "receiptNumbers": ["RC-100003-2"] },
+    { "id": "notif-2", "isRead": true, "createdAt": 1700000001000, "receiptNumbers": ["RC-100003-2"] },
+    { "id": "notif-3", "isRead": true, "createdAt": 1700000002000, "receiptNumbers": ["RC-100007-5"] },
+    { "id": "notif-4", "isRead": true, "createdAt": 1700000003000, "receiptNumbers": ["RC-100007-5"] }
+  ]
+}

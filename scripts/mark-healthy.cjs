@@ -42,6 +42,12 @@ const now = new Date().toISOString();
 const v = JSON.parse(fs.readFileSync(PUBLIC_VERSION, 'utf8'));
 
 v.status = 'healthy';
+// `status` is the BUILD health only. It must never be read as proof that
+// the backend is reachable: the backend identity is recorded separately
+// (backend/backendHost/backendConfigured) and the live deployment is
+// verified by scripts/verify-release-identity.mjs.
+v.statusScope = 'build';
+v.backendHealth = 'not-checked';
 v.stableSince = now;
 v.markedHealthyAt = now;
 
@@ -62,4 +68,5 @@ if (fs.existsSync(path.dirname(DIST_VERSION))) {
 
 console.log(`[mark-healthy]   sha:     ${v.sha}`);
 console.log(`[mark-healthy]   branch:  ${v.branch}`);
+console.log(`[mark-healthy]   backend: ${v.backend} (configured=${v.backendConfigured}) — build status is not a backend health check`);
 console.log(`[mark-healthy]   builtAt: ${v.builtAt}`);
