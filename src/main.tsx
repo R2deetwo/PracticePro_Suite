@@ -21,6 +21,11 @@ import { installAppHeightPublisher } from './utils/appHeight';
 // silent `|| 'https://<prod>.convex.cloud'` fallback sent dev servers,
 // previews and misconfigured builds to production. Never returns a default.
 import { convexUrlFromEnv } from './utils/convexEnv';
+// Boot guard (Android white-screen remediation, 2026-12-25): captures module/
+// runtime failures from the earliest possible moment, arms the 20s watchdog
+// and renders the branded recovery card instead of ever leaving a white
+// screen. The inline half lives in index.html; this module is the app half.
+import { bootGuard } from './boot/bootGuard';
 // Offline application shell (Offline-First round, Part B1): PWA service
 // worker registration — production/staging WEB builds only; the Android APK
 // ships its shell packaged. Never blocks boot.
@@ -32,6 +37,12 @@ import { registerServiceWorker } from './utils/serviceWorkerRegistration';
 // initialises it in AuthContext (ToS + Privacy accepted at signup), a public
 // visitor initialises it by acknowledging the cookie bar (CookieConsent).
 initSentry();
+
+// ─── Boot guard install (BEFORE anything that can throw) ───────────────
+// Captures startup errors and arms the 20s watchdog: if React never
+// commits, the user sees the branded recovery card, never a white screen.
+bootGuard.install();
+bootGuard.armWatchdog();
 
 // ─── Client error telemetry (intelligence round, 2026-12-23) ──────────
 // window.error + unhandledrejection flow into error_events scope 'client'
@@ -71,7 +82,16 @@ window.addEventListener('unhandledrejection', (event) => {
 // --- DATABASE CONNECTION CONFIGURATION ---
 // 2026-12-21: the ONLY source of truth is the explicitly configured
 // VITE_CONVEX_URL, validated by the shared resolver. No fallback exists.
-const CONVEX_URL = convexUrlFromEnv();
+// 2026-12-25: a missing/malformed URL now surfaces through the boot guard —
+// the branded recovery card explains the failure instead of a white screen.
+let CONVEX_URL: string;
+try {
+  CONVEX_URL = convexUrlFromEnv();
+} catch (error) {
+  console.error('[boot] VITE_CONVEX_URL resolution failed:', error);
+  bootGuard.showStartupFailure({ source: 'module', message: error instanceof Error ? error.message : String(error) });
+  throw error;
+}
 
 // Initialize Client
 //

@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
+// Boot guard (Android white-screen remediation): markBooted cancels the 20s
+// watchdog the moment React commits.
+import { bootGuard } from '../boot/bootGuard';
 import { View, ModalType, AppState, Task, Document, User, NotePage, HistoryEntry, Invoice, UserRole, Theme, TaskStatus, ClientMessage, Contact, Lead, AppMode, SubscriptionPlan } from '../types';
 import { readPendingIdentity, clearPendingIdentity } from '../utils/professionalIdentity';
 import { resolveEmailAction, isSafePendingRedirectPath } from '../utils/emailActions';
@@ -1172,11 +1175,14 @@ export const App: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
 
-    // Remove the HTML boot overlay (index.html #pp-boot-overlay) the moment
-    // the app commits its first render — the splash cinematic (or the
-    // logged-out landing) takes over from the branded green loader.
+    // BOOT GUARD (Android white-screen remediation, 2026-12-25): the moment
+    // the app commits its first render, cancel the 20s watchdog and remove
+    // the HTML boot overlay (index.html #pp-boot-overlay) — the splash
+    // cinematic (or the logged-out landing) takes over from the branded
+    // green loader. If React had never committed, the watchdog would have
+    // turned that overlay into the branded recovery card instead.
     useEffect(() => {
-        document.getElementById('pp-boot-overlay')?.remove();
+        bootGuard.markBooted();
     }, []);
     const { isAuthenticated, currentUser, isLoadingSession, isAccountRevoked, loginAsDemoUser, appMode, logout, bearerToken } = useAuth();
     const convex = useConvex();

@@ -542,15 +542,52 @@
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
   <script>
-    // Safety: if the app never mounts (crash, ancient browser), fade the
-    // boot overlay out after 20s instead of leaving a green wall forever.
-    setTimeout(function () {
+    // BOOT WATCHDOG (Android white-screen remediation, 2026-12-25) — the
+    // inline half of the bootGuard contract. Plain JS on purpose: when the
+    // module bundle cannot even execute (missing backend, failed dynamic
+    // import, ancient WebView), THIS script still runs and the user still
+    // gets a branded recovery card instead of a dead white screen.
+    //
+    // Contract (pinned by tests/unit/bootWatchdogHtml.test.ts):
+    //   • window.__PP_BOOTED flips true only when React commits
+    //     (App.tsx → bootGuard.markBooted()).
+    //   • At 20s, if not booted, the green loader becomes the RECOVERY CARD:
+    //     black background, "Still starting…", a .pp-recovery-retry button
+    //     that reloads, and a hint line. Never a bare white screen.
+    //   • window.__ppBootRecovery is the DOM half src/boot/bootGuard.ts
+    //     delegates to, so both failure paths render the same card.
+    window.__PP_BOOTED = false;
+    window.__ppBootRecovery = function (detail) {
       var el = document.getElementById('pp-boot-overlay');
-      if (el) {
-        el.style.transition = 'opacity 0.6s';
-        el.style.opacity = '0';
-        setTimeout(function () { el.remove(); }, 700);
+      if (!el) {
+        // The overlay may already be gone (the splash-discipline gate removes
+        // it for logged-out landing visitors). A dead bundle must STILL get
+        // the recovery card — recreate the surface on the spot.
+        el = document.createElement('div');
+        el.id = 'pp-boot-overlay';
+        el.style.cssText = 'position:fixed;inset:0;background:#000;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;z-index:2147483647;';
+        document.body.appendChild(el);
       }
+      var source = (detail && detail.source) || 'watchdog';
+      var reason = source === 'watchdog'
+        ? 'The app has not finished loading. This is usually a slow or interrupted connection — retry, or check your network.'
+        : 'The app hit a problem while starting. Your data is safe — retry to continue.';
+      var message = detail && detail.message ? String(detail.message).slice(0, 200) : '';
+      el.setAttribute('aria-hidden', 'false');
+      el.style.background = '#000';
+      el.innerHTML =
+        '<div class="pp-recovery-card" style="max-width:340px;text-align:center;">' +
+        '<h2 style="color:#fff;font:600 18px/1.3 system-ui,-apple-system,sans-serif;margin:0 0 10px;">Still starting…</h2>' +
+        '<p style="color:#cbd5e1;font:400 13px/1.5 system-ui,-apple-system,sans-serif;margin:0 0 18px;">' + reason + '</p>' +
+        '<button class="pp-recovery-retry" type="button" style="background:#16A34A;color:#fff;border:none;border-radius:10px;padding:10px 26px;font:600 14px system-ui,-apple-system,sans-serif;">Try again</button>' +
+        '<p style="color:#64748b;font:400 11px/1.4 system-ui,-apple-system,sans-serif;margin:14px 0 0;">If this keeps happening, check your connection or reinstall the app.</p>' +
+        (message ? '<p style="color:#475569;font:400 10px/1.4 ui-monospace,monospace;margin:10px 0 0;word-break:break-word;">' + message + '</p>' : '') +
+        '</div>';
+      var btn = el.querySelector('.pp-recovery-retry');
+      if (btn) btn.onclick = function () { window.location.reload(); };
+    };
+    setTimeout(function () {
+      if (!window.__PP_BOOTED) window.__ppBootRecovery({ source: 'watchdog' });
     }, 20000);
   </script>
 </body>
