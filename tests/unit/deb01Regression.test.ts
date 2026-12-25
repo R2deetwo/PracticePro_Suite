@@ -18,6 +18,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { matchSkills, inferTaskTypeFromText, inferTaskTypesFromText, SKILL_CATALOGUE } from '../../src/agent-system/skillCatalogue';
+import { resolveDocumentTypeByAlias } from '../../src/legal/drafting/documentTypes';
 
 const ROOT = join(process.cwd());
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -38,6 +39,17 @@ describe('DEB-01 — pipeline AI calls carry the caller session', () => {
         // The forwarding is only safe because runDraftingPipeline itself is
         // session-gated (loadPipelineInputs). Pin the gate, not just the fix.
         expect(source).toMatch(/loadPipelineInputs[\s\S]{0,200}sessionToken:\s*args\.sessionToken/);
+    });
+});
+
+// ─── 2b. Head-intent guard — enclosures must not hijack letters ────────────
+describe('DEB-01 — alias resolver head-intent guard', () => {
+    it('a letter request mentioning an enclosed tenancy agreement resolves to a LETTER, not a tenancy skeleton', () => {
+        const t1 = 'Draft a formal client status letter from Adebayo & Partners to Mr Chukwuemeka Obiora. Confirm receipt of his tenancy agreement and payment receipts on 15 January 2027.';
+        expect(resolveDocumentTypeByAlias(t1)).not.toBe('tenancy_or_lease_agreement');
+        expect(resolveDocumentTypeByAlias('Draft a demand letter: our client supplied goods, balance unpaid, give 7 days or commence recovery.')).toBe('formal_demand_letter');
+        // A genuine drafting request for the tenancy still resolves.
+        expect(resolveDocumentTypeByAlias('Draft a tenancy agreement for the shop at Wuse Zone 5 for three years at two million per annum')).toBe('tenancy_or_lease_agreement');
     });
 });
 

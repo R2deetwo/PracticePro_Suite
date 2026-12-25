@@ -365,6 +365,22 @@ export function resolveDocumentTypeByAlias(spoken: string): DocumentType | null 
   }
   // Contained forms: "draft me a motion on notice for stay" contains
   // "motion on notice".
+  // DEB-01 HEAD-INTENT GUARD (2026-12-25): an entity mentioned in passing
+  // must never hijack a correspondence request. "Draft a letter to the
+  // client confirming receipt of his tenancy agreement" CONTAINS the longer
+  // alias "tenancy agreement" and used to win the longest-first containment
+  // walk — generating a tenancy skeleton instead of the dictated letter
+  // (DEB-01 TEST-01 critical failure). When the HEAD of the request is a
+  // letter, only letter-category types may match by containment; otherwise
+  // return null and let the classifier's letter path handle it.
+  const letterHeadIntent = /\b(draft|write|prepare|send)\b[^.]{0,60}\bletter\b|\bletter (of demand|to)\b|\bformal demand letter\b/i.test(String(spoken || ''));
+  if (letterHeadIntent) {
+    const letterCategory = DOCUMENT_TYPE_CATEGORIES['formal_demand_letter'];
+    for (const [alias, type] of sorted) {
+      if (alias.length >= 5 && n.includes(alias) && DOCUMENT_TYPE_CATEGORIES[type] === letterCategory) return type;
+    }
+    return null;
+  }
   for (const [alias, type] of sorted) {
     if (alias.length >= 5 && n.includes(alias)) return type;
   }
