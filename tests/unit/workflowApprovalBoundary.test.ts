@@ -93,13 +93,16 @@ describe('the per-firm agent switch is enforced', () => {
         const src = read('convex/agentExecution.ts');
         expect(src).toContain('const effectiveStatus = String(firmOverride?.status ?? systemAgent?.status ?? "active")');
         expect(src).toContain('agent is disabled for this firm');
-        // The check lives in the same query that loads matter facts — no
-        // window where a disabled agent still runs.
+        // The disabled-agent gate fires BEFORE any matter loading — no
+        // window where a disabled agent still runs. (2026-12-17: the strict
+        // "Matter not found" throw became a graceful degradation — a stale
+        // id proceeds without record facts, via resolveMatterAnyId — the
+        // gate ordering assertion now pins the resolution call instead.)
         const loadIdx = src.indexOf('export const loadPipelineInputs');
         const gateIdx = src.indexOf('effectiveStatus === "disabled"', loadIdx);
-        const matterIdx = src.indexOf('Matter not found in this firm.', loadIdx);
+        const resolveIdx = src.indexOf('resolveMatterAnyId(ctx, firmId, args.matterId)', loadIdx);
         expect(gateIdx).toBeGreaterThan(0);
-        expect(matterIdx).toBeGreaterThan(gateIdx);
+        expect(resolveIdx).toBeGreaterThan(gateIdx);
     });
 });
 
