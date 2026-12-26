@@ -149,9 +149,9 @@ describe('signup + onboarding journey (Sentry-branded, no Atrium surfaces)', () 
 });
 
 describe('standalone admin extraction (/sentry/admin)', () => {
-    it('App mounts the surface as a firm-only route (never in publicPaths)', () => {
+    it('App mounts the standalone PRODUCT as a firm-only route (never in publicPaths)', () => {
         const src = read('src/components/App.tsx');
-        expect(src).toContain("import('./sentry/SentryAdminSurface')");
+        expect(src).toContain("import('../sentry/SentryApp')");
         expect(src).toContain("location.pathname === '/sentry/admin'");
         // not reachable anonymously: absent from BOTH publicPaths lists
         const lists = src.match(/const publicPaths = \[[^\]]*\]/g) ?? [];
@@ -159,23 +159,25 @@ describe('standalone admin extraction (/sentry/admin)', () => {
         for (const list of lists) expect(list).not.toContain("'/sentry/admin'");
     });
 
-    it('the surface reuses the four workspace panels + the SAME VmsAccessGate (no copies)', () => {
-        const src = read('src/components/sentry/SentryAdminSurface.tsx');
-        expect(src).toContain("from '../settings/SentryCsoPanel'");
-        expect(src).toContain("from '../settings/GatehouseAccountsPanel'");
-        expect(src).toContain("from '../settings/StaffPassesPanel'");
-        expect(src).toContain("from '../settings/SentryReportsPanel'");
-        expect(src).toContain("import { VmsAccessGate } from '../SecurityAccessView'");
-        // the gate is now exported for exactly this reuse
+    it('the product shell + navigation reuse the SAME workspace panels (no copies)', () => {
+        const nav = read('src/sentry/navigation.tsx');
+        expect(nav).toContain("from '../components/settings/SentryCsoPanel'");
+        expect(nav).toContain("from '../components/settings/GatehouseAccountsPanel'");
+        expect(nav).toContain("from '../components/settings/StaffPassesPanel'");
+        expect(nav).toContain("from '../components/settings/SentryReportsPanel'");
+        // the entitlement gate rides INSIDE the standalone app (SentryAdminGate)
+        const appRoot = read('src/sentry/SentryApp.tsx');
+        expect(appRoot).toContain('SentryAdminGate');
+        // the gate is still exported for exactly this reuse
         expect(read('src/components/SecurityAccessView.tsx')).toContain('export const VmsAccessGate');
     });
 
     it('the standalone chrome links the gatehouse portal, never an Atrium shell', () => {
-        const src = read('src/components/sentry/SentryAdminSurface.tsx');
+        const src = read('src/sentry/SentryShell.tsx');
         expect(src).toContain('href="/sentry"');
-        // the extraction contract: no workspace-chrome IMPORTS (a comment
+        // the product boundary: no workspace-chrome IMPORTS (a comment
         // mention is fine — an import would be the real dependency)
-        expect(src).not.toMatch(/from ['"].*(Sidebar|BottomNav|SettingsView)/);
+        expect(src).not.toMatch(/from ['"].*(Sidebar|BottomNav|SettingsView|ModernWorkspaceShell)/);
     });
 });
 

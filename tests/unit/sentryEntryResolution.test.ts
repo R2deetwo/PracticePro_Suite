@@ -39,7 +39,10 @@ import { isSafePendingRedirectPath, SAFE_ACTION_REDIRECTS } from '../../src/util
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..');
 const appTsx = readFileSync(resolve(repoRoot, 'src/components/App.tsx'), 'utf8');
-const adminTsx = readFileSync(resolve(repoRoot, 'src/components/sentry/SentryAdminSurface.tsx'), 'utf8');
+// The standalone PRODUCT root (2026-12-24): /sentry/admin and /sentry/app
+// mount SentryStandaloneApp — the intermediate SentryAdminSurface is retired
+// and the product shell owns the tab identity.
+const standaloneAppTsx = readFileSync(resolve(repoRoot, 'src/sentry/SentryApp.tsx'), 'utf8');
 
 describe('sentryEntry — route ownership', () => {
   it('claims the portal, the admin console (and sub-paths) and the marketing entry', () => {
@@ -92,9 +95,14 @@ describe('sentryEntry — App.tsx wiring (source contract)', () => {
     expect(appTsx).toMatch(/if \(isSentryOwnedRoute\(window\.location\.pathname\)\)/);
   });
 
-  it('the admin console owns its tab identity (nothing else sets it on /sentry/admin)', () => {
-    expect(adminTsx).toMatch(/document\.title = 'Sentry Admin — security operations \| PracticePro'/);
-    expect(adminTsx).toMatch(/return \(\) => \{ document\.title = previous; \}/);
+  it('the standalone app owns its tab identity (nothing else sets it on Sentry surfaces)', () => {
+    expect(standaloneAppTsx).toMatch(/document\.title = `Sentry — \$\{active\.label\} \| PracticePro`/);
+    expect(standaloneAppTsx).toMatch(/return \(\) => \{ document\.title = previous; \}/);
+  });
+
+  it('App.tsx mounts the standalone PRODUCT at the Sentry surfaces (the intermediate surface is retired)', () => {
+    expect(appTsx).toContain("import('../sentry/SentryApp')");
+    expect(appTsx).not.toContain('SentryAdminSurface');
   });
 });
 

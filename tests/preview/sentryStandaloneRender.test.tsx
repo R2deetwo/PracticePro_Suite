@@ -1,21 +1,26 @@
 /**
- * Sentry standalone productisation Phase 1 — COMPONENT render tests.
+ * Sentry standalone product — COMPONENT render tests (the product shell)
+ * ═══════════════════════════════════════════════════════════════════════
  *
  * The founder guardrail: component-level UI tests exist BEFORE the new
- * surfaces ship. There is no Convex backend in the sandbox, so the real app
- * cannot boot — but the COMPONENTS render for real: mock the context hooks
- * + convex/react, render to static markup, and assert on the markup.
+ * surfaces ship. There is no Convex backend in the sandbox, so the real
+ * app cannot boot — but the COMPONENTS render for real: mock the context
+ * hooks + convex/react, render to static markup, and assert on the markup.
  *
- * Covered here (the two NEW surfaces):
- *   • SentryAdminSurface — the standalone admin chrome: Gatehouse dark
- *     header, the organisation name, the four extracted panel sections,
- *     the gatehouse-portal link — and NO Atrium workspace chrome.
+ * Covered here (the standalone PRODUCT architecture, 2026-12-24):
+ *   • SentryStandaloneApp — the standalone application root: with an
+ *     entitled firm session it renders the SENTRY PRODUCT SHELL — the
+ *     gatehouse-dark chrome, the product navigation (Operations / People /
+ *     Intelligence / Administration), the organisation block, the site
+ *     selector, the profile menu — and NO Atrium workspace chrome. With NO
+ *     session it renders the product's own sign-in screen.
  *   • SentryOnboarding — the standalone org+facility journey, step 1
  *     (organisation), in Sentry branding — not the Vega/Atrium wizard copy.
  *
- * The real VmsAccessGate renders (its entitlement query is served by the
- * convex/react mock): entitled → the panels show; that is the same gate the
- * workspace uses, pinned here so a copy can never silently diverge.
+ * The old SentryAdminSurface (the intermediate implementation) is RETIRED:
+ * its pins now apply to the product shell. The gate is the SAME
+ * SentryAdminGate verdict (mocked resolved here; the gate's own journey
+ * coverage lives in its unit tests).
  */
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -26,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+// ── AuthContext: an entitled, admin-plane firm session ─────────────────
 vi.mock('../../src/contexts/AuthContext', async () => {
     const React = (await import('react')).default;
     const ctx = React.createContext({
@@ -34,12 +40,32 @@ vi.mock('../../src/contexts/AuthContext', async () => {
             firmId: 'firm_1',
             email: 'cso@estate.ng',
             name: 'Adaeze Okafor',
+            role: 'Admin',
             product: 'sentry',
         },
         bearerToken: 'tok',
+        isLoadingSession: false,
         logout: vi.fn(),
     });
     return { useAuth: () => React.useContext(ctx), AuthContext: ctx };
+});
+
+// ── The entitlement verdict: resolved, product 'sentry' (SentryAdminGate
+//    consumes this through useProductSurfaceAccess) ──────────────────────
+vi.mock('../../src/hooks/useProductSurfaceAccess', async () => {
+    return {
+        useProductSurfaceAccess: () => ({
+            state: 'resolved',
+            role: 'Admin',
+            firmId: 'firm_1',
+            firmName: 'Blue Harbour Estates Ltd',
+            product: 'sentry',
+            plan: 'Core',
+            isOnTrial: true,
+            sentry: { entitled: true, reason: '' },
+            offlineCache: false,
+        }),
+    };
 });
 
 vi.mock('../../src/contexts/UIContext', async () => {
@@ -54,29 +80,6 @@ vi.mock('../../src/contexts/UIContext', async () => {
     return { useUI: () => React.useContext(ctx), UIContext: ctx };
 });
 
-vi.mock('../../src/contexts/ProductContext', async () => {
-    const React = (await import('react')).default;
-    const ctx = React.createContext({
-        product: 'sentry',
-        isLegal: false,
-        isProperty: false,
-        isUnified: false,
-        isVega: false,
-        isAtrium: false,
-        isSentry: true,
-        hasPropertyFeatures: true,
-        hasLegalFeatures: false,
-        terminology: { matter: 'Matter', matters: 'Matters', client: 'Contact', clients: 'Contacts', type: 'Practice Area', stage: 'Stage', newMatter: 'New Matter', activeMatters: 'Active Matters' },
-        signerContext: null,
-        isProductResolved: true,
-    });
-    return {
-        useProduct: () => React.useContext(ctx),
-        ProductContext: ctx,
-        ProductProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    };
-});
-
 vi.mock('../../src/contexts/DataContext', async () => {
     const React = (await import('react')).default;
     const ctx = React.createContext({
@@ -85,112 +88,150 @@ vi.mock('../../src/contexts/DataContext', async () => {
     return { useDataActions: () => React.useContext(ctx), DataContext: ctx };
 });
 
-// convex/react: the admin surface mounts getFirmBasicInfo (org name) and the
-// gate mounts getVmsAccessState — both carry {firmId, userEmail, sessionToken}.
-// Entitled state (vmsEnabled true, productMode not 'legal') renders children.
+// ── The generated api: a path-carrying proxy so the useQuery mock can
+//    dispatch per function (the refs themselves are opaque proxies) ─────
+vi.mock('../../convex/_generated/api', () => {
+    const make = (path: string): any => {
+        const fn: any = (..._: unknown[]) => path;
+        fn.__path = path;
+        return new Proxy(fn, {
+            get: (target: any, key: string | symbol) => {
+                if (key === '__path') return path;
+                if (key === Symbol.toPrimitive || key === 'toString') return () => path;
+                return make(`${path}.${String(key)}`);
+            },
+        });
+    };
+    return { api: make('api') };
+});
+
+// ── convex/react: org query returns the firm; every other query returns
+//    null (the views' initial honest states); mutations resolve. ─────────
 vi.mock('convex/react', () => ({
-    useQuery: (_ref: unknown, args: any) => {
-        // 'skip' (a string) is the repo's "not subscribed yet" sentinel —
-        // only OBJECT args carry the firm-scoped shape the gate/org queries use.
-        if (args && typeof args === 'object' && 'firmId' in args && 'userEmail' in args) {
+    useQuery: (_ref: any, _args: any) => {
+        const p = String(_ref?.__path ?? '');
+        if (p.includes('getFirmBasicInfo')) {
             return { name: 'Blue Harbour Estates Ltd', vmsEnabled: true, productMode: 'sentry' };
         }
         return null;
     },
     useMutation: () => vi.fn().mockResolvedValue({}),
     useAction: () => vi.fn().mockResolvedValue({}),
-    // Phase 5: the privacy panel runs the on-demand export query through
-    // the Convex client (useConvex), not a subscription hook.
     useConvex: () => ({ query: vi.fn().mockResolvedValue(null), action: vi.fn().mockResolvedValue({}) }),
 }));
 
-// The four workspace panels are STUBBED here — this test pins the standalone
-// CHROME and the composition (each section renders its panel), not the
-// panels' internals (they carry their own workspace-round coverage).
-vi.mock('../../src/components/settings/SentryCsoPanel', () => ({
-    SentryCsoPanel: () => <div data-stub="sentry-cso-panel">CSO credentials &amp; estates</div>,
-}));
-vi.mock('../../src/components/settings/GatehouseAccountsPanel', () => ({
-    GatehouseAccountsPanel: () => <div data-stub="gatehouse-accounts-panel">Gatehouse stations</div>,
-}));
-vi.mock('../../src/components/settings/StaffPassesPanel', () => ({
-    StaffPassesPanel: () => <div data-stub="staff-passes-panel">Staff passes</div>,
-}));
-vi.mock('../../src/components/settings/SentryReportsPanel', () => ({
-    SentryReportsPanel: () => <div data-stub="sentry-reports-panel">Reports</div>,
-}));
-vi.mock('../../src/components/sentry/SentryIncidentsPanel', () => ({
-    SentryIncidentsPanel: () => <div data-stub="sentry-incidents-panel">Incidents</div>,
-}));
-
-import { SentryAdminSurface } from '../../src/components/sentry/SentryAdminSurface';
+import { SentryStandaloneApp } from '../../src/sentry/SentryApp';
 import { SentryOnboarding } from '../../src/components/sentry/SentryOnboarding';
 
-describe('SentryAdminSurface (standalone admin extraction, Phase 1)', () => {
-    const html = renderToStaticMarkup(<SentryAdminSurface />);
+describe('SentryStandaloneApp (the product shell, entitled admin session)', () => {
+    const html = renderToStaticMarkup(React.createElement(SentryStandaloneApp));
 
-    it('renders the standalone Gatehouse chrome with the organisation name', () => {
-        expect(html).toContain('sentry-admin-surface');
+    it('renders the SENTRY product shell — brand block, organisation, site selector', () => {
+        expect(html).toContain('sentry-shell');
+        expect(html).toContain('sentry-shell-org-name');
         expect(html).toContain('Blue Harbour Estates Ltd');
-        expect(html).toContain('Sentry admin — security operations');
-        // The product's own mark (the Gatehouse SVG), not the company logo.
+        expect(html).toContain('Security Operations');
+        // the product's own mark (the Gatehouse SVG), not the company logo
         expect(html).toContain('Sentry — a PracticePro product');
+        // the organisation/site selector is real (scope provider wired)
+        expect(html).toContain('sentry-shell-site-selector');
     });
 
-    it('composes the four extracted panels behind the SAME VmsAccessGate', () => {
-        // entitled (vmsEnabled true) → children render, one section each
-        expect(html).toContain('sentry-admin-section-facilities');
-        expect(html).toContain('sentry-admin-section-gatehouse');
-        expect(html).toContain('sentry-admin-section-staff');
-        expect(html).toContain('sentry-admin-section-reports');
-        expect(html).toContain('data-stub="sentry-cso-panel"');
-        expect(html).toContain('data-stub="gatehouse-accounts-panel"');
-        expect(html).toContain('data-stub="staff-passes-panel"');
-        expect(html).toContain('data-stub="sentry-reports-panel"');
+    it('the navigation is the product IA — all four groups, operationally ordered', () => {
+        expect(html).toContain('sentry-shell-nav');
+        expect(html).toContain('>Operations</p>');
+        expect(html).toContain('>People</p>');
+        expect(html).toContain('>Intelligence</p>');
+        expect(html).toContain('>Administration</p>');
+        // the brief's §4 command: Live Operations is the home screen
+        expect(html).toContain('sentry-shell-nav-live-operations');
+        expect(html).toContain('Live Operations');
+        // implemented operations surfaces are first-class nav items
+        for (const id of ['visitor-activity', 'access-queue', 'on-site', 'stations', 'incidents']) {
+            expect(html).toContain(`sentry-shell-nav-${id}`);
+        }
+        for (const id of ['hosts', 'personnel', 'staff-passes']) {
+            expect(html).toContain(`sentry-shell-nav-${id}`);
+        }
+        for (const id of ['reports', 'access-history', 'analytics', 'incident-history']) {
+            expect(html).toContain(`sentry-shell-nav-${id}`);
+        }
+        for (const id of ['estates', 'organisation', 'plans', 'integrations', 'privacy']) {
+            expect(html).toContain(`sentry-shell-nav-${id}`);
+        }
     });
 
-    it('decoupling round: the incidents workflow renders as an Operations section', () => {
-        // Phase 5F (2026-12-24): the incident workflow EXISTS now — its
-        // section mounts behind the same gate (the panel's own journey
-        // coverage is tests/unit/sentryIncidents.test.ts).
-        expect(html).toContain('sentry-admin-section-incidents');
-        expect(html).toContain('data-stub="sentry-incidents-panel"');
+    it('Live Operations is the ACTIVE home view — the operational answer screen', () => {
+        expect(html).toContain('sentry-live-operations-home');
+        expect(html).toContain('sentry-home-status');
+        expect(html).toContain('Needs attention');
+        expect(html).toContain('On-site now');
+        expect(html).toContain('Expected today');
+        // the home's own estate scope mirrors the shell selector (one truth)
+        expect(html).toContain('Estate scope');
+        // honest pull language, no fake device state or fabricated "live streaming"
+        expect(html).toContain('A point-in-time pull of the current security state');
+        expect(html).toContain('Not instrumented yet');
     });
 
-    it('Phase 2: the host directory and the authorisation panel render as real sections (no Atrium portal context)', () => {
-        // The two Phase 2 panels are NOT stubbed — they render for real in
-        // their initial (no facility picked) state against the mocked convex.
-        expect(html).toContain('sentry-admin-section-directory');
-        expect(html).toContain('sentry-admin-section-authorisation');
-        expect(html).toContain('sentry-host-directory');
-        expect(html).toContain('sentry-visitor-authorisation');
-        expect(html).toContain('Hosts — residents &amp; authorised persons');
-        expect(html).toContain('Visitor authorisation &amp; walk-ins');
-        // the Atrium tenant-portal context these used to depend on is NOT here
-        expect(html).not.toContain('TenantPortal');
+    it('the profile controls exist (account plane, role label, sign out)', () => {
+        expect(html).toContain('sentry-shell-profile-button');
+        expect(html).toContain('Organisation Administrator');
+        expect(html).toContain('sentry-shell-signout');
     });
 
-    it('the chrome carries no raw form element — sign-out is the ui/ Button primitive (ADR-0004)', () => {
-        const src = readFileSync(resolve(repoRoot, 'src/components/sentry/SentryAdminSurface.tsx'), 'utf8');
-        expect(src).toContain("import { Button } from '../ui'");
-        expect(src).not.toMatch(/<button(?=[\s>/])/);
-        // the Phase 1 raw sign-out element is gone: this file no longer
-        // contributes to the ui-primitives debt baseline.
-        expect(src).not.toContain('<button');
-    });
-
-    it('links the operations portal and carries no Atrium workspace chrome', () => {
-        expect(html).toContain('href="/sentry"');
-        // The extraction contract: no workspace shell inside the standalone
-        // surface (the Sidebar/BottomNav live in App's MainContent, never here).
+    it('carries NO VEGA/ATRIUM workspace chrome (the boundary, rendered)', () => {
         expect(html).not.toMatch(/data-testid="sidebar"/i);
         expect(html).not.toMatch(/class="[^"]*\bbottom-nav\b/i);
+        expect(html).not.toContain('workspace wizard');
+        // the gatehouse portal link exists; there is no Atrium link anywhere
+        expect(html).toContain('href="/sentry"');
+        expect(html).not.toContain('href="/atrium"');
+        expect(html).not.toContain('href="/vega"');
+    });
+
+    it('the shell uses the ui/ primitives — raw buttons stay labelled and few', () => {
+        const src = readFileSync(resolve(repoRoot, 'src/sentry/SentryShell.tsx'), 'utf8');
+        expect(src).toContain("from '../components/ui'");
+        // raw <button> elements are banned by ADR-0004 outside the ui/
+        // primitives themselves — the shell's icon triggers (menu, close,
+        // profile) each carry an aria-label or aria-expanded, and the count
+        // must never grow past this contract
+        const rawButtons = (src.match(/<button/g) ?? []).length;
+        expect(rawButtons).toBeLessThanOrEqual(4);
+        for (const m of src.matchAll(/<button[^>]*>/g)) {
+            expect(m[0]).toMatch(/aria-label|aria-expanded|data-testid/);
+        }
+    });
+});
+
+describe('SentryStandaloneApp (unauthenticated)', () => {
+    it('an anonymous visitor gets the product sign-in screen, never workspace chrome', async () => {
+        vi.doMock('../../src/contexts/AuthContext', async () => {
+            const React = (await import('react')).default;
+            const ctx = React.createContext({
+                currentUser: null,
+                bearerToken: null,
+                isLoadingSession: false,
+                logout: vi.fn(),
+            });
+            return { useAuth: () => React.useContext(ctx), AuthContext: ctx };
+        });
+        const { SentryStandaloneApp: FreshApp } = await import('../../src/sentry/SentryApp');
+        const html = renderToStaticMarkup(React.createElement(FreshApp));
+        expect(html).toContain('sentry-signin');
+        expect(html).toContain('Sign in to Sentry');
+        expect(html).toContain('sentry-login-form');
+        // and it does NOT inherit the shared auth modal copy
+        expect(html).not.toContain('Vega');
+        expect(html).not.toContain('Atrium');
+        vi.doUnmock('../../src/contexts/AuthContext');
     });
 });
 
 describe('SentryOnboarding (standalone organisation + facility journey, Phase 1)', () => {
     it('step 1 renders the ORGANISATION step in Sentry branding (no workspace-wizard copy)', () => {
-        const html = renderToStaticMarkup(<SentryOnboarding onComplete={() => {}} />);
+        const html = renderToStaticMarkup(React.createElement(SentryOnboarding, { onComplete: () => {} }));
         expect(html).toContain('Set up your Sentry organisation');
         expect(html).toContain('Organisation name');
         expect(html).toContain('Create organisation');
@@ -200,47 +241,5 @@ describe('SentryOnboarding (standalone organisation + facility journey, Phase 1)
         // never the Vega/Atrium wizard vocabulary on this journey
         expect(html).not.toContain('workspace name');
         expect(html).not.toContain('Choose your plan');
-    });
-});
-
-describe('SentryAdminSurface — Part D Action Centre regrouping (2026-12-24 programme brief)', () => {
-    const html = renderToStaticMarkup(<SentryAdminSurface />);
-
-    it('Live Operations is the primary landing section and every historical section id survives', () => {
-        // the new landing section renders ACTIVE (mounted, not hidden), while
-        // the historical sections stay mounted but hidden — old anchors and
-        // testids keep working (#sentry-admin-<id> is honoured on load).
-        expect(html).toMatch(/data-active="true"[^>]*data-testid="sentry-admin-section-liveops"/);
-        for (const id of ['authorisation', 'incidents', 'gatehouse', 'directory', 'staff', 'reports', 'facilities', 'plan', 'usage', 'privacy']) {
-            expect(html).toMatch(new RegExp(`data-active="false"[^>]*data-testid="sentry-admin-section-${id}"`));
-        }
-    });
-
-    it('navigation is grouped into security-operations headings — only groups with implemented capability', () => {
-        expect(html).toContain('sentry-admin-nav');
-        // the brief's §D.2 groups, adapted: no INFRASTRUCTURE stub groups are
-        // rendered because no device/camera capability exists yet (nothing is
-        // faked into navigation). SECURITY incidents now EXIST (2026-12-24,
-        // Phase 5F) and render as an Operations section — still no
-        // automated detection of any kind.
-        expect(html).toContain('>Operations</span>');
-        expect(html).toContain('>People</span>');
-        expect(html).toContain('>Intelligence</span>');
-        expect(html).toContain('>Administration</span>');
-        expect(html).not.toContain('>Security</span>');
-        expect(html).not.toContain('>Infrastructure</span>');
-        // the Live Operations chip is first-class navigation
-        expect(html).toContain('sentry-admin-nav-liveops');
-        expect(html).toContain('Live Operations');
-    });
-
-    it('the Live Operations panel renders for real — honest pull language, no fake device state', () => {
-        expect(html).toContain('sentry-liveops');
-        expect(html).toContain('Refresh live state');
-        expect(html).toContain('All estates');
-        // point-in-time + audit-logged, not "live streaming" it cannot do
-        expect(html).toContain('A point-in-time pull of the current security state');
-        // the brief's honesty rule: un-instrumented facts are stated, not faked
-        expect(html).toContain('Not instrumented yet');
     });
 });

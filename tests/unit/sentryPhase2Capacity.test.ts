@@ -456,7 +456,9 @@ describe('Gates as objects (S-DEC-3) — both provisioning paths run through the
 describe('Phase 2 scope — capacity is backend-enforced only; no pricing, tiers or limits are published', () => {
   it('the Sentry capacity constants never reach a client component (no imports of tierLimits.SENTRY_LIMITS / capacity codes in src/)', () => {
     const files = [
-      'src/components/sentry/SentryAdminSurface.tsx',
+      'src/sentry/SentryShell.tsx',
+      'src/sentry/navigation.tsx',
+      'src/sentry/views/LiveOperationsHome.tsx',
       'src/components/sentry/SentryHostDirectoryPanel.tsx',
       'src/components/sentry/SentryVisitorAuthorisationPanel.tsx',
       'src/components/sentry/SentryWalkInPanel.tsx',
