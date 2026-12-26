@@ -23,7 +23,7 @@ import { LAW_REPORTS_DISCLOSURE } from '../utils/citationVerification';
 // tests) but is no longer mounted here — one Practice Notes experience.
 import PracticeNotesWorkspace from './practice-notes/PracticeNotesWorkspace';
 import ErrorBoundary from './ErrorBoundary';
-import { ChevronRightIcon, LockClosedIcon, ResearchIcon, PlusIcon, ScalesIcon } from '../constants';
+import { ChevronRightIcon, LockClosedIcon, ResearchIcon, PlusIcon } from '../constants';
 import { useFeatures } from '../hooks/useFeatures';
 import { readHashContext, type ContextResult } from '../utils/tabNavigation';
 
@@ -551,7 +551,9 @@ const ResearchView: React.FC<{ initialTab?: ResearchTab }> = ({ initialTab }) =>
                 </div>
                 {/* Tab pills — 3 tabs now (AI Notes / Practice Notes / Contract
                     Analyzer): wrap on narrow screens instead of squashing or
-                    overflowing the header. */}
+                    overflowing the header. All three carry the same clean
+                    text-only treatment (the Contract Analyzer's extra icon was
+                    retired so the tabs match). */}
                 <div className="p-1 bg-slate-100 dark:bg-zinc-800 rounded-lg flex flex-wrap justify-end gap-1 border border-slate-200 dark:border-zinc-700 flex-shrink-0 max-w-full">
                     {tabDef.map(tab => (
                         <button
@@ -559,7 +561,6 @@ const ResearchView: React.FC<{ initialTab?: ResearchTab }> = ({ initialTab }) =>
                             onClick={() => setActiveTab(tab.id)}
                             className={`px-2.5 md:px-4 py-1.5 text-2xs md:text-sm font-semibold rounded-md transition-all flex items-center gap-1.5 whitespace-nowrap ${activeTab === tab.id ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'}`}
                         >
-                            {tab.id === 'contract_analyzer' && <ScalesIcon className="w-3.5 h-3.5 flex-shrink-0" />}
                             {tab.label}
                             {tab.locked && <LockClosedIcon className="w-3 h-3 text-slate-400" />}
                         </button>

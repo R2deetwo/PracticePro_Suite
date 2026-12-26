@@ -1321,6 +1321,23 @@ select,
 }
 
 
+/* Stage 2B find highlights (2026-11-25, merged 2026-12-27): amber marks on
+ * the PDF text layer. The HtmlPagePreview sheets carry their own mark styles
+ * (see .html-page-sheet mark rules). Selector targets main's
+ * .pdfjs-text-layer; the legacy .textLayer name is kept as an alias so the
+ * rules also apply to any pdf.js-native layer instance. */
+.textLayer mark.pp-pdf-find,
+.pdfjs-text-layer mark.pp-pdf-find {
+  background: rgba(250, 204, 21, 0.4);
+  color: transparent;
+  border-radius: 1px;
+}
+
+.textLayer mark.pp-pdf-find.pp-find-active,
+.pdfjs-text-layer mark.pp-pdf-find.pp-find-active {
+  background: rgba(245, 158, 11, 0.6);
+}
+
 /* Global Font Scaling — TASK: Fixed to prevent layout breakage.
  * Instead of changing the root font-size (which scales ALL rem-based
  * layouts and breaks fixed containers), we use CSS custom properties

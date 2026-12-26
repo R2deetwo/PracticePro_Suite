@@ -324,6 +324,32 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
         renderPage(currentPage);
     }, [pdfDoc, currentPage, viewMode, loading, renderPage, rotation, resizeKey]);
 
+    // ─── Stage 2B: single/reading view — the pdf.js text layer sits over
+    // the freshly painted canvas so PDF text is selectable; when a query is
+    // active its occurrences are highlighted on the layer. Runs after the
+    // canvas render settles (actualScale), and again on every query change —
+    // repainting the canvas per keystroke would be wasteful.
+    useEffect(() => {
+        if (!pdfDoc || loading || viewMode === 'continuous') return;
+        let cancelled = false;
+        (async () => {
+            const host = textLayerRef.current;
+            if (!host) return;
+            try {
+                const page = await pdfDoc.getPage(currentPage);
+                if (cancelled) return;
+                const scale = actualScaleRef.current || 1;
+                const viewport = page.getViewport({ scale });
+                await renderPdfTextLayer(page, viewport, host, scale);
+                if (cancelled) return;
+                if (findQuery.trim()) highlightTextLayerMatches(host, findQuery);
+            } catch (e) {
+                console.error('[PdfViewer] text layer render failed:', e);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [pdfDoc, loading, viewMode, currentPage, actualScale, findQuery]);
+
     // ─── Continuous mode: render ALL pages into their own canvases ────
     useEffect(() => {
         pageRefs.current = {};
@@ -460,6 +486,14 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
 
             const isArrowKey = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key);
             if (isFullScreen && isArrowKey && (e.shiftKey || window.getSelection()?.toString())) return;
+
+            // Stage 2B: Ctrl/Cmd+F opens the in-document find bar.
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+                e.preventDefault();
+                setFindOpen(true);
+                window.setTimeout(() => findInputRef.current?.focus(), 30);
+                return;
+            }
 
             if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
                 e.preventDefault();
@@ -912,6 +946,30 @@ const PdfPageCanvas: React.FC<{
             textLayerInstanceRef.current?.cancel();
         };
     }, [pdfDoc, pageNum, computeScale, enableTextSelection, rotation, resizeKey]);
+
+    // ── Stage 2B: this page's pdf.js text layer — selectable text plus the
+    // visible find highlights. Re-rendered independently of the canvas so a
+    // query keystroke never repaints the page bitmap.
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            const host = textLayerRef.current;
+            if (!host) return;
+            try {
+                const page = await pdfDoc.getPage(pageNum);
+                if (cancelled) return;
+                const scale = computeScale(page);
+                const viewport = page.getViewport({ scale });
+                await renderPdfTextLayer(page, viewport, host, scale);
+                if (cancelled) return;
+                if (findQuery && findQuery.trim()) highlightTextLayerMatches(host, findQuery);
+            } catch (e) {
+                if (cancelled) return;
+                console.error('[PdfPageCanvas] text layer render failed:', e);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [pdfDoc, pageNum, computeScale, findQuery]);
 
     // Observe visibility to update the current page indicator
     useEffect(() => {
