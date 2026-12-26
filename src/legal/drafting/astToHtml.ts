@@ -48,11 +48,35 @@ function renderSlot(slot: Slot): string {
   switch (slot.kind) {
     case "literal":
     case "hydrated":
-    case "prose":
       return inlineText(slot.text);
+    case "prose":
+      // DEB-01 (2026-12-26): prose fills are model-generated prose, and the
+      // model often returns paragraphs wrapped in <p>/<br> tags. Escaping
+      // them verbatim printed literal "<p>…</p>" text inside every blueprint
+      // draft in the benchmark. Normalise the fill into paragraphs instead:
+      // strip the tags, split on paragraph breaks, keep the [[LABEL]] →
+      // placeholder-pill conversion, and wrap each paragraph only when the
+      // clause/numbered block does not already supply the <p>.
+      return proseToHtml(slot.text);
     case "placeholder":
       return `<span data-type="legal-placeholder" data-label="${escapeHtml(slot.label)}"></span>`;
   }
+}
+
+/** Model prose fill → paragraph HTML. Single paragraphs stay unwrapped (the
+ *  clause/numbered block supplies the <p>); multi-paragraph fills become real
+ *  <p> paragraphs so the editor, DOCX and print output all structure them. */
+function proseToHtml(text: string): string {
+  const paragraphs = String(text || "")
+    .replace(/<\s*br\s*\/?>/gi, "\n\n")
+    .replace(/<\s*\/?\s*p[^>]*>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s*\n\s*/g, " ").trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return "";
+  if (paragraphs.length === 1) return inlineText(paragraphs[0]);
+  return paragraphs.map((p) => `<p>${inlineText(p)}</p>`).join("");
 }
 
 /**
