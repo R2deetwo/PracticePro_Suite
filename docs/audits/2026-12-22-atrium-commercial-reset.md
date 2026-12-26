@@ -150,3 +150,9 @@ No existing contract is silently repriced: subscription ACTIVATION enforces cata
 3. **Overage invoicing (Stage 2)** — blocked on Paystack activation ([D14]); until then overage is tracked and unbilled, exactly as published.
 4. **Onboarding/implementation SKUs** — intentionally sales-led until a fulfilment path exists; do NOT add them to the self-serve checkout without one.
 5. **Price-book governance** — future price changes must change `tiers.ts` + `planCatalog.ts` (+ `founderMetrics.ts`) in ONE commit; the parity suite enforces it.
+
+---
+
+## Status correction (2026-12-26 — appended by the authoritative delivery register; historical text above is unchanged)
+
+The status line at the top of this document ("Backend deploy pending (owner-triggered workflow)") and §10.1/§10.2 are **stale**. The reset shipped through the NORMAL production pipeline: the 2026-12-22 Deploy to Production runs deployed both the Convex backend (`grand-starfish-982`) and the Vercel frontend from `main`, and every production deploy since has carried the reset. The live backend serves the reset catalogue, and `tests/unit/atriumCommercialReset.test.ts` (parity + anti-punish sweep) runs in CI on every push. No owner-triggered targeted deploy is pending. Remaining activation items are unchanged: overage Stage 2 waits on Paystack (D14); onboarding/implementation SKUs stay sales-led.

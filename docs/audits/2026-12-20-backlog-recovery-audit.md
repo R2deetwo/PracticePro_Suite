@@ -118,3 +118,21 @@ Status legend: **C** COMPLETE · **PC** PARTIALLY COMPLETE · **AFA** AWAITING F
 - **Not done by design:** no production mutation, no dependency merge, no destructive repair, no scope change to any acceptance criterion.
 
 **STOP — register complete. Execution begins with R1 (Sentry Phase 3, approved) and only the already-authorised items above; each phase reports evidence before the next starts.**
+
+---
+
+## Reconciliation note (2026-12-26 — appended by the authoritative delivery register; historical text above is unchanged)
+
+Every row of this audit has since been resolved or superseded by later, evidenced rounds. Current status lives in `2026-12-26-authoritative-delivery-register.md`; the row-level mapping:
+
+- **A-S2 / A-S3 / A-S4 / A-S5 (skills Phases 4–5, DEF-001..005)** — resolved: the six Phase-4 skills exist (`ai/skills/`), the tenancy tool is ARIA-only with the not-encoded refusal shape, DEF-001's promotion was founder-authorised (`tested`), and all register rows are Closed in `docs/skills-upgrade/DEFERRED.md`. The live catalogue carries 16 skills, all `tested`.
+- **B-S4 / B-S5 / B-S6 (Sentry Phases 3–5)** — resolved and production-verified (`ed85e86b`): catalogue published, Paystack-verified billing, webhook fallback retired, erasure/export shipped; live probes recorded in `2026-12-20-sentry-phase4-5-evidence.md` §5.
+- **C-I5 (device acceptance)** — partially addressed: Playwright viewport harnesses now cover overlays (390/1280), the island/dark/FAB matrices, and Atrium E2E; a real physical-device pass remains an owner-side item.
+- **C-I6 (overlay D1–D20 round report)** — still outstanding (documentation debt; §C.1 of the 2026-12-26 register).
+- **D-R2 (rent schema live verification)** — production-verified via the 12-22 register row 3 live discovery.
+- **D-R3 / F-F5 (duplicate-tenancy apply)** — moot: the live production dry-run returned 0 duplicate groups / 0 conflicts; nothing to apply.
+- **E-D2 (DraftPro tab/dirty/Compare acceptance tests)** — delivered 2026-12-26 (Wave 2: `adbc869`, `f6c54dd`, `b43e8e2` — save-integrity triad + browser journeys).
+- **F-F4 (receipt remediation R1/R2/R4/R5)** — still an owner decision (AT-13 in the 2026-12-26 register).
+- **G-G1 (Dependabot)** — resolved: 0 open alerts verified via API 2026-12-26; audit gate OPS-06 in CI with an empty allowlist.
+- **G-G2 (Vite 5→8 spike)** — superseded: Vite 8.4.4 shipped in the Vite 8 security upgrade round (base `7dc7fe8f`); all gates green since.
+- **G-G3 (patch branches)** — resolved as recorded; the five stale Dependabot branches remain only as branch cleanup.
