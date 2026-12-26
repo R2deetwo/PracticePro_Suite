@@ -502,7 +502,12 @@ describe('ProductSurfaceGate — the workspace mounts only behind the verdict', 
     });
 
     it('the Sentry admin surface sits behind its own entitlement gate', () => {
-        expect(appSrc).toContain('<SentryAdminGate><SentryAdminSurface /></SentryAdminGate>');
+        // 2026-12-24: /sentry/admin and /sentry/app mount the standalone
+        // Sentry APPLICATION (src/sentry/SentryApp) — the entitlement gate
+        // rides INSIDE it (SentryAdminGate wraps the product shell there).
+        expect(appSrc).toContain('<SentryStandaloneApp />');
+        const appRoot = readFileSync(resolvePath(repoRoot, 'src/sentry/SentryApp.tsx'), 'utf8');
+        expect(appRoot).toContain('<SentryAdminGate>');
     });
 
     it('the mismatch screen never mounts the workspace and offers the safe actions', () => {
