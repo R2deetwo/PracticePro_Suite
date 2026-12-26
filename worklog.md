@@ -226,6 +226,176 @@ deploy preview; physical-device acceptance outstanding; no ModalShell footer
 adopter migrated yet; DraftPro ribbon, Sentry gatehouse terminal, portals,
 founder/admin NOT touched this round.
 
+
+---
+
+Task ID: aloa-issue-lifecycle-and-nigeria-legal-verification
+Agent: Super Z (main)
+Date: 2026-12-27
+
+Task (owner, two directives): (1) "Fix the ALOA self-review issue
+lifecycle" — an issue stayed in the active list even after the user
+addressed it; implement Active / Resolved / Overridden-with-note / Reopened
+/ Not-applicable states, edit-driven re-evaluation, overrides with required
+reason + user + timestamp, the six-class severity taxonomy, review history
+and accurate active counts. (2) "Strengthen ALOA's Nigerian legal-source
+verification, Lagos tenancy territorial applicability checks and procedural
+deadline calculations" — distinguish enacted/commenced legislation from
+proposed bills, keep the Tenancy Law of Lagos State 2011 as the active
+baseline, never represent the Lagos Tenancy Bill 2025/2026 as enacted law,
+preserve territorial checks for Ikoyi / Victoria Island / Ikeja GRA / Apapa
+(possible ≠ confirmed exclusion), never hardcode universal six-month /
+seven-day periods, identify trigger / confirmed date / counting method /
+service requirements / prerequisites / verified-vs-provisional on every
+deadline, never compute from document creation, never treat a generated
+document as proof of service, connect milestones to packet / document /
+trigger / rule, recalculate on upstream change while preserving confirmed
+historical events. No new agent framework, no invented authorities.
+
+Work Log (10 files: 2 modified, 4 new modules, 4 new test files):
+
+- ISSUE LIFECYCLE (src/agent-system/issueLifecycle.ts, new): pure Layer-4
+  state machine beside qualityReview. States active/resolved/overridden/
+  reopened/not_applicable; `reopened` counts as active. Reconciliation
+  (`reconcileIssues`) re-evaluates the issue set against a NEW review of the
+  UPDATED document: an active issue whose deterministic check still fires
+  stays active (an unrelated edit resolves nothing); a deterministic issue
+  whose check now PASSES resolves with a re_evaluation history entry;
+  model-layer findings never auto-resolve on a deterministic-only pass
+  (flagged `awaitingFullReview`, settled only by a full re-review or
+  counsel); a RESOLVED issue whose check fails again REOPENS as
+  reintroduced with the trail preserved; a manually reopened issue is never
+  silently auto-resolved back by the deterministic layer; an OVERRIDDEN
+  issue re-seeing the same finding does NOT reopen (that would defeat the
+  override). Fingerprint = check + 90-char normalised message core, so
+  identical findings dedupe across reviews and a materially changed
+  citation message resolves the old issue and raises a new one.
+  `overrideIssue`/`markNotApplicable` REQUIRE a reason (whitespace-only
+  rejected), record user + timestamp, stay structurally distinct from
+  resolved, carry the "override does not mean the underlying legal risk has
+  disappeared" framing, and are reopenable. Six-class severity classifier
+  (legal_procedural_blocker / missing_fact / unsupported_authority /
+  drafting_defect / stylistic_suggestion / informational_warning) with a
+  deterministic mapping pinned by tests. serialize/deserialize for the
+  editor's persisted store.
+- REVIEW LAYER (src/services/geminiService.ts): `DraftReviewFinding`
+  gained `layer: 'deterministic' | 'model'`; new exported
+  `reviewDraftDeterministic` — the Layer-1-only re-evaluation entry point
+  (instant, free, honest: model findings are never settled locally); the
+  full-review merge now dedupes on the lifecycle's fingerprint so a model
+  finding that survives a re-review keeps its issue identity. NEW
+  deterministic checks (R28.2): 'Legal sources' — auditLegislationReferences
+  flags a proposed bill represented as enacted law (ERROR) and unregistered
+  statute-shaped references (WARNING); 'Territorial applicability' — a
+  tenancy document relying on the 2011 Law at an exempted-area address
+  raises the possible-exclusion WARNING. Flag-only by design: legitimate
+  legal text is never stripped from a draft.
+- EDITOR (src/components/documents/tiptap/DraftProEditor.tsx): the
+  Self-Review card is no longer a frozen snapshot. Findings seed the
+  lifecycle on every full review; every settled edit (debounced, skipped
+  while drafting) re-runs reviewDraftDeterministic and reconciles — the
+  active count updates immediately and only on genuine re-evaluation. The
+  card shows Active issues with Override / Not applicable (inline REQUIRED
+  reason input; the lifecycle's rejection surfaces inline), Reopened tags,
+  awaiting-full-review notes, and a Review history section: Resolved (by
+  re-evaluation), Overridden with note + user + risk-kept caution + Reopen,
+  Not applicable + Reopen. "Re-review with ALOA" runs the full two-layer
+  pass. The issue set persists per document identity (title + linked
+  matter) so resolution history survives a reload.
+- LEGISLATION STATUS (src/legal/legislationStatus.ts, new): status
+  vocabulary (enacted_in_force / enactment_unverified / proposed_bill /
+  pending_amendment / policy_announcement / repealed / status_unverified)
+  with usableAsBaseline per status. Registry: the Tenancy Law of Lagos
+  State 2011 — enacted in force, active baseline, sourced to the Lagos
+  State Ministry of Justice official text (verified 2026-12-27), scope
+  note carrying the s. 1(3) exempted areas; the Lagos State Tenancy and
+  Recovery of Premises Bill 2025 — proposed_bill, sourced to the House of
+  Assembly's DRAFT publication (media reports of passage are NOT
+  authoritative evidence; no assent or commencement instrument verified) —
+  never a baseline, never silently substituted. `auditLegislationReferences`
+  detects registered + statute-shaped references and flags
+  proposed_represented_as_law / proposed_used_instead_of_baseline /
+  unregistered_statutory_reference, each requiring counsel verification.
+  `activeBaselineForTenancy` blocks outside Lagos;
+  `refuseUnsupportedBasis` refuses any unusable instrument as a deadline or
+  drafting basis.
+- TERRITORIAL APPLICABILITY (src/legal/tenancyTerritory.ts, new): the four
+  s. 1(3) exempted areas (Apapa, Ikeja GRA, Ikoyi, Victoria Island) with
+  the verified citation and the Governor's Gazette-Order caveat.
+  `detectLagosExemptArea` requires the GRA qualifier for Ikeja (plain
+  Ikeja is NOT exempt). `assessTerritorialApplicability` returns
+  applicable / possible_exclusion / confirmed_exclusion / outside_state /
+  state_unverified — a name match is a POSSIBLE exclusion with the full
+  verification checklist (district confirmation, Gazette Order, governing
+  regime, counsel confirmation on the record); a confirmed exclusion still
+  requires the governing regime to be identified and verified, never
+  assumed. `territorialRefusals` blocks downstream computation until
+  settled.
+- DEADLINE ENGINE (src/legal/tenancyDeadlines.ts, new): composes the
+  baseline Lagos sequence (notice to quit → expiry → seven-day notice of
+  the owner's intention to recover possession → expiry → court process
+  available) from the ENCODED statute only (DEF-004 chat-tool tier —
+  every unencoded state refuses; at-will refuses until the payment
+  interval is established). Every milestone carries applicable rule,
+  territorial scope, trigger event, CONFIRMED trigger date, counting
+  method (calendar days first-day-excluded / calendar months matching-day
+  with clamping / stated-expiry validation), service requirements (a
+  generated document is NOT proof of service; nothing is ever computed
+  from a document creation date — the engine accepts no creation date at
+  all), prerequisites, and verified-vs-provisional with explicit reasons;
+  the notice's stated expiry is validated against the statutory minimum
+  from the confirmed service date (an understated notice is flagged
+  invalid); sequence conflicts (owner's-intention served before expiry)
+  surface as warnings, never silently reconciled. Dates are Africa/Lagos
+  day keys through utils/lagosDate (an ISO instant at 23:30Z anchors to
+  the next WAT day — pinned). Diary integration: entries carry matter /
+  packet / document, event, proposed vs confirmed date, legal basis,
+  trigger + trigger date, dependency chain and status (proposed /
+  confirmed / completed / superseded / cancelled / overdue); counsel
+  confirmation is the only path to 'confirmed'; overdue is flagged for
+  counsel. `recalculateOnUpstreamChange` (service date / service details /
+  territorial confirmation / tenancy period): recomputes, supersedes only
+  PROPOSED/OVERDUE entries (previous calculation retained), keeps
+  identical dates untouched (no churn), and NEVER overwrites confirmed or
+  completed entries — actual service and filing records survive; counsel
+  is notified via preserved_confirmed / recalculated / blocked /
+  counsel_attention / no_change.
+- TESTS (all passing): tests/unit/agentIssueLifecycle.test.ts (20) —
+  seeding, genuine resolution, unrelated edits, model-layer patience,
+  manual-reopen protection, reintroduction with trail, override
+  rejection/validity, not-applicable, persistence round-trip;
+  tests/unit/nigeriaLegalVerification.test.ts (14) — pending vs enacted,
+  never-baseline bill, audit flags, refusal guard, the four exempted-area
+  detections incl. plain-Ikeja non-match, possible vs confirmed exclusion,
+  outside-state; tests/unit/tenancyDeadlineEngine.test.ts (17) — calendar
+  months vs 182-day approximations, Lagos day-key anchoring, sequential
+  steps, sequence conflict, missing/unconfirmed service dates, at-will and
+  non-Lagos refusals, possible/confirmed exclusion blocks, bill never a
+  basis, diary traceability + confirm/complete + overdue, recalculation
+  with confirmed/cancelled preservation and blocked notifications;
+  tests/unit/aloaSelfReviewIntegration.test.ts (9) — the wired
+  deterministic layer end-to-end (bill-as-law ERROR, territorial WARNING,
+  flag-not-strip, issue stays active while the bill text remains, date fix
+  resolves the issue). Full suite: 8295 unit tests + 153 agent-system
+  gates green; tsc clean; lint green (ratchets held); production build
+  green.
+
+Authorities actually verified (2026-12-27): Tenancy Law of Lagos State
+2011 — official text, Lagos State Ministry of Justice (s. 1(3) exempted
+areas Apapa / Ikeja GRA / Ikoyi / Victoria Island + Governor's Gazette-Order
+caveat); Lagos State Tenancy and Recovery of Premises Bill 2025 — published
+as a DRAFT by the Lagos State House of Assembly (no verified assent or
+commencement; media reports of House passage in Dec 2026 are NOT treated as
+enactment evidence). The seven (7) days' notice of the owner's intention to
+recover possession is carried by NAME from the encoded corpus practice
+guide — its section number is deliberately NOT asserted (counsel verifies).
+Remaining uncertainties (deliberately unresolved): the governing regime for
+the exempted areas once the 2011 Law does not apply (verification item,
+never assumed); the exact counting convention for the seven-day notice
+(first-day-excluded disclosed, counsel confirms); the section number for
+the owner's-intention notice; the bill's enactment/commencement status
+(re-check against the gazette when counsel believes it has been enacted).
+
 Task ID: aria-aloa-chat-runtime-repair (master implementation prompt)
 Agent: Super Z (main)
 Date: 2026-12-22
