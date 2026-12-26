@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T16:42:56.303Z",
+  "generatedAt": "2026-12-26T21:07:36.929Z",
   "totals": {
-    "button": 1509,
+    "button": 1511,
     "input": 363,
-    "select": 142,
+    "select": 141,
     "textarea": 58
   },
-  "total": 2072,
+  "total": 2073,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -125,9 +125,9 @@
       "input": 2
     },
     "src/components/MatterList.tsx": {
-      "button": 10,
+      "button": 11,
       "input": 3,
-      "select": 2
+      "select": 1
     },
     "src/components/MessagesView.tsx": {
       "button": 29,
@@ -408,7 +408,7 @@
       "button": 9
     },
     "src/components/details/TeamDiscussionTab.tsx": {
-      "button": 11,
+      "button": 12,
       "textarea": 3
     },
     "src/components/details/TrustAccountTab.tsx": {

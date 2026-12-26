@@ -43,7 +43,7 @@ describe("C5: the static sole-writer guard", () => {
       encoding: "utf8",
     });
     expect(out).toContain("courtOrderWriters: sole-writer guard green");
-    expect(out).toContain("4 convex + 1 src files");
+    expect(out).toContain("5 convex + 1 src files"); // 5 = courtOrders.ts + schema.ts + +2 registered readers + demoVegaLitigation.ts (routed through the canonical cores)
   });
 
   it("npm run lint wires it after checkProceedingsWriters (CI-enforced)", () => {

@@ -70,3 +70,16 @@ export function runCloseGuard(): boolean {
 export function closeGuardDepth(): number {
   return guardStack.length;
 }
+
+/**
+ * Test/diagnostic reset — clears the whole registry (the identity-based
+ * contract removed the legacy `registerCloseGuard(null)` pop, so a suite
+ * that needs a clean slate between tests calls THIS instead: draining by
+ * re-registering placeholder guards would never decrement (each register
+ * pushes; the unregister happens only after the loop — an infinite loop
+ * that OOMs the worker). Production code must never call this; tests use
+ * it in beforeEach/afterEach exactly like escapeStackDepth().
+ */
+export function resetCloseGuards(): void {
+  guardStack.length = 0;
+}

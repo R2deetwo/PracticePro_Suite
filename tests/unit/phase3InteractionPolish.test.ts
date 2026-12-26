@@ -16,7 +16,7 @@ import { join } from 'node:path';
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
-import { registerCloseGuard, runCloseGuard, closeGuardDepth } from '../../src/overlays/primitives/closeGuard';
+import { registerCloseGuard, runCloseGuard, closeGuardDepth, resetCloseGuards } from '../../src/overlays/primitives/closeGuard';
 import { computeRecordSubtitle } from '../../src/overlays/recordIdentity';
 
 // ─── closeGuard: stack discipline ────────────────────────────────────────────
@@ -24,7 +24,11 @@ import { computeRecordSubtitle } from '../../src/overlays/recordIdentity';
 describe('closeGuard — shared unsaved-change registry', () => {
     beforeEach(() => {
         // Drain anything left by asymmetric tests (there should be none).
-        while (closeGuardDepth() > 0) registerCloseGuard(null);
+        // IDENTITY-BASED UNREGISTRATION (overlay round 2026-12-26):
+        // registerCloseGuard(null) is now a no-op — the depth decrements
+        // only through the returned unregister function, so the old
+        // pop-until-empty drain loop would spin forever.
+        resetCloseGuards();
     });
 
     it('approves the close when no guard is registered', () => {
@@ -33,23 +37,24 @@ describe('closeGuard — shared unsaved-change registry', () => {
 
     it('routes through the topmost guard only', () => {
         const calls: string[] = [];
-        registerCloseGuard(() => { calls.push('dock'); return true; });
-        registerCloseGuard(() => { calls.push('registry'); return false; });
+        const unregisterDock = registerCloseGuard(() => { calls.push('dock'); return true; });
+        const unregisterRegistry = registerCloseGuard(() => { calls.push('registry'); return false; });
 
         expect(runCloseGuard()).toBe(false);
         expect(calls).toEqual(['registry']); // the dock guard never ran
 
-        registerCloseGuard(null); // registry modal closes → pop
+        unregisterRegistry(); // registry modal closes → identity-based removal
         expect(runCloseGuard()).toBe(true); // dock guard runs now
         expect(calls).toEqual(['registry', 'dock']);
+        unregisterDock();
     });
 
     it('a vetoing guard is expected to own the real close (contract doc)', () => {
         // The shell never closes when the guard returns false — the guard's
         // own confirmation flow performs onClose. Pin the veto semantics.
-        registerCloseGuard(() => false);
+        const unregister = registerCloseGuard(() => false);
         expect(runCloseGuard()).toBe(false);
-        registerCloseGuard(null);
+        unregister(); // identity-based cleanup (registerCloseGuard(null) is a no-op now)
     });
 });
 

@@ -39,7 +39,7 @@ describe("D3: the static sole-writer guard (the money domain's teeth)", () => {
       encoding: "utf8",
     });
     expect(out).toContain("feeWriters: sole-writer guard green");
-    expect(out).toContain("2 convex + 1 src files");
+    expect(out).toContain("3 convex + 1 src files"); // 3 = fees.ts + schema.ts + demoVegaLitigation.ts (routed through the insertFeeEntryCore)
   });
 
   it("npm run lint wires it after checkApplicationWriters (CI-enforced)", () => {

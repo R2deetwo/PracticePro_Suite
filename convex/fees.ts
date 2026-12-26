@@ -246,6 +246,39 @@ export const listFeeTemplates = query({
 
 // ─── recordFeeEntry — the per-matter record ─────────────────────────────────
 
+/**
+ * THE fee_entries insert core (D3 sole-writer guarantee). Both the
+ * authenticated mutation (recordFeeEntry) and the demo litigation seeder
+ * route through this one function, so convex/fees.ts remains the ONLY
+ * file that ever inserts into the money tables — a new writer must route
+ * through here or the static guard (checkFeeWriters.mjs) fails CI.
+ */
+export async function insertFeeEntryCore(
+    ctx: any,
+    row: {
+        firmId: string;
+        matterId: string;
+        templateId?: string | null;
+        label: string;
+        amountKobo: number;
+        incurredOn: string;
+        paidOn?: string | null;
+        notes?: string | null;
+        feeKind?: string | null;
+        billingTiming?: string | null;
+        /** Derived from billingTiming === "pre_appearance" (recordFeeEntry). */
+        requiresPreAppearance?: boolean | null;
+        recordedById?: string | null;
+        recordedByName?: string | null;
+        idempotencyKey?: string | null;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
+    },
+): Promise<string> {
+    return await ctx.db.insert("fee_entries", row);
+}
+
 export const recordFeeEntry = mutation({
   args: {
     /** Bearer session token (R16 identity rule — the only accepted proof). */
@@ -364,7 +397,7 @@ export const recordFeeEntry = mutation({
     const viewerId = String(auth.userId || "");
     const viewerName = String((auth.user as any).name || "");
 
-    const entryId = await ctx.db.insert("fee_entries", {
+    const entryId = await insertFeeEntryCore(ctx, {
       firmId: String(args.firmId),
       matterId: String(args.matterId),
       templateId: args.templateId || null,

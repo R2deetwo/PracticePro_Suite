@@ -46,6 +46,7 @@ import {
     removeCloseGuard,
     runCloseGuard,
     closeGuardDepth,
+    resetCloseGuards,
 } from '../../src/overlays/primitives/closeGuard';
 import {
     acquireBodyScrollLock,
@@ -176,7 +177,12 @@ describe('1. escape-stack order stability', () => {
 
 describe('2. close-guard identity removal', () => {
     afterEach(() => {
-        while (closeGuardDepth() > 0) registerCloseGuard(null);
+        // IDENTITY-BASED UNREGISTRATION (overlay round 2026-12-26): null is
+        // a no-op now, and draining by re-registering placeholder guards
+        // never decrements (each register pushes; the unregister only runs
+        // after the loop — an infinite loop that OOMs the worker). The
+        // module ships a reset helper for exactly this.
+        resetCloseGuards();
     });
 
     it('removes exactly the guard asked for — an out-of-order unmount leaves the live guard working', () => {
@@ -196,14 +202,16 @@ describe('2. close-guard identity removal', () => {
         expect(runCloseGuard()).toBe(true);  // no guards → close may proceed
     });
 
-    it('the legacy LIFO pop contract still works', () => {
+    it('the legacy LIFO pop contract is SUPERSEDED by identity removal (registerCloseGuard(null) is a no-op)', () => {
         const g1 = vi.fn(() => true);
         const g2 = vi.fn(() => true);
-        registerCloseGuard(g1);
-        registerCloseGuard(g2);
-        registerCloseGuard(null); // pops g2
+        const off1 = registerCloseGuard(g1);
+        const off2 = registerCloseGuard(g2);
+        off2(); // remove exactly g2, by identity
         expect(closeGuardDepth()).toBe(1);
         expect(runCloseGuard()).toBe(true); // g1 still consulted (not vetoed)
+        off1();
+        expect(closeGuardDepth()).toBe(0);
     });
 
     it('useUnsavedFormGuard unregisters by identity — a nested guard survives the parent form unmounting first', async () => {

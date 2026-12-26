@@ -36,6 +36,7 @@ import { v } from "convex/values";
 import {
   writeProceedingCore,
 } from "./proceedings";
+import { insertFeeEntryCore } from "./fees";
 import {
   writeApplicationCore,
   applyApplicationStatusTransitionCore,
@@ -492,9 +493,12 @@ export const seedVegaLitigationPortfolio = internalMutation({
       }
 
       // 10. Fees — INTEGER KOBO per the money rule (₦50,000.00 = 5,000,000).
+      //     Routed through the fees.ts insert CORE (the sole-writer
+      //     guarantee): the demo path never becomes a second writer.
       for (const fee of spec.fees) {
         if (await findByIdempotency("fee_entries", fee.seedKey)) continue;
-        await ctx.db.insert("fee_entries", {
+        const nowIso = iso(Date.now());
+        await insertFeeEntryCore(ctx, {
           firmId,
           matterId: String(matter._id),
           label: fee.label,

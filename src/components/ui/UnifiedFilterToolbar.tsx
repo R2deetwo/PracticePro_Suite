@@ -23,7 +23,10 @@
  */
 import React from 'react';
 import { Search } from 'lucide-react';
-import { Input, Select } from './index';
+// Direct file imports — a barrel cycle (barrel -> this file -> barrel)
+// makes fork module-init order fragile in vitest workers.
+import { Input } from './Input';
+import { Select } from './Select';
 
 export type FilterChipTone = 'none' | 'danger' | 'warning' | 'success';
 
