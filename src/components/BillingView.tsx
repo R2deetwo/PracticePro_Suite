@@ -479,7 +479,7 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                 total_amount||subTotal) so they regularly disagreed with each other. */}
 
             <div className="flex flex-col md:flex-row justify-between items-center mb-4 gap-4">
-                <input autoComplete="off" data-lpignore="true" 
+                <input autoComplete="off" data-lpignore="true" aria-label={`Search invoices by number, client, or ${isProperty ? 'property' : 'matter'}`}
                     type="search"
                     placeholder={`Search by invoice #, client, or ${isProperty ? 'property' : 'matter'}...`}
                     value={filter}

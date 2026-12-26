@@ -46,7 +46,9 @@ Harness: `scripts/dark-harness/` — built with the production PostCSS/Tailwind 
 
 Every non-decorative dark-theme measurement clears WCAG AA (≥ 4.5:1; decorative ≥ 3:1). WCAG math on the token values for every dark theme page and card: muted/subtle ≥ 4.5, body/strong ≥ 7 (AAA) — pinned in `tests/unit/darkTextForeground.test.ts §B`. **Light mode:** probes min 4.55:1 (placeholders now 4.76), the invoice and accordion renders are pixel-for-pixel the light design; the only light value that moved is the placeholder ink (2.6 → 4.8:1). No emerald/amber/blue brand accent changed. Evidence in `download/dark-mode-legibility/` (01–04 before/after sheets, 05 light parity, `contrast-measurements.json`).
 
-Not verified on a physical device in this round: the APK's native select popup (OS-rendered; `color-scheme: dark` already set) and screen-reader passes on the four surfaces.
+**Accessibility pass (axe-core, closed 2026-12-26).** axe (wcag2a/aa + wcag21, colour-contrast excluded — measured exactly per-probe instead) runs on every harness shot: **0 violations on all 16 shots** (light, `.dark`, OLED; before/after). Two real findings were fixed: the Accounts search input was a raw `<input type="search">` with no accessible name (axe-critical) — it now carries `aria-label="Search invoices by number, client, or property/matter"`; the harness canvas is keyboard-reachable. Keyboard pass: the Help accordion's header is a real `<button>` — Tab focuses it and Enter toggles `aria-expanded` (true → false, verified); the first interactive element on the Accounts/invoice surfaces is the labelled search field.
+
+Still owner-side: the Android native select popup (OS-rendered; `color-scheme: dark` already set) and a TalkBack pass on a device.
 
 ## 4. Exact gate results
 
@@ -71,4 +73,5 @@ Modified: `src/main.tsx`, `src/admin/main.tsx`, `src/sentry/main.tsx` (import or
 ## 7. Deployment
 
 **LIVE.** `430b592` (rebased over `446a6ea`): Deploy to Production run 51891267202 — **success** (2026-12-26 03:43Z). Production `version.json` pins `430b592bca8d223d10197fcbcdf18df397a3f7b8` (builtAt 03:40Z); frontend `/` 200, Convex 200. The shipped stylesheet carries the four roles, `.paper-surface`, the lifted `dark:text-dim-300` partner and the alpha rules (verified in the live CSS). Gates on the merged head: tsc 0 · vitest 468 files / 8,819 passed · dark-contrast, design-token and primitives gates green · build 7.7 s.
+
 

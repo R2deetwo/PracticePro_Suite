@@ -104,9 +104,9 @@ const ProbeRow: React.FC<{ p: Probe }> = ({ p }) => (
   <div className={`rounded-md ${p.surface || 'bg-transparent'} border border-slate-200 dark:border-zinc-700 p-3`} data-surface={p.surface}>
     <div className="text-2xs font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-400 mb-1.5">{p.id} — {p.label}</div>
     {p.kind === 'input' ? (
-      <input className={`${p.classes} ${p.extra || ''}`} placeholder={p.text ? undefined : 'Search by invoice #, client, or property…'} defaultValue={p.text || undefined} data-m={p.id} data-decorative={p.decorative ? 'true' : undefined} data-label={p.label} />
+      <input aria-label={p.ariaLabel} className={`${p.classes} ${p.extra || ''}`} placeholder={p.text ? undefined : 'Search by invoice #, client, or property…'} defaultValue={p.text || undefined} data-m={p.id} data-decorative={p.decorative ? 'true' : undefined} data-label={p.label} />
     ) : p.kind === 'select' ? (
-      <select className={`${p.classes} ${p.extra || ''}`} data-m={p.id} data-label={p.label} defaultValue={p.text}>
+      <select aria-label={p.ariaLabel} className={`${p.classes} ${p.extra || ''}`} data-m={p.id} data-label={p.label} defaultValue={p.text}>
         <option>{p.text}</option>
       </select>
     ) : (
@@ -211,7 +211,7 @@ const Harness: React.FC = () => {
   return (
     <>
       <style>{`.canvas { background-color: rgb(var(--bg-main)); }`}</style>
-      <div className={`canvas ${skinClass}`}>
+      <div className={`canvas ${skinClass}`} tabIndex={0} aria-label="Harness canvas — scrollable content area">
         {scenario === 'probes' && <ProbesScenario />}
         {scenario === 'invoice' && <InvoiceScenario />}
         {scenario === 'htmlpage' && <HtmlPageScenario />}

@@ -64,7 +64,48 @@ try {
     await page.goto(BASE + q, { waitUntil: 'networkidle' });
     await sleep(900);
     const results = await page.evaluate(() => (window).__measure ? (window).__measure() : []);
-    all[s.name] = { theme: s.theme, skin: s.skin, layer: s.layer ?? 'on', errors, results };
+    // ── axe-core accessibility pass (CDN-injected; harness-only, no repo dep).
+    //    The colour-contrast rule is excluded here — contrast is measured
+    //    exactly per-probe above (computed styles, not heuristics).
+    let axe = null;
+    try {
+      await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/axe-core@4.10.2/axe.min.js' });
+      axe = await page.evaluate(async () => {
+        const r = await window.axe.run(document, {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+          rules: { 'color-contrast': { enabled: false } },
+        });
+        return {
+          violations: r.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, summary: v.help, first: v.nodes[0]?.target?.join(' ') ?? '' })),
+          passes: r.passes.length,
+        };
+      });
+    } catch (e) { axe = { error: String(e).slice(0, 120) }; }
+    all[s.name] = { theme: s.theme, skin: s.skin, layer: s.layer ?? 'on', errors, results, axe };
+    // ── Keyboard pass: Tab reaches the first interactive control; on the
+    //    accordion Enter/Space toggles it (aria-expanded flips).
+    if (s.scenario === 'accordion') {
+      const kb = await page.evaluate(() => {
+        const btn = document.querySelector('.paper-surface button, button');
+        if (!btn) return { firstFocusable: null };
+        btn.focus();
+        return { firstFocusable: btn.textContent?.trim() ?? '', tag: btn.tagName, expanded: btn.getAttribute('aria-expanded') };
+      });
+      await page.keyboard.press('Enter');
+      await sleep(500);
+      const after = await page.evaluate(() => {
+        const btn = document.querySelector('button[aria-expanded]');
+        return { expanded: btn?.getAttribute('aria-expanded') ?? null };
+      });
+      all[s.name].keyboard = { focusedBefore: kb, toggleAfter: after, toggled: kb.expanded !== after.expanded };
+    } else if (s.scenario === 'probes' || s.scenario === 'invoice') {
+      const tab = await page.evaluate(() => {
+        const first = document.querySelector('input, select, button, [tabindex="0"]');
+        first?.focus();
+        return { tag: first?.tagName ?? null, labelled: !!first?.getAttribute?.('aria-label') };
+      });
+      all[s.name].keyboard = { firstInteractive: tab };
+    }
     await page.screenshot({ path: join(OUT, `${s.name}.jpg`), type: 'jpeg', quality: 60, fullPage: false });
     const enforced = (s.theme !== 'light' && s.layer !== 'off');
     const bad = results.filter((r) => !r.ok);
