@@ -193,7 +193,11 @@ test('the unsaved-changes dialog is reachable from the DraftPro tab close', asyn
   await page.locator(DRAFTPRO_CLOSE).click();
   const dialog = page.locator(CONFIRM_DIALOG);
   await expect(dialog).toBeVisible({ timeout: 5000 });
-  await expect(dialog).toContainText('Discard unsaved changes');
+  // 2026-12-26 (save-integrity round): the dialog is now the TRIAD —
+  // Save & close / Discard / Keep editing (the assignment contract).
+  await expect(dialog).toContainText('Unsaved changes');
+  await expect(dialog).toContainText('Save & close');
+  await expect(dialog).toContainText('Discard changes');
   await expect(dialog).toContainText('Keep editing');
 
   // "Keep editing" vetoed the close — the tab and its content stay.
@@ -756,4 +760,128 @@ test('theme matrix: the sheet stays literal white paper in Light and Dark while 
   // Back to light for a clean hand-off.
   await page.locator('button[aria-label="Theme toggle — long-press for more options"]').click();
   await page.waitForTimeout(400);
+});
+
+// ═══ Wave 2 — document-integrity journeys (save-integrity round 2026-12-26) ═══
+
+test.describe('DraftPro document integrity — the dirty-close triad and persistence', () => {
+
+  test('Save & close runs the REAL save flow and holds the tab until the commit — Discard discards — Keep editing vetoes', async ({ page }) => {
+    test.setTimeout(150_000);
+    await bootModernWorkspace(page);
+    await openDraftProViaLauncher(page);
+    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+
+    await page.locator(EDITOR).click();
+    await page.keyboard.type('Triad probe: unsaved work.', { delay: 20 });
+    await page.waitForTimeout(1200);
+
+    // Keep editing vetoes the close.
+    await page.locator(DRAFTPRO_CLOSE).click();
+    const dialog = page.locator(CONFIRM_DIALOG);
+    await expect(dialog).toBeVisible({ timeout: 5000 });
+    await page.getByText('Keep editing').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(DRAFTPRO_TAB)).toBeVisible();
+
+    // Save & close opens the REAL vault save form (V-DOC-4: a form, not a
+    // silent commit) and HOLDS the tab: cancelling the form leaves the tab
+    // open AND dirty — no phantom close.
+    await page.locator(DRAFTPRO_CLOSE).click();
+    await expect(dialog).toBeVisible({ timeout: 5000 });
+    await dialog.locator('[data-testid="confirm-dialog-tertiary"]').click();
+    const saveForm = page.locator('[role="dialog"][aria-modal="true"]').first();
+    await expect(saveForm).toBeVisible({ timeout: 15000 });
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(DRAFTPRO_TAB)).toBeVisible(); // held open
+    await page.keyboard.press('Escape'); // cancel the save form
+    await expect(saveForm).toHaveCount(0, { timeout: 10000 });
+    await expect(page.locator(DRAFTPRO_TAB)).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(EDITOR)).toBeVisible();
+
+    // Discard changes completes the close.
+    await page.locator(DRAFTPRO_CLOSE).click();
+    await expect(dialog).toBeVisible({ timeout: 5000 });
+    await page.getByText('Discard changes').click();
+    await expect(page.locator(DRAFTPRO_TAB)).toHaveCount(0, { timeout: 10000 });
+  });
+
+  test('edits survive a browser refresh via the draft session (the strip restores the active tab)', async ({ page }) => {
+    test.setTimeout(150_000);
+    await bootModernWorkspace(page);
+    await openDraftProViaLauncher(page);
+    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+
+    await page.locator(EDITOR).click();
+    await page.keyboard.type('Persistence probe WAVE2MARKER.', { delay: 20 });
+    await page.waitForTimeout(1500); // the draft-session write cadence
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => { const el = document.querySelector('.app-container'); return !!el && /app-skin-(vega|atrium)/.test(el.className); },
+      { timeout: 45000 }
+    );
+    await expect(page.locator(TABLIST)).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 30000 });
+    await expect(page.locator(EDITOR)).toContainText('WAVE2MARKER', { timeout: 30000 });
+  });
+
+  test('the compare redline is view-only — opening it never mutates the document', async ({ page }) => {
+    test.setTimeout(150_000);
+    await bootModernWorkspace(page);
+    await openDraftProViaLauncher(page);
+    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+
+    await page.locator(EDITOR).click();
+    await page.keyboard.type('Compare probe: this sentence was added after opening.', { delay: 20 });
+    await page.waitForTimeout(800);
+
+    await page.locator(RIBBON_TABLIST + ' button[role="tab"]').filter({ hasText: 'Review' }).click();
+    const compareBtn = page.getByRole('button', { name: /Compare/i }).first();
+    await compareBtn.waitFor({ state: 'visible', timeout: 10000 });
+    await compareBtn.click();
+    await expect(page.locator('.dp-compare-output, .dp-cmp-ins').first()).toBeVisible({ timeout: 15000 });
+
+    const editorHtml = await page.locator('.draftpro-editor-content').innerHTML();
+    expect(editorHtml).not.toContain('dp-cmp-ins');
+    expect(editorHtml).not.toContain('dp-cmp-del');
+    await expect(page.locator(EDITOR)).toContainText('Compare probe');
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(EDITOR)).toContainText('Compare probe');
+  });
+
+  test('the ALOA FAB never obstructs the essential editing controls (desktop + mobile)', async ({ page }) => {
+    test.setTimeout(150_000);
+    await bootModernWorkspace(page);
+    await openDraftProViaLauncher(page);
+    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+
+    const assertNoObstruction = async (label) => {
+      const overlap = await page.evaluate(() => {
+        const fab = document.querySelector('[class*="aloa-fab-dock"]');
+        if (!fab) return 'FAB not found';
+        const fabRect = fab.getBoundingClientRect();
+        const targets = Array.from(document.querySelectorAll(
+          'button[title="Undo"], button[title="Redo"], button[title="Save"], button[title="Print / PDF"], .draftpro-page-sheet',
+        ));
+        const hits = [];
+        for (const t of targets) {
+          const r = t.getBoundingClientRect();
+          const w = Math.min(r.right, fabRect.right) - Math.max(r.left, fabRect.left);
+          const h = Math.min(r.bottom, fabRect.bottom) - Math.max(r.top, fabRect.top);
+          if (w > 8 && h > 8) hits.push(t.getAttribute('title') || String(t.className).slice(0, 40));
+        }
+        return hits.length === 0 ? '' : hits.join(' | ');
+      });
+      expect(overlap, 'FAB obstructs essential controls at ' + label + ': ' + overlap).toBe('');
+    };
+
+    await assertNoObstruction('desktop 1280x720');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    await assertNoObstruction('mobile 390x844');
+  });
 });
