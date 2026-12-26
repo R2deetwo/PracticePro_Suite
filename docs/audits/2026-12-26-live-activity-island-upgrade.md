@@ -177,10 +177,13 @@ activity stays below the modal tier (2950 < 3000), transient feedback + live dic
 
 ## 15. Deployment status
 
-Pushed to `main`. Production deploys through the normal pipeline (Vercel + version.json
-health marker); deployment verification (version.json pinning the round SHA + live probes)
-follows the pipeline run and is recorded in the worklog entry once confirmed. No Convex
-schema/function changes were made — the backend is untouched.
+Implementation SHAs pushed to `main`: `dbdd4c6` (glass foundation — Deploy to Production
+SUCCESS, briefly live before the concurrent `615f169` deploy superseded it; the glass
+foundation is in production's lineage), `0d144f3` (live-activity island), `691c9db`
+(version marker, `[skip ci]` — which, as the push's HEAD message, suppressed CI for the
+whole push event; recorded here so the re-trigger below is explicable). This commit
+re-triggers the pipeline for the full round. No Convex schema/function changes were made —
+the backend is untouched.
 
 ## 16. Outstanding work
 
