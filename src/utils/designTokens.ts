@@ -45,6 +45,20 @@ export const CARD_PAD = 'p-5';
 // composed override would silently lose and flatten every adopted card.
 export const CARD_ELEVATED = 'bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-md shadow-md';
 
+// ─── Glass materials (shared cross-product foundation, 2026-12-26) ─────────
+// The class-string face of the GLASS MATERIAL SYSTEM (src/index.css — the
+// variables are the source of truth, docs/design/TOKENS.md §8 the spec).
+// Four strengths; the material class owns tint, blur, edge, highlight and
+// elevation so components never hand-roll opacity/blur/shadow values.
+// Import these instead of typing the class strings:
+//   <aside className={`${GLASS_NAV} hidden md:flex ...`}>
+export const GLASS_SUBTLE = 'surface-glass-subtle';      // secondary floating surfaces
+export const GLASS_STANDARD = 'surface-glass-standard';  // navigation + floating app chrome
+export const GLASS_ELEVATED = 'surface-glass-elevated';  // drawers, popovers, dropdown panels
+export const GLASS_MODAL = 'surface-glass-modal';        // modal shells
+export const GLASS_NAV = GLASS_STANDARD;                 // semantic alias for nav chrome
+export const GLASS_FLOATING = GLASS_ELEVATED;            // semantic alias for floating panels
+
 // ─── Inputs ──────────────────────────────────────────────────────
 export const INPUT_BASE = 'w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-sm px-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all';
 export const LABEL_BASE = 'block text-2xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-widest mb-1.5';

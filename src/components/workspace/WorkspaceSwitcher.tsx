@@ -406,6 +406,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       </button>
 
       {/* ── Workspace menu (shared, portal-rendered — escapes shell stacking contexts) ────────────────────────────────── */}
+      {/* GLASS MATERIAL SYSTEM adopter (docs/design/TOKENS.md §6): the
+          workspace-switching popover is a glass-appropriate floating
+          panel → GLASS_ELEVATED. The old bg/border/shadow utilities
+          are retired; the material class owns the surface from the
+          shared tokens, so the menu reads as one material with the
+          rail/app-bar chrome that launched it. */}
       {open && !disabled && createPortal(
         <div
           ref={menuRef}
@@ -414,7 +420,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
           aria-label="Switch workspace"
           onKeyDown={onMenuKeyDown}
           className={`
-            fixed overflow-hidden bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-xl rounded-lg
+            fixed overflow-hidden surface-glass-elevated rounded-lg
             animate-in fade-in duration-200
             ${variant === 'classic'
               ? 'slide-in-from-top-2'

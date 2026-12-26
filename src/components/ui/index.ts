@@ -36,6 +36,12 @@ export type { MenuProps, MenuItemProps } from './Menu';
 export { Card } from './Card';
 export type { CardProps } from './Card';
 
+// Glass material container (src/index.css GLASS MATERIAL SYSTEM; spec
+// docs/design/TOKENS.md §8). The React face of the shared material —
+// consumes the semantic strength classes, no hard-coded colours.
+export { GlassSurface } from './GlassSurface';
+export type { GlassSurfaceProps, GlassStrength, GlassTag } from './GlassSurface';
+
 export { Pagination } from './Pagination';
 export type { PaginationProps } from './Pagination';
 

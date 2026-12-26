@@ -9,11 +9,14 @@
  *
  *   - PORTAL: the panel renders on document.body — no ancestor
  *     overflow-hidden / overflow-x-auto container can ever clip it;
- *   - ONE VISUAL GRAMMAR: rounded-lg bordered shadow-xl panel on the
+ *   - ONE VISUAL GRAMMAR: rounded-lg GLASS-ELEVATED panel on the
  *     systemAlert z-tier (Round 47 APK audit: body-level menus must clear
  *     the bottom nav / side panels / modal backdrops — z-61 painted BEHIND
  *     them on the Android WebView), height-capped so a long menu never
- *     runs off-screen;
+ *     runs off-screen. The surface itself is the shared glass material
+ *     (.surface-glass-elevated — src/index.css GLASS MATERIAL SYSTEM;
+ *     docs/design/TOKENS.md §8): the panel no longer carries its own
+ *     bg/border/shadow utilities.
  *   - ROW LAW (Round 44): MenuItem rows are w-full justify-start text-left —
  *     Button's BASE justify-center can never leak into a menu row again;
  *   - MEASURED placement: below-preferred, flip-above when there is no room
@@ -117,9 +120,14 @@ describe('Menu — portal + one visual grammar', () => {
     const panel = findPanel();
     expect(panel.getAttribute('role')).toBe('menu');
     expect(panel.className).toContain('rounded-lg');
-    expect(panel.className).toContain('shadow-xl');
-    expect(panel.className).toContain('border-slate-200');
-    expect(panel.className).toContain('dark:bg-zinc-800');
+    // The ONE visual grammar is the shared glass material — the panel
+    // consumes the token-driven surface-glass-elevated class and carries
+    // NO hand-rolled bg/border/shadow utilities of its own.
+    expect(panel.className).toContain('surface-glass-elevated');
+    expect(panel.className).not.toContain('bg-white');
+    expect(panel.className).not.toContain('dark:bg-zinc-');
+    expect(panel.className).not.toContain('shadow-xl');
+    expect(panel.className).not.toContain('border-slate-');
     expect(panel.className).toContain('z-[9999]');
     // jsdom normalizes calc(100vh - 24px) → calc(-24px + 100vh).
     expect(panel.style.maxHeight.replace(/\s/g, '')).toContain('calc(-24px+100vh)');

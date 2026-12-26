@@ -151,6 +151,19 @@ const config: Config = {
                         },
                         white: 'rgb(var(--color-white) / <alpha-value>)',
                         black: 'rgb(var(--color-black) / <alpha-value>)',
+                        // ─── GLASS MATERIAL EDGE (shared glass foundation) ────
+                        // The hairline edge register of the glass material
+                        // system (src/index.css GLASS MATERIAL SYSTEM block:
+                        // --glass-edge-rgb/--glass-edge-alpha). Exposed so
+                        // components INSIDE a glass panel can draw dividers,
+                        // separators and hover edges in the SAME register
+                        // (border-glass-edge, divide-glass-edge) instead of
+                        // guessing slate/zinc per theme. The material classes
+                        // themselves draw the panel edge via box-shadow —
+                        // this key is for edges WITHIN a glass surface.
+                        glass: {
+                                edge: 'rgb(var(--glass-edge-rgb) / <alpha-value>)',
+                        },
                         // ─── Premium Portal Design Tokens ──────────────────────
                         // Used by the portal pages (ClientDashboard, TenantPortal)
                         // to create the soft, elevated, borderless aesthetic.

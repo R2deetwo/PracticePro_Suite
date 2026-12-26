@@ -246,3 +246,99 @@ Under `.dark` the bare + variant (hover/focus/group/placeholder/disabled…) + a
 **Paper.** `.paper-surface` is a true sheet of paper under every theme: it resets slate/zinc/dim/white/black to the `:root` light ramp (parsed from `index.css` by the generator, parity pinned by test) and re-asserts the light ink for every utility the layer touches; `dark:` text partners inside paper fall back to the sheet ink. Document sheets — `InvoiceSheet`, `ReceiptDetailView`, `HtmlPagePreview`, `DraftProEditor` page, `previewSurfaces`, `HeaderDesigner` — are paper (clean dark framing via `dark:ring-1 dark:ring-white/10`); `PrintPreviewDrawer` owns a white `srcdoc` page. **Never add `dark:`-prefixed SURFACE partners inside a sheet** — they resolve to light-ramp values. Print/PDF output is unchanged (it was always a white sheet).
 
 **Gate.** `scripts/check-dark-contrast.mjs` (CI + lint): dead `text-muted-foreground`/`text-gray-N` must be 0; every A4/document sheet must be paper; `!text-*`, `text-[#hex]`, inline `color:` and light-fill strong text are ratchets that may only shrink (`scripts/.dark-contrast-baseline.json`). Audit numbers at the overhaul: mutedBare 4,799 · mutedDark 2,771 · strongBare 3,821 — all CSS-covered; the gate reports them for information.
+---
+
+## 8. The glass material layer (shared cross-product foundation, 2026-12-26)
+
+**Source of truth:** `src/index.css` — token values in the MAIN `:root`
+(light) and `.dark` (dark) blocks under the `GLASS MATERIAL SYSTEM`
+comments; the `.surface-glass-*` component classes, legacy aliases and
+fallback blocks in the `GLASS MATERIAL CLASSES` block (kept AFTER those
+token blocks so theme guards read single canonical `:root`/`.dark`); the
+system index header at the top of the file. **React primitive:**
+`src/components/ui/GlassSurface.tsx` (+ the `GLASS_*` class-string
+constants in `src/utils/designTokens.ts`). **Usage rules:**
+`STYLE_GUIDE.md §7`. **Guards:** `tests/unit/theme/glassMaterialTokens.test.ts`
++ `tests/unit/glassSurface.test.tsx`.
+
+This layer retires the four competing glass recipes that used to coexist
+(a hardcoded-alpha `.glass` block, a SECOND `.glass` `@apply` definition
+1,200 lines later that silently won the cascade, `.glass-card`, and the
+dead `.glass-premium` — the latter two had lost every consumer and are
+gone, not aliased) and the per-surface opacity/blur guesses
+(`bg-white/80 backdrop-blur-sm` on the Modern icon rail,
+`bg-white/95 backdrop-blur-lg` on the mobile app bar). One material
+language, four semantic strengths, every value a token.
+
+### 8a. Variables
+
+| Variable | Light (`:root`) | Dark (`.dark`) | Role |
+|---|---|---|---|
+| `--glass-tint` | `var(--color-white)` | `var(--color-zinc-900)` | The tint face — **variable references**, so the material tracks every theme automatically (tinted whites in the custom light skins; midnight navy / army green / neon purple / OLED true black via each theme's own zinc-900) |
+| `--glass-edge-rgb` / `--glass-edge-alpha` | `15 23 42` / `0.10` | `255 255 255` / `0.10` | The 1px edge ring — drawn in `box-shadow`, never the `border` property, so component border utilities never fight the material |
+| `--glass-highlight` | `inset 0 1px 0 rgb(255 255 255 / 0.55)` | `inset 0 1px 0 rgb(255 255 255 / 0.06)` | The lit inner edge (depth) |
+| `--glass-alpha-subtle/standard/elevated/modal` | `0.60 / 0.90 / 0.94 / 0.97` | `0.65 / 0.92 / 0.94 / 0.97` | Strength alphas (dark never undercuts light) |
+| `--glass-blur-subtle/standard/elevated/modal` | `8 / 16 / 20 / 24 px` | — | Per-strength backdrop blur |
+| `--glass-saturation` | `160%` | — | Backdrop saturation boost |
+| `--glass-shadow-subtle/standard/elevated/modal` | mirrors `elevation-1..4` | same | One elevation system, var-ified (a composed `box-shadow` cannot `@apply`) |
+
+Tailwind exposure: `glass.edge` (`border-glass-edge`,
+`rgb(var(--glass-edge-rgb) / <alpha-value>)`) for dividers/hover edges
+WITHIN a glass panel. TS exposure: `GLASS_SUBTLE / GLASS_STANDARD /
+GLASS_ELEVATED / GLASS_MODAL` (+ `GLASS_NAV`, `GLASS_FLOATING` aliases) in
+`designTokens.ts`.
+
+### 8b. The four strengths
+
+| Class | Strength | Intended surfaces | First adopters |
+|---|---|---|---|
+| `.surface-glass-subtle` | Restrained tint | Secondary floating surfaces (floating toolbars, status chips over content) | — (available) |
+| `.surface-glass-standard` | THE default for navigation + floating app chrome | Icon rail, mobile bottom app bar, sticky page headers | ModernWorkspaceShell rail + app bar (via `GlassSurface`), legacy `.glass` headers |
+| `.surface-glass-elevated` | Stronger separation | Drawers, popovers, dropdown panels, command surfaces | shared `Menu` panel, AppLauncher shell, WorkspaceSwitcher menu |
+| `.surface-glass-modal` | Near-solid modal treatment | Modal shells where focused work must never fight the background | — (available for the Activity Island upgrade) |
+
+### 8c. Fallbacks and performance (owned by the CSS layer)
+
+- `@supports not (backdrop-filter…)` → every material renders as a SOLID
+  tinted surface (separation and contrast survive; only the translucency
+  is lost).
+- `@media (prefers-reduced-transparency: reduce)` → same solid treatment.
+- `@media (hover: none) and (pointer: coarse)` → saturation 100% and
+  reduced blur radii (the expensive parts of the composite on
+  lower-powered / mobile devices).
+- Elevation, focus states, keyboard behaviour and z-tier rules are
+  UNCHANGED — the material owns only the surface.
+
+### 8d. Identity safety
+
+The material is accent-agnostic: it consumes ONLY neutral variables
+(`--color-white`, the zinc ramp), never `--color-primary-*`. VEGA's blue,
+Atrium's emerald and Komplete's blue stay exclusively in the
+`.app-skin-*` scopes (buttons, active states, focus rings) — the shared
+material makes the CHROME consistent without touching any product's
+identity. Sentry remains fully standalone; nothing in the material layer
+reaches its shell.
+
+### 8e. Where glass goes — and where it never goes
+
+See `STYLE_GUIDE.md §7` for the enforced do/don't list (short version:
+floating chrome and transient panels may be glass; dense data tables,
+accounting/financial records, forms, the DraftPro document canvas and
+content-heavy panels stay SOLID). Cards/dashboards use glass only where
+it genuinely improves hierarchy.
+
+### 8f. Guards
+
+`tests/unit/theme/glassMaterialTokens.test.ts` pins: the four strengths
+and ONLY four, token consumption in every class rule (no `rgba()` /
+utility guesses in the section's rules), the ascending strength ladder,
+theme tracking via variable references, dark-never-undercuts-light
+alphas, the accent-agnostic guarantee, one `.glass` rule (no cascade
+ghosts), `.glass-premium` AND `.glass-card` retired, both fallback
+blocks, the
+coarse-pointer derating, the Tailwind/TS exposure, WCAG math on the
+worst-case composites (tint at declared alpha over a fully black / fully
+white backdrop for the semantic text roles), and the adoption pins for
+the migrated surfaces. `tests/unit/glassSurface.test.tsx` pins the
+primitive contract; `tests/unit/menuPrimitive.test.ts` pins the Menu
+panel's glass-elevated grammar.

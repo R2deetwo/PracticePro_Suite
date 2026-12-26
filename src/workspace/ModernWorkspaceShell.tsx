@@ -29,6 +29,7 @@ import { LayoutGrid, ChevronDown } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
 import type { View } from '../types';
 import { WorkspaceSwitcher } from '../components/workspace/WorkspaceSwitcher';
+import { GlassSurface } from '../components/ui/GlassSurface';
 import {
   appForView,
   ResolvedWorkspaceApp,
@@ -438,7 +439,19 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   return (
     <div className="flex h-full w-full min-w-0">
       {/* ── Icon rail ─────────────────────────────────────────────── */}
-      <aside className="hidden md:flex w-14 shrink-0 flex-col items-center border-r border-slate-200/60 dark:border-zinc-800/70 bg-white/80 dark:bg-zinc-950/60 backdrop-blur-sm py-3 gap-2">
+      {/* GLASS MATERIAL SYSTEM adopter (docs/design/TOKENS.md §8): the
+          rail is global navigation chrome → GLASS_STANDARD. The old
+          hand-rolled per-surface opacity/blur recipe that lived on this
+          aside is retired; the material class owns tint, blur, edge and
+          elevation via the shared tokens (theme-tracking,
+          accent-agnostic). The structural border-r utilities went with
+          it: the material's own 1px edge ring draws the rail's edge in
+          every theme. */}
+      <GlassSurface
+        as="aside"
+        strength="standard"
+        className="hidden md:flex w-14 shrink-0 flex-col items-center py-3 gap-2"
+      >
         {/* Workspace identity — the same switcher the Classic Sidebar
             renders (workspace/WorkspaceSwitcher), in its compact rail
             variant: monogram + dropdown indicator, menu opens to the
@@ -492,7 +505,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
         >
           <ChevronDown className="h-4 w-4" />
         </button>
-      </aside>
+      </GlassSurface>
 
       {/* ── Content column ───────────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">
@@ -543,9 +556,14 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           (pb-[calc(3.5rem+var(--safe-bottom))]) stays pixel-exact and no
           product view needs a Modern-specific spacing rule. Same z rung
           as the Classic bottom nav — the two never render together. */}
+      {/* GLASS MATERIAL SYSTEM adopter: the mobile app bar is global
+          navigation chrome → GLASS_STANDARD. The hand-rolled
+          per-surface tint/blur/border utilities that lived on this nav
+          are retired — the material class owns tint, blur, edge and
+          elevation from the shared tokens. */}
       <nav
         aria-label="Workspace app bar"
-        className={`fixed bottom-0 left-0 right-0 md:hidden flex items-stretch ${Z_CLASS.bottomNav} bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-zinc-700 pb-safe pt-1`}
+        className={`fixed bottom-0 left-0 right-0 md:hidden flex items-stretch ${Z_CLASS.bottomNav} surface-glass-standard pb-safe pt-1`}
       >
         {/* Workspace switcher — mobile counterpart of the rail monogram.
             Reuses the SAME component (mobile variant: menu opens upward)

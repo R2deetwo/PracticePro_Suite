@@ -34,34 +34,43 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ─── Glass-Functional Design System ──────────────────────────────────
-   Best-in-class 2026 mobile UI patterns: glassmorphism + depth layering.
-   Applied to StatCards, modals, accordions, and navigation surfaces. */
+/* ─── GLASS MATERIAL SYSTEM (shared cross-product foundation) ──────────
+   ONE material language for floating chrome — navigation rails, floating
+   app bars, dropdown panels, the app launcher — consumed through FOUR
+   semantic strength classes (.surface-glass-subtle / standard / elevated /
+   modal). NOT a new theme and NOT a second token system: every value is a
+   CSS variable reference, so the material automatically follows the user's
+   theme (light tinted whites, dark zinc ramps, OLED true black) and stays
+   accent-agnostic (VEGA blue / Atrium emerald / Komplete blue live ONLY in
+   the .app-skin-* primary ramps — product identity is untouched).
 
-@layer components {
-  .glass {
-    backdrop-filter: blur(12px) saturate(180%);
-    -webkit-backdrop-filter: blur(12px) saturate(180%);
-    background: rgba(255, 255, 255, 0.8);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-  }
-  .dark .glass {
-    background: rgba(24, 24, 27, 0.8);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-  }
-  .glass-card {
-    backdrop-filter: blur(12px) saturate(180%);
-    -webkit-backdrop-filter: blur(12px) saturate(180%);
-    background: rgba(255, 255, 255, 0.85);
-    border: 1px solid rgba(226, 232, 240, 0.5);
-    box-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
-  }
-  .dark .glass-card {
-    background: rgba(39, 39, 42, 0.85);
-    border: 1px solid rgba(63, 63, 70, 0.5);
-    box-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
-  }
-}
+   The defect this retires: glass styling used to be scattered as one-off
+   utilities per surface (bg-white/80 backdrop-blur-sm on the Modern icon
+   rail, bg-white/95 backdrop-blur-lg on the mobile app bar, a
+   hardcoded-alpha .glass block here and a SECOND .glass @apply block
+   1,200 lines later — the later one silently won the cascade). All of
+   that converges on the tokens below; components must consume the
+   classes, never raw opacity/blur/shadow values (pinned by
+   tests/unit/theme/glassMaterialTokens.test.ts).
+
+   Strength semantics (docs/design/TOKENS.md §8, STYLE_GUIDE §7):
+     subtle   — restrained tint for secondary floating surfaces
+                (floating toolbars, status chips over content)
+     standard — THE default for navigation + floating app chrome
+                (icon rail, mobile bottom app bar, sticky page headers)
+     elevated — stronger separation for drawers, popovers, dropdown
+                panels and the application launcher
+     modal    — modal-shell treatment; near-solid so a focused task never
+                fights the background
+
+   Glass-appropriate vs. solid-by-default: dense data tables, accounting
+   and financial records, forms and data-entry fields, the DraftPro
+   document canvas and every content-heavy panel STAY SOLID — see
+   STYLE_GUIDE.md §7 for the full do/don't list. */
+
+/* The material CLASSES + FALLBACKS live further down (after the MAIN :root
+   and .dark blocks so the :root/.dark extraction in the theme guards keeps
+   reading the canonical single blocks). Tokens: main :root / .dark. */
 
 /* ─── Animation Utilities ───────────────────────────────────────────── */
 @layer utilities {
@@ -411,6 +420,41 @@
   --bg-surface-2:  var(--color-slate-100);   /* nested surfaces, hover fill */
   --border-subtle: var(--color-slate-200);   /* default borders, dividers   */
   --border-strong: var(--color-slate-300);   /* emphasized borders          */
+
+  /* ── GLASS MATERIAL SYSTEM light tokens (docs/design/TOKENS.md §8) ──
+   * The shared material for floating chrome. Values live here (the ONE
+   * light-token home); the dark re-points sit in the MAIN .dark block;
+   * the classes + fallbacks are in the GLASS MATERIAL CLASSES block
+   * below. The tint is a VARIABLE REFERENCE (same
+   * discipline as the role layer above): the theme's own white in light
+   * themes (tinted whites of city-emerald/sunlight-soft track
+   * automatically), the page neutral in dark themes. NOT a new theme and
+   * NOT a second token system. */
+  --glass-tint: var(--color-white);
+  /* Edge definition — a 1px ring in the box-shadow (NOT the border
+     property, so component border utilities never fight the material). */
+  --glass-edge-rgb: 15 23 42;      /* slate-900 — the landing hairline register */
+  --glass-edge-alpha: 0.10;
+  /* Inner top highlight — the lit edge that gives the panel depth. */
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.55);
+  /* Strength alphas — how much of the tint sits over the blurred backdrop. */
+  --glass-alpha-subtle: 0.60;
+  --glass-alpha-standard: 0.90;
+  --glass-alpha-elevated: 0.94;
+  --glass-alpha-modal: 0.97;
+  /* Blur + saturation — one home for the filter values. */
+  --glass-blur-subtle: 8px;
+  --glass-blur-standard: 16px;
+  --glass-blur-elevated: 20px;
+  --glass-blur-modal: 24px;
+  --glass-saturation: 160%;
+  /* Elevation shadows — mirror the boxShadow.elevation-1..4 scale in
+     tailwind.config.ts EXACTLY (one elevation system, var-ified here
+     because a composed box-shadow cannot @apply). */
+  --glass-shadow-subtle: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --glass-shadow-standard: 0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.04);
+  --glass-shadow-elevated: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --glass-shadow-modal: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.05);
 }
 
 /* ─── R28→R60: PRODUCT APP SKIN — VEGA (the light-enterprise navy) ────────
@@ -521,6 +565,10 @@ body {
 }
 /* Themed surface elements also get smooth color transitions */
 .glass,
+.surface-glass-subtle,
+.surface-glass-standard,
+.surface-glass-elevated,
+.surface-glass-modal,
 .card-premium,
 .bg-white,
 .dark .bg-zinc-800,
@@ -593,6 +641,23 @@ body {
   --border-subtle: var(--color-zinc-700);  /* default borders, dividers   */
   --border-strong: var(--color-zinc-600);  /* emphasized borders          */
 
+  /* ── GLASS MATERIAL SYSTEM dark overrides (docs/design/TOKENS.md §8) ──
+   * Dark/OLED glass: the tint re-points to the page neutral (zinc-900),
+   * which every dark theme re-authors (midnight navy, army green, neon
+   * purple, OLED true black) — custom properties substitute at the
+   * declaring element (html), so each theme's own ramp applies. The dark
+   * alphas never undercut the light ones (contrast over dark content),
+   * and the edge flips to a white hairline. Light values: the GLASS
+   * MATERIAL SYSTEM tokens in the main :root block above. */
+  --glass-tint: var(--color-zinc-900);
+  --glass-edge-rgb: 255 255 255;
+  --glass-edge-alpha: 0.10;
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --glass-alpha-subtle: 0.65;
+  --glass-alpha-standard: 0.92;
+  --glass-alpha-elevated: 0.94;
+  --glass-alpha-modal: 0.97;
+
   /* Map the dim scale (formerly gray) to the zinc scale so bg-dim-* elements match dark mode */
   --color-dim-50:  24 24 27;
   --color-dim-100: 39 39 42;
@@ -605,6 +670,85 @@ body {
   --color-dim-800: 244 244 245;
   --color-dim-900: 250 250 250;
   --color-dim-950: 250 250 250;
+}
+
+/* ─── GLASS MATERIAL CLASSES (consumers of the :root/.dark glass tokens) ── */
+@layer components {
+  .surface-glass-subtle {
+    background-color: rgb(var(--glass-tint) / var(--glass-alpha-subtle));
+    -webkit-backdrop-filter: blur(var(--glass-blur-subtle)) saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur-subtle)) saturate(var(--glass-saturation));
+    box-shadow: var(--glass-highlight), 0 0 0 1px rgb(var(--glass-edge-rgb) / var(--glass-edge-alpha)), var(--glass-shadow-subtle);
+  }
+  .surface-glass-standard {
+    background-color: rgb(var(--glass-tint) / var(--glass-alpha-standard));
+    -webkit-backdrop-filter: blur(var(--glass-blur-standard)) saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur-standard)) saturate(var(--glass-saturation));
+    box-shadow: var(--glass-highlight), 0 0 0 1px rgb(var(--glass-edge-rgb) / var(--glass-edge-alpha)), var(--glass-shadow-standard);
+  }
+  .surface-glass-elevated {
+    background-color: rgb(var(--glass-tint) / var(--glass-alpha-elevated));
+    -webkit-backdrop-filter: blur(var(--glass-blur-elevated)) saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur-elevated)) saturate(var(--glass-saturation));
+    box-shadow: var(--glass-highlight), 0 0 0 1px rgb(var(--glass-edge-rgb) / var(--glass-edge-alpha)), var(--glass-shadow-elevated);
+  }
+  .surface-glass-modal {
+    background-color: rgb(var(--glass-tint) / var(--glass-alpha-modal));
+    -webkit-backdrop-filter: blur(var(--glass-blur-modal)) saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur-modal)) saturate(var(--glass-saturation));
+    box-shadow: var(--glass-highlight), 0 0 0 1px rgb(var(--glass-edge-rgb) / var(--glass-edge-alpha)), var(--glass-shadow-modal);
+  }
+
+  /* ── Legacy alias (do not extend; use the surface-glass-* classes) ──
+     .glass — the sticky page-header workhorse (~43 views). It keeps its
+              class name and its proven CRO recipe (the "crisp header"
+              round), now re-pointed onto the shared tokens: the
+              standard-strength tint + blur, no hardcoded alpha.
+     (.glass-card is RETIRED — its last consumers had already migrated
+     to the card-premium surface before this round; Tailwind pruned the
+     unused class from the build, and the alias is gone for good.) */
+  .glass {
+    background-color: rgb(var(--glass-tint) / var(--glass-alpha-standard));
+    -webkit-backdrop-filter: blur(var(--glass-blur-standard)) saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur-standard)) saturate(var(--glass-saturation));
+  }
+}
+
+/* ── Material fallbacks ────────────────────────────────────────────────
+   1. No backdrop-filter support (old Android WebView, disabled GPU
+      compositing): solid tinted surface — the panel keeps its separation
+      and full text contrast, it just stops being translucent. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .surface-glass-subtle,
+  .surface-glass-standard,
+  .surface-glass-elevated,
+  .surface-glass-modal,
+  .glass {
+    background-color: rgb(var(--glass-tint));
+  }
+}
+/* 2. Reduced transparency preference: same solid treatment. */
+@media (prefers-reduced-transparency: reduce) {
+  .surface-glass-subtle,
+  .surface-glass-standard,
+  .surface-glass-elevated,
+  .surface-glass-modal,
+  .glass {
+    background-color: rgb(var(--glass-tint));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* 3. Touch / lower-powered devices: saturation boost + long blurs are the
+    expensive parts of the composite — reduce both on coarse pointers. */
+@media (hover: none) and (pointer: coarse) {
+  :root {
+    --glass-saturation: 100%;
+    --glass-blur-subtle: 6px;
+    --glass-blur-standard: 12px;
+    --glass-blur-elevated: 16px;
+    --glass-blur-modal: 20px;
+  }
 }
 
 /* ─── R48 (owner spec 2026-12-03): ALOA drawer dark-mode semantic tokens ──
@@ -1249,13 +1393,11 @@ html.font-size-lg .line-clamp-2 {
     @apply bg-white dark:bg-zinc-800 border border-slate-200/60 dark:border-zinc-700/60 rounded-2xl shadow-sm hover:shadow-md transition-all duration-300;
   }
 
-  .glass {
-    /* CRO AUDIT FIX — standardized to match CalendarView and SettingsView.
-       Was bg-white/70 backdrop-blur-md — too translucent, content showed
-       through when scrolling. Now bg-white/95 backdrop-blur-xl for a
-       crisp, opaque header that still has a subtle glass feel. */
-    @apply bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl;
-  }
+  /* (The legacy .glass declaration moved to the GLASS MATERIAL CLASSES
+     block above, re-pointed onto the shared tokens — the duplicate
+     @apply-based .glass that used to live here silently outranked the
+     original in the cascade and is gone; ONE definition now. .glass-card
+     is retired — zero consumers remained.) */
 }
 
 @layer utilities {
@@ -1272,9 +1414,10 @@ html.font-size-lg .line-clamp-2 {
     box-shadow: 0 0 25px rgba(16, 185, 129, 0.1) !important;
   }
 
-  .glass-premium {
-    @apply bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl border border-white/20 dark:border-white/5 shadow-2xl;
-  }
+  /* (.glass-premium retired — zero consumers, and it was a fourth
+     hand-rolled glass recipe competing with the material system. The
+     glassMaterialTokens test pins the material classes as the ONLY
+     glass grammar.) */
 
   .gradient-border-blue {
     @apply relative border-0 after:absolute after:inset-0 after:p-[1px] after:bg-gradient-to-br after:from-blue-500 after:via-indigo-500 after:to-purple-500 after:rounded-[inherit] after:content-[''] after:z-[-1] before:absolute before:inset-[1px] before:bg-inherit before:rounded-[inherit] before:content-[''] before:z-[-1];

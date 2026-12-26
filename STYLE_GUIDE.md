@@ -144,3 +144,80 @@ Or with Tailwind:
 - Header: `px-6 py-4 border-b border-slate-100 dark:border-zinc-700`
 - Body: `px-6 py-4`
 - Footer: `px-6 py-4 border-t border-slate-100 dark:border-zinc-700 flex justify-end gap-2`
+
+---
+
+## 7. Glass Materials (shared cross-product foundation, 2026-12-26)
+
+The shared material system for floating chrome — spec in
+`docs/design/TOKENS.md §8`, tokens + classes in `src/index.css`
+("GLASS MATERIAL SYSTEM" block), React primitive
+`GlassSurface` (`src/components/ui`), class-string constants
+(`GLASS_SUBTLE/STANDARD/ELEVATED/MODAL`) in `utils/designTokens.ts`.
+
+### 7.1 The rules
+
+1. **Consume the semantic strength classes — never hand-roll glass.**
+   No `bg-white/NN`, no `backdrop-blur-*`, no custom rgba/borders on a
+   glass surface. The material class owns tint, blur + saturation, the
+   1px edge ring, the inner highlight and the elevation.
+2. **Pick the strength by role, not by taste:**
+   - `surface-glass-subtle` — secondary floating surfaces (floating
+     toolbars, status chips over content).
+   - `surface-glass-standard` — the DEFAULT for global navigation and
+     floating app chrome (icon rail, mobile bottom app bar, sticky
+     page headers).
+   - `surface-glass-elevated` — drawers, popovers, dropdown panels,
+     command palettes and the application launcher.
+   - `surface-glass-modal` — modal shells; near-solid so focused work
+     never fights the background.
+3. **Keep the surface SOLID where readability is the product.** These
+   NEVER become glass, no exceptions: dense data tables; accounting and
+   financial records (invoices, receipts, ledgers); forms and
+   data-entry fields; the DraftPro paper/document workspace; legal
+   drafting and document preview areas; dense operational lists;
+   content-heavy panels. They keep their established solid backgrounds,
+   borders and elevation.
+4. **Cards, dashboards and summary panels** use glass ONLY where it
+   genuinely improves hierarchy (a floating summary over scrolling
+   content). Do not turn every card translucent — the default card stays
+   `CARD_BASE`/`card-premium` solid.
+5. **One material per chrome region.** A floating panel and the chrome
+   that launched it (rail, app bar) share ONE strength register —
+   do not mix arbitrary custom tints next to the material.
+6. **Fallbacks are free.** No-backdrop-filter browsers,
+   `prefers-reduced-transparency` users and coarse-pointer devices get
+   the solid/reduced treatment from the CSS layer. Nothing to wire up;
+   never add JS to detect blur support.
+7. **Focus and keyboard behaviour are the component's job.** The
+   material never mutes focus-visible rings, never changes z-tiers
+   (`Z_CLASS`/`Z_TIERS` remain the only stacking authority) and never
+   adds motion. Reduced-motion rules are untouched.
+8. **Product identities stay in the accents.** The material consumes
+   neutral tokens only — never restyle it with `--color-primary-*`,
+   `.app-skin-*` colours or brand hexes. VEGA, Atrium and Sentry keep
+   their own shells, navigation and product-specific styling; the shared
+   material makes the FLOATING CHROME consistent across them, nothing
+   more.
+
+### 7.2 What was migrated with this foundation (reference adopters)
+
+- Modern icon rail + Modern mobile bottom app bar
+  (`workspace/ModernWorkspaceShell.tsx`, via `GlassSurface`).
+- The shared dropdown standard (`components/ui/Menu.tsx`) — every menu
+  in the app now carries the same elevated material.
+- The application launcher shell (`workspace/AppLauncher.tsx`) — panel
+  glass-elevated; the app cards INSIDE it stay solid.
+- The workspace-switching popover
+  (`components/workspace/WorkspaceSwitcher.tsx`).
+- Legacy alias re-pointed onto the tokens (no markup changes): the
+  sticky page-header `.glass` used across ~43 views. `.glass-card` is
+  RETIRED — its last two consumers had already migrated to the
+  card-premium surface, so the unused alias is gone rather than kept
+  as a dead rule.
+
+New floating chrome SHOULD adopt `GlassSurface` / the `GLASS_*`
+constants; the guards in
+`tests/unit/theme/glassMaterialTokens.test.ts` fail when a migrated
+surface regresses to hand-rolled utilities or when a second glass
+grammar appears.

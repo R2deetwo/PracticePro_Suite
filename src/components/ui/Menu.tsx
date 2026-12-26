@@ -24,9 +24,14 @@ import { useAccentSkinClass } from '../../contexts/AccentThemeContext';
  *     panel is height-capped (viewport − 24px, internal scroll) so a long
  *     menu can never run off-screen either.
  *
- *   - ONE VISUAL GRAMMAR: rounded-lg bordered panel — bg-white
- *     dark:bg-zinc-800, border-slate-200 dark:border-zinc-700, shadow-xl,
- *     py-1 — z-tier Z_CLASS.systemAlert.
+ *   - ONE VISUAL GRAMMAR: rounded-lg GLASS-ELEVATED panel — the shared
+ *     material system (src/index.css GLASS MATERIAL SYSTEM;
+ *     docs/design/TOKENS.md §8) owns the surface: theme-tracked tint,
+ *     backdrop blur + saturation, the 1px edge ring, inner highlight and
+ *     elevation. No bg/border/shadow utilities here — dropdown panels are
+ *     a glass-appropriate surface (STYLE_GUIDE §7), and one material for
+ *     every menu is the point of the shared grammar. py-1 — z-tier
+ *     Z_CLASS.systemAlert.
  *
  *   - Round 47 (APK audit, owner report 2026-12-03): the tier moved from the
  *     LOCAL panelMenu rung (z-61) to systemAlert (z-9999). The panel is
@@ -176,7 +181,7 @@ export const Menu: React.FC<MenuProps> = ({
       ref={panelRef}
       role="menu"
       aria-label={ariaLabel}
-      className={`fixed ${skinClass} w-max rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl py-1 overflow-y-auto custom-scrollbar ${Z_CLASS.systemAlert} ${className}`}
+      className={`fixed ${skinClass} w-max rounded-lg surface-glass-elevated py-1 overflow-y-auto custom-scrollbar ${Z_CLASS.systemAlert} ${className}`}
       style={{
         top: coords.top,
         left: coords.left,

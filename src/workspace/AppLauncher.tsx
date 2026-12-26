@@ -134,7 +134,13 @@ export const AppLauncher: React.FC<AppLauncherProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Application launcher"
-        className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden"
+        // GLASS MATERIAL SYSTEM adopter (docs/design/TOKENS.md §8): the
+        // launcher is the app drawer / application-switching surface — a
+        // glass-appropriate floating shell → GLASS_ELEVATED. The old solid
+        // bg/border/shadow utilities are retired; the material class owns
+        // the surface from the shared tokens. The app cards INSIDE stay
+        // solid (cards-on-glass stays readable; data entry never floats).
+        className="w-full max-w-3xl rounded-2xl surface-glass-elevated overflow-hidden"
       >
         {/* Search header */}
         <div className="flex items-center gap-3 border-b border-slate-200 dark:border-zinc-800 px-4 py-3">
