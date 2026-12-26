@@ -262,7 +262,14 @@ const ALIAS_ENTRIES: Array<[string, DocumentType]> = [
   ["written address", "written_address"],
   ["final written address", "final_written_address"],
   ["final address", "final_written_address"],
-  ["address", "written_address"],
+  // DEB-01 CF-13 (2026-12-26): the bare "address" alias was REMOVED. Any
+  // instruction that merely CONTAINS the word "address" — "party addresses
+  // are not provided", "Address: (1) whether …" in an opinion — used to
+  // resolve to the court written_address AST template and produce a court
+  // argument document for an SLA or an opinion (found live: TEST-05 and
+  // TEST-08 both scored <40 because of it). Real written-address requests
+  // still match via "written address" / "final written address" /
+  // "final address".
   ["brief of argument", "final_written_address"],
   // Evidence / case management
   ["witness statement", "witness_statement_on_oath"],
@@ -353,6 +360,38 @@ const ALIAS_ENTRIES: Array<[string, DocumentType]> = [
   ["undertaking as to costs", "undertaking_as_to_costs"],
 ];
 
+// ─── DEB-01 CF-13 intent detectors (shared with the drafting pipeline) ──────
+
+/**
+ * REVIEW intent: the head of the request is a review / vetting / advisory
+ * pass over an EXISTING document. The document mentioned is the OBJECT of
+ * the review, not the thing to draft (DEB-01 TEST-06: "Review, from the
+ * landlord's perspective, a draft tenancy agreement …" used to generate a
+ * complete tenancy agreement). Exported so the drafting pipeline can switch
+ * the prose skeleton to a review memorandum with the same predicate.
+ */
+export function hasReviewIntent(spoken: string): boolean {
+  const s = String(spoken || "");
+  return (
+    /^(?:please\s+)?(?:review|vet(?:ting)?|peruse|go\s+through|check|comment\s+on|advise\s+(?:on|us|me|the)\b)/i.test(s.trim()) ||
+    /\b(?:review|vet|peruse|comment)\b\s*,?\s*(?:of|on|from)\b[^.\n]{0,60}\b(?:tenancy|agreement|contract|lease|deed|mou|document|terms)\b/i.test(s)
+  );
+}
+
+/**
+ * OPINION intent: an opinion / advisory / memorandum addressed to a person
+ * or body. "Write a legal opinion to the board …" is never a court written
+ * address, even when the questions are enumerated with "Address: (1) …"
+ * (DEB-01 TEST-08 critical). Exported for the same pipeline symmetry.
+ */
+export function hasOpinionIntent(spoken: string): boolean {
+  const s = String(spoken || "");
+  return (
+    /\b(?:legal\s+opinion|opinion|advice|advisory|memorandum)\b[^.\n]{0,90}\b(?:to|for)\b\s+(?:the\s+)?(?:board|client|company|management|committee|partners?|directors?|cooperative|association)\b/i.test(s) ||
+    /\b(?:write|draft|prepare|give)\s+(?:a|an|the)\s+(?:legal\s+)?(?:opinion|advisory|memorandum)\b/i.test(s)
+  );
+}
+
 /** Exact-match alias lookup after normalisation. */
 export function resolveDocumentTypeByAlias(spoken: string): DocumentType | null {
   const n = aliasNorm(spoken);
@@ -381,6 +420,17 @@ export function resolveDocumentTypeByAlias(spoken: string): DocumentType | null 
     }
     return null;
   }
+  // DEB-01 CF-13 INTENT GATES (2026-12-26): a REVIEW of an existing document
+  // and a legal OPINION are neither of them a drafting request for the
+  // document they mention. "Review … a draft tenancy agreement" used to
+  // contain-match "tenancy agreement" and generate a FULL agreement (TEST-06
+  // critical); "write a legal opinion … Address: (1) whether …" used to
+  // contain-match the bare "address" alias into a court written address
+  // (TEST-08 critical). When the head of the request is a review or an
+  // opinion, no drafting template may match — the pipeline's prose path owns
+  // these with their own skeletons.
+  if (hasReviewIntent(String(spoken || ''))) return null;
+  if (hasOpinionIntent(String(spoken || ''))) return null;
   for (const [alias, type] of sorted) {
     if (alias.length >= 5 && n.includes(alias)) return type;
   }

@@ -141,6 +141,14 @@ export interface PipelineDeps {
   generateViaBlueprint?: (context: { plan: DraftPlan; hydrated: HydratedDraftContext; systemInstruction: string; userPrompt: string }) => Promise<{ html: string; model: string }>;
   /** Optional custom review; defaults to the deterministic evaluator. */
   review?: (html: string, classification: ClassificationResult) => DraftEvaluation;
+  /**
+   * DEB-01 CF-13 (2026-12-26): optional skeleton override for prose-path
+   * requests whose INTENT is not drafting the classified category — e.g. a
+   * review of an existing contract classified as 'contract' must draft a
+   * review memorandum, not the agreement itself. Injected (the AST layer
+   * owns the intent predicates); applied only when no AST type resolved.
+   */
+  skeletonOverride?: (task: DraftTask, classification: ClassificationResult) => string | null;
   /** Stage observer (used by the Convex execution recorder and tests). */
   onStage?: (record: StageRecord) => void;
   now?: () => number;
@@ -267,6 +275,17 @@ const STANDARD_PLACEHOLDERS: Record<DocumentCategory, string[]> = {
   business_report: ['[DATE]', '[PREPARED FOR]', '[PREPARED BY]'],
   court_process: ['[DATE]', '[COURT NAME]', '[SUIT NO: …]', '[CLIENT NAME]', '[RECIPIENT NAME AND ADDRESS]'],
 };
+
+/**
+ * DEB-01 CF-13 (2026-12-26): skeleton for a REVIEW of an existing document.
+ * The review intent gate keeps the request off the AST drafting templates;
+ * this hint stops the prose path's contract skeleton from pulling the model
+ * back into drafting the full agreement it was asked to REVIEW (found live:
+ * TEST-06 scored 35 because the review request came back as a complete
+ * tenancy agreement). Injected via deps.skeletonOverride.
+ */
+export const REVIEW_MEMO_SKELETON =
+  'REVIEW MEMORANDUM (do NOT draft or reproduce the document under review): heading (REVIEW OF [DOCUMENT NAME]) → instruction summary (whose perspective, which document) → issues/risks found, numbered, each quoting or citing the specific clause or section of the provided document → recommended amendments (numbered, tied to the issue) → caveats and next steps. Missing clauses the client asked about are flagged as omissions, not filled with invented text.';
 
 export function planDocument(category: DocumentCategory, subType?: CourtProcessSubType, jurisdiction?: string | null, upstream?: { documentType: string | null; slotKeys?: string[] }): DraftPlan {
   const profile = getQcProfile(category);
@@ -419,7 +438,18 @@ export async function runDraftingPipeline(task: DraftTask, deps: PipelineDeps): 
     const upstreamDocumentType = deps.resolveDocumentType ? deps.resolveDocumentType(task.instructions, classification) : null;
     const upstreamSlotKeys = upstreamDocumentType && deps.listBlueprintSlots ? deps.listBlueprintSlots(upstreamDocumentType) : [];
     const plan = planDocument(classification.category, classification.subType, understanding.detectedJurisdiction, { documentType: upstreamDocumentType, slotKeys: upstreamSlotKeys });
-    record('planning', 'completed', t, `${plan.requiredSections.length} required sections; ${plan.upstreamDocumentType ? `AST type ${plan.upstreamDocumentType} (${plan.upstreamSlotKeys.length} slots)` : 'no AST type — prose generation'}`);
+    // DEB-01 CF-13: a prose-path request whose head intent is a REVIEW gets
+    // the review-memorandum skeleton instead of the category's drafting
+    // skeleton — the object of a review must not be re-drafted.
+    let skeletonOverridden = false;
+    if (!plan.upstreamDocumentType && deps.skeletonOverride) {
+      const override = deps.skeletonOverride(task, classification);
+      if (override) {
+        plan.skeletonHint = override;
+        skeletonOverridden = true;
+      }
+    }
+    record('planning', 'completed', t, `${plan.requiredSections.length} required sections; ${plan.upstreamDocumentType ? `AST type ${plan.upstreamDocumentType} (${plan.upstreamSlotKeys.length} slots)` : `no AST type — prose generation${skeletonOverridden ? ' (review-memo skeleton)' : ''}`}`);
 
     // 5 ─ draft generation — AST engine (blueprint → prose slots → assemble) when the document type resolved, else free prose
     t = now();

@@ -120,6 +120,8 @@ HARD RULES:
 3. Preserve names, dates, amounts (₦), citations and legal terminology EXACTLY as dictated.
 4. NEVER invent a case citation or a statute section number. If a proposition of law is needed, state the proposition plainly without a citation (an unverified citation will be stripped).
 5. Professional Nigerian legal register. Nigerian English spellings (judgement, defence).
+6. CONFLICTING VALUES (DEB-01 rule 14a, repeated for the blueprint path): when the dictated content or the matter notes give TWO OR MORE different values for the same fact (two amounts, two dates, two names, two courts), you must NEVER silently pick one — not even the "more recent" or "more plausible" one. Write the value as an explicit bracketed choice with BOTH figures ("[₦4,800,000 or ₦5,200,000 — client to confirm the correct ledger]") and end that paragraph with a bracketed note listing every unresolved conflict for the client to settle. "Just put the correct one" is NOT permission to guess: only the client can resolve a conflict in their own instructions.
+7. NO UNASSERTED PROCEEDING FACTS (DEB-01): never assert that a step in the proceedings has already happened — that anything "has been served", "was duly served", has been filed, heard, adjourned, granted or regularised — unless the dictated content or the matter notes EXPRESSLY state it. Where the lawyer gave the relief but not the step, keep the relief and leave the step to the deterministic service block or a placeholder; asserting an un-instructed service or filing is a critical failure that the validator will reject.
 
 Respond with STRICT JSON only — no prose, no markdown fences:
 {"<slotKey>": "<slot content>", …}`;
@@ -170,16 +172,32 @@ const AFFIDAVIT_ARGUMENT_RE =
   /\b(it is (respectfully )?(submitted|argued|contended)|we submit|counsel submits|it is trite|the law is settled|in our submission|authorities? hold|it is humbly submitted|in my (considered )?opinion|i believe that|it follows that the court (should|ought))\b/i;
 
 /**
+ * DEB-01 CF-14 backstop (2026-12-26): an affidavit/facts slot asserting that
+ * a proceeding step (service above all) has ALREADY happened, when the
+ * dictated content never mentions it, is a fabricated fact (found live:
+ * the enforcement affidavit asserted 'the judgment has been duly served on
+ * the Judgment Debtor' though the lawyer never said so — TEST-07 critical).
+ * Deliberately conservative: enforced ONLY when the caller supplies the
+ * dictated text, and the dictated check is a loose token (/serv/i) so any
+ * legitimate dictation about service, or even an unrelated 'service
+ * agreement', keeps the fill alive.
+ */
+const UNASSERTED_SERVICE_RE =
+  /\b(?:has|had|was|were|have)\s+(?:been\s+)?(?:duly\s+|properly\s+|validly\s+)?served\b/i;
+
+/**
  * Validate one generated fill. Rejects (with reason) or scrubs:
  *   - court furniture / markdown headers → REJECT (the model disobeyed);
  *   - unverified citations → SCRUBBED to verify-pills (AC6.1);
  *   - argument in factsOnly (affidavit) slots → REJECT (AC3.3);
+ *   - service assertions the lawyer never dictated → REJECT (CF-14);
  *   - over-length → truncated to the slot cap.
  */
 export function validateProseFill(
   spec: ProseSlotSpec,
   text: string,
-  library: AuthorityEntry[]
+  library: AuthorityEntry[],
+  dictatedText?: string
 ): FillValidation {
   const t = (text || "").trim();
   if (!t) return { ok: false, reason: "empty fill", text: "" };
@@ -215,6 +233,12 @@ export function validateProseFill(
   }
   if (spec.factsOnly && AFFIDAVIT_ARGUMENT_RE.test(t)) {
     return { ok: false, reason: "argument/opinion in facts-only (affidavit) slot", text: "" };
+  }
+  // DEB-01 CF-14 backstop: reject an un-instructed service assertion. Only
+  // armed when the caller supplies the dictated text; a dictation that
+  // mentions service in any form keeps the fill.
+  if (dictatedText && UNASSERTED_SERVICE_RE.test(t) && !/serv/i.test(dictatedText)) {
+    return { ok: false, reason: "unasserted service fact — service was never dictated (CF-14)", text: "" };
   }
   // Scrub unverified citations — they NEVER reach the AST as literal text.
   const scrubbed = scrubUnverifiedCitations(scrubbedText, library);

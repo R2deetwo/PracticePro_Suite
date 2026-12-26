@@ -188,11 +188,14 @@ export async function generateDraftBundle(
       user: prompt.user,
     });
     const docFills: Record<string, string> = fills[docIndex] || {};
+    // DEB-01 CF-14 backstop: arm the unasserted-service guard with the same
+    // dictated content the prompt saw.
+    const dictatedText = [JSON.stringify(blueprint.dictated), matterNotes.join(" ")].join("\n");
     for (const s of specs) {
       if (docFills[s.spec.key]) continue; // preset fill wins
       const raw = generated[s.spec.key] || "";
       if (!raw) continue;
-      const validation = validateProseFill(s.spec, raw, library);
+      const validation = validateProseFill(s.spec, raw, library, dictatedText);
       if (validation.ok) {
         docFills[s.spec.key] = validation.text;
       } else {

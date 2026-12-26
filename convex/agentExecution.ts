@@ -2,13 +2,13 @@ import { query, mutation, action, internalQuery, internalMutation } from "./_gen
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { requireFirmContext, loadAssignedFolderIds, loadCandidatesInFolders, loadFoldersForFirm, resolveFirmJurisdictions } from "./agentSystemShared";
-import { runDraftingPipeline as executePipeline, type DraftTask, type PipelineResult, type StageRecord } from "../src/agent-system/draftingPipeline.ts";
+import { runDraftingPipeline as executePipeline, REVIEW_MEMO_SKELETON, type DraftTask, type PipelineResult, type StageRecord } from "../src/agent-system/draftingPipeline.ts";
 import { evaluateDraft } from "../src/agent-system/qualityReview.ts";
 import { DRAFT_QUALITY_BAR, getAloaProtocol } from "../src/constants/aloaPrompts";
 import { buildJurisdictionContextBlock } from "../src/utils/jurisdictionConfig";
 import { normaliseJurisdiction } from "../src/agent-system/authority.ts";
 import { extractCitationsFromText, unverifiedCitations } from "../src/legal/citations/extractCitations.ts";
-import { DOCUMENT_TYPE_CATEGORIES, resolveDocumentTypeByAlias, type DocumentType } from "../src/legal/drafting/documentTypes";
+import { DOCUMENT_TYPE_CATEGORIES, hasReviewIntent, resolveDocumentTypeByAlias, type DocumentType } from "../src/legal/drafting/documentTypes";
 import { minimalBlueprint } from "../src/legal/drafting/blueprint";
 import { hydrate } from "../src/legal/drafting/hydrate";
 import { assembleBundle, buildProseFillPrompt, collectProseSlotSpecs, validateProseFill } from "../src/legal/drafting/assemble";
@@ -253,6 +253,12 @@ export const runDraftingPipeline = action({
       buildProtocol: () => inputs.protocol,
       retrieveKnowledgeCandidates: () => inputs.candidates,
       allowedFolderIds: inputs.assigned,
+      // DEB-01 CF-13 (2026-12-26): a review of an existing document is not a
+      // drafting request — the review-intent gate in resolveDocumentTypeByAlias
+      // already keeps it off the AST templates; this override stops the
+      // category's drafting skeleton from pulling the prose path back into
+      // re-drafting the document under review (TEST-06 critical).
+      skeletonOverride: (t) => (hasReviewIntent(t.instructions) ? REVIEW_MEMO_SKELETON : null),
       generate: async (_hydrated, systemInstruction, userPrompt) => {
         const response: any = await ctx.runAction(api.ai.generateContent, {
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
@@ -329,12 +335,20 @@ export const runDraftingPipeline = action({
           throw new Error("Prose fill response was not valid JSON.");
         }
         const library = authorityLibraryFromKnowledge(inputs.candidates.map((c: any) => c.citation));
+        // DEB-01 CF-14 backstop: arm the unasserted-service guard with the
+        // dictated content (reliefs, facts, amounts, special instructions +
+        // matter notes). A fill asserting service with no service anywhere in
+        // the dictation is rejected and the slot stays a placeholder.
+        const dictatedText = [
+          JSON.stringify(blueprint.dictated),
+          (hydratedAst.matter?.caseNotes ?? []).join(" "),
+        ].join("\n");
         const fills: Record<string, string> = {};
         const rejected: string[] = [];
         for (const { spec } of specs) {
           const fill = parsed[spec.key];
           if (!fill) continue;
-          const validation = validateProseFill(spec, fill, library);
+          const validation = validateProseFill(spec, fill, library, dictatedText);
           if (validation.ok) fills[spec.key] = validation.text;
           else rejected.push(`${spec.key}: ${validation.reason}`);
         }
