@@ -61,13 +61,46 @@ jobs:
       - name: Run E2E smoke suite
         run: npx playwright test
 
-      - name: Upload failure artifacts
-        if: failure()
+      # HONEST, ALWAYS-ON EVIDENCE (2026-12-26): the counts (passed / failed
+      # / skipped / gated) are written to the job summary from the JSON
+      # report on EVERY run — a green run must show what it ran and what it
+      # gated, not just exit 0 — and the full report + traces are archived
+      # regardless of outcome (the failure-only upload left green runs with
+      # zero recorded evidence).
+      - name: Summarise results (passed / failed / skipped / gated)
+        if: always()
+        run: |
+          node -e "
+          const fs = require('fs');
+          let r = null;
+          try { r = JSON.parse(fs.readFileSync('test-results/smoke-results.json', 'utf8')); } catch {}
+          if (!r) { fs.appendFileSync(process.env.GITHUB_SUMMARY || '/dev/stdout', 'No JSON report produced — the suite did not complete.\n'); process.exit(0); }
+          const s = r.stats || {};
+          const gated = (r.suites || []).flatMap(sx => sx.tests || []).concat(...(r.suites||[]).map(sx => (sx.suites||[]).flatMap(sy => sy.tests || []))).filter(t => (t.outcome || t.expectedStatus) && (t.status === 'skipped' || t.outcome === 'skipped')).length;
+          const line = [
+            '### E2E smoke — category-separated results',
+            '',
+            '| outcome | count |',
+            '| --- | --- |',
+            '| passed | ' + (s.expected ?? '?') + ' |',
+            '| failed | ' + (s.unexpected ?? '?') + ' |',
+            '| flaky | ' + (s.flaky ?? '?') + ' |',
+            '| skipped / gated (honest — config absent) | ' + (s.skipped ?? '?') + ' |',
+            '',
+            'Public smoke: no credentials required. Staging auth: gated on STAGING_URL. Demo acceptance: its own fail-closed programme (playwright.demo.config.ts + demo-acceptance.yml).',
+            ''
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_SUMMARY || '/dev/stdout', line);
+          "
+
+      - name: Upload smoke evidence (always)
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-failures
+          name: smoke-evidence
           path: |
+            test-results/smoke-results.json
             test-results/
             playwright-report/
-          retention-days: 7
+          retention-days: 14
           if-no-files-found: ignore

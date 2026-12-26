@@ -73,13 +73,16 @@ test('the welcome-email CTA deep link (?app=vega&login=vega) auto-opens the Vega
   await page.goto('/?app=vega&login=vega');
 
   const email = page.locator('input#email[type="email"]');
-  await email.waitFor({ state: 'visible', timeout: 10_000 });
+  // 30s = the CI cold-runner load bound (the 2s speed gates above are the
+  // performance contract; this is only "the app must resolve", and the
+  // first-hit landing chunk once raced 10s on a cold runner)
+  await email.waitFor({ state: 'visible', timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Log in to Vega' })).toBeVisible();
 
   // The param is consumed on mount — it cannot re-fire the auto-open on
   // a later refresh or re-render.
   await expect
-    .poll(async () => page.url(), { timeout: 10_000 })
+    .poll(async () => page.url(), { timeout: 30_000 })
     .not.toContain('login=');
 });
 
@@ -87,10 +90,10 @@ test('the Atrium welcome deep link (?app=atrium&login=atrium) auto-opens the Atr
   await page.goto('/?app=atrium&login=atrium');
 
   const email = page.locator('input#email[type="email"]');
-  await email.waitFor({ state: 'visible', timeout: 10_000 });
+  await email.waitFor({ state: 'visible', timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Log in to Atrium' })).toBeVisible();
 
   await expect
-    .poll(async () => page.url(), { timeout: 10_000 })
+    .poll(async () => page.url(), { timeout: 30_000 })
     .not.toContain('login=');
 });

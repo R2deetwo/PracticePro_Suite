@@ -45,7 +45,16 @@ test.describe('layout viewport invariants', () => {
       for (const path of PAGES) {
         test(`${path} — no horizontal overflow, nothing wider than the viewport, sane insets`, async ({ page }) => {
           await page.goto(path, { waitUntil: 'domcontentloaded' });
-          await page.waitForTimeout(1500); // splash/loader settle
+
+          // (d-first) DETERMINISTIC content wait — never a fixed sleep. The
+          // landing mounts behind a lazy chunk (the Suspense fallback is a
+          // blank white full-viewport div), so "splash/loader settle" as a
+          // 1.5s sleep raced the chunk on slow runners and produced the
+          // reported "Pixel 7 /vega empty page body" (the empty-page
+          // failure was the sleep, not the product). The landing must
+          // resolve REAL content; if it stays blank, THAT is a defect this
+          // test still catches — through the explicit timeout below.
+          await page.locator('h1').first().waitFor({ state: 'visible', timeout: 30_000 });
 
           if (profile.nativeInsets) {
             await page.addStyleTag({
@@ -54,7 +63,9 @@ test.describe('layout viewport invariants', () => {
             await page.waitForTimeout(200);
           }
 
-          // (d) real content, not a blank shell
+          // (d) real content, not a blank shell (kept — the h1 above can
+          // be a skeleton heading on a broken build; the body must carry
+          // the actual page content)
           const bodyText = await page.locator('body').innerText({ timeout: 15_000 });
           expect(bodyText.trim().length).toBeGreaterThan(50);
 

@@ -22,6 +22,37 @@ test('hub landing page loads and renders the product family', async ({ page }) =
   await expect(page.getByRole('button', { name: /Vega/i }).first()).toBeVisible({ timeout: 20_000 });
 });
 
+test('the public surfaces load without uncaught exceptions', async ({ page }) => {
+  const uncaught: string[] = [];
+  page.on('pageerror', (e) => uncaught.push(String(e?.message || e)));
+  for (const path of ['/', '/vega', '/atrium']) {
+    await page.goto(path, { waitUntil: 'domcontentloaded' });
+    // The page must resolve meaningful content (not stuck on a loader)
+    await page.locator('h1').first().waitFor({ state: 'visible', timeout: 30_000 });
+  }
+  // Hydration/settle window — a late crash still counts.
+  await page.waitForTimeout(2_000);
+  expect(
+    uncaught,
+    `uncaught exceptions on the public surfaces: ${uncaught.slice(0, 5).join(' | ')}`,
+  ).toEqual([]);
+});
+
+test('an unknown public route resolves INSIDE the app (no blank page, no crash)', async ({ page }) => {
+  const uncaught: string[] = [];
+  page.on('pageerror', (e) => uncaught.push(String(e?.message || e)));
+  await page.goto('/this-route-does-not-exist-e2e', { waitUntil: 'domcontentloaded' });
+  // The unknown route must render the app's not-found view — a real
+  // heading, a way home, and meaningful body content (never a blank page,
+  // never a crash). The view's heading is level 2 ("Page Not Found").
+  await page.getByRole('heading', { name: /page not found/i }).waitFor({ state: 'visible', timeout: 30_000 });
+  await expect(page.getByRole('link', { name: /go to the practicepro homepage/i })).toBeVisible({ timeout: 10_000 });
+  const text = (await page.locator('body').innerText({ timeout: 15_000 })).trim();
+  expect(text.length).toBeGreaterThan(50);
+  await page.waitForTimeout(1_500);
+  expect(uncaught, `uncaught exceptions: ${uncaught.slice(0, 5).join(' | ')}`).toEqual([]);
+});
+
 test('ALOA panel opens and answers a question', async ({ page }) => {
   await page.goto('/vega');
 

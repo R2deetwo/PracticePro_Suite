@@ -19,15 +19,23 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: 'tests/e2e',
-  // The Atrium programme (playwright.atrium.config.ts) and the Vega draft
-  // scaffold (tests/e2e/vega-draft/, playwright.vega.draft.config.ts) are
-  // SEPARATE configs with their own fail-closed guards — this default Vega
-  // smoke config must never discover them.
-  testIgnore: ['atrium/**', 'vega-draft/**'],
+  // The Atrium programme (playwright.atrium.config.ts), the Vega draft
+  // scaffold (tests/e2e/vega-draft/, playwright.vega.draft.config.ts) and
+  // the DEMO ACCEPTANCE programme (tests/e2e/demo/,
+  // playwright.demo.config.ts — the only config whose fail-closed
+  // parseDemoEnv() guard enforces the DEMO_* credentials) are SEPARATE
+  // configs with their own fail-closed guards — this default public smoke
+  // config must never discover them. The demo spec has NO runtime skip of
+  // its own by design (it is fail-closed at config level), so discovering
+  // it here produced 7 guaranteed failures in every smoke run
+  // (2026-12-25 run #544-#555 evidence).
+  testIgnore: ['atrium/**', 'vega-draft/**', 'demo/**'],
   fullyParallel: false, // sequential: account flows must not race each other
   retries: process.env.CI ? 1 : 0,
   workers: 1,
-  reporter: process.env.CI ? 'github' : 'list',
+  reporter: process.env.CI
+    ? [['github'], ['json', { outputFile: 'test-results/smoke-results.json' }]]
+    : 'list',
   timeout: 60_000,
   use: {
     baseURL: process.env.PUBLIC_BASE_URL || process.env.STAGING_URL || 'https://practice-pro-vega.vercel.app',
