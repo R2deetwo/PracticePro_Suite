@@ -1548,53 +1548,58 @@ const DRAFTPRO_TAB_KEY = 'draftpro:root';
             // "thinking" — processing the complex legal instructions). That
             // is NORMAL behavior, NOT a stall.
             //
-            // New strategy:
-            //   - Safety timeout: 180s (3 minutes) — outer bound for the
-            //     entire draft. Most drafts complete in 20-60s, but complex
-            //     legal documents with citations can take 90-120s.
-            //   - Inactivity timeout: 90s — if NO chunks arrive for 90
-            //     seconds, the stream is genuinely stalled (not just thinking).
-            //     This is long enough to cover Gemini's "thinking" phase.
-            //   - Force-clear: 185s — independent of abort, ensures the
+            // New strategy (revised DEB-01, 2026-12-26):
+            //   - Safety timeout: 300s (5 minutes) — outer bound for the
+            //     entire draft. The ladder may spend up to 90s PER stalled
+            //     entry before its no-first-chunk guard falls through to
+            //     flash, and long agreements draft for 90-120s.
+            //   - Inactivity timer: 90s with no chunks — armed ONLY after the
+            //     first chunk arrives (in onChunk below), guarding MID-STREAM
+            //     stalls. It used to arm before the first chunk and abort the
+            //     WHOLE ladder during the normal pre-first-chunk thinking
+            //     phase, killing the flash fallback along with the stalled
+            //     Pro entry. The no-first-chunk case is owned by the ladder's
+            //     per-attempt guard inside streamDraft (geminiService.ts).
+            //   - Force-clear: 305s — independent of abort, ensures the
             //     overlay never stays forever.
             //   - NO "stalled" warnings in the UI — the user finds them
             //     anxiety-inducing and premature.
             //   - Cancel button appears at 30s — quiet, no red warnings.
             //
-            // Previously: safety=60s, inactivity=25s, force-clear=65s.
-            // The 25s inactivity timer was killing legitimate drafts where
-            // Gemini was still thinking but hadn't sent the first chunk yet.
+            // Previously: safety=60s, inactivity=25s, force-clear=65s; then
+            // 180s/90s with the timer armed before the first chunk (the
+            // DEB-01 production defect).
 
             const safetyTimeout = setTimeout(() => {
                 if (!abortController.signal.aborted) {
-                    console.warn('[DraftPro] Drafting timed out after 180s — aborting');
+                    console.warn('[DraftPro] Drafting timed out after 300s — aborting');
                     abortController.abort();
                 }
-            }, 180000);
+            }, 300000);
 
             const forceClearTimeout = setTimeout(() => {
-                console.warn('[DraftPro] Force-clearing isDrafting after 185s (independent of abort)');
+                console.warn('[DraftPro] Force-clearing isDrafting after 305s (independent of abort)');
                 setIsDrafting(false);
                 if (editor && !editor.isDestroyed) {
                     try { editor.setEditable(true); } catch {}
                 }
-            }, 185000);
+            }, 305000);
 
-            // INACTIVITY TIMEOUT: 90s with no chunks = genuinely stalled.
-            // Reset on every chunk. This is long enough to cover Gemini's
-            // "thinking" phase (which can be 30-60s for complex prompts)
-            // but short enough to catch a real network stall.
+            // INACTIVITY TIMEOUT: 90s with no chunks AFTER the first chunk
+            // arrived = genuinely stalled mid-stream. Armed in onChunk (see
+            // below) — NOT here: arming it before the first chunk aborted
+            // whole drafts while a Pro-class ladder entry was still thinking
+            // (or hung) before its first chunk.
             let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
             const resetInactivityTimer = () => {
                 if (inactivityTimer) clearTimeout(inactivityTimer);
                 inactivityTimer = setTimeout(() => {
                     if (!abortController.signal.aborted) {
-                        console.warn('[DraftPro] No chunks received for 90s — aborting (stream genuinely stalled)');
+                        console.warn('[DraftPro] No chunks received for 90s mid-stream — aborting (stream genuinely stalled)');
                         abortController.abort();
                     }
                 }, 90000);
             };
-            resetInactivityTimer();
 
             // Clear editor content — canvas stays white
             // PART 1 FIX: Explicit DOM-clearing phase. Before streaming new

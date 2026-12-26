@@ -1408,8 +1408,14 @@ export const streamDraft = async (
     history: { role: string, content: string }[],
     context: { appState: AppState; currentUser: User; signerContext?: SignerContext | null; executionLedger?: ExecutionLedger | null; },
     onChunk: (text: string) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { firstChunkStallMs?: number }
 ) => {
+    // DEB-01 (2026-12-26): no-first-chunk stall budget per ladder attempt.
+    // Pro-class ladder entries (gemini-4-hydrogen) can legitimately take >90s
+    // before their first chunk — and under load they HANG. The guard aborts
+    // only the stalled attempt so the ladder falls through to flash.
+    const firstChunkStallMs = options?.firstChunkStallMs ?? 90_000;
     const contents: Content[] = history.map(msg => ({
         role: msg.role === 'user' ? 'user' : 'model',
         parts: [{ text: typeof msg.content === 'string' ? msg.content : '' }]
@@ -1554,8 +1560,47 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
     // hangs, check the browser console for these logs to see where it stops.
     // (console.log removed in production cleanup)
     
+    // ── PER-ATTEMPT NO-FIRST-CHUNK STALL GUARD ──────────────────────────
+    // DEB-01 (2026-12-26): the editor's 90s inactivity guard used to abort
+    // the WHOLE ladder when the first ladder entry stalled before its first
+    // chunk — the healthy flash fallback never got its chance and the draft
+    // died with "No chunks received for 90s — aborting". The guard now lives
+    // INSIDE the ladder: each attempt gets its own controller; no first chunk
+    // within the budget aborts ONLY that attempt and the loop falls through.
+    // The caller's signal still owns the whole-run abort (user cancel, the
+    // editor's safety timeout); the editor's inactivity timer arms only AFTER
+    // the first chunk, so mid-stream stalls remain its domain.
+    const attemptScope = (modelToTest: string) => {
+        const attemptController = new AbortController();
+        const onOuterAbort = () => attemptController.abort();
+        if (signal?.aborted) attemptController.abort();
+        else signal?.addEventListener('abort', onOuterAbort, { once: true });
+        let firstChunkSeen = false;
+        const stallTimer = firstChunkStallMs > 0
+            ? setTimeout(() => {
+                if (!firstChunkSeen && !attemptController.signal.aborted) {
+                    console.warn(`[Draft Stream] ${modelToTest}: no first chunk in ${Math.round(firstChunkStallMs / 1000)}s — aborting this attempt, falling through to the next ladder model`);
+                    attemptController.abort();
+                }
+            }, firstChunkStallMs)
+            : null;
+        const attemptChunk = (text: string) => {
+            if (!firstChunkSeen) {
+                firstChunkSeen = true;
+                if (stallTimer) clearTimeout(stallTimer);
+            }
+            trackChunk(text);
+        };
+        const cleanup = () => {
+            if (stallTimer) clearTimeout(stallTimer);
+            signal?.removeEventListener('abort', onOuterAbort);
+        };
+        return { signal: attemptController.signal, attemptChunk, cleanup };
+    };
+
     // ─── STRATEGY: Direct REST Stream (mirrors the working sendMessage pattern) ─
     for (const modelToTest of modelsToTry) {
+        const scope = attemptScope(modelToTest);
         try {
             // A2: the seam sends this Gemini-shaped body over the firm's
             // provider and hands back a Gemini-shaped SSE stream.
@@ -1576,7 +1621,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                         { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
                         { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' }
                     ]
-                }, signal);
+                }, scope.signal);
 
             if (!response.ok) {
                 const errData = await response.json().catch(() => ({}));
@@ -1615,7 +1660,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                             if (chunkCount === 0) {
                                 firstChunkTime = Date.now();
                             }
-                            trackChunk(text);
+                            scope.attemptChunk(text);
                             chunkCount++;
                         }
                     } catch (_) { /* skip malformed chunks */ }
@@ -1631,7 +1676,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                         try {
                             const data = JSON.parse(dataStr);
                             const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-                            if (text) { trackChunk(text); chunkCount++; }
+                            if (text) { scope.attemptChunk(text); chunkCount++; }
                         } catch (_) {}
                     }
                 }
@@ -1641,18 +1686,24 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
             return; // ✅ Success
 
         } catch (err: any) {
-            if (err.name === 'AbortError' || signal?.aborted) {
+            // Only the OUTER signal (user cancel / editor safety timeout) ends
+            // the whole run. An inner stall abort (AbortError from scope.signal)
+            // is a failed ATTEMPT — the ladder falls through to the next model.
+            if (signal?.aborted) {
                 await finishLedger(false, ledgerOutput, 'aborted by the user');
-                throw err; // user cancelled
+                throw err; // caller cancelled
             }
             lastError = err;
             console.warn(`[Draft Stream] ${modelToTest} failed:`, err.message);
+        } finally {
+            scope.cleanup();
         }
     }
 
     // ─── FALLBACK: Convex Proxy (Gemini-only — the server proxy speaks
     //     Google's API; OpenAI-compatible firms rely on the direct path) ──
     for (const modelToTest of isGeminiProvider(providerCfg) ? modelsToTry : []) {
+        const scope = attemptScope(modelToTest);
         try {
             const streamUrl = CONVEX_URL.replace('.cloud', '.site') + '/ai/stream';
             // ROUND A (H18): the proxy now requires a session bearer.
@@ -1666,7 +1717,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                     "Content-Type": "application/json",
                     ...(streamBearer ? { "Authorization": `Bearer ${streamBearer}` } : {}),
                 },
-                signal,
+                signal: scope.signal,
                 body: JSON.stringify({
                     model: modelToTest,
                     contents,
@@ -1693,7 +1744,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                                 try {
                                     const data = JSON.parse(dataStr);
                                     const chunkText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-                                    if (chunkText) trackChunk(chunkText);
+                                    if (chunkText) scope.attemptChunk(chunkText);
                                 } catch (e) {}
                             }
                         }
@@ -1712,7 +1763,7 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                         try {
                             const data = JSON.parse(dataStr);
                             const chunkText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-                            if (chunkText) trackChunk(chunkText);
+                            if (chunkText) scope.attemptChunk(chunkText);
                         } catch (e) {}
                     }
                 }
@@ -1720,6 +1771,12 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
             await finishLedger(true, ledgerOutput);
             return; // Success
         } catch (error: any) {
+            // Outer abort (user cancel / editor safety timeout) ends the run;
+            // an inner no-first-chunk stall is a failed ATTEMPT — fall through.
+            if (signal?.aborted) {
+                await finishLedger(false, ledgerOutput, 'aborted by the user');
+                throw error;
+            }
             lastError = error;
             // R32: key-invalid fails every model — fail fast with the clear error.
             if (String(error?.message || '').includes('API key not valid')) {
@@ -1727,6 +1784,8 @@ The user is ALWAYS the Lawyer/Solicitor. Sign documents accordingly.`;
                 throw error;
             }
             console.warn(`[Drafting Proxy] Model ${modelToTest} failed via Convex:`, error.message);
+        } finally {
+            scope.cleanup();
         }
     }
 
