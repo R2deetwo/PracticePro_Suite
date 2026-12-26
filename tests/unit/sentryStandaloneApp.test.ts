@@ -100,8 +100,14 @@ describe('the independent application entry point', () => {
 });
 
 describe('the dedicated Sentry build', () => {
-  it('vite.sentry.config.ts builds sentry.html AS dist/index.html (a self-contained deployment artifact)', () => {
+  it('vite.sentry.config.ts builds the product shell as the deployment root (dist/index.html)', () => {
     expect(sentryViteConfig).toContain("index: path.resolve(__dirname, 'sentry.html')");
+    // the HTML emit carries the source name (sentry.html) — the config MUST
+    // copy it to dist/index.html, and must fail the build if the shell
+    // never emitted
+    expect(sentryViteConfig).toContain("emitIndexCopy");
+    expect(sentryViteConfig).toContain("dist/index.html emitted");
+    expect(sentryViteConfig).toContain("did not emit");
     // The rollup input block carries ONLY the sentry.html → index mapping
     // (no workspace entries in the standalone output — the font-preload
     // list legitimately names index.html, so the check targets the input)

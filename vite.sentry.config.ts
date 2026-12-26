@@ -36,10 +36,11 @@
  *
  * The shared workspace build (`npm run build`) is UNTOUCHED by this config.
  */
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import fs from 'fs'
 
 import {
   generateVersionManifest,
@@ -51,6 +52,29 @@ import {
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+// Vite names emitted HTML by its SOURCE file name (sentry.html), whatever
+// the rollup input key is. The dedicated deployment's root document is
+// index.html (the shared vercel.json catch-all rewrites /(.*) → /index.html),
+// so this plugin copies the built product shell to dist/index.html at the
+// end of the build — the two files are byte-identical (same hashed asset
+// links). The workspace build never runs this config.
+function emitIndexCopy() {
+  return {
+    name: 'sentry-emit-index-copy',
+    apply: 'build' as const,
+    closeBundle() {
+      const src = path.join(__dirname, 'dist', 'sentry.html');
+      const dst = path.join(__dirname, 'dist', 'index.html');
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, dst);
+        console.log('[sentry] dist/index.html emitted — the dedicated deployment root IS the Sentry application');
+      } else {
+        throw new Error('[sentry] dist/sentry.html missing after build — the product shell did not emit');
+      }
+    },
+  } satisfies Plugin;
+}
+
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, __dirname, '')
 
@@ -59,7 +83,8 @@ export default defineConfig(({ mode, command }) => {
       react(),
       generateVersionManifest(command, env),
       // The single entry shell gets the same parse-time font preloads.
-      preloadCriticalFonts(['index.html']),
+      preloadCriticalFonts(['sentry.html', 'index.html']),
+      emitIndexCopy(),
     ],
     resolve: {
       alias: {

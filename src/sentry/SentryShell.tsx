@@ -336,7 +336,7 @@ export const SentryShell: React.FC<{
                                         role="menu"
                                         aria-label="Account"
                                         data-testid="sentry-shell-profile-menu"
-                                        className="absolute right-0 mt-2 w-64 rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
+                                        className="absolute right-0 mt-2 w-64 rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
                                     >
                                         <div className="px-4 py-3 border-b border-slate-100">
                                             <p className="text-xs font-bold text-slate-900 truncate">{currentUser?.name || 'Signed in'}</p>
