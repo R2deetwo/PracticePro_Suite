@@ -21,6 +21,80 @@
 
 > **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
 ---
+Task ID: modern-workspace-master-detail-standardisation (Stitch design → Atrium Properties → Units + shared kit)
+Agent: Super Z (main)
+Date: 2026-12-26
+
+Task: "PRACTICEPRO — MODERN WORKSPACE MASTER-DETAIL STANDARDISATION. Atrium
+Properties → Units | shared architecture for Vega Matters and other modules."
+Reproduce the owner-supplied Google Stitch design (palm_grove_court_units.html)
+in the REAL application, keep every operational workflow, and extract reusable
+master-detail primitives so sibling modules adopt them without copying
+Atrium logic. Not a static mock-up; no backend change.
+
+Work Log (commit bb0c6eb, 32 files, +3133/−851, frontend-only — zero convex/
+changes):
+
+- PHASE 0 — baseline 06f183a (main). Stitch file read whole (Tailwind config,
+  header/tab bar/296px master/table/12 rows/script). Tokens extracted exactly:
+  Montserrat 600/700, Instrument Sans 400–600, Source Code Pro 500; headline-lg
+  26/32 −0.4 700 … mono-sm 12/14 500; dark ladder #111315/#16191C/#1C1F23/
+  #23272C/#2C3137, light #F5FBF4/#FFF/#EFF5EE/#E9F0E8; 32px controls, 8px
+  control radius, 120ms state changes.
+- PHASE 1 — tokens: @fontsource imports (self-hosted, no CDN), --font-mw-*,
+  [data-mw] + .dark [data-mw] CSS variables, Tailwind mw.* colours, fontSize
+  tokens, rounded-mw, duration-state-change. Accent family (--mw-accent*)
+  reads the active app skin's --color-primary-* ramp → Atrium jade / Vega blue
+  by construction. Text-safe status variants for light mode.
+- PHASE 2 — chrome: Header gets a Modern branch (48px bar): WorkspaceSwitcher
+  'header' variant (the moniker IS the switcher, same Convex mutations),
+  AppTrayLauncher → the ONE AppLauncher via the new launcherState store
+  (useSyncExternalStore; truthful aria-expanded, toggles closed), pinned
+  shortcuts via WorkspaceChromeContext, centred ⌘K pill. The hamburger
+  renders only when mode !== 'modern'. Icon rail deleted (no duplicates);
+  phone app bar keeps BottomNav geometry on MW tokens. WorkspaceTabBar →
+  browser-style strip. Properties split → MasterDetailSplit (alias of the
+  existing SplitMasterDetail + appearance="workspace"), 296px, 260–560,
+  detail floor 420, detailOwnsMobileHeader.
+- PHASE 3 — kit in src/components/ui: AppTrayLauncher, EntityTabBar,
+  UnifiedFilterToolbar, HealthDataTable (composed on ui/Table at a new
+  'stitch' density). Product-agnostic — code-level test asserts no
+  useUnitHealth/tenancy/arrears imports inside the kit.
+- PHASE 4 — Units: banner/toggle/callout removed (not hidden); counts re-homed
+  to the four chips (same engine predicates: action = level, arrears = a
+  RECORDED overdue demand — missing billing never counts, expiring = ≥75 %
+  term); chips are focus filters composing with search/grouping, ⋮ keeps the
+  rest + Cards/Table + shortcuts. Health table with engine-derived dots
+  (none → neutral), two-dimension occupancy/tenancy badges, lease cell, real
+  arrears/tickets/issues, inline UnitDetailBand (embedded), ⋯ → every real
+  handler incl. safe archive. Keyboard contract intact; g-then-c/v retired
+  with the toggle; per-user Cards default deliberately NOT applied.
+- PHASE 5 — theming: light/dark token parity test; shared kit renders under
+  app-skin-atrium and app-skin-vega with no accent leakage.
+- PHASE 6 — docs/design/MODERN_WORKSPACE_MASTER_DETAIL.md: tokens, kit,
+  Atrium adapter, Vega Matters adoption contract (MasterDetailSplit +
+  EntityTabBar + UnifiedFilterToolbar + HealthDataTable from Vega's own
+  urgency logic), sibling-module guidance.
+- PHASE 7 — tests: 24 new cases (tests/unit/modernWorkspaceMasterDetail) +
+  visual harness (tests/preview/modernUnitsRender). Pins updated where the
+  owner changed the contract: cardsUnitsPolish (chips back in the toolbar),
+  workspaceShell (rail retired), round47Fixes (split prop distance). Full
+  vitest: 436 files / 8247 tests passed. tsc clean. `npm run lint` 0 errors
+  (81 pre-existing deprecation warnings). Production build ✓. Design-token
+  gates hold (rounded-xl 74/74, text-[Npx] 72/72, z 0, pulse 86/88).
+  UI-primitives ratchet tightened 2112 → 2107 and baseline committed.
+- PHASE 8 — visual acceptance (Playwright, 1440×1024): header 48 + strip 36
+  (Stitch 49 + 36), master 296 (Stitch 296), rows 65 (Stitch 65), Montserrat /
+  Instrument Sans resolve from the local build, base #111315 dark and
+  #F5FBF4 light, urgent rows rgba(59,24,27,.15) in both — measurements in
+  download/visual-acceptance/measurements.json, 0 page/console errors.
+  Fixed from the first pass: occupancy chip borrowed Button padding (rows
+  79 → 65), master-list count chip wrapped, a JSX comment leaked as text in
+  the status cell, duplicate phone back bar.
+- Observed, not changed: ui/Menu's inline max-width serialises as a bogus
+  `max-size` only under the jsdom serializer (browsers set style.maxWidth
+  correctly); pre-existing, outside this scope.
+
 
 ---
 Task ID: design-system-batch-c3-d (overlay anatomy + dismissal + standalone island + atrium overview)
