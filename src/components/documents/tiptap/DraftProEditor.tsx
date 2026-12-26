@@ -1925,7 +1925,7 @@ ${sourceList}
                                     setReviewIssues(prev =>
                                         reconcileIssues(
                                             prev,
-                                            result.findings,
+                                            review.findings,
                                             { actor: currentUser?.name || 'ALOA self-review', at: Date.now() },
                                             'full_review'
                                         ).issues
