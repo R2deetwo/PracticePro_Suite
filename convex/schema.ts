@@ -1762,6 +1762,15 @@ export default defineSchema({
     // NEW pass creation for that unit's resident is blocked — while
     // verification of EXISTING passes stays fast (the Gemini spec split).
     enforceActiveUnitStatus: v.optional(v.boolean()),
+    // ─── ATRIUM TYPOLOGY (mixed-estate remediation, §2/§8) ────────────────
+    // Property rows ARE units in this model (property-as-unit), so the two
+    // optional typology fields live here for standalone/row units AND on the
+    // embedded units[] objects (v.any — no validator change there). Both are
+    // additive and absent on legacy rows; absence NEVER implies a
+    // classification (see src/utils/unitTypology.ts — no invented
+    // classifications, empty Block ≠ standalone house).
+    accommodationType: nullableString, // 'House' | 'Bungalow' | 'Detached Duplex' | 'Flat' | …
+    block: nullableString,             // Block/Wing label ('Block A') — legitimately empty for standalone dwellings
     id: nullableString, // Legacy ID from frontend
     userId: nullableString, // Legacy ID from frontend
     createdAt: nullableString,
@@ -1846,6 +1855,18 @@ export default defineSchema({
     arrearsFrom: nullableString,
     arrearsTo: nullableString,
     totalArrears: nullableNumber,
+    // ─── ATRIUM ALLOCATION (mixed-estate remediation, §4.3/§4.4) ──────────
+    // Optional KYC + independent billing-commencement snapshots captured at
+    // allocation time. KYC is NEVER auto-verified: an identification
+    // reference alone does not make a resident verified — kycStatus only
+    // becomes 'verified' through the manager's explicit declaration.
+    // NDPA posture: identity references are sensitive — the fields are
+    // staff-only surfaces (tenancies are never exposed to portal readers).
+    idType: nullableString,        // 'NIN' | "Driver's Licence" | 'International Passport' | other
+    idReference: nullableString,
+    kycStatus: nullableString,     // 'unverified' | 'verified' (absent/other = unverified)
+    rentBillingStart: nullableString,      // rent billing commencement (ISO day) — independent of lease start
+    serviceChargeBillingStart: nullableString, // SC billing commencement — independent of rent
     createdAt: nullableString,
     updatedAt: nullableString,
   })

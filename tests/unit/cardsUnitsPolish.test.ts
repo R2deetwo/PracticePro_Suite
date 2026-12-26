@@ -126,7 +126,10 @@ describe("CHUNK 5 — Units tab declutter + search", () => {
 
   it("the console supports the expired filter (deep link + ⋮ row share one rubric)", () => {
     const src = read("src/components/details/units/UnitsConsole.tsx");
-    expect(src).toContain("if (f === 'expired') return e.health.daysOverstayed > 0;");
+    // 2026-12-27 (Atrium remediation §6): the filter rubric moved into the
+    // shared unitMatchesFilters predicate (one rule for rendering AND the
+    // post-create visibility check) — the expired rule lives there now.
+    expect(read("src/components/details/units/useUnitHealth.ts")).toContain("if (f === 'expired') return entry.health.daysOverstayed > 0;");
     // PHASE 2 (2026-12-18, brief §8) ratchet: the attention categories joined
     // the valid filter set — the base list is unchanged, the severity-ordered
     // queue categories spread after it (queue chips drive the same machinery).
@@ -165,9 +168,11 @@ describe("CHUNK 5 — Units tab declutter + search", () => {
   });
 
   it("search covers unit, tenant, status, lease dates and the derived expired state", () => {
-    const src = read("src/components/details/units/UnitsConsole.tsx");
-    expect(src).toContain("const leaseTxt =");
-    expect(src).toContain("e.health.daysOverstayed > 0 ? 'expired' : ''");
-    expect(src).toContain("${String(e.unit.status || '')} ${leaseTxt}");
+    // 2026-12-27 (§6): search fields live in the shared unitMatchesFilters
+    // predicate — same vocabulary (unit/tenant/status/lease dates/expired).
+    const health = read("src/components/details/units/useUnitHealth.ts");
+    expect(health).toContain("const leaseTxt =");
+    expect(health).toContain("entry.health.daysOverstayed > 0 ? 'expired' : ''");
+    expect(health).toContain("${String(entry.unit.status || '')} ${leaseTxt}");
   });
 });

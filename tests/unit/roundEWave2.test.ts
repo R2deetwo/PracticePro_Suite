@@ -584,9 +584,9 @@ describe('E2(c) — the consolidated resident profile', () => {
 // E2(d) — source contracts
 // ═══════════════════════════════════════════════════════════════════════════
 describe('E2(d) — source contracts', () => {
-  it('the lifecycle module: 13 staff-authed publics (owner backfill raised 12 → 13), union-merge documented', () => {
+  it('the lifecycle module: 14 staff-authed publics (owner backfill raised 12 → 13, the 2026-12-27 occupancy guard raised 13 → 14), union-merge documented', () => {
     const mod = read('convex/tenancyLifecycle.ts');
-    expect((mod.match(/requireStaffCaller\(/g) || []).length).toBe(14); // 8 E1 + 2 E2 reads + 1 E3 read + 1 E4 bulk mutation + the Round F Wave F1 resident bill (roundEWave4.test.ts) + the 2026-12-18 firm-level backfill (roundEBackfill.test.ts)
+    expect((mod.match(/requireStaffCaller\(/g) || []).length).toBe(15); // 8 E1 + 2 E2 reads + 1 E3 read + 1 E4 bulk mutation + the Round F Wave F1 resident bill (roundEWave4.test.ts) + the 2026-12-18 firm-level backfill (roundEBackfill.test.ts) + the 2026-12-27 setUnitOccupancyStatus guard
     expect(mod).toContain('groupResidentRows');
     expect(mod).toContain('union-merge'); // documented invariant
     expect(mod).toContain('READ-ONLY');

@@ -39,10 +39,12 @@ import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCoreState } from '../../contexts/CoreContext';
-import { Button, Input, Select, Card, Badge, EmptyState, useToastFeedback, useConfirm } from '../ui';
+import { Button, Input, Select, Card, Badge, EmptyState, useToastFeedback, useConfirm, ToggleSwitch } from '../ui';
 import { matchResidentContact } from '../../utils/residentContactSync';
 import { formatNaira } from '../../utils/formatting';
 import { parseMoneyValue } from '../../utils/moneyInput';
+import { normalizeNigerianPhone } from '../../utils/phoneNG';
+import { ModalShell } from '../../overlays/primitives/ModalShell';
 import { MoneyInput } from '../ui';
 // ROUND E (Wave E4): template document generation per tenancy row.
 import { TenancyDocumentGenerator } from './TenancyDocumentGenerator';
@@ -65,7 +67,7 @@ export interface TenancyPanelUnit {
     leaseEnd?: string;
 }
 
-interface TenancyPanelContact {
+export interface TenancyPanelContact {
     id: string;
     name?: string;
     phone?: string;
@@ -426,6 +428,8 @@ export const TenancyLifecyclePanel: React.FC<TenancyLifecyclePanelProps> = ({
 
 // ── Allocate (guided wizard form) ───────────────────────────────────────────
 
+const KYC_ID_TYPES = ['NIN', "Driver's Licence", 'International Passport'];
+
 const AllocateForm: React.FC<{
     unit: TenancyPanelUnit;
     firmId: string;
@@ -438,9 +442,15 @@ const AllocateForm: React.FC<{
     const allocateTenant = useMutation(api.tenancyLifecycle.allocateTenant);
     const idemKey = useRef(`alloc-${unit.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`).current;
 
+    // §4.2 — two allocation paths: a NEW resident profile, or an EXISTING
+    // resident searched from the firm's directory (identity, history and
+    // associated records preserved — never a duplicate profile).
+    const [mode, setMode] = useState<'new' | 'existing'>('new');
     const [name, setName] = useState('');
     const [phone, setPhone] = useState('');
     const [email, setEmail] = useState('');
+    const [selectedContact, setSelectedContact] = useState<TenancyPanelContact | null>(null);
+    const [contactQuery, setContactQuery] = useState('');
     const [leaseStart, setLeaseStart] = useState(todayIso());
     const [leaseEnd, setLeaseEnd] = useState(defaultLeaseEnd(todayIso(), unit.rentFrequency || 'Annually'));
     const [rentAmount, setRentAmount] = useState(String(unit.rentAmount ?? 0));
@@ -448,12 +458,19 @@ const AllocateForm: React.FC<{
     // Property-management scope (2026-12-18): the manager declares whether
     // THIS unit's rent is part of their appointment. The SERVER still enforces
     // the real property/unit configuration — this select only avoids forcing
-    // an estate-only manager to invent a rent figure.
+    // an estate-only manager to invent a rent figure. Occupancy ≠ billing
+    // (§5): a resident can occupy a unit whose rent this firm never collects.
     const [rentManaged, setRentManaged] = useState(true);
     const [cautionDeposit, setCautionDeposit] = useState('');
     const [emName, setEmName] = useState('');
     const [emPhone, setEmPhone] = useState('');
     const [emRel, setEmRel] = useState('');
+    // §4.4 — optional KYC + independent billing-commencement dates.
+    const [idType, setIdType] = useState('');
+    const [idReference, setIdReference] = useState('');
+    const [kycVerified, setKycVerified] = useState(false);
+    const [rentBillingStart, setRentBillingStart] = useState('');
+    const [scBillingStart, setScBillingStart] = useState('');
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [busy, setBusy] = useState(false);
 
@@ -464,9 +481,32 @@ const AllocateForm: React.FC<{
         [contacts, phone, email]
     );
 
+    // §4.2B — the existing-resident search (name/phone/email substring).
+    const contactResults = useMemo(() => {
+        const q = contactQuery.trim().toLowerCase();
+        if (q.length < 2) return [];
+        return contacts
+            .filter((c) => `${c.name || ''} ${c.phone || ''} ${c.email || ''}`.toLowerCase().includes(q))
+            .slice(0, 6);
+    }, [contacts, contactQuery]);
+
+    const pickContact = (c: TenancyPanelContact) => {
+        setSelectedContact(c);
+        setName(c.name || '');
+        setPhone(c.phone || '');
+        setEmail(c.email || '');
+        setContactQuery('');
+    };
+
     const submit = async () => {
         const next: Record<string, string> = {};
         if (!name.trim()) next.name = 'Resident name is required.';
+        // §4.3 — a valid Nigerian phone number is MINIMUM information. All
+        // three common formats are accepted and normalised (080… / +234… / 234…).
+        const normalizedPhone = normalizeNigerianPhone(phone);
+        if (!normalizedPhone) {
+            next.phone = 'Enter a valid Nigerian number — 080XXXXXXXX, +23480XXXXXXXX or 23480XXXXXXXX.';
+        }
         if (!leaseStart) next.leaseStart = 'Lease start is required.';
         if (leaseEnd && leaseStart && leaseEnd <= leaseStart) next.leaseEnd = 'Lease end must be after the start.';
         const rent = parseMoneyValue(rentAmount) ?? 0;
@@ -476,6 +516,8 @@ const AllocateForm: React.FC<{
         }
         setErrors(next);
         if (Object.keys(next).length) return;
+        // Narrowed past the guard — the validation above guarantees a phone.
+        const phoneForSave: string = normalizedPhone ?? '';
 
         setBusy(true);
         try {
@@ -484,9 +526,9 @@ const AllocateForm: React.FC<{
                 sessionToken: bearer ?? undefined,
                 unitId: unit.id,
                 tenantName: name.trim(),
-                tenantPhone: phone.trim() || undefined,
+                tenantPhone: phoneForSave,
                 tenantEmail: email.trim() || undefined,
-                tenantContactId: matchedContact?.id,
+                tenantContactId: selectedContact?.id || matchedContact?.id,
                 leaseStart,
                 leaseEnd: leaseEnd || undefined,
                 // Estate-only tenancies carry NO rent figure — a zero would read
@@ -497,6 +539,16 @@ const AllocateForm: React.FC<{
                 emergencyContactName: emName.trim() || undefined,
                 emergencyContactPhone: emPhone.trim() || undefined,
                 emergencyContactRelationship: emRel.trim() || undefined,
+                // §4.4 — KYC is NEVER inferred: 'verified' only through the
+                // manager's explicit declaration below; an id reference alone
+                // records the document, not a verification.
+                kycStatus: kycVerified ? 'verified' : 'unverified',
+                idType: idType.trim() || undefined,
+                idReference: idReference.trim() || undefined,
+                // §5 — billing commencement independent of occupancy AND
+                // independent between rent and service charge.
+                rentBillingStart: rentBillingStart || undefined,
+                serviceChargeBillingStart: scBillingStart || undefined,
                 idempotencyKey: idemKey,
             });
             toast.success(`${name.trim()} allocated to ${unit.label}.`);
@@ -513,10 +565,67 @@ const AllocateForm: React.FC<{
             <p className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                 Allocate a resident to {unit.label}
             </p>
+            {/* §4.2 — the two paths */}
+            <div className="flex items-center gap-1.5">
+                <Button size="sm" variant={mode === 'new' ? 'primary' : 'outline'} onClick={() => setMode('new')}>
+                    New resident
+                </Button>
+                <Button size="sm" variant={mode === 'existing' ? 'primary' : 'outline'} onClick={() => setMode('existing')}>
+                    Existing resident
+                </Button>
+            </div>
+            {mode === 'existing' && (
+                <div className="space-y-2">
+                    <Input
+                        label="Search residents (name, phone or email)"
+                        value={contactQuery}
+                        onChange={(e) => setContactQuery(e.target.value)}
+                        placeholder="Start typing — min 2 characters"
+                        hint="Existing residents keep their identity, history and records — no duplicate profile is created."
+                    />
+                    {contactResults.length > 0 && (
+                        <div className="rounded-lg border border-slate-200 dark:border-zinc-700 divide-y divide-slate-100 dark:divide-zinc-800 overflow-hidden">
+                            {contactResults.map((c) => (
+                                <div key={c.id}>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => pickContact(c)}
+                                        className="w-full !justify-start !items-start text-left !px-3 !py-2 !h-auto rounded-none hover:bg-slate-50 dark:hover:bg-zinc-800/60"
+                                    >
+                                        <span className="block min-w-0">
+                                            <span className="block text-xs font-bold text-slate-800 dark:text-zinc-100">{c.name || 'Unnamed contact'}</span>
+                                            <span className="block text-2xs text-slate-400 dark:text-zinc-500">{[c.phone, c.email].filter(Boolean).join(' · ') || '—'}</span>
+                                        </span>
+                                    </Button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {selectedContact && (
+                        <div className="rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800/50 px-3 py-2">
+                            <p className="text-2xs text-blue-700 dark:text-blue-300">
+                                Allocating <span className="font-bold">{selectedContact.name || 'existing resident'}</span> — their existing profile will be linked, not duplicated.
+                                <Button variant="ghost" size="sm" onClick={() => { setSelectedContact(null); setMode('new'); }} className="ml-2 !px-0 !py-0 !h-auto !text-2xs !font-bold underline !text-blue-700 dark:!text-blue-300">Use a new profile instead</Button>
+                            </p>
+                        </div>
+                    )}
+                    {contactQuery.trim().length >= 2 && contactResults.length === 0 && !selectedContact && (
+                        <p className="text-2xs text-slate-400 dark:text-zinc-500">No resident matches — switch to <span className="font-bold">New resident</span> to create one.</p>
+                    )}
+                </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input label="Resident name" required value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
-                <Input label="Phone (WhatsApp)" value={phone} onChange={(e) => setPhone(e.target.value)} hint="Digits compared — +234 vs 0803 match" />
-                <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <Input
+                    label="Phone (WhatsApp)"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    error={errors.phone}
+                    hint="080XXXXXXXX · +23480XXXXXXXX · 23480XXXXXXXX — normalised on save"
+                />
+                <Input label="Email (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} hint="Optional — the portal and SMS workflows do not require it" />
                 <Select
                     label="Rent responsibility"
                     options={[
@@ -545,9 +654,9 @@ const AllocateForm: React.FC<{
                 )}
                 <MoneyInput label="Caution deposit (₦, optional)" value={cautionDeposit} onChange={(v, text) => setCautionDeposit(text)} currency="" />
                 <Input label="Lease start" required type="date" value={leaseStart} onChange={(e) => setLeaseStart(e.target.value)} error={errors.leaseStart} />
-                <Input label="Lease end" type="date" value={leaseEnd} onChange={(e) => setLeaseEnd(e.target.value)} error={errors.leaseEnd} />
+                <Input label="Lease end (fixed-term)" type="date" value={leaseEnd} onChange={(e) => setLeaseEnd(e.target.value)} error={errors.leaseEnd} hint="Clear for an open-ended tenancy" />
             </div>
-            {matchedContact && (
+            {matchedContact && mode === 'new' && (
                 <div className="rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800/50 px-3 py-2">
                     <p className="text-2xs text-blue-700 dark:text-blue-300">
                         Matches existing contact <span className="font-bold">{matchedContact.name || matchedContact.id}</span> — the
@@ -555,6 +664,36 @@ const AllocateForm: React.FC<{
                     </p>
                 </div>
             )}
+            <details className="group">
+                <summary className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 cursor-pointer select-none list-none">
+                    Billing commencement (optional — independent for rent and service charge)
+                </summary>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                    <Input label="Rent billing starts" type="date" value={rentBillingStart} onChange={(e) => setRentBillingStart(e.target.value)} hint="Occupancy does not start rent billing by itself (§5)" />
+                    <Input label="Service-charge billing starts" type="date" value={scBillingStart} onChange={(e) => setScBillingStart(e.target.value)} hint="Independently configurable of rent" />
+                </div>
+            </details>
+            <details className="group">
+                <summary className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 cursor-pointer select-none list-none">
+                    KYC &amp; identification (optional)
+                </summary>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                    <Select
+                        label="Identification type"
+                        options={[{ value: '', label: 'Not provided' }, ...KYC_ID_TYPES.map((t) => ({ value: t, label: t }))]}
+                        value={idType}
+                        onChange={(e) => setIdType(e.target.value)}
+                    />
+                    <Input label="Identification reference" value={idReference} onChange={(e) => setIdReference(e.target.value)} hint="Entering a reference does NOT verify the resident" />
+                    <div className="sm:col-span-2 flex items-center justify-between rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2">
+                        <div className="min-w-0 pr-3">
+                            <p className="text-xs font-bold text-slate-700 dark:text-zinc-200">Mark KYC verified</p>
+                            <p className="text-2xs text-slate-400 dark:text-zinc-500">Only your explicit declaration verifies a resident — never the presence of an id reference.</p>
+                        </div>
+                        <ToggleSwitch checked={kycVerified} onChange={setKycVerified} label="Mark KYC verified" />
+                    </div>
+                </div>
+            </details>
             <details className="group">
                 <summary className="text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 cursor-pointer select-none list-none">
                     Emergency contact (optional)
@@ -930,3 +1069,91 @@ const HistoryBlock: React.FC<HistoryBlockProps> = ({
 };
 
 export default TenancyLifecyclePanel;
+
+// ── Standalone allocation / move-out modals (Units console mounts) ──────────
+/**
+ * UnitAllocateModal + UnitMoveOutModal — the Units console's occupancy
+ * intercepts (§4.1/§4.6) re-use the SAME guided forms the tenancy lifecycle
+ * renders inline: selecting 'Occupied' on a vacant unit opens the Allocate
+ * Resident & Minimum KYC form; moving an occupied unit out opens the
+ * confirm-gated move-out form. Nothing here duplicates the mutations — one
+ * ledger engine, two presentations. The unit's status is only written by
+ * the mutation itself (allocateTenant / endTenancy), so dismissing either
+ * modal leaves the unit exactly as it was — no partial records.
+ */
+export interface UnitLifecycleTarget {
+  id: string;
+  label: string;
+  unitName: string;
+  status?: string;
+  tenantName?: string;
+  tenantPhone?: string;
+  tenantEmail?: string;
+  rentAmount?: number;
+  rentFrequency?: string;
+  leaseStart?: string;
+  leaseEnd?: string;
+}
+
+export const UnitAllocateModal: React.FC<{
+  isOpen: boolean;
+  unit: UnitLifecycleTarget | null;
+  firmId: string;
+  contacts: TenancyPanelContact[];
+  onClose: () => void;
+  onAllocated: () => void;
+}> = ({ isOpen, unit, firmId, contacts, onClose, onAllocated }) => {
+  const { bearerToken } = useAuth() as { bearerToken: string | null };
+  if (!isOpen || !unit) return null;
+  return (
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Allocate Resident & Minimum KYC"
+      subtitle={unit.label}
+      size="md"
+    >
+      <AllocateForm
+        unit={unit as TenancyPanelUnit}
+        firmId={firmId}
+        bearer={bearerToken}
+        contacts={contacts}
+        onDone={() => { onAllocated(); onClose(); }}
+        onCancel={onClose}
+      />
+    </ModalShell>
+  );
+};
+
+export const UnitMoveOutModal: React.FC<{
+  isOpen: boolean;
+  unit: UnitLifecycleTarget | null;
+  tenancy: any;
+  firmId: string;
+  onClose: () => void;
+  onEnded: () => void;
+}> = ({ isOpen, unit, tenancy, firmId, onClose, onEnded }) => {
+  const { bearerToken } = useAuth() as { bearerToken: string | null };
+  const { confirm, ConfirmDialog } = useConfirm();
+  if (!isOpen || !unit || !tenancy) return null;
+  return (
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Move-out & vacancy"
+      subtitle={`${tenancy?.tenantName || 'Resident'} · ${unit.label}`}
+      size="sm"
+    >
+      <EndForm
+        unit={unit as TenancyPanelUnit}
+        tenancy={tenancy}
+        firmId={firmId}
+        bearer={bearerToken}
+        confirm={confirm}
+        onDone={() => { onEnded(); onClose(); }}
+        onCancel={onClose}
+      />
+      {ConfirmDialog}
+    </ModalShell>
+  );
+};

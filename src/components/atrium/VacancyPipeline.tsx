@@ -9,6 +9,7 @@ import { LeadPipelineEntry, LeadPipelineStage } from '../../types';
 import { formatLargeNumber } from '../../utils/formatting';
 import { MoneyInput } from '../ui';
 import { usePropertyGroups, useUnitDropdownOptions } from '../../hooks/usePropertyGroups';
+import { normalizeNigerianPhone } from '../../utils/phoneNG';
 import { Button, Input, Select, Textarea } from '../ui';
 
 // ── Icons ─────────────────────────────────────────────────────────────────
@@ -227,6 +228,7 @@ const VacancyPipeline: React.FC = () => {
   const [losingLead, setLosingLead] = useState<LeadPipelineEntry | null>(null);
   const [lostReason, setLostReason] = useState('');
   const [convertingLead, setConvertingLead] = useState<LeadPipelineEntry | null>(null);
+  const [convertPhone, setConvertPhone] = useState('');
   const [leaseStart, setLeaseStart] = useState(() => new Date().toISOString().slice(0, 10));
   const [leaseEnd, setLeaseEnd] = useState('');
   const [rentAmount, setRentAmount] = useState('');
@@ -307,6 +309,9 @@ const VacancyPipeline: React.FC = () => {
     // conversion modal collects the real lease facts and calls
     // tenancyLifecycle.allocateTenant before the stage is stamped.
     if (next === 'Closed') {
+      // §4.3: a valid Nigerian phone is minimum allocation information —
+      // prefill it from the lead's contact so the dialog starts correct.
+      setConvertPhone(lead.contactInfo?.match(/^[+\d][\d\s-]{6,}$/)?.[0] || '');
       setConvertingLead(lead);
       return;
     }
@@ -326,6 +331,14 @@ const VacancyPipeline: React.FC = () => {
   // R4.3: convert-to-tenancy flow (state declared with the other hooks).
   const handleConvert = async () => {
     if (!convertingLead) return;
+    // §4.3 — the same phone contract the guided allocation enforces: fail
+    // fast with a clear message BEFORE calling the mutation (the lead stays
+    // in Lease Generated for a corrected retry).
+    const normalizedPhone = normalizeNigerianPhone(convertPhone);
+    if (!normalizedPhone) {
+      setConvertError('Enter a valid Nigerian phone number — 080XXXXXXXX, +23480XXXXXXXX or 23480XXXXXXXX.');
+      return;
+    }
     setIsConverting(true);
     setConvertError(null);
     try {
@@ -333,7 +346,7 @@ const VacancyPipeline: React.FC = () => {
         firmId,
         unitId: convertingLead.unitId,
         tenantName: convertingLead.applicantName,
-        tenantPhone: convertingLead.contactInfo?.match(/^[+\\d][\\d\\s-]{6,}$/)?.[0] || undefined,
+        tenantPhone: normalizedPhone,
         tenantEmail: convertingLead.contactInfo?.includes('@') ? convertingLead.contactInfo : undefined,
         leaseStart,
         ...(leaseEnd ? { leaseEnd } : {}),
@@ -450,12 +463,14 @@ const VacancyPipeline: React.FC = () => {
           lead={convertingLead}
           leaseStart={leaseStart}
           leaseEnd={leaseEnd}
+          phone={convertPhone}
           rentAmount={rentAmount}
           rentFrequency={rentFrequency}
           isConverting={isConverting}
           error={convertError}
           onLeaseStart={setLeaseStart}
           onLeaseEnd={setLeaseEnd}
+          onPhone={setConvertPhone}
           onRentAmount={setRentAmount}
           onRentFrequency={setRentFrequency}
           onConfirm={handleConvert}
@@ -506,17 +521,19 @@ const ConvertToTenancyModal: React.FC<{
   lead: LeadPipelineEntry;
   leaseStart: string;
   leaseEnd: string;
+  phone: string;
   rentAmount: string;
   rentFrequency: string;
   isConverting: boolean;
   error: string | null;
   onLeaseStart: (v: string) => void;
   onLeaseEnd: (v: string) => void;
+  onPhone: (v: string) => void;
   onRentAmount: (v: string) => void;
   onRentFrequency: (v: string) => void;
   onConfirm: () => void;
   onClose: () => void;
-}> = ({ lead, leaseStart, leaseEnd, rentAmount, rentFrequency, isConverting, error, onLeaseStart, onLeaseEnd, onRentAmount, onRentFrequency, onConfirm, onClose }) => (
+}> = ({ lead, leaseStart, leaseEnd, phone, rentAmount, rentFrequency, isConverting, error, onLeaseStart, onLeaseEnd, onPhone, onRentAmount, onRentFrequency, onConfirm, onClose }) => (
   <div className={`fixed inset-0 flex items-center justify-center bg-black/50 p-4 ${Z_CLASS.modal}`}>
     <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 p-5 max-h-[85vh] overflow-y-auto">
       <h3 className="text-lg font-bold text-slate-900 dark:text-white">Convert &ldquo;{lead.applicantName}&rdquo; to a tenancy</h3>
@@ -525,6 +542,17 @@ const ConvertToTenancyModal: React.FC<{
         The lead only becomes Closed once the tenancy exists.
       </p>
       <div className="mt-3 space-y-3">
+        <label className="block text-xs font-bold text-slate-600 dark:text-zinc-300">
+          Phone <span className="text-red-500">*</span>
+          <Input
+            styleVariant="bare"
+            aria-label="Resident phone"
+            value={phone}
+            onChange={e => onPhone(e.target.value)}
+            placeholder="080XXXXXXXX or +23480XXXXXXXX"
+            inputClassName="mt-1 w-full p-2.5 text-sm border border-slate-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800 text-slate-900 dark:text-white"
+          />
+        </label>
         <label className="block text-xs font-bold text-slate-600 dark:text-zinc-300">
           Lease start date <span className="text-red-500">*</span>
           <Input

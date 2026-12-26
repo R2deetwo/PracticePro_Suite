@@ -450,8 +450,17 @@ describe('Phase 2 — render contracts (source-contract pins)', () => {
         const uc = read('src/components/details/units/UnitsConsole.tsx');
         expect(uc).toContain('buildAttentionQueue(entries.map(e => e.health))');
         expect(uc).toContain('matchesAttentionCategory(e.health, cat)');
-        expect(uc).toContain('matchesAttentionCategory(e.health, f as AttentionCategory)');
         expect(uc).toContain('selectAttentionCategory');
+        // 2026-12-27 (Atrium remediation §6): the FILTER predicate moved into
+        // the shared unitMatchesFilters (one rule for rendering AND the
+        // post-create visibility check) — the queue categories still filter
+        // through the same ATTENTION_SEVERITY_ORDER logic, now inside the
+        // shared predicate, and the console delegates to it.
+        expect(uc).toContain('unitMatchesFilters(e, activeFilters');
+        const health = read('src/components/details/units/useUnitHealth.ts');
+        expect(health).toContain('ATTENTION_SEVERITY_ORDER.includes(f as AttentionCategory)');
+        expect(health).toContain('export function unitMatchesFilters');
+        expect(health).toContain('export function minimalFiltersForVisibility');
     });
 
     it('no gray-* tokens and no deprecated-radius growth in the Phase 2 files (gates hold)', () => {

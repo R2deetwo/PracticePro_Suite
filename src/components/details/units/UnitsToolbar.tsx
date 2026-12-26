@@ -59,6 +59,7 @@ const QUEUE_FILTERS: { key: UnitFilter; label: string; description: string }[] =
 
 const GROUP_OPTIONS: { value: UnitGroupKey; label: string }[] = [
     { value: 'none', label: 'Group: None' },
+    { value: 'block', label: 'Group: Block' },
     { value: 'floor', label: 'Group: Floor' },
     { value: 'type', label: 'Group: Type' },
     { value: 'occupancy', label: 'Group: Occupancy' },

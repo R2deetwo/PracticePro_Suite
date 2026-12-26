@@ -37,7 +37,9 @@ describe('UX-32 — the scoped Add-unit action is restored', () => {
     it('the inline form still has its submit/cancel handlers wired', () => {
         expect(uc).toContain('{showAddUnitForm && (');
         expect(uc).toContain('handleAddUnitSubmit');
-        expect(uc).toContain("setShowAddUnitForm(false); setNewUnitName('')");
+        // 2026-12-27 (Atrium remediation §3): the cancel handler also resets
+        // the typology fields (label/block/BQ) added with the adaptive form.
+        expect(uc).toContain("setShowAddUnitForm(false); setNewUnitLabel(''); setNewBlock(''); setNewBQ(false);");
     });
 });
 

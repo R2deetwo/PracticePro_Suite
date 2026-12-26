@@ -41,6 +41,7 @@ import {
     type TimelineSummary,
 } from '../../../utils/leaseTimeline';
 import { getEvictionTracker, type EvictionTracker } from './evictionTracker';
+import { blockGroupLabel } from '../../../utils/unitTypology';
 import type { TenancyStatusEntry } from '../TenancyLifecyclePanel';
 
 export type UnitHealthLevel = 'action' | 'watch' | 'ok' | 'none';
@@ -461,11 +462,16 @@ export function compareUnitsByAttention(
 
 // ── Grouping (§3.5 — earns its place past a dozen units) ────────────────────
 
-export type UnitGroupKey = 'none' | 'floor' | 'type' | 'occupancy' | 'health';
+export type UnitGroupKey = 'none' | 'block' | 'floor' | 'type' | 'occupancy' | 'health';
 
 export function unitGroupLabel(group: UnitGroupKey, unit: Property, health: UnitHealth): string {
     const d = getUnitDisplay(unit);
     switch (group) {
+        // ATRIUM TYPOLOGY (§2.6): blocks carry their own headers, standalone
+        // dwellings group under 'Standalone Houses & Bungalows' — NEVER under
+        // 'Unknown Block'/'Unassigned'. Legacy records with no Block field
+        // land in the honest neutral groups (see unitTypology.blockGroupLabel).
+        case 'block': return blockGroupLabel(unit);
         case 'floor': return d.floor ? `Floor ${d.floor}` : 'Unassigned floor';
         case 'type': {
             const t = (unit as any).propertyType || (unit as any).unitType || 'Residential';
@@ -475,4 +481,63 @@ export function unitGroupLabel(group: UnitGroupKey, unit: Property, health: Unit
         case 'health': return health.level === 'action' ? 'Needs action' : health.level === 'watch' ? 'Watch' : health.level === 'ok' ? 'OK' : 'No tenancy';
         default: return '';
     }
+}
+
+// ── Filter predicate (§6 — one rule for rendering AND post-create visibility)
+/**
+ * The EXACT predicate the console renders with, extracted so creation flows
+ * can ask "would this new unit be visible right now?" without duplicating
+ * the logic (the bug §6 fixes: a saved unit silently invisible because the
+ * open filters exclude it).
+ */
+export interface FilterableUnitEntry {
+    unit: Property;
+    display: { name: string; tenantName?: string };
+    health: UnitHealth;
+}
+
+export function unitMatchesFilters(entry: FilterableUnitEntry, activeFilters: string[], search: string): boolean {
+    const s = String(entry.unit.status || 'Vacant').toLowerCase();
+    if (activeFilters.length > 0) {
+        const statusOk = activeFilters.every((f) => {
+            if (f === 'action') return entry.health.level === 'action';
+            if (f === 'watch') return entry.health.level === 'watch';
+            if (f === 'expired') return entry.health.daysOverstayed > 0;
+            if (ATTENTION_SEVERITY_ORDER.includes(f as AttentionCategory)) return matchesAttentionCategory(entry.health, f as AttentionCategory);
+            return true; // health filters don't constrain status; status filters checked below
+        });
+        const hasStatusFilter = activeFilters.some((f) => ['occupied', 'vacant', 'maintenance', 'listed'].includes(f));
+        const statusMatch = !hasStatusFilter || activeFilters.some((f) => f === s);
+        if (!statusOk || !statusMatch) return false;
+    }
+    const q = search.trim().toLowerCase();
+    if (q) {
+        const lease = (entry.unit.rentalDetails || (entry.unit as any)) as any;
+        const leaseTxt = `${lease?.leaseEnd || ''} ${lease?.leaseStart || ''} ${entry.health.daysOverstayed > 0 ? 'expired' : ''}`;
+        const hay = `${entry.display.name} ${entry.display.tenantName || ''} ${(entry.unit as any).unitName || ''} ${(entry.unit as any).name || ''} ${String(entry.unit.status || '')} ${leaseTxt}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+    }
+    return true;
+}
+
+/**
+ * §6 — the MINIMAL filter/search state that makes the unit visible: clear
+ * only what actually excludes it (search first, then filters), so unrelated
+ * filters the manager set deliberately survive the "View Unit" action.
+ */
+export function minimalFiltersForVisibility(
+    entry: FilterableUnitEntry,
+    activeFilters: string[],
+    search: string
+): { filters: string[]; search: string; blockedBySearch: boolean; blockedByFilters: boolean } {
+    if (unitMatchesFilters(entry, activeFilters, search)) {
+        return { filters: activeFilters, search, blockedBySearch: false, blockedByFilters: false };
+    }
+    const blockedBySearch = search.trim().length > 0 && unitMatchesFilters(entry, activeFilters, '');
+    // Try search-only clearance first — the least destructive fix.
+    if (blockedBySearch) return { filters: activeFilters, search: '', blockedBySearch: true, blockedByFilters: false };
+    // Filters are excluding it: drop them; keep the search when it doesn't exclude.
+    const blockedByFilters = true;
+    const keepSearch = unitMatchesFilters(entry, [], search) ? search : '';
+    return { filters: [], search: keepSearch, blockedBySearch: false, blockedByFilters };
 }

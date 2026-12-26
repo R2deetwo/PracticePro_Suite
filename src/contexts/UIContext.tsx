@@ -72,7 +72,7 @@ export interface UIContextType {
     searchQuery: string | null;
     setSearchQuery: React.Dispatch<React.SetStateAction<string | null>>;
     toasts: Toast[];
-    addToast: (message: React.ReactNode, options?: { type?: Toast['type']; link?: Toast['link']; duration?: number }) => void;
+    addToast: (message: React.ReactNode, options?: { type?: Toast['type']; link?: Toast['link']; links?: Toast['links']; duration?: number }) => void;
     removeToast: (id: number) => void;
     taskStatusFilter: TaskStatus | null;
     setTaskStatusFilter: React.Dispatch<React.SetStateAction<TaskStatus | null>>;
@@ -862,7 +862,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
 
     const currentHistoryEntry = history[historyIndex] || { view: 'dashboard', selectedId: null };
 
-    const addToast = React.useCallback((message: React.ReactNode, options?: { type?: Toast['type']; link?: Toast['link']; duration?: number }) => {
+    const addToast = React.useCallback((message: React.ReactNode, options?: { type?: Toast['type']; link?: Toast['link']; links?: Toast['links']; duration?: number }) => {
         // 2026-12-21 CENTRAL ERROR SANITISATION — the single choke point every
         // toast passes through. Dozens of call sites do `addToast(err.message
         // || 'Failed to …')`; when the caught error is a Convex/transport
@@ -909,7 +909,7 @@ export const UIProvider: React.FC<{ children?: React.ReactNode }> = ({ children 
             };
             const toastType = options?.type || 'info';
             const duration = options?.duration ?? DEFAULT_TOAST_DURATIONS[toastType] ?? 3500;
-            const newToasts = [...prev, { id, message, type: toastType, link: options?.link, duration }];
+            const newToasts = [...prev, { id, message, type: toastType, link: options?.link, links: options?.links, duration }];
             if (newToasts.length > 3) {
                 return newToasts.slice(-3);
             }

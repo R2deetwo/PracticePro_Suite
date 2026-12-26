@@ -298,15 +298,30 @@ const ToastRow: React.FC<ToastRowProps> = ({ toast, onRemove, expanded }) => {
       <StatusGlyph type={toast.type} />
       <div className="flex-1 min-w-0">
         <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug break-words`}>{toast.message}</p>
-        {toast.link && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleLink}
-            className="!px-0 !py-0 !h-auto !text-xs !font-semibold !text-primary-600 dark:!text-primary-400 hover:!bg-transparent hover:!underline"
-          >
-            {toast.link.text}
-          </Button>
+        {(toast.links?.length || toast.link) && (
+          <div className="flex items-center gap-3 flex-wrap">
+            {toast.link && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleLink}
+                className="!px-0 !py-0 !h-auto !text-xs !font-semibold !text-primary-600 dark:!text-primary-400 hover:!bg-transparent hover:!underline"
+              >
+                {toast.link.text}
+              </Button>
+            )}
+            {(toast.links ?? []).map((l, i) => (
+              <Button
+                key={`${i}-${l.text}`}
+                variant="ghost"
+                size="sm"
+                onClick={() => { l.onClick(); close(); }}
+                className="!px-0 !py-0 !h-auto !text-xs !font-semibold !text-primary-600 dark:!text-primary-400 hover:!bg-transparent hover:!underline"
+              >
+                {l.text}
+              </Button>
+            ))}
+          </div>
         )}
       </div>
       <Button
@@ -464,17 +479,21 @@ const UpdateRow: React.FC<{ item: Extract<IslandItem, { kind: 'update' }>; expan
       <RefreshCw className="w-3.5 h-3.5" strokeWidth={2.25} />
     </span>
     <div className="flex-1 min-w-0">
-      <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug`}>{update.title}</p>
+      {/* One line, always — the collapsed capsule must never wrap (§7):
+          nowrap + ellipsis keeps the pill a pill at every width. */}
+      <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug whitespace-nowrap overflow-hidden text-ellipsis`}>
+        {update.title}
+      </p>
       {expanded && update.summary && <p className={`text-xs ${TEXT_MUTED} leading-snug break-words mt-0.5`}>{update.summary}</p>}
     </div>
     <span className="pointer-events-auto flex items-center gap-1.5 flex-shrink-0 ml-auto">
       {update.onPrimary && (
-        <Button size="sm" variant="secondary" icon={RefreshCw} minTouchTarget onClick={update.onPrimary}>
+        <Button size="sm" variant="secondary" icon={RefreshCw} minTouchTarget onClick={update.onPrimary} className="whitespace-nowrap">
           {update.primaryLabel}
         </Button>
       )}
       {update.onDismiss && (
-        <Button size="sm" variant="ghost" minTouchTarget onClick={update.onDismiss} aria-label="Dismiss the update prompt">
+        <Button size="sm" variant="ghost" minTouchTarget onClick={update.onDismiss} aria-label="Dismiss the update prompt" className="whitespace-nowrap">
           Dismiss
         </Button>
       )}
@@ -706,7 +725,7 @@ const ActivityIsland: React.FC = () => {
       aria-label={collapse ? `Collapse ${others + 1} activities` : `Show ${others} more ${others === 1 ? 'activity' : 'activities'}`}
       aria-expanded={collapse}
       onClick={() => setExpanded((v) => !v)}
-      className={`pointer-events-auto flex-shrink-0 !px-2.5 !py-1 !h-auto !min-h-0 !text-xs !font-semibold rounded-full text-slate-600 dark:text-zinc-300 bg-slate-100 dark:bg-zinc-700/70 hover:bg-slate-200 dark:hover:bg-zinc-700`}
+      className={`pointer-events-auto flex-shrink-0 !px-3 !py-1.5 !h-auto !min-h-[28px] !text-xs !font-semibold rounded-full text-slate-600 dark:text-zinc-300 bg-slate-100 dark:bg-zinc-700/70 border border-slate-200/70 dark:border-zinc-600/60 leading-none whitespace-nowrap shadow-sm hover:bg-slate-200 dark:hover:bg-zinc-700`}
     >
       {collapse ? (
         <>
@@ -756,7 +775,7 @@ const ActivityIsland: React.FC = () => {
                   </>
                 ) : (
                   <div className="flex items-center gap-2">
-                    {others > 0 && <div className="ml-1">{countChip(false)}</div>}
+                    {others > 0 && <div className="ml-1.5 my-0.5">{countChip(false)}</div>}
                     <div className="flex-1 min-w-0">{renderItem(head, false, removeToast)}</div>
                     {headHasDetail && (
                       <div className="pr-1.5 flex-shrink-0">

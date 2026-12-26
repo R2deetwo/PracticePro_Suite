@@ -437,6 +437,13 @@ export interface Property {
     trackingTimeline?: PropertyEvent[];
     maintenanceHistory?: MaintenanceRecord[];
     rentPaymentHistory?: RentPayment[];
+    // ─── ATRIUM TYPOLOGY (mixed-estate remediation §2) ──
+    // Property rows ARE units (property-as-unit model), so the typology
+    // fields ride the row too; embedded units[] entries carry the same two
+    // optional fields. Absent on legacy rows — absence NEVER implies a
+    // classification (see utils/unitTypology.ts).
+    accommodationType?: string;
+    block?: string;
 }
 export type EstateOperationalRole = 'pm' | 'fm' | 'cso' | 'gatehouse' | 'maintenance';
 /** Structured duty schedule behind the live On-Duty / Closed badge
@@ -749,7 +756,7 @@ export const EMPTY_APP_STATE: AppState = {
     automationLogs: []
 };
 export interface HistoryEntry { view: View; selectedId: SelectedId; context?: any; initialTab?: string; activeContactCategory?: string; activeTab?: string; calendarDate?: string; calendarViewMode?: 'month' | 'diary' | 'week'; taskUserFilter?: string; notesSelectionPath?: string[]; selectedResearchNotebookId?: string | null; previousView?: View; }
-export interface Toast { id: number; message: React.ReactNode; type: 'success' | 'error' | 'info' | 'warning'; link?: { text: string; onClick: () => void; }; /** Auto-dismiss delay in ms — owned by the Toast component (hover-holds past it). */ duration?: number; }
+export interface Toast { id: number; message: React.ReactNode; type: 'success' | 'error' | 'info' | 'warning'; link?: { text: string; onClick: () => void; }; /** Multiple inline actions (e.g. "View Unit · Reset Filters" after a creation that active filters would hide — §6). Rendered alongside `link` when present. */ links?: Array<{ text: string; onClick: () => void; }>; /** Auto-dismiss delay in ms — owned by the Toast component (hover-holds past it). */ duration?: number; }
 export interface AloaArtifact { id: string; type: 'form' | 'draft' | 'confirmation' | 'note'; data: any; }
 export interface AloaConfirmationData { question: string; originalForm: any; match: { id: string; }; }
 export interface AloaMessage { id: string; role: 'user' | 'model' | 'tool'; /** Epoch-ms creation stamp — the optimistic ordering contract: normalizeAloaMessage maps it to sentAt and the thread sorts oldest-first (2026-12-23). */ createdAt?: number; content?: string; toolCalls?: any[]; toolResult?: any; modelUsed?: string; toolAction?: any; isError?: boolean; errorDetails?: string; completedResult?: { id: string; title: string; type: string; }; interactiveForm?: InteractiveFormSchema; attachments?: string[]; attachmentNames?: string[]; citations?: { citations: Array<{ number: number; text: string; type?: string; url?: string; jurisdiction?: string; }> }; aiConfidence?: { level: 'high' | 'moderate' | 'low'; score: number; indicators: string[] }; unverifiedCitations?: number[]; }

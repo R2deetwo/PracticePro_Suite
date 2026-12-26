@@ -10071,6 +10071,31 @@ export const addUnitToProperty = mutation({
     await assertCreationAllowed(ctx, firmId, "properties", {});
     const existingUnits: any[] = property.units || [];
     const newUnit = { ...unitData };
+    // ─── ATRIUM TYPOLOGY (mixed-estate remediation §2.5) ────
+    // Unit labels are NOT globally unique — Block A / Flat 4 and Block B /
+    // Flat 4 must coexist, and Block A / Flat 4 never conflicts with House 4.
+    // Uniqueness is the composite identity: property :: block :: label.
+    // The SAME rule runs client-side (unitTypology.findDuplicateUnit) for the
+    // inline form and the bulk preview; this server guard is the enforcement
+    // point so a stale client or direct call cannot write a duplicate.
+    {
+      const incomingLabel = String(newUnit?.unitName ?? newUnit?.name ?? "").trim();
+      if (incomingLabel) {
+        const norm = (s: unknown) =>
+          String(s ?? "").toLowerCase().replace(/[.,'"’]+/g, " ").replace(/[\s_-]+/g, " ").trim();
+        const incomingKey = `${norm(newUnit?.block)}::${norm(incomingLabel)}`;
+        const dup = existingUnits.find(
+          (u: any) =>
+            String(u?.unitName ?? u?.name ?? "").trim() &&
+            `${norm(u?.block)}::${norm(u?.unitName ?? u?.name ?? "")}` === incomingKey
+        );
+        if (dup) {
+          throw new Error(
+            `"${incomingLabel}"${newUnit?.block ? ` in ${newUnit.block}` : ""} already exists on this property (${String(dup?.unitName ?? dup?.name ?? "")}${dup?.block ? ` · ${dup.block}` : ""}). Unit labels repeat across blocks, but the same block + label pair can only exist once.`
+          );
+        }
+      }
+    }
     await ctx.db.patch(property._id, {
       units: [...existingUnits, newUnit],
       numberOfUnits: existingUnits.length + 1,

@@ -743,9 +743,9 @@ describe('E4(d) — tenancyDocumentGeneration: context, fill, built-ins', () => 
 // E4(e) — source contracts
 // ═══════════════════════════════════════════════════════════════════════════
 describe('E4(e) — source contracts', () => {
-    it('the lifecycle module: 13 staff-authed publics (8 E1 + 2 E2 + 1 E3 + 1 E4 + the 2026-12-18 backfill)', () => {
+    it('the lifecycle module: 14 staff-authed publics (8 E1 + 2 E2 + 1 E3 + 1 E4 + the 2026-12-18 backfill + the 2026-12-27 occupancy guard)', () => {
         const mod = read('convex/tenancyLifecycle.ts');
-        expect((mod.match(/requireStaffCaller\(/g) || []).length).toBe(14); // + the Round F Wave F1 resident bill + the owner-requested firm-level backfill (roundEBackfill.test.ts)
+        expect((mod.match(/requireStaffCaller\(/g) || []).length).toBe(15); // + the Round F Wave F1 resident bill + the owner-requested firm-level backfill + the 2026-12-27 setUnitOccupancyStatus occupancy guard (roundEBackfill.test.ts)
         expect(mod).toContain('export const bulkUpdateProperties');
         // The ledger guard and the whitelist are structural, not incidental.
         expect(mod).toContain('VACANT_CLASS_STATUSES');

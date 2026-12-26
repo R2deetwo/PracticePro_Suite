@@ -46,9 +46,75 @@ import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireStaffCaller } from "./callerAuth";
 import { createUnitResolver, ResolvedUnitRef } from "./unitLookup";
+import { normalizeNigerianPhone } from "./phoneNG";
 import { assertNonNegativeAmount, roundMoney } from "./moneyUtils";
 import { isActiveFinancialRecord } from "./financialIntegrity";
 import { dispatchWorkflowEvent } from "./workflowEvents";
+
+// ── Atrium occupancy transitions (mixed-estate remediation §4.1/§4.6) ───────
+// Selecting 'Occupied' on a vacant unit must never be a bare status flip —
+// the tenancy ledger is the ONLY writer of occupancy-through-allocation.
+// This dedicated mutation covers every OTHER transition and enforces the
+// two integrity rules server-side:
+//   → Occupied (from Vacant/Listed/Maintenance) requires an ACTIVE tenancy
+//     (allocateTenant sets the status itself — a bare flip is refused);
+//   → Vacant (from Occupied) requires NO active tenancy — move-out goes
+//     through endTenancy, which ends the ledger row and preserves history.
+// Maintenance/Listed transitions are physical states, allowed either way.
+const OCCUPANCY_STATUSES = ["Occupied", "Vacant", "Maintenance", "Listed"];
+
+export const setUnitOccupancyStatus = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+    firmId: v.string(),
+    unitId: v.string(),
+    status: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requireStaffCaller(ctx, {
+      sessionToken: args.sessionToken,
+      userEmail: args.userEmail,
+      firmId: args.firmId,
+    });
+    const firmId = String(caller.firmId || args.firmId);
+    const target = String(args.status ?? "").trim();
+    if (!OCCUPANCY_STATUSES.includes(target)) {
+      throw new Error(`Unsupported unit status. Use one of: ${OCCUPANCY_STATUSES.join(", ")} (deleted units are archived, never re-statused here).`);
+    }
+    const ref = await resolveUnitOrThrow(ctx, firmId, args.unitId);
+    const snap = snapshotUnit(ref);
+    const unitKey = unitKeyFor(ref);
+    const from = String(snap.status ?? "Vacant");
+    const active = await findActiveTenancy(ctx, firmId, unitKey);
+
+    if (target === "Occupied" && from !== "Occupied") {
+      if (!active) {
+        throw new Error(
+          "Occupying a vacant unit requires a resident and tenancy — allocate the resident first (the Units tab opens the allocation form for this). A bare status change would create an occupied unit with no tenancy behind it."
+        );
+      }
+    }
+    if (target === "Vacant" && from === "Occupied") {
+      if (active) {
+        throw new Error(
+          `${active.tenantName || "A resident"} has an active tenancy on this unit. Use the move-out flow (End tenancy → Move-out) to vacate it — that records the departure and preserves the lease and payment history.`
+        );
+      }
+      // Occupied-without-a-ledger-row: vacating would erase the sitting
+      // resident in place with no history. Record the tenancy first.
+      if (snap.tenantName) {
+        throw new Error(
+          "This unit shows a resident but has no recorded tenancy. Use 'Record Current Tenancy' first, then move the resident out — vacating directly would erase them with no history."
+        );
+      }
+    }
+
+    await syncUnitTenantFields(ctx, ref, { status: target }, "set");
+    await appendTimelineEvent(ctx, ref, `Unit status: ${snap.unitLabel} marked ${target}${from ? ` (was ${from})` : ""}.`);
+    return { status: target, previous: from };
+  },
+});
 
 const RENT_FREQUENCIES = ["Annually", "Bi-Annually", "Quarterly", "Monthly"];
 const END_REASONS = ["move_out", "terminated", "other"];
@@ -620,6 +686,19 @@ export const allocateTenant = mutation({
     emergencyContactName: v.optional(v.string()),
     emergencyContactPhone: v.optional(v.string()),
     emergencyContactRelationship: v.optional(v.string()),
+    // ── Atrium allocation (§4.3/§4.4) ──
+    // Phone is REQUIRED minimum information, validated and normalised to the
+    // 11-digit Nigerian local form. Email stays optional. KYC + billing
+    // commencement are optional and independent of each other and of rent.
+    // KYC is NEVER auto-verified: only an explicit kycStatus 'verified'
+    // declaration marks verification — an id reference alone does not.
+    // Billing commencement dates are captured independently for rent and
+    // service charge (occupancy ≠ billing arrangements, §5).
+    kycStatus: v.optional(v.string()),
+    idType: v.optional(v.string()),
+    idReference: v.optional(v.string()),
+    rentBillingStart: v.optional(v.string()),
+    serviceChargeBillingStart: v.optional(v.string()),
     notes: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
   },
@@ -637,9 +716,25 @@ export const allocateTenant = mutation({
     const end = args.leaseEnd ? isoDay(args.leaseEnd, "Lease end") : null;
     if (end && end <= start) throw new Error("Lease end must be after lease start.");
     const emergency = normalizeEmergency(args);
-    const phone = String(args.tenantPhone ?? "").trim() || null;
+    // §4.3 minimum information: a valid Nigerian phone number. All three
+    // common formats are accepted and normalised (080… / +234… / 234…).
+    const rawPhone = String(args.tenantPhone ?? "").trim();
+    const phone = normalizeNigerianPhone(rawPhone);
+    if (!phone) {
+      throw new Error(
+        "A valid Nigerian phone number is required — use 080XXXXXXXX, +23480XXXXXXXX or 23480XXXXXXXX."
+      );
+    }
     const email = String(args.tenantEmail ?? "").trim().toLowerCase() || null;
     const contactId = String(args.tenantContactId ?? "").trim() || null;
+    // KYC (§4.4): stored as-declared; the ONLY path to 'verified' is the
+    // manager's explicit declaration — never inferred from an id reference.
+    const kycRaw = String(args.kycStatus ?? "").trim().toLowerCase();
+    const kycStatus = kycRaw === "verified" ? "verified" : kycRaw ? "unverified" : null;
+    const idType = String(args.idType ?? "").trim() || null;
+    const idReference = String(args.idReference ?? "").trim() || null;
+    const rentBillingStart = args.rentBillingStart ? isoDay(args.rentBillingStart, "Rent billing start") : null;
+    const scBillingStart = args.serviceChargeBillingStart ? isoDay(args.serviceChargeBillingStart, "Service-charge billing start") : null;
 
     // Concurrent-submission guard 1: idempotency replay.
     if (args.idempotencyKey) {
@@ -719,6 +814,12 @@ export const allocateTenant = mutation({
       endDate: end,
       rentAmount,
       paymentFrequency: frequency,
+      // §4.4: optional KYC + independent billing-commencement snapshots.
+      idType,
+      idReference,
+      kycStatus,
+      rentBillingStart,
+      serviceChargeBillingStart: scBillingStart,
       // The scope decision at signature time — historical rows keep the
       // arrangement that was in force when the tenancy started, so a later
       // property-level change never rewrites the past.

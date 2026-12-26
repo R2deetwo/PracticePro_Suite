@@ -32,24 +32,33 @@
  * the toggle they drove (no dead commands).
  */
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { Button, Card, EmptyState, Input, Select, HealthDataTable, type HealthColumn, type HealthRow } from '../../ui';
+import { useMutation } from 'convex/react';
+import { api } from '../../../../convex/_generated/api';
+import { Button, Card, EmptyState, Input, Select, HealthDataTable, ToggleSwitch, type HealthColumn, type HealthRow } from '../../ui';
 import { useUI } from '../../../contexts/UIContext';
+import { useAuth } from '../../../contexts/AuthContext';
 import { useDataActions, useDataState } from '../../../contexts/DataContext';
-import { Home, Plus, ChevronDown } from 'lucide-react';
+import { Home, Plus, ChevronDown, Layers } from 'lucide-react';
 import { Property, Contact } from '../../../types';
 import { getUnitDisplay } from '../../../utils/propertyPayload';
-import { deriveUnitHealth, compareUnitsByAttention, unitGroupLabel, matchesAttentionCategory, buildAttentionQueue, ATTENTION_SEVERITY_ORDER, type UnitGroupKey, type AttentionCategory } from './useUnitHealth';
+import { findDuplicateUnit, isStandaloneType, ACCOMMODATION_GROUPS, sortBlockGroupLabels, type IdentityBearingUnit } from '../../../utils/unitTypology';
+import { deriveUnitHealth, compareUnitsByAttention, unitGroupLabel, matchesAttentionCategory, buildAttentionQueue, ATTENTION_SEVERITY_ORDER, unitMatchesFilters, minimalFiltersForVisibility, type UnitGroupKey, type AttentionCategory } from './useUnitHealth';
 import { unitRowCells, unitRowTone, unitHealthLabel, UnitRowActionsMenu } from './UnitRow';
 import UnitDetailBand from './UnitDetailBand';
 import UnitsToolbar, { type UnitsViewMode, type UnitFilter } from './UnitsToolbar';
 import UnitsAttentionBar from './UnitsAttentionBar';
 import UnitsCardsView from './UnitsCardsView';
+import { UnitAllocateModal, UnitMoveOutModal, type UnitLifecycleTarget } from '../TenancyLifecyclePanel';
 import type { TenancyStatusEntry, TenancyPanelUnit } from '../TenancyLifecyclePanel';
 import type { UnitEntry, UnitsActions, UnitDisplay } from './types';
+import BulkUnitGenerator from './BulkUnitGenerator';
 // C-B SoftGate revival: the ATRIUM unit ladder — block at the plan's
 // forcedUpgradeCap, 80% soft prompt before the wall, overage tracked.
 import SoftGateModal from '../../modals/SoftGateModal';
 import { unitCapacity, parseCapacityCode, countFirmUnitsClient, shouldShowSoftPrompt, type CapacityView } from '../../../utils/capacityGate';
+
+/** Monotonic bulk-row id suffix — Date.now() repeats inside a fast loop. */
+let bulkRowSeq = 0;
 
 interface UnitsConsoleProps {
     property: Property;
@@ -99,6 +108,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     onUpdateEvictionTracker, canUseEviction,
 }) => {
     const { openModal, addToast, navigateTo } = useUI();
+    const { bearerToken } = useAuth() as { bearerToken: string | null };
     const { updateItem, addUnit } = useDataActions() as any;
     // C-B — the unit ladder: firm-wide units (standalone rows + embedded),
     // projected +1 for the unit about to be added.
@@ -168,8 +178,19 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     const [search, setSearch] = useState(initial.q);
     const [attentionDismissed, setAttentionDismissed] = useState(false);
     const [showAddUnitForm, setShowAddUnitForm] = useState(false);
-    const [newUnitName, setNewUnitName] = useState('');
-    const [newUnitType, setNewUnitType] = useState<'Residential' | 'Commercial'>('Residential');
+    // ── ATRIUM TYPOLOGY (§3): the add-unit form adapts to the selected
+    // accommodation type — standalone dwellings never require a Block/Wing;
+    // multi-unit structures carry the optional block identifier.
+    const [newUnitLabel, setNewUnitLabel] = useState('');
+    const [newAccomType, setNewAccomType] = useState<string>('Flat');
+    const [newBlock, setNewBlock] = useState('');
+    const [newBQ, setNewBQ] = useState(false); // §2.3 — explicit BQ sub-unit, default OFF
+    const [showBulk, setShowBulk] = useState(false);
+    // §4.1/§4.6 — the occupancy intercepts: Occupied ⇒ allocation modal,
+    // Occupied→Vacant with a live tenancy ⇒ move-out modal.
+    const [allocateTarget, setAllocateTarget] = useState<UnitLifecycleTarget | null>(null);
+    const [moveOutTarget, setMoveOutTarget] = useState<{ unit: UnitLifecycleTarget; tenancy: any } | null>(null);
+    const setOccupancyStatus = useMutation(api.tenancyLifecycle.setUnitOccupancyStatus);
     const [cursorIdx, setCursorIdx] = useState(0);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
@@ -231,35 +252,9 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     }, [deepLinkFilter]);
 
     const visible: UnitEntry[] = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        let list = entries.filter(e => {
-            const s = String(e.unit.status || 'Vacant').toLowerCase();
-            if (activeFilters.length > 0) {
-                const statusOk = activeFilters.every(f => {
-                    if (f === 'action') return e.health.level === 'action';
-                    if (f === 'watch') return e.health.level === 'watch';
-                    if (f === 'expired') return e.health.daysOverstayed > 0;
-                    // Phase 2 (brief §8): the queue categories filter through
-                    // the same predicate that counted the chips.
-                    if (ATTENTION_SEVERITY_ORDER.includes(f as AttentionCategory)) return matchesAttentionCategory(e.health, f as AttentionCategory);
-                    return true; // health filters don't constrain status; status filters checked below
-                });
-                const hasStatusFilter = activeFilters.some(f => ['occupied', 'vacant', 'maintenance', 'listed'].includes(f));
-                const statusMatch = !hasStatusFilter || activeFilters.some(f => f === s);
-                if (!statusOk || !statusMatch) return false;
-            }
-            if (q) {
-                // SEARCH FIELDS (2026-12-15, owner brief): unit name/number,
-                // occupant/tenant name, status, lease dates and the derived
-                // "expired" state — plus the legacy name fields. Searching
-                // "occupied", "2026" or "expired" now behaves how it reads.
-                const lease = (e.unit.rentalDetails || (e.unit as any)) as any;
-                const leaseTxt = `${lease?.leaseEnd || ''} ${lease?.leaseStart || ''} ${e.health.daysOverstayed > 0 ? 'expired' : ''}`;
-                const hay = `${e.display.name} ${e.display.tenantName || ''} ${(e.unit as any).unitName || ''} ${(e.unit as any).name || ''} ${String(e.unit.status || '')} ${leaseTxt}`.toLowerCase();
-                if (!hay.includes(q)) return false;
-            }
-            return true;
-        });
+        // §6: the ONE filter predicate — rendering and the post-create
+        // visibility check consult the same rule (see unitMatchesFilters).
+        let list = entries.filter((e) => unitMatchesFilters(e, activeFilters as string[], search));
         list = [...list].sort((a, b) => compareUnitsByAttention(
             { health: a.health, name: a.display.name },
             { health: b.health, name: b.display.name }
@@ -277,10 +272,14 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             if (!map.has(label)) { map.set(label, []); order.push(label); }
             map.get(label)!.push(e);
         }
-        // Health groups keep their severity order; others sort naturally.
+        // Health groups keep their severity order; blocks put the Block/Wing
+        // headers first (natural/numeric) with the named non-block groups
+        // after them (§2.6 — sensible ordering + unit counts preserved).
         if (groupBy === 'health') {
             const rank: Record<string, number> = { 'Needs action': 0, Watch: 1, OK: 2, 'No tenancy': 3 };
             order.sort((a, b) => (rank[a] ?? 9) - (rank[b] ?? 9));
+        } else if (groupBy === 'block') {
+            return sortBlockGroupLabels(order).map((label) => ({ key: label, label, entries: map.get(label)! }));
         } else {
             order.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
         }
@@ -370,7 +369,65 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             }
         },
         onSetStatus: (unit: Property, status: string, d: UnitDisplay) => {
-            // Same _id + id payload discipline as the old card (id-shape fix).
+            // ── §4.1 OCCUPANCY INTERCEPT — Occupied is never a bare flip ──
+            const current = String(unit.status || 'Vacant');
+            if (status === 'Occupied' && current !== 'Occupied') {
+                // Route through the SAME guided allocation the lifecycle panel
+                // uses — the unit's status is written by allocateTenant itself,
+                // so dismissing the modal leaves the unit untouched (no
+                // partial records, no status change before success).
+                setAllocateTarget({
+                    id: isEmbeddedUnit(unit) ? `${property.id}_${unit.id}` : unit.id,
+                    label: d.name || (property.address || 'Unit').split(',')[0],
+                    unitName: d.name || '',
+                    status: current,
+                    rentAmount: d.rentAmount,
+                    rentFrequency: d.rentFrequency,
+                    leaseStart: d.leaseStart,
+                    leaseEnd: d.leaseEnd,
+                });
+                return;
+            }
+            if (status === 'Vacant' && current === 'Occupied') {
+                // ── §4.6 VACANCY SAFEGUARD — never strand an active tenancy ──
+                const active = tenancyStatus?.[String(unit.id)]?.active;
+                if (active) {
+                    setMoveOutTarget({
+                        unit: {
+                            id: isEmbeddedUnit(unit) ? `${property.id}_${unit.id}` : unit.id,
+                            label: d.name || (property.address || 'Unit').split(',')[0],
+                            unitName: d.name || '',
+                            status: current,
+                        },
+                        tenancy: active,
+                    });
+                    return;
+                }
+                if (d.tenantName) {
+                    // Occupied without a ledger row: vacating directly would
+                    // erase the sitting resident in place with no history.
+                    addToast(
+                        `${d.tenantName} is recorded on ${d.name} with no tenancy ledger row. Use "Record Current Tenancy" first, then move them out — their history stays intact.`,
+                        { type: 'warning', duration: 9000 }
+                    );
+                    onSelectUnit(unit);
+                    return;
+                }
+                // Occupied with genuinely no resident recorded (stale flag) —
+                // a plain vacate is safe; go through the guarded mutation.
+                setOccupancyStatus({
+                    firmId,
+                    unitId: isEmbeddedUnit(unit) ? `${property.id}_${unit.id}` : unit.id,
+                    status: 'Vacant',
+                    sessionToken: bearerToken ?? undefined,
+                }).then(() => {
+                    addToast(`${d.name} marked as Vacant`, { type: 'success' });
+                }).catch((e: any) => addToast(String(e?.message || 'Could not vacate the unit.'), { type: 'error' }));
+                return;
+            }
+            if (status === 'Occupied' && current === 'Occupied') return; // no-op
+            // Maintenance / Listed / self-restores — physical states; the same
+            // _id + id payload discipline as the old card (id-shape fix).
             const full = allUnits.find((u: Property) => u.id === unit.id) || unit;
             const updatePayload: any = { ...full, status };
             if ((full as any)._id) updatePayload._id = (full as any)._id;
@@ -390,11 +447,68 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
         },
         canUseEviction,
         rentCollecting,
-    }), [onCollectRent, onCompose, onEditUnit, onDraftAction, onQuitNoticeDrafted, onMarkQuitNoticeServed, onDraftSevenDayNotice, onInitializeMatter, onUpdateEvictionTracker, canUseEviction, rentCollecting, allUnits, units, property, ticketsByUnit, openModal, addToast, updateItem, onSelectUnit, isEmbeddedUnit, navigateTo]);
+    }), [onCollectRent, onCompose, onEditUnit, onDraftAction, onQuitNoticeDrafted, onMarkQuitNoticeServed, onDraftSevenDayNotice, onInitializeMatter, onUpdateEvictionTracker, canUseEviction, rentCollecting, allUnits, units, property, ticketsByUnit, openModal, addToast, updateItem, onSelectUnit, isEmbeddedUnit, navigateTo, tenancyStatus, bearerToken, setOccupancyStatus]);
 
-    // ── Add Unit (moved verbatim from the IIFE) ──
+    // ── ATRIUM TYPOLOGY (§2.5): the composite identity candidates — every
+    // existing unit of this property (embedded + sibling rows). The same
+    // composite rule the server enforces on addUnitToProperty.
+    const identityCandidates: IdentityBearingUnit[] = useMemo(
+        () => units.map((u) => ({
+            id: u.id,
+            unitName: (u as any).unitName || (u as any).name || '',
+            block: (u as any).block,
+            accommodationType: (u as any).accommodationType,
+        })),
+        [units],
+    );
+
+    // ── §6 — post-create visibility: after a successful save, ask the SAME
+    // predicate the console renders with whether the new unit would show. If
+    // the open filters/search would hide it, offer a working
+    // "View Unit · Reset Filters" pair — creation success is never implied
+    // to have failed, and the record is immediately discoverable.
+    const maybeVisibilityToast = (createdUnit: Property, label: string) => {
+        try {
+            const entry = {
+                unit: createdUnit,
+                display: getUnitDisplay(createdUnit),
+                health: deriveUnitHealth({ unit: createdUnit, property, includeRent: rentCollecting }),
+            };
+            if (unitMatchesFilters(entry, activeFilters as string[], search)) return;
+            const minimal = minimalFiltersForVisibility(entry, activeFilters as string[], search);
+            addToast(
+                `“${label}” was saved — your current ${minimal.blockedBySearch ? 'search' : 'filters'} would keep it hidden.`,
+                {
+                    type: 'success',
+                    duration: 10000,
+                    links: [
+                        {
+                            text: 'View Unit',
+                            onClick: () => {
+                                // Clear ONLY what excludes the new record —
+                                // unrelated filters survive.
+                                setActiveFilters(minimal.filters as UnitFilter[]);
+                                setSearch(minimal.search);
+                                onSelectUnit(createdUnit);
+                                setTimeout(() => {
+                                    document.querySelector(`[data-unit-id="${createdUnit.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                }, 180);
+                            },
+                        },
+                        {
+                            text: 'Reset Filters',
+                            onClick: () => { setActiveFilters([]); setSearch(''); },
+                        },
+                    ],
+                },
+            );
+        } catch { /* visibility check is best-effort; creation already succeeded */ }
+    };
+
+    // ── Add Unit — the typology-adaptive creation path (§3) ──
     const handleAddUnitSubmit = async () => {
-        if (!newUnitName.trim()) { addToast('Unit name is required', { type: 'error' }); return; }
+        const label = newUnitLabel.trim();
+        if (!label) { addToast('Unit name is required', { type: 'error' }); return; }
         // C-B — the wall, pre-checked client-side with the same rule the
         // server enforces (addUnitToProperty also gates). 'overage' is ALLOWED
         // (tracked, unbilled) but prompts once per session so the manager
@@ -407,30 +521,78 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             setUnitSoftGate(unitGate);
             // fall through — the add proceeds after the manager closes the prompt
         }
+        // §2.5 — composite-identity duplicate check BEFORE any write: Block A
+        // / Flat 4 and Block B / Flat 4 coexist; the same block + label pair
+        // cannot. (House 4 never conflicts with Block A / Flat 4.)
+        const standalone = isStandaloneType(newAccomType) || newAccomType === 'Boys Quarters (BQ)';
+        const block = standalone ? '' : newBlock.trim();
+        const dup = findDuplicateUnit(property.id, { block, unitLabel: label }, identityCandidates);
+        if (dup) {
+            addToast(
+                `“${label}”${block ? ` in ${block}` : ''} already exists on this property${dup.block ? ` (${dup.block} · ${String(dup.unitName ?? dup.name ?? '')})` : ` (${String(dup.unitName ?? dup.name ?? '')})`}. Unit labels may repeat across blocks, but the same block + label pair can exist only once.`,
+                { type: 'error', duration: 8000 }
+            );
+            return;
+        }
+        const commercial = newAccomType === 'Shop' || newAccomType === 'Office';
+        const mainId = `unit-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+        const emptyRental = {
+            unitName: label, rentAmount: 0, rentFrequency: 'Annually',
+            leaseStart: '', leaseEnd: '', tenantName: '', tenantPhone: '', tenantEmail: '',
+            serviceCharge: 0, serviceChargeAmount: 0, serviceChargeStatus: 'UNPAID',
+            legalFee: 0, agencyFee: 0, cautionDeposit: 0,
+        };
         const newUnit = {
-            id: `unit-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-            unitName: newUnitName.trim(),
-            name: newUnitName.trim(),
-            propertyType: newUnitType,
+            id: mainId,
+            unitName: label,
+            name: label,
+            accommodationType: newAccomType,
+            // Standalone dwellings carry NO block — an empty Block field here
+            // is legitimate identity, not missing data (§2.3).
+            block: block || undefined,
+            propertyType: commercial ? 'Commercial' : 'Residential',
             status: 'Vacant',
             rentAmount: 0,
-            rentalDetails: {
-                unitName: newUnitName.trim(), rentAmount: 0, rentFrequency: 'Annually',
-                leaseStart: '', leaseEnd: '', tenantName: '', tenantPhone: '', tenantEmail: '',
-                serviceCharge: 0, serviceChargeAmount: 0, serviceChargeStatus: 'UNPAID',
-                legalFee: 0, agencyFee: 0, cautionDeposit: 0,
-            },
+            rentalDetails: { ...emptyRental },
         };
         try {
             await addUnit(property.id, newUnit);
-            setNewUnitName('');
-            setNewUnitType('Residential');
+            maybeVisibilityToast({ ...newUnit } as unknown as Property, label);
+            setNewUnitLabel('');
+            setNewBlock('');
+            setNewBQ(false);
             setShowAddUnitForm(false);
+            // §2.3 — the OPTIONAL BQ sub-unit: created only when the manager
+            // explicitly asked for it; the house itself remains the single-
+            // occupancy dwelling either way.
+            if (newBQ && isStandaloneType(newAccomType)) {
+                const bqLabel = `${label} BQ`;
+                if (!findDuplicateUnit(property.id, { block: '', unitLabel: bqLabel }, identityCandidates)) {
+                    try {
+                        await addUnit(property.id, {
+                            id: `unit-${Date.now()}-${Math.random().toString(36).slice(2, 5)}-bq`,
+                            unitName: bqLabel,
+                            name: bqLabel,
+                            accommodationType: 'Boys Quarters (BQ)',
+                            parentUnitId: mainId,
+                            propertyType: 'Residential',
+                            status: 'Vacant',
+                            rentAmount: 0,
+                            rentalDetails: { ...emptyRental, unitName: bqLabel },
+                        });
+                        addToast(`Boys' Quarters (${bqLabel}) added as a separately lettable sub-unit of ${label}.`, { type: 'success' });
+                    } catch {
+                        addToast(`${label} was created, but the BQ sub-unit could not be added — add “${bqLabel}” manually.`, { type: 'warning' });
+                    }
+                }
+            }
         } catch (e: any) {
             if (parseCapacityCode(e?.message) === 'UNITS') {
                 setUnitSoftGate(unitGate);
             } else {
-                addToast('Failed to add unit.', { type: 'error' });
+                // Surface the REAL failure (duplicate guard, validation) —
+                // never a generic "failed".
+                addToast(String(e?.message || 'Failed to add unit.'), { type: 'error', duration: 8000 });
             }
         }
     };
@@ -629,7 +791,10 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 />
             )}
 
-            {/* Add Unit inline form (moved verbatim; ui/ primitives) */}
+            {/* Add Unit inline form — typology-adaptive (§3): standalone
+                dwellings identify by house/plot label with NO Block/Wing
+                requirement; multi-unit structures carry the optional block
+                identifier; an explicit BQ sub-unit is opt-in. */}
             {showAddUnitForm && (
                 <Card padding="md" className="border-primary-200 dark:border-primary-700">
                     <h4 className="text-sm font-bold text-slate-800 dark:text-white mb-3 flex items-center gap-2">
@@ -638,28 +803,123 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <Input
                             label={<>Unit Name / Number <span className="text-rose-500">*</span></>}
-                            value={newUnitName}
-                            onChange={e => setNewUnitName(e.target.value)}
-                            placeholder="e.g. Unit 1A, Flat 3, Shop 2"
+                            value={newUnitLabel}
+                            onChange={e => setNewUnitLabel(e.target.value)}
+                            placeholder={isStandaloneType(newAccomType) ? 'e.g. House 4, Bungalow 12B, Plot 7 Villa' : 'e.g. Flat 4, 3-Bed Duplex 3, Penthouse 12'}
                             autoFocus
                             onKeyDown={e => { if (e.key === 'Enter') handleAddUnitSubmit(); if (e.key === 'Escape') setShowAddUnitForm(false); }}
                             inputClassName="text-sm"
                         />
                         <Select
-                            label="Unit Type"
-                            value={newUnitType}
-                            onChange={e => setNewUnitType(e.target.value as 'Residential' | 'Commercial')}
+                            label="Accommodation type"
+                            value={newAccomType}
+                            onChange={e => setNewAccomType(e.target.value)}
                             selectClassName="text-sm"
                         >
-                            <option value="Residential">Residential</option>
-                            <option value="Commercial">Commercial</option>
+                            {ACCOMMODATION_GROUPS.map((g) => (
+                                <optgroup key={g.group} label={g.group}>
+                                    {g.types.map((t) => <option key={t} value={t}>{t}</option>)}
+                                </optgroup>
+                            ))}
                         </Select>
+                        {!isStandaloneType(newAccomType) && (
+                            <Input
+                                label={<>Block / Wing</>}
+                                value={newBlock}
+                                onChange={e => setNewBlock(e.target.value)}
+                                placeholder="e.g. Block A"
+                                hint="Optional — but Flat 4 in Block A and Flat 4 in Block B are different units"
+                                inputClassName="text-sm"
+                            />
+                        )}
+                        {isStandaloneType(newAccomType) && (
+                            <div className="sm:col-span-1 flex items-end pb-1">
+                                <p className="text-2xs text-slate-400 dark:text-zinc-500">
+                                    No Block/Wing needed — this dwelling identifies by its own house/plot label. A single house is ONE unit by default; rooms and facilities are never auto-split.
+                                </p>
+                            </div>
+                        )}
+                        {isStandaloneType(newAccomType) && (
+                            <div className="sm:col-span-2 flex items-start justify-between gap-3 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2">
+                                <span className="min-w-0">
+                                    <span className="block text-xs font-bold text-slate-700 dark:text-zinc-200">Add a separately lettable Boys' Quarters (BQ)</span>
+                                    <span className="block text-2xs text-slate-400 dark:text-zinc-500">Optional and explicit — creates “{newUnitLabel.trim() || 'House'} BQ” as its own unit; the house itself stays a single-occupancy dwelling.</span>
+                                </span>
+                                <div className="flex-shrink-0 pt-0.5">
+                                    <ToggleSwitch checked={newBQ} onChange={setNewBQ} label="Add a Boys' Quarters sub-unit" />
+                                </div>
+                            </div>
+                        )}
                     </div>
                     <div className="flex items-center gap-3 mt-3">
                         <Button variant="primary" size="sm" onClick={handleAddUnitSubmit}>Add Unit</Button>
-                        <Button variant="secondary" size="sm" onClick={() => { setShowAddUnitForm(false); setNewUnitName(''); }}>Cancel</Button>
+                        <Button variant="secondary" size="sm" onClick={() => setShowBulk(v => !v)} icon={Layers}>
+                            {showBulk ? 'Hide bulk generation' : 'Bulk generate…'}
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => { setShowAddUnitForm(false); setNewUnitLabel(''); setNewBlock(''); setNewBQ(false); }}>Cancel</Button>
                     </div>
                 </Card>
+            )}
+
+            {/* §3 — bulk generation with a full preview + duplicate detection.
+                Same validation and identity rules as single creation. */}
+            {showBulk && (
+                <BulkUnitGenerator
+                    propertyId={property.id}
+                    propertyAddress={property.address || ''}
+                    existingUnits={identityCandidates}
+                    onCommitRow={async (row) => {
+                        // C-B wall — same gate as single creation: a blocked
+                        // plan stops the commit before the first write.
+                        if (unitGate.status === 'blocked') {
+                            setUnitSoftGate(unitGate);
+                            throw new Error('Unit limit reached for this plan.');
+                        }
+                        const commercial = row.accommodationType === 'Shop' || row.accommodationType === 'Office';
+                        bulkRowSeq += 1;
+                        await addUnit(property.id, {
+                            id: `unit-${Date.now()}-b${bulkRowSeq}-${Math.random().toString(36).slice(2, 7)}`,
+                            unitName: row.unitLabel,
+                            name: row.unitLabel,
+                            accommodationType: row.accommodationType,
+                            block: row.block || undefined,
+                            propertyType: commercial ? 'Commercial' : 'Residential',
+                            status: 'Vacant',
+                            rentAmount: 0,
+                            rentalDetails: {
+                                unitName: row.unitLabel, rentAmount: 0, rentFrequency: 'Annually',
+                                leaseStart: '', leaseEnd: '', tenantName: '', tenantPhone: '', tenantEmail: '',
+                                serviceCharge: 0, serviceChargeAmount: 0, serviceChargeStatus: 'UNPAID',
+                                legalFee: 0, agencyFee: 0, cautionDeposit: 0,
+                            },
+                        });
+                    }}
+                    onDone={(created, first) => {
+                        setShowBulk(false);
+                        if (created > 0 && first) {
+                            addToast(`${created} unit${created === 1 ? '' : 's'} created.`, { type: 'success' });
+                            maybeVisibilityToast(
+                                {
+                                    id: `bulk-${first.block}-${first.unitLabel}`,
+                                    unitName: first.unitLabel,
+                                    name: first.unitLabel,
+                                    accommodationType: first.accommodationType,
+                                    block: first.block || undefined,
+                                    status: 'Vacant',
+                                    rentalDetails: { unitName: first.unitLabel },
+                                } as unknown as Property,
+                                first.unitLabel,
+                            );
+                        } else if (created === 0) {
+                            if (unitGate.status === 'blocked') {
+                                setUnitSoftGate(unitGate);
+                            } else {
+                                addToast('No units were created — resolve the highlighted conflicts first.', { type: 'warning' });
+                            }
+                        }
+                    }}
+                    onCancel={() => setShowBulk(false)}
+                />
             )}
 
             {/* The canvas: the health table (canonical) or the legacy cards */}
@@ -805,6 +1065,30 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                     onClose={() => setUnitSoftGate(null)}
                 />
             )}
+
+            {/* §4.1 — the occupancy intercepts. Dismissing either modal leaves
+                the unit exactly as it was: the status is written only by the
+                allocation / move-out mutation itself. */}
+            <UnitAllocateModal
+                isOpen={!!allocateTarget}
+                unit={allocateTarget}
+                firmId={firmId}
+                contacts={contacts as any}
+                onClose={() => setAllocateTarget(null)}
+                onAllocated={() => {
+                    addToast(`${allocateTarget?.unitName || 'Unit'} is now Occupied — the tenancy is on the ledger.`, { type: 'success' });
+                }}
+            />
+            <UnitMoveOutModal
+                isOpen={!!moveOutTarget}
+                unit={moveOutTarget?.unit ?? null}
+                tenancy={moveOutTarget?.tenancy ?? null}
+                firmId={firmId}
+                onClose={() => setMoveOutTarget(null)}
+                onEnded={() => {
+                    addToast('Move-out recorded — historical tenancy and financial records preserved.', { type: 'success' });
+                }}
+            />
         </div>
     );
 };
