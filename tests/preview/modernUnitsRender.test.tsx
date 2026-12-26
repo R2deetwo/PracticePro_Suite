@@ -231,16 +231,22 @@ const page = (title: string, bodyHtml: string, theme: 'dark' | 'light') => `<!do
 <div class="app-skin-atrium">${bodyHtml}</div>
 </body></html>`;
 
+// CI's vitest job runs WITHOUT a build (the same contract as the Help Center
+// preview harness and the Playwright visual spec): skip honestly there; run
+// `npm run build` locally first to produce the screenshots.
+const CSS_DIR = join(process.cwd(), 'dist', 'assets');
+const HAS_BUILD = existsSync(CSS_DIR) && readdirSync(CSS_DIR).some((f) => f.endsWith('.css'));
+
 describe('Modern Workspace — Properties → Units visual harness', () => {
-    it('writes renderable dark + light HTML for the Units workspace next to the built CSS', () => {
+    (HAS_BUILD ? it : it.skip)('writes renderable dark + light HTML for the Units workspace next to the built CSS', () => {
         const outDir = '/tmp/render';
         mkdirSync(outDir, { recursive: true });
         // The built stylesheets from `npm run build` (Vite may split CSS across
         // chunk files — the design-system round split the app sheet from the
         // shell's small `main-*.css`). Concatenate every dist CSS asset so the
         // preview paints exactly what production ships.
-        const cssDir = join(process.cwd(), 'dist', 'assets');
-        const cssFiles = existsSync(cssDir) ? readdirSync(cssDir).filter((f) => f.endsWith('.css')) : [];
+        const cssDir = CSS_DIR;
+        const cssFiles = readdirSync(cssDir).filter((f) => f.endsWith('.css'));
         expect(cssFiles.length, 'run `npm run build` first').toBeGreaterThan(0);
         writeFileSync(join(outDir, 'modern-preview.css'), cssFiles.map((f) => readFileSync(join(cssDir, f), 'utf8')).join('\n'), 'utf8');
 
