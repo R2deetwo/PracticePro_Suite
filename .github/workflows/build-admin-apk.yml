@@ -122,6 +122,14 @@ jobs:
             echo "⚠ Setup: docs/brand/BRAND_CLARITY_RUNBOOK.md"
           fi
 
+      - name: Assert release backend (configured, allowed, live)
+        # RELEASE-IDENTITY GATE (2026-12-25): same contract as build-apk.yml.
+        env:
+          RELEASE_ENV: apk
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          PRODUCT_NAME: admin
+        run: node scripts/assert-release-config.mjs
+
       - name: Build admin frontend
         run: npm run build:admin
         env:
@@ -130,7 +138,13 @@ jobs:
           # gregarious-malamute-537 is free-plan-DISABLED ("off till 2027");
           # an APK wired to it would boot into a dead app. See
           # docs/ops/CONVEX_TEMPORARY_SWITCH.md §6.
+          # RELEASE-IDENTITY (2026-12-25): the fallback is also asserted
+          # before the build, so a dead or missing backend fails the build
+          # instead of shipping.
           VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          RELEASE_ENV: apk
+          BUILD_NUMBER: ${{ github.run_number }}
+          PRODUCT_NAME: admin
 
       - name: Sync to Android
         run: node scripts/sync-admin-config.cjs

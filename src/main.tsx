@@ -24,12 +24,19 @@ import { installAppHeightPublisher } from './utils/appHeight';
 // silent `|| 'https://<prod>.convex.cloud'` fallback sent dev servers,
 // previews and misconfigured builds to production. Never returns a default.
 import { convexUrlFromEnv } from './utils/convexEnv';
-// 2026-12-26 white-screen incident: a module-scope throw here happens BEFORE
-// React mounts and before any error boundary exists — in the Android WebView
-// that is a completely blank screen with zero feedback (the reported "all I
-// see is a white screen"). Any boot failure below now paints a visible fatal
-// panel FIRST, then re-throws so logcat/devtools keep the loud signal.
+// White-screen remediation — TWO coordinated layers (2026-12-25/26):
+//   • bootGuard (src/boot/bootGuard.ts + the inline index.html watchdog):
+//     captures module/runtime failures from the earliest possible moment and
+//     arms the 20s watchdog — if React never commits, the branded recovery
+//     card renders instead of ever leaving a white screen.
+//   • renderFatalBootError: a module-scope throw in THIS file happens BEFORE
+//     React mounts and before any error boundary exists — in the Android
+//     WebView that is a completely blank screen. Boot failures here paint a
+//     visible fatal panel FIRST, then re-throw so logcat/devtools keep the
+//     loud signal. Precedence: when the fatal panel owns the screen, the
+//     recovery-card layers stand down (guarded in both halves).
 import { renderFatalBootError } from './utils/fatalBootError';
+import { bootGuard } from './boot/bootGuard';
 // Offline application shell (Offline-First round, Part B1): PWA service
 // worker registration — production/staging WEB builds only; the Android APK
 // ships its shell packaged. Never blocks boot.
@@ -41,6 +48,12 @@ import { registerServiceWorker } from './utils/serviceWorkerRegistration';
 // initialises it in AuthContext (ToS + Privacy accepted at signup), a public
 // visitor initialises it by acknowledging the cookie bar (CookieConsent).
 initSentry();
+
+// ─── Boot guard install (BEFORE anything that can throw) ───────────────
+// Captures startup errors and arms the 20s watchdog: if React never
+// commits, the user sees the branded recovery card, never a white screen.
+bootGuard.install();
+bootGuard.armWatchdog();
 
 // ─── Client error telemetry (intelligence round, 2026-12-23) ──────────
 // window.error + unhandledrejection flow into error_events scope 'client'
@@ -83,6 +96,8 @@ window.addEventListener('unhandledrejection', (event) => {
 // 2026-12-26: the resolver's throw is LOUD and now VISIBLE — the fatal panel
 // paints before the re-throw, so an APK built without the variable shows an
 // actionable screen instead of the silent white screen the founder reported.
+// (The re-throw is then seen by bootGuard + public/bootGuard.js, both of
+// which defer to the already-painted fatal panel — one screen, one truth.)
 let CONVEX_URL: string;
 try {
     CONVEX_URL = convexUrlFromEnv();

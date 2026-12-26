@@ -86,14 +86,28 @@ jobs:
             echo "⚠ Setup: docs/brand/BRAND_CLARITY_RUNBOOK.md"
           fi
 
+      - name: Assert release backend (configured, allowed, live)
+        # RELEASE-IDENTITY GATE (2026-12-25): same contract as build-apk.yml —
+        # product APKs must not ship wired to a missing or disabled backend.
+        env:
+          RELEASE_ENV: apk
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          PRODUCT_NAME: universal
+        run: node scripts/assert-release-config.mjs
+
       - name: Build web app (shared by all variants)
-        # ─── WHITE-SCREEN FIX (2026-12-26) ────────────────────────────
+        # ─── WHITE-SCREEN FIX (2026-12-26) + RELEASE IDENTITY (2026-12-25) ──
         # Same contract as build-apk.yml / build-admin-apk.yml: a bare
         # `npx vite build` ships a bundle that throws at boot (missing
-        # VITE_CONVEX_URL → white screen on device since 2026-12-21).
+        # VITE_CONVEX_URL → white screen on device since 2026-12-21), and a
+        # bare build also bundles the STALE checked-in version.json —
+        # `npm run prebuild` regenerates the manifest for this commit.
+        run: npm run prebuild && npx vite build
         env:
           VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
-        run: npx vite build
+          RELEASE_ENV: apk
+          BUILD_NUMBER: ${{ github.run_number }}
+          PRODUCT_NAME: universal
 
       - name: Verify backend URL is baked into the bundle
         # Fail-closed invariant (mirrors build-apk.yml + production-deploy.yml).

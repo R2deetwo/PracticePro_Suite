@@ -481,6 +481,19 @@ jobs:
       # step). With the backend deploy configured this proves the NEW code
       # serves; without it, it proves the EXISTING backend is still healthy
       # (so a frontend-only deploy never ships against a dead backend).
+      - name: Verify release identity (served sha, environment, backend wiring, live ping)
+        # RELEASE-IDENTITY GATE (2026-12-25): `status: healthy` is build
+        # health only. This independently proves the served manifest carries
+        # the promoted sha and production environment, is wired to a real
+        # backend, is not on the known-disabled list, and that the backend
+        # answers a live query.
+        run: |
+          node scripts/verify-release-identity.mjs \
+            --url https://practice-pro-vega.vercel.app \
+            --expect-sha "${{ env.PROMOTED_SHA }}" \
+            --expect-environment production \
+            --probe-backend
+
       - name: Probe the production backend directly (myFunctions:ping)
         run: |
           # V1-B (SEC-16): debug_env:checkEnv is internal — the probe uses

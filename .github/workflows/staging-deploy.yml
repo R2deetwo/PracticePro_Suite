@@ -292,6 +292,19 @@ jobs:
           echo "⚠️ Staging deployment not verified after ${MAX_WAIT}s (sha=$SHA status=$STATUS). Deployment URL: $DEPLOY_URL — check Vercel."
           exit 1
 
+      - name: Verify release identity on staging (sha + backend wiring)
+        # RELEASE-IDENTITY GATE (2026-12-25): staging must serve the commit
+        # just built and must be wired to a real backend. No live ping: the
+        # staging deployment is currently disabled at the Convex plan level,
+        # which is a known blocker tracked in docs/ops/ENVIRONMENTS.md —
+        # failing every push on it would hide real identity regressions.
+        if: steps.staging_cfg.outputs.configured == 'true' && steps.vercel_deploy.outputs.rate_limited != '1'
+        run: |
+          node scripts/verify-release-identity.mjs \
+            --url "${{ steps.vercel_deploy.outputs.alias_url }}" \
+            --expect-sha "${{ github.sha }}" \
+            --expect-environment staging
+
       - name: Point SITE_URL at staging on the staging Convex deployment
         if: steps.staging_cfg.outputs.configured == 'true' && steps.vercel_deploy.outputs.rate_limited != '1'
         continue-on-error: true

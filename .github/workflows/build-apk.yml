@@ -224,20 +224,35 @@ jobs:
       # silently swallowed deploy failures (Round 6 root cause) and buried
       # the backend deploy inside an Android build job.
 
+      - name: Assert release backend (configured, allowed, live)
+        # RELEASE-IDENTITY GATE (2026-12-25): the APK must not ship wired to
+        # a missing or disabled backend — a bundle without a serving backend
+        # throws at boot and React never mounts (the white-screen defect
+        # class). The gate resolves the same VITE_CONVEX_URL the build uses,
+        # refuses the known-disabled deployments, and pings the backend live
+        # before Gradle spends 20 minutes building.
+        env:
+          RELEASE_ENV: apk
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          PRODUCT_NAME: universal
+        run: node scripts/assert-release-config.mjs
+
       - name: Build web app (bundled into APK)
-        # ─── WHITE-SCREEN FIX (2026-12-26) ────────────────────────────
-        # Since convexEnv.ts (2026-12-21) made a missing VITE_CONVEX_URL a
-        # boot-time THROW, a bare `npx vite build` produced an APK whose
-        # bundle crashed at module scope — React never mounted and EVERY
-        # install showed a dead white screen after the splash (builds
-        # ~1660 → 1685). The web deploy (production-deploy.yml) and the
-        # founder APK (build-admin-apk.yml) already inject the URL; the
-        # MAIN user APK must too. Same contract as build-admin-apk.yml:
-        # secret override, explicit production fallback (the deployment
-        # URL is public — it ships in every web bundle).
+        # ─── WHITE-SCREEN FIX (2026-12-26) + RELEASE IDENTITY (2026-12-25) ──
+        # VITE_CONVEX_URL must reach the bundle (since convexEnv.ts 2026-12-21
+        # made a missing URL a boot-time THROW, a bare `npx vite build`
+        # produced an APK whose bundle crashed at module scope — React never
+        # mounted and EVERY install showed a dead white screen after the
+        # splash, builds ~1660 → 1685). `npm run prebuild` also matters: it
+        # regenerates public/version.json for THIS commit (sha, backend
+        # identity, build number, environment) — a bare `vite build` bundled
+        # the stale checked-in manifest and shipped a wrong APK identity.
+        run: npm run prebuild && npx vite build
         env:
           VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
-        run: npx vite build
+          RELEASE_ENV: apk
+          BUILD_NUMBER: ${{ github.run_number }}
+          PRODUCT_NAME: universal
 
       - name: Verify backend URL is baked into the APK bundle
         # Fail-closed invariant (mirrors production-deploy.yml): never

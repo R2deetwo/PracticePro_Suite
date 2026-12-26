@@ -145,25 +145,47 @@ if (apkVersion == null) {
   apkVersionCode = existingApkVersionCode;
 }
 
-// BACKEND IDENTITY (2026-12-21 temporary-switch round): version.json now
-// records WHICH Convex deployment the build is wired to (host of
-// VITE_CONVEX_URL). The owner brief requires the active backend to be
-// identifiable in development diagnostics — /version.json is the surface
-// every verify step and probe already reads, so the deployment name rides
-// there. Never contains credentials, just the public deployment host.
-const convexBackend = (() => {
-  const url = process.env.VITE_CONVEX_URL || '';
-  const match = url.match(/^https:\/\/([a-z0-9][a-z0-9-]*)\.convex\.cloud/i);
-  return match ? match[1] : 'unconfigured';
-})();
+// RELEASE IDENTITY (2026-12-25 release-integrity round): the manifest is
+// now produced by scripts/lib/release-identity.cjs — the single pure
+// source of truth. It adds the fields a release must answer for itself
+// (build number, environment, product, backendConfigured) and keeps every
+// legacy field the deployed client reads. `backend` stays the deployment
+// NAME for compatibility; `backendHost`/`backendUrl` carry the public host.
+// Never contains credentials — only the public deployment host.
+const {
+  buildReleaseIdentity,
+  assertBackendForEnvironment,
+} = require('./lib/release-identity.cjs');
 
-const manifest = {
+let packageVersion = null;
+try {
+  packageVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || null;
+} catch {
+  packageVersion = null;
+}
+
+const identity = buildReleaseIdentity({
   sha,
   branch,
-  backend: convexBackend,   // Convex deployment name this build talks to ('unconfigured' if env missing)
-  builtAt: timestamp,
-  buildTimestamp: Date.now(), // Unix ms — BULLETPROOF version identifier, always available
   commitTime: isoTimestamp,
+  backendUrl: process.env.VITE_CONVEX_URL || '',
+  buildNumber: process.env.BUILD_NUMBER || process.env.GITHUB_RUN_NUMBER || null,
+  product: process.env.PRODUCT_NAME || 'universal',
+  version: apkVersion || packageVersion,
+  releaseEnv: process.env.RELEASE_ENV,
+  vercelEnv: process.env.VERCEL_ENV,
+  nodeEnv: process.env.NODE_ENV,
+  status: 'building',
+  now: new Date(timestamp),
+});
+
+// Fail closed for release builds: a production/staging/APK build with no
+// backend (or a known-disabled one) must not produce a manifest that looks
+// healthy. Local/dev builds may legitimately have no backend.
+assertBackendForEnvironment(identity);
+
+const manifest = {
+  ...identity,
   status: 'building',        // 'building' | 'healthy' | 'broken'
   stableSince: null,         // ISO timestamp when status became 'healthy'
   // APK update fields — preserved from existing version.json if present
@@ -180,4 +202,4 @@ const manifest = {
 };
 
 fs.writeFileSync(OUT, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-console.log(`[version] wrote public/version.json  sha=${sha.slice(0, 8)}  branch=${branch}  backend=${convexBackend}  status=${manifest.status}`);
+console.log(`[version] wrote public/version.json  sha=${sha.slice(0, 8)}  branch=${branch}  backend=${manifest.backend}  backendConfigured=${manifest.backendConfigured}  environment=${manifest.environment}  status=${manifest.status}`);
