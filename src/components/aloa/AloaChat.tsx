@@ -41,6 +41,7 @@ import {
     REVIEW_REQUIRED_HINT,
 } from '../../utils/aiTrust';
 import { ReviewRequiredHeader, ConfidenceChip, AiDisclaimerBanner, UnverifiedCitationLegend } from './TrustSignals';
+import { validateSystemAction } from '../../utils/actionValidation';
 import { AI_CONFIG, stripPII } from '../../utils/aiUtils';
 import { renderSkillCatalogueBlock, inferTaskTypeFromText } from '../../agent-system/skillCatalogue';
 import type { ChatSkillContext } from '../../services/geminiService';
@@ -81,6 +82,7 @@ import {
     activityFromLabel,
     isUserCancellation,
     startActivity,
+    telemetryIconKeysForTurn,
 } from '../../assistant/core/activity';
 import { buildAloaSuggestions, aloaEmptyStateNotice } from './askSuggestions';
 import type { AloaHandoff } from './handoff';
@@ -104,7 +106,19 @@ import {
     ClipboardIcon, CheckIcon, DocumentIcon,
     SearchIcon, XMarkIcon 
 } from '../../constants';
-import { TrashIcon, ChevronRightIcon, ArrowPathIcon as HistoryIcon, MessagingIcon as MessageSquareIcon } from '../../constants';
+import { TrashIcon, ChevronRightIcon, ArrowPathIcon as HistoryIcon, MessagingIcon as MessageSquareIcon, GlobeIcon, EditIcon, FolderIcon } from '../../constants';
+import type { TelemetryIconKey } from '../../assistant/core/activity';
+
+/** Inline agent/skill icons for the compact thinking bar (§7.1): one icon per
+ *  activation family, rendered h-3.5 shrink-0 so the single line never wraps. */
+const TELEMETRY_ICON_COMPONENTS: Record<TelemetryIconKey, React.FC<{ className?: string }>> = {
+    web: GlobeIcon,
+    litigation: ClipboardListIcon,
+    drafting: EditIcon,
+    records: FolderIcon,
+    citation: SearchIcon,
+    rule: ZapIcon,
+};
 // NOTE: Button is already imported above from '../ui' — reused for the
 // Quick Capture header button (ADR-0004).
 import { api } from '../../../convex/_generated/api';
@@ -526,6 +540,10 @@ export const AloaChat: React.FC<{
             finishActivity();
             return;
         }
+        // TURN TELEMETRY: the truthful stage label the turn is currently at —
+        // the error card names the failed stage from this record (§5: identify
+        // the failed stage).
+        turnRetrievalRef.current.lastStage = label;
         reportActivity(activityFromLabel(label));
     };
 
@@ -611,6 +629,37 @@ export const AloaChat: React.FC<{
     // and a "## Sources" block. When the user sends the content to DraftPro,
     // the citations travel with it so they appear in the draft.
     const citationRegistryRef = useRef<CitationRegistry>(new CitationRegistry());
+
+    // ─── TURN EXECUTION TELEMETRY (owner directive §4–§7) ────────────────
+    // Real execution facts of the CURRENT turn, reset at send and read at
+    // finalization:
+    //   • corpus/web retrieval states — from the retrieval dossier + the
+    //     Rules & Forms closure (NOT inferred from UI state);
+    //   • toolErrors — counted in handleToolExecution when a tool returns an
+    //     error, so failed tools can never inflate confidence;
+    //   • lastStage — the truthful activity label the turn failed at (the
+    //     error card names the failed stage);
+    //   • activatedSkills/tools — what actually ran this turn (island icons).
+    const turnRetrievalRef = useRef<{
+        corpus?: { state: 'results' | 'empty' | 'unavailable' | 'timeout' | 'partial' | 'skipped'; hitCount: number };
+        web?: { state: 'results' | 'empty' | 'unavailable' | 'timeout' | 'partial' | 'skipped'; resultCount: number; queries: string[] };
+        toolErrors: number;
+        lastStage: string;
+        activatedTools: string[];
+        activatedSkills: Array<{ skillKey: string; name: string }>;
+    }>({ toolErrors: 0, lastStage: '', activatedTools: [], activatedSkills: [] });
+
+    // Reactive mirror of the ref's activation facts (the ref alone does not
+    // re-render the bar): the compact single-line thinking bar reads THIS
+    // state for its inline agent/skill icons (§7.1 — real activations only,
+    // deduped through the icon contract, capped so the line never wraps).
+    const [turnTelemetryIcons, setTurnTelemetryIcons] = useState<ReturnType<typeof telemetryIconKeysForTurn>>([]);
+    const syncTurnTelemetryIcons = () => {
+        setTurnTelemetryIcons(telemetryIconKeysForTurn(
+            turnRetrievalRef.current.activatedSkills,
+            turnRetrievalRef.current.activatedTools,
+        ));
+    };
 
     // ─── AI TRUST SIGNALS (Item 3) ───────────────────────────────────────
     // Every finalized AI output is (a) assessed for confidence, (b) scanned
@@ -1100,23 +1149,130 @@ export const AloaChat: React.FC<{
      * fallback. Shared by the search_web tool handler and the research-mode
      * auto-search flow. (Task 69 — replaces the proxy-only path that
      * silently died whenever the public proxies were rate-limited.)
+     *
+     * RETRIEVAL REFORM (owner directive §3.2): the caller can now tell an
+     * EMPTY result set (search succeeded, nothing relevant) apart from an
+     * UNAVAILABLE channel (all paths failed) and a TIMEOUT — an empty search
+     * is NOT a failed execution, and a failed search never terminates the
+     * legal response (the retrieval hierarchy continues at the corpus /
+     * base-reasoning tiers — see src/assistant/core/retrieval.ts).
      */
-    const searchWebBest = async (query: string): Promise<{ success: boolean; results: any[]; query: string }> => {
+    const searchWebBest = async (query: string): Promise<{ success: boolean; results: any[]; query: string; state: 'results' | 'empty' | 'unavailable' | 'timeout' }> => {
+        // Server path first.
+        let serverTimedOut = false;
         try {
             // ROUND QA (§3): the web-research proxy is session-gated now.
             const res: any = await convex.action(api.webFetch.searchWeb, { query, sessionToken: (bearerToken ?? undefined) || undefined });
             if (res?.success && Array.isArray(res.results) && res.results.length > 0) {
-                return { success: true, results: res.results, query };
+                return { success: true, results: res.results, query, state: 'results' };
             }
+            if (res?.success) {
+                // The server reached the engine and parsed zero results.
+                return { success: false, results: [], query, state: 'empty' };
+            }
+            const serverErr = String(res?.error || '');
+            serverTimedOut = /TIMEOUT/i.test(serverErr);
         } catch (e: any) {
+            serverTimedOut = /timeout|timed out|abort/i.test(String(e?.message || e || ''));
             console.warn('[searchWebBest] server path failed:', e?.message || e);
         }
         try {
             const { searchWebClient } = await import('../../utils/webFetchClient');
-            return await searchWebClient(query);
+            const clientRes = await searchWebClient(query);
+            if (clientRes.success && Array.isArray(clientRes.results) && clientRes.results.length > 0) {
+                return { success: true, results: clientRes.results, query, state: 'results' };
+            }
+            // Client search completed but found nothing relevant.
+            if (clientRes.success) return { success: false, results: [], query, state: 'empty' };
+            // All client paths failed after the server path also failed.
+            return {
+                success: false,
+                results: [],
+                query,
+                state: serverTimedOut ? 'timeout' : 'unavailable',
+            };
         } catch (e: any) {
             console.warn('[searchWebBest] client fallback failed:', e?.message || e);
-            return { success: false, results: [], query };
+            const msg = String(e?.message || e || '');
+            return {
+                success: false,
+                results: [],
+                query,
+                state: serverTimedOut || /timeout|timed out|abort/i.test(msg) ? 'timeout' : 'unavailable',
+            };
+        }
+    };
+
+    /**
+     * FIRST TIER of the retrieval hierarchy (owner directive §3.1): the
+     * internal Nigerian legal corpus — Rules & Forms provisions + court
+     * forms, jurisdiction-scoped to the firm's state of practice, with
+     * verification + currency caveats carried per entry. Shared by the
+     * chat grounding closure (inside execute) and the search_web tool
+     * fallback (inside handleToolExecution). Tenant isolation is enforced
+     * SERVER-SIDE (legalKnowledge derives the caller from the verified
+     * session — the client never picks the firm).
+     *
+     * Returns a STRUCTURED outcome: the rendered text block, the usable
+     * hit count and honest availability flags — an empty corpus is
+     * 'empty', an unreachable corpus is 'unavailable'/'timeout'. An empty
+     * retrieval is NEVER conflated with a failed execution.
+     */
+    const searchLegalCorpus = async (query: string): Promise<{ text: string; hitCount: number; unavailable?: boolean; timedOut?: boolean }> => {
+        if (!query || !query.trim()) return { text: '', hitCount: 0 };
+        try {
+            setAloaStatus('Checking rules & forms…');
+            const { generateEmbedding } = await import('../../utils/aiUtils');
+            const queryEmbedding = await generateEmbedding(query);
+            // V5 (jurisdiction correctness): retrieval is jurisdiction-scoped —
+            // a Delta or Kano procedural query must not surface Lagos HC 2019 /
+            // Lagos Tenancy Law provisions as "authoritative" anchors.
+            const firmState = (coreState.firmDetails as any)?.defaultStateOfPractice;
+            const results: any[] = await convex.action(api.legalKnowledge.searchKnowledge, {
+                queryEmbedding,
+                sessionToken: (bearerToken ?? undefined) || undefined,
+                userEmail: currentUser?.email,
+                limit: 6,
+                ...(firmState ? { jurisdictionKey: firmState } : {}),
+            });
+            if (!results || results.length === 0) {
+                // V5 (corpus honesty): an empty corpus result is DISCLOSED to
+                // the model instead of silently returning "".
+                return {
+                    text: "[RULES & FORMS ENGINE: no matching entries in the built-in coverage for this query. Tell the user plainly that the built-in rules & forms corpus does not cover this query, and that they must verify against the primary source (the current rules of court / statute).]",
+                    hitCount: 0,
+                };
+            }
+            const text = results.map((r: any) => {
+                const unverified = r.verificationStatus === 'needs_founder_review'
+                    ? ' [pending founder verification]' : '';
+                // Workstream B (2026-11-24): currency caveat — the grounding
+                // prompt must never let the model assert a repealed/superseded
+                // or unverified provision as current law.
+                const currency = String(r.currencyStatus || 'unverified_archive');
+                const currencyNote =
+                    currency === 'active_verified' ? '' :
+                    currency === 'amended_partial' ? ' [currency: as amended — cite the amended text]' :
+                    currency === 'superseded_or_repealed' ? ' [currency: REPEALED/SUPERSEDED — historical reference only, do NOT cite as current law]' :
+                    ' [currency: unverified archive — confirm still in force before relying on it]';
+                if (r.kind === 'provision') {
+                    const version = r.instrumentVersion ? ` (${r.instrumentVersion})` : '';
+                    return `[${r.instrumentTitle}${version} — ${r.ref}: ${r.heading}]${unverified}${currencyNote}\n${r.text}`;
+                }
+                return `[${r.institutionKey}${r.instrumentTitle ? `, per ${r.instrumentTitle}` : ''} — ${r.formNumber ? r.formNumber + ': ' : ''}${r.title}]${unverified}${currencyNote}\n${r.purpose ?? ''}${r.fee ? `\nFee: ${r.fee}` : ''}`;
+            }).join('\n\n');
+            return { text, hitCount: results.length };
+        } catch (e) {
+            console.warn('[LegalRepo] Search skipped:', e);
+            // V5: corpus unavailability is disclosed, never silent.
+            const msg = String((e as any)?.message || e || '');
+            const timedOut = /timeout|timed out|abort/i.test(msg);
+            return {
+                text: "[RULES & FORMS ENGINE: unavailable right now. Tell the user plainly that the rules & forms corpus could not be reached, and that they must verify against the primary source.]",
+                hitCount: 0,
+                unavailable: true,
+                timedOut,
+            };
         }
     };
 
@@ -1431,6 +1587,15 @@ export const AloaChat: React.FC<{
         setBundleSaveBusy(true);
         setBundleSaveError(null);
         try {
+            // RETRY IDEMPOTENCY (owner directive §6): an earlier save that
+            // already persisted this packet REUSES its bundle id — retry can
+            // never create a second procedural bundle for the same work.
+            const alreadyPersisted = String((packet as any).persistedBundleId || msg.toolAction.bundleId || '');
+            if (alreadyPersisted) {
+                setWorkflowBundleId(alreadyPersisted);
+                addToast('This packet is already saved to the matter — reopening the saved bundle (no duplicate created).', { type: 'info' });
+                return;
+            }
             const res: any = await createBundleMutation({
                 sessionToken: bearerToken,
                 userEmail: currentUser?.email || undefined,
@@ -2445,9 +2610,15 @@ export const AloaChat: React.FC<{
                         // DuckDuckGo directly — no CORS proxies, a real UA, and
                         // a Nigerian-results bias. The public CORS proxies the
                         // client path relies on are fragile/rate-limited, so
-                        // they are now the FALLBACK. (The Convex backend has
-                        // been deployed since Task 67 — api.webFetch.searchWeb
-                        // exists at runtime now.)
+                        // they are now the FALLBACK.
+                        //
+                        // RETRIEVAL REFORM (owner directive §3, 2026-12-27):
+                        // zero results or an unavailable engine is NOT the end of
+                        // the legal response — the internal Nigerian legal corpus
+                        // is retrieved and handed to the model as the fallback
+                        // tier, and the search_web action card is rendered ONLY
+                        // for a completed search WITH results (the old
+                        // `Open Item` phantom card died here).
                         const { query } = args;
                         feedbackMessage = `Researching “${query}”…`;
                         try {
@@ -2456,26 +2627,64 @@ export const AloaChat: React.FC<{
                             const searchRes = await searchWebBest(query);
                             const webResults: any[] = searchRes.success ? searchRes.results : [];
 
-                            toolOutput = {
-                                results: webResults,
-                                note: webResults.length === 0
-                                    ? 'Web search returned no results. The user may need to provide more specific keywords.'
-                                    : undefined,
-                            };
-
-                            actionData = {
-                                type: 'web_search',
-                                query,
-                                results: webResults,
-                                label: webResults.length > 0 ? 'View Web Results' : undefined,
-                            };
-
-                            feedbackMessage = webResults.length > 0
-                                ? `Found ${webResults.length} source${webResults.length > 1 ? 's' : ''} for “${query}” — reading the most relevant now…`
-                                : `I couldn't find web results for “${query}”. Could you refine the search or share a specific URL?`;
+                            if (webResults.length > 0) {
+                                toolOutput = { results: webResults };
+                                actionData = {
+                                    type: 'web_search',
+                                    query,
+                                    results: webResults,
+                                    label: 'View Web Results',
+                                };
+                                feedbackMessage = `Found ${webResults.length} source${webResults.length > 1 ? 's' : ''} for “${query}” — reading the most relevant now…`;
+                            } else {
+                                // Empty or unavailable web — fall back to the
+                                // internal corpus (the deterministic FIRST tier of
+                                // the retrieval hierarchy) and let the model
+                                // continue with corpus material + qualified
+                                // reasoning. NEVER a dead-end "refine the search".
+                                const corpusQuery = typeof query === 'string' && query.trim() ? query : '';
+                                let corpusNote = '';
+                                if (corpusQuery) {
+                                    try {
+                                        const corpus = await searchLegalCorpus(corpusQuery);
+                                        if (corpus.text) {
+                                            toolOutput = {
+                                                results: [],
+                                                webSearchState: searchRes.state,
+                                                corpusFallback: corpus.text,
+                                                note: searchRes.state === 'empty'
+                                                    ? 'Web search completed with zero relevant results. Answer from the corpus material below and established legal reasoning; qualify anything unverified. An empty search is NOT proof the law is unavailable.'
+                                                    : `External search is ${searchRes.state === 'timeout' ? 'timed out' : 'currently unavailable'} — a tooling outage, NOT a statement about the law. Answer from the corpus material below and established legal reasoning; qualify anything unverified.`,
+                                            };
+                                            corpusNote = searchRes.state === 'empty'
+                                                ? `No web results for “${query}” — answering from the internal Nigerian legal corpus instead.`
+                                                : `Web search is ${searchRes.state === 'timeout' ? 'timed out' : 'unavailable'} — answering from the internal Nigerian legal corpus instead.`;
+                                        }
+                                    } catch (corpusErr) {
+                                        console.warn('[search_web] corpus fallback failed:', corpusErr);
+                                    }
+                                }
+                                if (!toolOutput || (toolOutput as any).results === undefined) {
+                                    toolOutput = {
+                                        results: [],
+                                        webSearchState: searchRes.state,
+                                        note: searchRes.state === 'empty'
+                                            ? 'Web search completed with zero relevant results. Continue with established legal reasoning and clearly qualify every unverified proposition — do NOT claim the law is unavailable. Do NOT fabricate statutory sections or case citations.'
+                                            : `External search is ${searchRes.state === 'timeout' ? 'timed out' : 'currently unavailable'} — a tooling outage, NOT a statement about the law. Continue with established legal reasoning and clearly qualify every unverified proposition — do NOT claim the law is unavailable.`,
+                                    };
+                                    corpusNote = searchRes.state === 'empty'
+                                        ? `No web results for “${query}” — continuing with the internal corpus and qualified legal reasoning.`
+                                        : `Web search is ${searchRes.state === 'timeout' ? 'timed out' : 'unavailable'} — continuing with the internal corpus and qualified legal reasoning.`;
+                                }
+                                // NO actionData: an empty/failed search renders no
+                                // action card (§4.2). The retrieval status is
+                                // carried by the tool result + the reply text.
+                                actionData = null;
+                                feedbackMessage = corpusNote;
+                            }
                         } catch (err: any) {
                             toolOutput = { error: err.message };
-                            feedbackMessage = `Web search encountered an issue: ${err.message}. I'll answer from my training data instead.`;
+                            feedbackMessage = `Web search encountered an issue: ${err.message}. I'll answer from the internal legal corpus and qualified reasoning instead.`;
                         }
                     } else if (name === 'fetch_web_page') {
                         // ── FETCH + READ A SPECIFIC WEB PAGE ─────────────────
@@ -2569,9 +2778,17 @@ export const AloaChat: React.FC<{
 
                 outputs.push({ toolName: name, output: toolOutput });
 
+                // TURN TELEMETRY (§4): a tool that returned an error is a real
+                // failed execution stage — counted here so the confidence gate
+                // can never rate the turn HIGH on the strength of prose alone.
+                if (toolOutput && typeof toolOutput === 'object' && toolOutput.error) {
+                    turnRetrievalRef.current.toolErrors += 1;
+                }
+
             } catch (e) {
                 console.error("Tool execution failed", e);
                 outputs.push({ toolName: name, output: { error: String(e) } });
+                turnRetrievalRef.current.toolErrors += 1;
             }
         }
         return { outputs, isTerminal };
@@ -2966,6 +3183,12 @@ export const AloaChat: React.FC<{
                             ? 'Mapping what this job needs…'
                             : 'Preparing your request…';
                 resetActivity();
+                // TURN TELEMETRY RESET: every turn starts with clean execution
+                // facts — stale retrieval states or tool errors from a previous
+                // turn must never gate THIS turn's confidence (§5: no stale
+                // failed tool state).
+                turnRetrievalRef.current = { toolErrors: 0, lastStage: baseStatus, activatedTools: [], activatedSkills: [] };
+                setTurnTelemetryIcons([]);
                 setAloaStatus(baseStatus);
                 try {
                     const isDemo = currentUser?.email === 'demo@demo.invalid';
@@ -3193,59 +3416,43 @@ export const AloaChat: React.FC<{
                     // knowledge base. Works in both products: tenancy-law and
                     // recovery questions arise in Atrium too.
                     const wantsLegalLookup = /\b(rule|rules|order|form|forms|court|courts|file|filing|procedure|jurisdiction|limitation|service|appeal|costs?|fees?|affidavit|writ|summons|motion|pleading|pleadings|CAC|registry|probate|garnishee|tenancy\s+law|evidence|CAMA|constitution|incorporat\w*|annual\s+return|governor'?s?\s+consent|notice\s+to\s+quit|enforce\w*|judgment|injunction)\b/i.test(content);
+                    // ─── STRUCTURED CORPUS RETRIEVAL (owner directive §3.1) ──
+                    // The retrieval hierarchy needs a STRUCTURED corpus result
+                    // (state + hit count) so it can decide whether the internal
+                    // corpus answered the question before spending a web search,
+                    // and whether the corpus material backs a confidence rating.
+                    // The rendered TEXT contract below stays byte-identical.
+                    // Per-turn MEMO: the orchestrator primes the corpus with the
+                    // same PII-stripped query geminiService issues later, so the
+                    // embedding call happens once per turn, not twice. Promises
+                    // are memoised (not results) so concurrent callers share one
+                    // in-flight request.
+                    const legalRepoMemo = new Map<string, Promise<{ text: string; hitCount: number; unavailable?: boolean; timedOut?: boolean }>>();
+                    // Per-turn wrapper: the turn gate (wantsLegalLookup) + the
+                    // promise memo sit HERE; the retrieval itself is the shared
+                    // component-scope searchLegalCorpus.
+                    const searchLegalRepoStructured = async (query: string): Promise<{ text: string; hitCount: number; unavailable?: boolean; timedOut?: boolean }> => {
+                        const memoKey = String(query || '');
+                        const hit = legalRepoMemo.get(memoKey);
+                        if (hit) return hit;
+                        if (!wantsLegalLookup) return { text: '', hitCount: 0 };
+                        const result = searchLegalCorpus(query);
+                        // Promise memo: concurrent identical queries share one
+                        // in-flight retrieval; failures are NOT cached (a
+                        // transient corpus outage must not poison the turn).
+                        legalRepoMemo.set(memoKey, result);
+                        return result;
+                    };
                     capturedAiContext.searchLegalRepo = async (query: string): Promise<string> => {
-                        if (!wantsLegalLookup) return "";
-                        try {
-                            setAloaStatus('Checking rules & forms…');
-                            const { generateEmbedding } = await import('../../utils/aiUtils');
-                            const queryEmbedding = await generateEmbedding(query);
-                            // V5 (jurisdiction correctness): retrieval is now
-                            // jurisdiction-scoped. Without this filter a Delta or
-                            // Kano procedural query surfaced Lagos HC 2019 /
-                            // Lagos Tenancy Law provisions as "authoritative"
-                            // anchors — a Lagos bias the grounding prompt then
-                            // converted into asserted authority.
-                            const firmState = (coreState.firmDetails as any)?.defaultStateOfPractice;
-                            const results: any[] = await convex.action(api.legalKnowledge.searchKnowledge, {
-                                queryEmbedding,
-                                sessionToken: (bearerToken ?? undefined) || undefined,
-                                userEmail: currentUser?.email,
-                                limit: 6,
-                                ...(firmState ? { jurisdictionKey: firmState } : {}),
-                            });
-                            if (!results || results.length === 0) {
-                                // V5 (corpus honesty): an empty corpus result is
-                                // DISCLOSED to the model instead of silently
-                                // returning "" — the old silent return let the
-                                // model answer as if coverage existed.
-                                return "[RULES & FORMS ENGINE: no matching entries in the built-in coverage for this query. Tell the user plainly that the built-in rules & forms corpus does not cover this query, and that they must verify against the primary source (the current rules of court / statute).]";
-                            }
-                            return results.map((r: any) => {
-                                const unverified = r.verificationStatus === 'needs_founder_review'
-                                    ? ' [pending founder verification]' : '';
-                                // Workstream B (2026-11-24): currency caveat —
-                                // the grounding prompt must never let the model
-                                // assert a repealed/superseded or unverified
-                                // provision as current law. Same four-value
-                                // vocabulary as every consumer badge
-                                // (src/legal/currencyStatus.ts).
-                                const currency = String(r.currencyStatus || 'unverified_archive');
-                                const currencyNote =
-                                    currency === 'active_verified' ? '' :
-                                    currency === 'amended_partial' ? ' [currency: as amended — cite the amended text]' :
-                                    currency === 'superseded_or_repealed' ? ' [currency: REPEALED/SUPERSEDED — historical reference only, do NOT cite as current law]' :
-                                    ' [currency: unverified archive — confirm still in force before relying on it]';
-                                if (r.kind === 'provision') {
-                                    const version = r.instrumentVersion ? ` (${r.instrumentVersion})` : '';
-                                    return `[${r.instrumentTitle}${version} — ${r.ref}: ${r.heading}]${unverified}${currencyNote}\n${r.text}`;
-                                }
-                                return `[${r.institutionKey}${r.instrumentTitle ? `, per ${r.instrumentTitle}` : ''} — ${r.formNumber ? r.formNumber + ': ' : ''}${r.title}]${unverified}${currencyNote}\n${r.purpose ?? ''}${r.fee ? `\nFee: ${r.fee}` : ''}`;
-                            }).join('\n\n');
-                        } catch (e) {
-                            console.warn('[LegalRepo] Search skipped:', e);
-                            // V5: corpus unavailability is disclosed, never silent.
-                            return "[RULES & FORMS ENGINE: unavailable right now. Tell the user plainly that the rules & forms corpus could not be reached, and that they must verify against the primary source.]";
-                        }
+                        const structured = await searchLegalRepoStructured(query);
+                        // EXECUTION TELEMETRY (owner directive §7): the corpus
+                        // outcome rides the turn ref so the confidence gate and
+                        // the island see the REAL retrieval result.
+                        turnRetrievalRef.current.corpus = {
+                            state: structured.unavailable ? 'unavailable' : structured.timedOut ? 'timeout' : structured.hitCount > 0 ? 'results' : 'empty',
+                            hitCount: structured.hitCount,
+                        };
+                        return structured.text;
                     };
 
                     // ─── SKILL-DRIVEN ARCHITECTURE (Phase 3): per-turn ────
@@ -3274,6 +3481,16 @@ export const AloaChat: React.FC<{
                         });
                         capturedAiContext.skillContext = perTurnSkillContext as ChatSkillContext | null;
                         skillVersionsForTurn = (perTurnSkillContext as any)?.skillVersions ?? null;
+                        // ISLAND TELEMETRY (§7.1): the skills ACTUALLY matched for
+                        // this turn — never every available skill. The compact
+                        // thinking bar renders these real activations inline.
+                        const matchedSkills = Array.isArray((perTurnSkillContext as any)?.matched)
+                            ? (perTurnSkillContext as any).matched.slice(0, 4)
+                            : [];
+                        turnRetrievalRef.current.activatedSkills = matchedSkills
+                            .map((s: any) => ({ skillKey: String(s?.skillKey || ''), name: String(s?.name || s?.skillKey || '') }))
+                            .filter((s: { skillKey: string }) => s.skillKey);
+                        syncTurnTelemetryIcons();
                     } catch (e) {
                         console.warn('[SkillContext] selection skipped — degrading to plain chat:', e);
                         capturedAiContext.skillContext = null;
@@ -3362,136 +3579,142 @@ export const AloaChat: React.FC<{
                         }
                     }
 
-                    // ── PARALLEL WEB SEARCH IN RESEARCH MODE like a modern research tool ──
-                    // In research mode, if the user's message doesn't contain a URL
-                    // but asks a legal question, automatically search the web for
-                    // relevant information using MULTIPLE PARALLEL QUERIES.
+                    // ── RETRIEVAL HIERARCHY (owner directive §3.1, 2026-12-27) ──
+                    // For legal questions in research mode the retrieval order is
+                    // DETERMINISTIC and no longer begins with the web:
                     //
-                    // Instead of one search, we generate 2-3 different search
-                    // queries from the user's message and run them ALL IN PARALLEL.
-                    // This matches how modern research tools do it (the screenshot showed
-                    // multiple search panels appearing at once).
+                    //   FIRST  — the internal Nigerian legal corpus (Rules & Forms
+                    //            provisions + firm knowledge). Tenant-isolated
+                    //            upstream; an empty corpus is disclosed, never fatal.
+                    //   SECOND — DECOMPOSED external web search: independent
+                    //            questions generated from the legal issues (never
+                    //            one wholesale mega-query), executed independently —
+                    //            one failed search never cancels the others or the
+                    //            response.
+                    //   THIRD  — base legal reasoning on whatever material exists,
+                    //            with unverified propositions explicitly qualified.
+                    //
+                    // The hierarchy returns a dossier that (a) injects an honest
+                    // retrieval-status block into the model context, (b) feeds the
+                    // confidence gate (failed retrieval can NEVER produce HIGH) and
+                    // (c) drives truthful activity telemetry.
                     if (effectiveModel === 'research' && (!urls || urls.length === 0)) {
                         const legalKeywords = /\b(law|legal|statute|regulation|compliance|contract|agreement|liability|jurisdiction|court|rights|obligations|duty|tort|negligence|breach|damages|injunction|liability|hipaa|gdpr|ccpa|privacy|employment|independent contractor|misclassification|AB5|professional|ethics|fee|referral|witness|expert|advisory|advise|counsel)\b/i;
                         if (legalKeywords.test(content)) {
-                            setAloaStatus('Searching the web (parallel queries)…');
-                            try {
+                            const { runRetrievalHierarchy } = await import('../../assistant/core/retrieval');
+                            setAloaStatus('Searching the Nigerian legal corpus…');
+
+                            // The web tier's result rows are collected INSIDE the
+                            // hierarchy's search step — each query runs exactly once.
+                            const collectedWeb: Array<{ query: string; results: any[] }> = [];
+
+                            const dossier = await runRetrievalHierarchy({
+                                question: content,
+                                searchCorpus: async (query) => {
+                                    const structured = await searchLegalRepoStructured(stripPII(query));
+                                    return structured;
+                                },
+                                searchWeb: async (query) => {
+                                    const r = await searchWebBest(query);
+                                    if (r.success && r.results.length > 0) collectedWeb.push({ query, results: r.results });
+                                    return r;
+                                },
+                            });
+
+                            // TELEMETRY: the real web state rides the turn ref for
+                            // the confidence gate and the island.
+                            turnRetrievalRef.current.web = {
+                                state: dossier.web.state,
+                                resultCount: dossier.web.resultCount,
+                                queries: dossier.web.queries.map(q => q.query),
+                            };
+                            if (!turnRetrievalRef.current.corpus) {
+                                turnRetrievalRef.current.corpus = {
+                                    state: dossier.corpus.state,
+                                    hitCount: dossier.corpus.hitCount,
+                                };
+                            }
+
+                            // ── Model context: the honest retrieval status block
+                            // ALWAYS reaches the model, in every outcome
+                            // combination. An empty or unavailable search is a
+                            // TOOLING state, never a statement about the law.
+                            const lastMsg = capturedMessages[capturedMessages.length - 1];
+                            if (lastMsg && lastMsg.role === 'user') {
+                                lastMsg.content = `${typeof lastMsg.content === 'string' ? lastMsg.content : ''}\n\n${dossier.disclosure}`;
+                            }
+
+                            // ── Web-tier material: deep-fetch what the hierarchy
+                            // actually retrieved (only successful queries produced
+                            // rows here — a failed individual search never cancels
+                            // the successful ones or the response).
+                            const allResults: Array<{ url: string; title: string; snippet: string; query: string }> = [];
+                            const seenUrls = new Set<string>();
+                            for (const { query, results } of collectedWeb) {
+                                for (const r of results) {
+                                    if (r?.url && !seenUrls.has(r.url)) {
+                                        seenUrls.add(r.url);
+                                        allResults.push({ ...r, query });
+                                    }
+                                }
+                            }
+
+                            if (allResults.length > 0) {
+                                // Show ALL search results in the UI (like expandable panels)
+                                setWebFetchResults(allResults.map(r => ({
+                                    url: r.url,
+                                    title: r.title,
+                                    success: true,
+                                    snippet: r.snippet,
+                                })));
+
+                                // Fetch the top 4 results IN PARALLEL for deeper content
+                                setAloaStatus(`Reading ${Math.min(4, allResults.length)} web pages in parallel…`);
                                 const { fetchUrlContentClient } = await import('../../utils/webFetchClient');
-
-                                // ─── Generate multiple search queries ────────
-                                // Extract key topics from the user's message
-                                // and generate 2-3 different search angles.
-                                const searchQueries: string[] = [];
-
-                                // Query 1: The full question (truncated)
-                                searchQueries.push(content.substring(0, 150).replace(/\n/g, ' ').trim());
-
-                                // Query 2: Extract legal terms + jurisdiction
-                                const jurisdictionMatch = content.match(/\b(nigeria|california|san francisco|united states|US|UK|new york|texas|florida|ghana|kenya|south africa|india|canada|australia)\b/i);
-                                const legalTermMatch = content.match(/\b(expert witness|independent contractor|tenancy|lease|employment|hipaa|ccpa|gdpr|privacy|contract|agreement|liability|negligence|breach|damages|injunction|compliance|statute|regulation)\b/i);
-                                if (legalTermMatch && jurisdictionMatch) {
-                                    searchQueries.push(`${legalTermMatch[0]} ${jurisdictionMatch[0]} legal requirements`);
-                                } else if (legalTermMatch) {
-                                    searchQueries.push(`${legalTermMatch[0]} legal requirements law`);
-                                }
-
-                                // Query 3: Specific statutes/rules if mentioned
-                                const statuteMatch = content.match(/\b(AB5|Section \d+|Civil Code|Labor Code|Constitution|Rules of (Professional Conduct|Civil Procedure))\b/i);
-                                if (statuteMatch) {
-                                    searchQueries.push(`${statuteMatch[0]} legal requirements`);
-                                }
-
-                                // Limit to 3 queries max
-                                const queriesToRun = searchQueries.slice(0, 3);
-
-                                // ─── Run all searches IN PARALLEL ───────────
-                                setAloaStatus(`Running ${queriesToRun.length} web searches in parallel…`);
-                                const searchResults = await Promise.all(
-                                    queriesToRun.map(async (query) => {
+                                const topResults = allResults.slice(0, 4);
+                                const deepFetches = await Promise.all(
+                                    topResults.map(async (r) => {
                                         try {
-                                            // 2026-09-24 (Task 69): Convex server-side
-                                            // first (searchWebBest), proxy fallback.
-                                            const result = await searchWebBest(query);
-                                            return { query, result, success: result.success };
+                                            const fetchResult = await fetchUrlContentClient(r.url);
+                                            if (fetchResult.success && fetchResult.content) {
+                                                return {
+                                                    url: r.url,
+                                                    title: fetchResult.title || r.title,
+                                                    content: fetchResult.content.substring(0, 8000),
+                                                    success: true,
+                                                };
+                                            }
+                                            return { url: r.url, title: r.title, content: r.snippet, success: true };
                                         } catch {
-                                            return { query, result: { success: false, results: [], query }, success: false };
+                                            return { url: r.url, title: r.title, content: r.snippet, success: true };
                                         }
                                     })
                                 );
 
-                                // Collect all unique results
-                                const allResults: Array<{ url: string; title: string; snippet: string; query: string }> = [];
-                                const seenUrls = new Set<string>();
-                                for (const sr of searchResults) {
-                                    if (sr.success && sr.result.results) {
-                                        for (const r of sr.result.results) {
-                                            if (!seenUrls.has(r.url)) {
-                                                seenUrls.add(r.url);
-                                                allResults.push({ ...r, query: sr.query });
-                                            }
-                                        }
+                                // ─── Update webFetchResults with the full content ──
+                                // Merge the deep-fetched content into the existing
+                                // webFetchResults state so the "Push to Research"
+                                // button can send the actual page text (not just
+                                // the snippet) to the Research Studio.
+                                setWebFetchResults(prev => {
+                                    if (!prev) return prev;
+                                    const contentMap = new Map(deepFetches.map(r => [r.url, r.content]));
+                                    return prev.map(r => ({
+                                        ...r,
+                                        content: contentMap.get(r.url) || r.content || r.snippet,
+                                    }));
+                                });
+
+                                const deepContent = deepFetches
+                                    .filter(r => r.success && r.content)
+                                    .map(r => `\n--- WEB CONTENT FROM ${r.url} ---\nTitle: ${r.title}\n${r.content}\n--- END WEB CONTENT ---\n`)
+                                    .join('\n');
+
+                                if (deepContent) {
+                                    if (lastMsg && lastMsg.role === 'user') {
+                                        lastMsg.content = `${typeof lastMsg.content === 'string' ? lastMsg.content : ''}\n\n[The following web content was found via ${collectedWeb.length} independent web search${collectedWeb.length === 1 ? '' : 'es'} and fetched for your analysis. Use this to provide accurate, cited information:]\n${deepContent}`;
                                     }
                                 }
-
-                                if (allResults.length > 0) {
-                                    // Show ALL search results in the UI (like expandable panels)
-                                    setWebFetchResults(allResults.map(r => ({
-                                        url: r.url,
-                                        title: r.title,
-                                        success: true,
-                                        snippet: r.snippet,
-                                    })));
-
-                                    // Fetch the top 4 results IN PARALLEL for deeper content
-                                    setAloaStatus(`Reading ${Math.min(4, allResults.length)} web pages in parallel…`);
-                                    const topResults = allResults.slice(0, 4);
-                                    const deepFetches = await Promise.all(
-                                        topResults.map(async (r) => {
-                                            try {
-                                                const fetchResult = await fetchUrlContentClient(r.url);
-                                                if (fetchResult.success && fetchResult.content) {
-                                                    return {
-                                                        url: r.url,
-                                                        title: fetchResult.title || r.title,
-                                                        content: fetchResult.content.substring(0, 8000),
-                                                        success: true,
-                                                    };
-                                                }
-                                                return { url: r.url, title: r.title, content: r.snippet, success: true };
-                                            } catch {
-                                                return { url: r.url, title: r.title, content: r.snippet, success: true };
-                                            }
-                                        })
-                                    );
-
-                                    // ─── Update webFetchResults with the full content ──
-                                    // Merge the deep-fetched content into the existing
-                                    // webFetchResults state so the "Push to Research"
-                                    // button can send the actual page text (not just
-                                    // the snippet) to the Research Studio.
-                                    setWebFetchResults(prev => {
-                                        if (!prev) return prev;
-                                        const contentMap = new Map(deepFetches.map(r => [r.url, r.content]));
-                                        return prev.map(r => ({
-                                            ...r,
-                                            content: contentMap.get(r.url) || r.content || r.snippet,
-                                        }));
-                                    });
-
-                                    const deepContent = deepFetches
-                                        .filter(r => r.success && r.content)
-                                        .map(r => `\n--- WEB CONTENT FROM ${r.url} ---\nTitle: ${r.title}\n${r.content}\n--- END WEB CONTENT ---\n`)
-                                        .join('\n');
-
-                                    if (deepContent) {
-                                        const lastMsg = capturedMessages[capturedMessages.length - 1];
-                                        if (lastMsg && lastMsg.role === 'user') {
-                                            lastMsg.content = `${typeof lastMsg.content === 'string' ? lastMsg.content : ''}\n\n[The following web content was found via ${queriesToRun.length} parallel web searches and fetched for your analysis. Use this to provide accurate, cited information:]\n${deepContent}`;
-                                        }
-                                    }
-                                }
-                            } catch {
-                                // search failed — continue without it
                             }
                         }
                     }
@@ -3537,10 +3760,22 @@ export const AloaChat: React.FC<{
                                 // heuristic weighs, inflating the chip.
                                 const trustMarkers = findCitationMarkers(validatedText);
                                 const trustVerified = citationRegistryRef.current.getAll().map((c: any) => Number(c.number)).filter((n: number) => Number.isFinite(n));
+                                // CONFIDENCE GATE (owner directive §5): the score is
+                                // hard-capped by the turn's REAL execution outcomes —
+                                // retrieval states and tool errors — so a failed
+                                // search can never produce HIGH (HEURISTIC).
+                                const turnOutcome = {
+                                    corpusState: turnRetrievalRef.current.corpus?.state,
+                                    webState: turnRetrievalRef.current.web?.state,
+                                    corpusHitCount: turnRetrievalRef.current.corpus?.hitCount ?? 0,
+                                    webResultCount: turnRetrievalRef.current.web?.resultCount ?? 0,
+                                    toolErrors: turnRetrievalRef.current.toolErrors,
+                                };
                                 const trustConfidence = assessConfidence(streamed.text, {
                                     citationMarkers: trustMarkers,
                                     verifiedCitationNumbers: trustVerified,
                                     hasSourcesBlock: trustVerified.length > 0,
+                                    outcome: turnOutcome,
                                 });
                                 const trustUnverified = findUnverifiedCitationNumbers(validatedText, trustVerified);
                                 const parsedForm = tryParseInteractiveForm(validatedText);
@@ -3596,62 +3831,29 @@ export const AloaChat: React.FC<{
                         setMessages(prev => prev.map(m => m.id === streamMsgId ? { ...m, content: '' } : m));
                     }
 
-                    // ── 2026-11-20 (owner spec: "automatically retry once or
-                    // fall back cleanly to a direct conversational LLM
-                    // response"): the primary blocking call gets ONE lean
-                    // automatic retry before any error reaches the user. The
-                    // retry strips the heavy injected context (web fetches,
-                    // RAG blocks, tool chatter) down to the recent text
-                    // conversation — a payload that differs enough from the
-                    // failed one to survive whatever tripped the first call
-                    // (safety filter, recitation cutoff, oversized context).
+                    // ── BLOCKING FALLBACK ── serves the stream handoff
+                    // (streamHandoff carries toolCalls collected mid-stream) and
+                    // remains the fallback when the stream yields nothing.
+                    //
+                    // RETRY DISCIPLINE (owner directive §6, 2026-12-27): the
+                    // former ONE-SHOT LEAN RETRY was removed. It silently
+                    // re-submitted a DIFFERENT, truncated prompt (last 6 turns,
+                    // RAG stripped, web content trimmed, flash model) — a
+                    // mutated execution the user never asked for. Retry now
+                    // ALWAYS re-runs the ORIGINAL request through the ORIGINAL
+                    // pipeline, either via the automatic same-payload blocking
+                    // fallback above (same messages, same context) or the
+                    // user-tappable Retry on the error card (resubmits the exact
+                    // prompt, reuses the turn's message id, never duplicates
+                    // persisted work).
                     let response: any = streamHandoff;
                     if (!response) {
-                        try {
-                            response = await aiService.sendMessage(
-                                aiPayloadMessages,
-                                capturedAiContext,
-                                effectiveModel,
-                                signal
-                            );
-                        } catch (primaryErr: any) {
-                            if (signal.aborted) throw primaryErr; // timeout — propagate
-                            console.warn('[ALOA] Primary AI call failed — attempting one direct conversational retry:', primaryErr?.message);
-                            setAloaStatus('Retrying…');
-                            const leanHistory = aiPayloadMessages
-                                .filter((m: any) =>
-                                    (m.role === 'user' || m.role === 'model') &&
-                                    typeof m.content === 'string' &&
-                                    m.content.trim().length > 0 &&
-                                    !m.isError && !m.toolCalls && !m.toolResult
-                                )
-                                .slice(-6)
-                                .map((m: any) => ({
-                                    ...m,
-                                    // Trim injected web-content blobs that may
-                                    // have tripped a filter on the first call.
-                                    content: m.content.length > 4000 ? m.content.slice(0, 4000) : m.content,
-                                }));
-                            const leanContext = {
-                                ...capturedAiContext,
-                                searchBrain: undefined,
-                                searchLegalRepo: undefined,
-                                isFirmSearchEnabled: false,
-                            };
-                            try {
-                                response = await aiService.sendMessage(
-                                    leanHistory,
-                                    leanContext,
-                                    'flash',
-                                    signal
-                                );
-                            } catch (retryErr: any) {
-                                if (signal.aborted) throw retryErr;
-                                // Both attempts failed — surface the ORIGINAL
-                                // error (more context about the real cause).
-                                throw primaryErr;
-                            }
-                        }
+                        response = await aiService.sendMessage(
+                            aiPayloadMessages,
+                            capturedAiContext,
+                            effectiveModel,
+                            signal
+                        );
                     }
 
                     let currentResponse = response;
@@ -3676,6 +3878,16 @@ export const AloaChat: React.FC<{
                         const toolActivities: AloaActivity[] = currentResponse.toolCalls.map((tc: any) =>
                             activityForTool(tc.name || '', tc.args || {})
                         );
+                        // ISLAND TELEMETRY (§7.1): record the tools ACTUALLY
+                        // invoked this turn — the compact bar shows only real
+                        // activations, never every available skill.
+                        for (const tc of currentResponse.toolCalls) {
+                            const tName = String(tc?.name || '');
+                            if (tName && !turnRetrievalRef.current.activatedTools.includes(tName)) {
+                                turnRetrievalRef.current.activatedTools.push(tName);
+                            }
+                        }
+                        syncTurnTelemetryIcons();
                         if (toolActivities.length === 1) {
                             reportActivity(toolActivities[0]);
                         } else if (toolActivities.length > 1) {
@@ -3799,10 +4011,21 @@ export const AloaChat: React.FC<{
                         const trustVerified = messageCitations?.citations
                             ? (messageCitations.citations as any[]).map((c: any) => Number(c?.number)).filter((n: number) => Number.isFinite(n))
                             : [];
+                        // CONFIDENCE GATE (owner directive §5): same real-outcome
+                        // caps on the tool/research path — failed searches and
+                        // errored tools can never produce HIGH.
+                        const turnOutcome = {
+                            corpusState: turnRetrievalRef.current.corpus?.state,
+                            webState: turnRetrievalRef.current.web?.state,
+                            corpusHitCount: turnRetrievalRef.current.corpus?.hitCount ?? 0,
+                            webResultCount: turnRetrievalRef.current.web?.resultCount ?? 0,
+                            toolErrors: turnRetrievalRef.current.toolErrors,
+                        };
                         const trustConfidence = assessConfidence(currentResponse.text, {
                             citationMarkers: trustMarkers,
                             verifiedCitationNumbers: trustVerified,
                             hasSourcesBlock: !!messageCitations,
+                            outcome: turnOutcome,
                         });
                         const trustUnverified = findUnverifiedCitationNumbers(displayText, trustVerified);
                         const modelMsg: AloaMessage = {
@@ -4020,12 +4243,19 @@ export const AloaChat: React.FC<{
                 // reload shows the exact failure the user saw instead of a
                 // naked unanswered question (audit F3).
                 const errorId = streamMsgId;
+                // RECOVERY CONTEXT (owner directive §6): the card names the
+                // failed stage, so Retry is an informed action — the user knows
+                // WHAT failed before re-running it.
+                const failedStage = turnRetrievalRef.current.lastStage || '';
+                const stageLine = !isUserCancellation(error) && failedStage && !errorMessage.includes('Request Stopped')
+                    ? `\n\nFailed during: ${failedStage.replace(/…$/, '')}.`
+                    : '';
                 const errorMsgObj: AloaMessage = {
                     id: errorId,
                     role: 'model',
                     // ORDERING CONTRACT: real createdAt (see newUserMsg).
                     createdAt: Date.now(),
-                    content: `**${errorMessage}**\n\n${isAuthError ? "Please check your AI Settings." : "Please try again later."}`,
+                    content: `**${errorMessage}**\n\n${isAuthError ? "Please check your AI Settings." : "Please try again later."}${stageLine}`,
                     isError: true,
                     errorDetails: JSON.stringify(error.message || error, null, 2),
                     // 2026-11-20: 1-tap Retry — the card carries the prompt of
@@ -5604,19 +5834,58 @@ export const AloaChat: React.FC<{
                                         </div>
                                     )}
 
-                                    {msg.toolAction && msg.toolAction.type !== 'document_packet' && msg.toolAction.type !== 'confirmQuickAction' && (
-                                        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-zinc-800">
-                                            <ActionCard
-                                                actionName={msg.toolAction.modalType || msg.toolAction.type || 'action'}
-                                                args={{ context: msg.toolAction.context }}
-                                                onExecute={() => executeStoredAction(msg.toolAction)}
-                                                insights={msg.toolAction.insights}
-                                                isLastMessage={idx === displayMessages.length - 1}
-                                                completedResult={msg.completedResult}
-                                                customLabel={msg.toolAction.label}
-                                            />
-                                        </div>
-                                    )}
+                                    {(() => {
+                                        // ─── PHANTOM-ACTION GATE (owner directive §4.1) ───
+                                        // A system action card renders ONLY when the action
+                                        // represents a real, completed operation: a valid
+                                        // action type, a completed status, usable payload
+                                        // results, a persisted entity where one is claimed,
+                                        // and a concrete (non-generic) label. Rejected
+                                        // actions render NOTHING — no "System Action
+                                        // Available" header over thin air, no generic
+                                        // "Open Item" fallback.
+                                        const ta = msg.toolAction;
+                                        if (!ta || ta.type === 'document_packet' || ta.type === 'confirmQuickAction') return null;
+                                        const verdict = validateSystemAction({
+                                            type: ta.type,
+                                            actionName: ta.modalType || ta.type,
+                                            label: ta.label,
+                                            // Stored toolAction cards are only produced by
+                                            // COMPLETED tool executions (declined/pending
+                                            // quick actions render via QuickActionConfirmCard
+                                            // above); anything explicitly not completed is a
+                                            // pending operation and gets no action card.
+                                            status: ta.isCompleted === false ? 'pending' : 'completed',
+                                            resultCount: Array.isArray(ta.results) ? ta.results.length : (ta.type === 'web_search' ? 0 : undefined),
+                                            payloadCount: ta.type === 'analysis'
+                                                ? (ta.context ? 1 : 0)
+                                                : ta.type === 'jurisdictionAnalysis'
+                                                    ? (ta.jurisdictionAnalysis ? 1 : 0)
+                                                    : undefined,
+                                            entity: ta.type === 'draft'
+                                                ? { id: ta.config?.__draftKey || ta.config?.draftKey || ta.context?.draftKey, exists: ta.config ? true : undefined }
+                                                : ta.completedResult
+                                                    ? { id: ta.completedResult.id, type: ta.completedResult.type, title: ta.completedResult.title, exists: true }
+                                                    : undefined,
+                                        });
+                                        if (!verdict.valid) {
+                                            console.warn('[ALOA][actionGate] Suppressed phantom action card:', (verdict as any).reason, ta?.type);
+                                            return null;
+                                        }
+                                        return (
+                                            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-zinc-800">
+                                                <ActionCard
+                                                    actionName={ta.modalType || ta.type || 'action'}
+                                                    args={{ context: ta.context }}
+                                                    onExecute={() => executeStoredAction(ta)}
+                                                    insights={ta.insights}
+                                                    isLastMessage={idx === displayMessages.length - 1}
+                                                    completedResult={msg.completedResult}
+                                                    customLabel={ta.label}
+                                                />
+                                            </div>
+                                        );
+                                    })()}
 
                                     {/* Action buttons row — hover-only on desktop, tap-to-reveal on touch.
                                         Copy AND Save are hidden for messages that have a toolAction
@@ -5853,6 +6122,24 @@ export const AloaChat: React.FC<{
                                 <span className="w-1.5 h-1.5 rounded-full bg-primary-500 motion-safe:animate-bounce" style={{ animationDelay: '150ms' }} />
                                 <span className="w-1.5 h-1.5 rounded-full bg-primary-500 motion-safe:animate-bounce" style={{ animationDelay: '300ms' }} />
                             </div>
+                            {/* ─── INLINE AGENT/SKILL ICONS (§7.1) ─────────────
+                                Tiny icons for the agents/skills ACTUALLY activated
+                                this turn, between the dots and the stage text.
+                                Deduped through the icon contract, capped at 4,
+                                h-3.5 shrink-0 — the row height and the single
+                                line are unchanged. */}
+                            {turnTelemetryIcons.length > 0 && (
+                                <div className="flex items-center gap-1 flex-shrink-0" aria-hidden="true">
+                                    {turnTelemetryIcons.map((key) => {
+                                        const IconCmp = TELEMETRY_ICON_COMPONENTS[key];
+                                        return IconCmp ? (
+                                            <span key={key} title={key} className="text-primary-400 dark:text-primary-400/80 flex-shrink-0">
+                                                <IconCmp className="w-3.5 h-3.5" />
+                                            </span>
+                                        ) : null;
+                                    })}
+                                </div>
+                            )}
                             <div className="flex-1 min-w-0">
                                 <p className="text-2xs font-medium text-primary-700 dark:text-primary-300 truncate">{activity.label}</p>
                                 {recentActivity.length > 0 && (

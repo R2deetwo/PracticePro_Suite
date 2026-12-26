@@ -70,7 +70,8 @@ export const activityTypeForLabel = (label: string): AloaActivityType => {
     if (/web|online|internet/.test(l)) return 'searching_web';
     if (/reading .*\(|reading .*\b(?:com|org|ng|gov|net)\b|reading (the )?(page|site|source|article)/.test(l)) return 'reading_source';
     if (/citation|source/.test(l)) return 'checking_citations';
-    if (/rule|form|authorit|legal repo|court rules|statute/.test(l)) return 'searching_authorities';
+    if (/structur|document packet|plan.*packet/.test(l)) return 'preparing_draft';
+    if (/rule|form|authorit|legal repo|court rules|statute|corpus|nigerian legal/.test(l)) return 'searching_authorities';
     if (/record|matter|client|firm data|account|book/.test(l)) return 'searching_records';
     if (/knowledge|notebook|memory/.test(l)) return 'retrieving_knowledge';
     if (/document|attachment|upload|pdf/.test(l)) return 'reviewing_document';
@@ -188,6 +189,58 @@ export const activityForTool = (toolName: string, args: Record<string, any> = {}
 
 /** Sentence case for a single-line status. */
 export const capitalise = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+// ─── Inline telemetry icons (owner directive §7.1) ─────────────────────────
+// The compact single-line thinking bar shows TINY icons for the agents/skills
+// ACTUALLY participating in the current execution, between the animated dots
+// and the stage text. The icons must stay on the one line (h-3.5, shrink-0)
+// and only represent real activations — never every available skill.
+
+export type TelemetryIconKey =
+    | 'web'          // open-web research (search_web / legal_research / ResearchAgent)
+    | 'litigation'   // litigation-domain skills + court engines
+    | 'drafting'     // document drafting (DraftPro pipeline, pleading/affidavit skills)
+    | 'records'      // firm records / matter intelligence / knowledge retrieval
+    | 'citation'     // authority verification / citation checks
+    | 'rule';        // deterministic rule engines (tenancy notice, filing windows)
+export const TELEMETRY_ICON_KEYS: readonly TelemetryIconKey[] = ['web', 'litigation', 'drafting', 'records', 'citation', 'rule'];
+
+const TELEMETRY_ICON_MAP: Array<[RegExp, TelemetryIconKey]> = [
+    [/search_web|fetch_web_page|legal_research|^research$|web/i, 'web'],
+    [/litigation|court_rules|procedural_bundle|judgment_enforcement|writ|appeal/i, 'litigation'],
+    [/drafting|pleading|affidavit|written_address|motion|legal_opinion|draft/i, 'drafting'],
+    [/matter_intelligence|query_firm_data|get_note_details|search_knowledge|knowledge|tenancy_compliance|portfolio|contract_review|brain/i, 'records'],
+    [/citation|authority|verify_citation/i, 'citation'],
+    [/compliance|filing_window|frep|interest|notice_period|enforcement_plan|rule/i, 'rule'],
+];
+
+/** Map a skill key / tool name / agent key to ONE telemetry icon. Pure. */
+export const telemetryIconKeyFor = (keyOrTool: string): TelemetryIconKey => {
+    const k = String(keyOrTool || '').toLowerCase();
+    for (const [re, key] of TELEMETRY_ICON_MAP) {
+        if (re.test(k)) return key;
+    }
+    return 'records';
+};
+
+/**
+ * The icon set for one turn: dedupe skills + tools through the icon mapping,
+ * preserve first-activation order, cap at 4 (the bar stays single-line).
+ */
+export const telemetryIconKeysForTurn = (
+    skills: ReadonlyArray<{ skillKey?: string; name?: string }>,
+    tools: readonly string[],
+): TelemetryIconKey[] => {
+    const out: TelemetryIconKey[] = [];
+    const push = (k: TelemetryIconKey) => { if (!out.includes(k) && out.length < 4) out.push(k); };
+    for (const s of skills) {
+        push(telemetryIconKeyFor(s.skillKey || s.name || ''));
+    }
+    for (const t of tools) {
+        push(telemetryIconKeyFor(t));
+    }
+    return out;
+};
 
 export const isUserCancellation = (error: unknown): boolean => {
     const message = (error as any)?.message || String(error || '');

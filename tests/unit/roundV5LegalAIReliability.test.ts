@@ -55,9 +55,11 @@ describe('V5 A — citation integrity surfaces', () => {
         expect(src).not.toContain('c.citation || c.title');
     });
 
-    it('the confidence chip is labelled a heuristic and denies external verification', () => {
+    it('the confidence chip labels its basis and denies external verification', () => {
         const src = read('src/components/aloa/TrustSignals.tsx');
-        expect(src).toContain('Confidence: {s.label} (heuristic)');
+        // §5 reform: (heuristic) for text-only scores, (execution-gated) when
+        // real retrieval outcomes / tool errors capped it. Never verified.
+        expect(src).toContain('Confidence: {s.label} ({basisLabel})');
         expect(src).toContain('NOT an external verification');
     });
 

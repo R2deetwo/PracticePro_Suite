@@ -272,7 +272,7 @@ export const LAGOS_INSTRUMENTS: CorpusInstrument[] = [
     kind: "statute",
     year: 2011,
     status: "in_force",
-    summary: "Lagos tenancy regime — notice-to-quit periods by tenancy period, recovery of premises through the court, prohibition of self-help ejection, and rent payment rules.",
+    summary: "Lagos tenancy regime — s.1 application with the four exempted areas (Apapa, Ikeja GRA, Ikoyi, Victoria Island), s.13 notice-to-quit periods by tenancy period, s.44 criminal prohibition of self-help ejection, recovery of premises through the court, and rent payment rules.",
     jurisdictionKey: "Lagos",
   },
   {
@@ -562,6 +562,46 @@ export const PROVISIONS: CorpusProvision[] = [
     text: "A Lagos landlord recovers possession only by court order: after a valid notice to quit expires, the landlord issues recovery proceedings, and possession follows only from the court's judgment and warrant. Self-help — changing locks, ejecting the tenant, or forceful removal without an order — is unlawful and exposes the landlord to damages, however strong the grievance. After judgment, enforcement is by writ of possession through the court.",
     tags: ["recovery of premises", "self-help", "writ of possession", "eviction"],
     jurisdictionKey: "Lagos",
+  },
+  {
+    instrumentKey: "lagos_tenancy_law_2011",
+    ref: "s. 1(1)-(2)",
+    heading: "Application of the Law to all premises in Lagos State",
+    textType: "summary",
+    text: "Section 1(1) applies the Law to all premises within Lagos State, including business and residential premises unless otherwise specified. Section 1(2) then carves out residential premises owned or operated by an educational institution for its staff and students, premises provided for emergency shelter, residential accommodation in a care or hospice facility, in a public or private hospital or mental health facility, and accommodation made available in the course of providing rehabilitative or therapeutic treatment. Ordinary residential lettings — including two-bedroom apartments in Lekki Phase 1 and comparable districts — fall inside the Law's application.",
+    tags: ["tenancy", "application", "residential premises", "Lagos"],
+    jurisdictionKey: "Lagos",
+    verificationStatus: "needs_founder_review",
+  },
+  {
+    instrumentKey: "lagos_tenancy_law_2011",
+    ref: "s. 1(3)",
+    heading: "Exempted areas — Apapa, Ikeja GRA, Ikoyi, Victoria Island",
+    textType: "summary",
+    text: "Section 1(3) exempts four listed areas from the application of the Law: Apapa, Ikeja GRA, Ikoyi and Victoria Island. The Governor may from time to time, by Order published in the State Official Gazette, exempt the application of the Law to any other area or premises in the State. The exemption list is exhaustive of the executive's power — an area NOT on the statutory list and not named in a published Governor's Order remains governed by the Law. Lekki Phase 1 (and Lekki generally) is not among the listed exempted areas, so tenancies there remain subject to the Law — subject to verification of the current Gazette for any area-specific Orders.",
+    tags: ["tenancy", "exempted areas", "Apapa", "Ikeja GRA", "Ikoyi", "Victoria Island", "Lekki", "Governor's Order"],
+    jurisdictionKey: "Lagos",
+    verificationStatus: "needs_founder_review",
+  },
+  {
+    instrumentKey: "lagos_tenancy_law_2011",
+    ref: "s. 13",
+    heading: "Length of notice to determine a tenancy",
+    textType: "summary",
+    text: "Section 13(1) fixes the default notice ladder where the tenancy is silent: a week's notice for a tenant at will, one month for a monthly tenant, three months for a quarterly tenant, three months for a half-yearly tenant and six months for a yearly tenant. Section 13(5) provides that for a fixed-term tenancy no notice to quit is required once the term has expired by effluxion of time — but a landlord who intends to sue for possession must still serve a seven-day written notice of intention to apply to recover possession (Form TL5). Section 13(6): the nature of the tenancy, absent contrary evidence, follows the interval at which rent is paid or demanded.",
+    tags: ["tenancy", "notice to quit", "yearly tenant", "six months", "Form TL5", "fixed term"],
+    jurisdictionKey: "Lagos",
+    verificationStatus: "needs_founder_review",
+  },
+  {
+    instrumentKey: "lagos_tenancy_law_2011",
+    ref: "s. 44",
+    heading: "Forcible ejection, threats and molestation — offences and penalties",
+    textType: "summary",
+    text: "Section 44(1) criminalises extra-judicial recovery: any person who demolishes, alters or modifies a covered building to eject a tenant without the court's approval, or who in respect of any premises (i) attempts to forcibly eject or forcibly ejects a tenant, (ii) threatens or molests a tenant by action or words with a view to ejecting the tenant, or (iii) wilfully damages the premises, commits an offence punishable with a fine not exceeding ₦250,000 or a maximum of six months' imprisonment, or any other non-custodial disposition. Section 44(2)-(3) reinforce court process: contempt powers cover resistance against officers executing a warrant for possession and the unlawful retaking of possession after a warrant has been executed. Changing a tenant's locks to force them out — with or without an allegation of breach — falls squarely within the prohibition; possession is recovered through the court, not by self-help.",
+    tags: ["tenancy", "self-help eviction", "forcible ejection", "offence", "₦250,000", "contempt", "recovery of premises"],
+    jurisdictionKey: "Lagos",
+    verificationStatus: "needs_founder_review",
   },
 
   // ── Sheriffs and Civil Process Act ────────────────────────────────────────
@@ -916,7 +956,7 @@ export const REGISTRY_INSTITUTIONS: CorpusInstitution[] = [
   },
 ];
 
-export const CORPUS_VERSION = "2026-09-17.2";
+export const CORPUS_VERSION = "2026-12-27.1";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // STATE-BY-STATE EXPANSION (2026-09-17.2)

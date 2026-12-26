@@ -145,7 +145,11 @@ describe('roundG wave2 — AloaChat + card wiring contracts', () => {
   it('the render tree has a dedicated confirmQuickAction branch, excluded from the generic ActionCard', () => {
     expect(chat).toContain("msg.toolAction?.type === 'confirmQuickAction'");
     expect(chat).toContain("<QuickActionConfirmCard");
-    expect(chat).toContain("msg.toolAction.type !== 'confirmQuickAction'");
+    // §4 reform (2026-12-27): the generic ActionCard render is now routed
+    // through the phantom-action gate — the confirmQuickAction branch (and
+    // document_packet) return null BEFORE the gate runs, everything else is
+    // validated first.
+    expect(chat).toContain("ta.type === 'document_packet' || ta.type === 'confirmQuickAction'");
   });
 
   it('the card component renders Confirm AND Cancel and never fires on render', () => {

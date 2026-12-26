@@ -108,9 +108,15 @@ describe('AloaChat source contract — compact row, full header, no stacked warn
 });
 
 describe('TrustSignals component contract — heuristic labelling stays honest', () => {
-    it('ConfidenceChip labels itself a heuristic, never a verified probability', () => {
-        expect(trustSignalsSrc).toContain('Confidence: {s.label} (heuristic)');
-        expect(trustSignalsSrc).toMatch(/a text heuristic computed from the response wording\. It is NOT an external verification/);
+    it('ConfidenceChip labels its BASIS honestly — heuristic vs execution-gated — never a verified probability', () => {
+        // §5 reform (2026-12-27): the chip now discloses what grounded it. A
+        // text-only score says (heuristic); a score capped by real retrieval
+        // outcomes and tool errors says (execution-gated). It NEVER claims
+        // external verification.
+        expect(trustSignalsSrc).toContain('Confidence: {s.label} ({basisLabel})');
+        expect(trustSignalsSrc).toContain("basis === 'execution-gated'");
+        expect(trustSignalsSrc).toMatch(/It is NOT an external verification/);
+        expect(trustSignalsSrc).toMatch(/A failed or empty retrieval can never produce HIGH/);
     });
 
     it('ReviewRequiredHeader keeps its non-dismissible aria contract', () => {

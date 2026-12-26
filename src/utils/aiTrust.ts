@@ -42,12 +42,38 @@ export const AI_DISCLAIMER_SESSION_KEY = 'ai_disclaimer_acknowledged';
 // ─── Confidence assessment ──────────────────────────────────────────────────
 export type ConfidenceLevel = 'high' | 'moderate' | 'low';
 
+/**
+ * Execution-outcome input (owner directive §5.1 — "Confidence must not be
+ * calculated independently of retrieval and generation status"). Carried by
+ * the retrieval dossier (src/assistant/core/retrieval.ts) and by the tool
+ * loop; the score is CAPPED from these facts — a failed retrieval can never
+ * independently produce HIGH, and a pure failure/empty response can never
+ * display confidence at all (the chip is suppressed upstream).
+ */
+export interface ConfidenceExecutionOutcome {
+    corpusState?: 'results' | 'empty' | 'unavailable' | 'timeout' | 'partial' | 'skipped';
+    webState?: 'results' | 'empty' | 'unavailable' | 'timeout' | 'partial' | 'skipped';
+    corpusHitCount?: number;
+    webResultCount?: number;
+    /** Tool invocations that returned an error this turn. */
+    toolErrors?: number;
+    /** Citation numbers that resolved to a parsed source entry. */
+    verifiedCount?: number;
+    /** The turn is a pure error card — confidence must be suppressed. */
+    isErrorCard?: boolean;
+    /** The model returned an empty response. */
+    emptyResponse?: boolean;
+}
+
 export interface ConfidenceAssessment {
     level: ConfidenceLevel;
     /** 0..100 — deterministic heuristic score, NOT a probability. */
     score: number;
     /** Human-readable evidence lines (shown in the chip tooltip). */
     indicators: string[];
+    /** What grounded this score: 'heuristic' (text only) or
+     *  'execution-gated' (text + real retrieval/tool outcomes). */
+    basis?: 'heuristic' | 'execution-gated';
 }
 
 /** Hedging phrases — each hit lowers the score. */
@@ -83,12 +109,82 @@ export interface AssessConfidenceArgs {
     verifiedCitationNumbers?: number[];
     /** Whether the response carried a "## Sources" block. */
     hasSourcesBlock?: boolean;
+    /** Real execution outcomes (retrieval dossier + tool errors) — §5.1. */
+    outcome?: ConfidenceExecutionOutcome;
+}
+
+/**
+ * Execution-outcome gating (owner directive §5.1). The text heuristic never
+ * sees these facts, so they are applied as HARD CAPS after the text score:
+ *
+ *   HIGH   requires the answer to stand on retrieved/verified material —
+ *          corpus results or resolved citations. Never on a failed search.
+ *   MEDIUM ceiling when the answer is substantially supported but aspects
+ *          need confirmation (empty web with no corpus hits, tool errors).
+ *   LOW    when retrieval largely failed and the answer leans on general
+ *          reasoning with no sources.
+ *   SUPPRESSED entirely for pure error/empty responses (the caller checks
+ *          isErrorCard/emptyResponse FIRST — a failure message never shows a
+ *          confidence chip; it also returns level 'low' here so a misrouted
+ *          call can never render HIGH).
+ *
+ * An unavailable external source is NOT proof the law is unavailable — web
+ * failure alone never caps the score when the corpus answered the question.
+ */
+export function applyConfidenceOutcomeCaps(
+    score: number,
+    indicators: string[],
+    outcome?: ConfidenceExecutionOutcome,
+): { score: number; indicators: string[] } {
+    const out = { score, indicators };
+    if (!outcome) return out;
+
+    // Pure failure / empty response: confidence is MEANINGLESS — floor it so
+    // even a misrouted call can never render HIGH (display is suppressed).
+    if (outcome.isErrorCard || outcome.emptyResponse) {
+        out.score = Math.min(out.score, 20);
+        out.indicators.push('execution failed — confidence suppressed');
+        return out;
+    }
+
+    const corpusOk = outcome.corpusState === 'results' && (outcome.corpusHitCount ?? 0) > 0;
+    const webOk = outcome.webState === 'results' && (outcome.webResultCount ?? 0) > 0;
+    const toolErrors = Math.max(0, outcome.toolErrors ?? 0);
+
+    if (toolErrors > 0) {
+        out.indicators.push(`${toolErrors} tool execution${toolErrors > 1 ? 's' : ''} failed`);
+    }
+
+    // HIGH gate: substantive material must exist. No corpus results and no
+    // resolved sources → the answer leans on general reasoning → cap LOW.
+    if (!corpusOk && !webOk && (outcome.verifiedCount ?? 0) === 0) {
+        out.score = Math.min(out.score, 39);
+        out.indicators.push('no retrieved authority backs this answer — unverified propositions must be qualified');
+    }
+
+    // Tool errors with no successful retrieval channel → cap MODERATE.
+    if (toolErrors > 0 && !corpusOk && !webOk) {
+        out.score = Math.min(out.score, 69);
+    }
+
+    // Failed retrieval cannot independently produce HIGH — when BOTH channels
+    // failed/were empty, the answer is qualified reasoning at best.
+    const corpusFailed = outcome.corpusState === 'unavailable' || outcome.corpusState === 'timeout' || outcome.corpusState === 'empty';
+    const webFailed = outcome.webState === 'unavailable' || outcome.webState === 'timeout' || outcome.webState === 'empty';
+    if (corpusFailed && webFailed) {
+        out.score = Math.min(out.score, 55);
+        out.indicators.push('both retrieval channels returned nothing usable — answer relies on qualified base reasoning');
+    }
+
+    // Web failure alone NEVER caps: the corpus may have answered the question.
+    return out;
 }
 
 /**
  * Deterministic confidence heuristic. Score starts at 60 and moves:
  *   − hedging/uncertainty signals lower it; specificity anchors and
- *   citation coverage raise it. Level: ≥70 HIGH, ≥40 MODERATE, else LOW.
+ *   citation coverage raise it. Execution outcomes (args.outcome) are then
+ *   applied as hard caps. Level: ≥70 HIGH, ≥40 MODERATE, else LOW.
  */
 export function assessConfidence(text: string, args: AssessConfidenceArgs = {}): ConfidenceAssessment {
     const indicators: string[] = [];
@@ -140,10 +236,23 @@ export function assessConfidence(text: string, args: AssessConfidenceArgs = {}):
         indicators.push('no citations provided');
     }
 
+    // Execution-outcome caps (§5.1) — applied AFTER the text score, BEFORE
+    // the level cut. `verifiedCount` rides the outcome so the HIGH gate can
+    // also see resolved citations.
+    const capped = applyConfidenceOutcomeCaps(score, indicators, args.outcome
+        ? { ...args.outcome, verifiedCount: args.verifiedCitationNumbers?.length ?? 0 }
+        : undefined);
+    score = capped.score;
+
     score = Math.max(0, Math.min(100, score));
     const level: ConfidenceLevel = score >= 70 ? 'high' : score >= 40 ? 'moderate' : 'low';
     if (indicators.length === 0) indicators.push('plain expository response, no risk markers');
-    return { level, score, indicators };
+    return {
+        level,
+        score,
+        indicators,
+        basis: args.outcome ? 'execution-gated' : 'heuristic',
+    };
 }
 
 // ─── Unverified citations ───────────────────────────────────────────────────

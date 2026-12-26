@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { resolvePwaSurfaceLive } from '../../../utils/pwaInstall';
 
 /** R76 (2026-11-24): the live canonical origin. practicepro.ng does NOT
  *  resolve (NXDOMAIN) — every og:url the hook wrote pointed at a dead
@@ -312,22 +313,79 @@ export function useProductBranding(
  * company identity is restored (same contract as the marketing hook),
  * so logging out lands back on the PracticePro company brand.
  *
- * Resolves from the ProductContext (the firm/user record) — NEVER from
- * the URL (APP_UI_SEPARATION.md guardrail #4). Rendered only for
- * signed-in, non-portal users; portals keep the company identity.
+ * Resolves from the ProductContext (the firm/user record), refined by the
+ * window's PWA SURFACE marker (the manifest start-URL identity — the same
+ * signal every surface resolver consumes). Feature/product logic still reads
+ * ProductContext only (APP_UI_SEPARATION.md guardrail #4); the surface
+ * decision is purely document identity. Rendered only for signed-in,
+ * non-portal users; portals keep the company identity.
  */
+export type InAppProduct = 'vega' | 'atrium' | 'unified' | 'legal' | 'property' | 'sentry' | 'shortlet';
+
+/**
+ * The in-app document brand — SURFACE-AWARE (owner directive §8,
+ * "PracticePro Vega title isolation", 2026-12-27).
+ *
+ * THE RULE: legal and matters sessions display Vega, NEVER Komplete.
+ *   • product vega/legal (alias)           → Vega
+ *   • product atrium/property (alias)      → Atrium
+ *   • product sentry                       → Sentry
+ *   • product unified ON THE VEGA SURFACE  → Vega (a legal & matters session:
+ *       the unified firm entered through the installed Vega PWA, ?shell=vega
+ *       or the /vega route — the tab is the VEGA experience)
+ *   • product unified otherwise            → Komplete (the Komplete shell's
+ *       own identity — start /?shell=komplete — is unchanged)
+ *   • product shortlet on the vega surface → Vega (the shortlet workspace is
+ *       a property/legal session inside the Vega shell, never Komplete)
+ *
+ * The surface parameter is the shell identity carried by the manifest start
+ * URL (the SAME signal resolvePwaSurface already consumes). Pure + testable.
+ */
+export function resolveInAppBrand(
+    product: InAppProduct,
+    surface?: 'vega' | 'atrium' | 'komplete' | 'sentry' | 'practicepro' | null,
+): ProductBrand {
+    const p = product === 'legal' ? 'vega' : product === 'property' ? 'atrium' : product;
+    if (p === 'sentry') return PRODUCT_BRANDS.sentry;
+    if (surface === 'vega' && (p === 'unified' || p === 'shortlet')) return PRODUCT_BRANDS.vega;
+    return p === 'vega' ? PRODUCT_BRANDS.vega
+        : p === 'atrium' ? PRODUCT_BRANDS.atrium
+        : PRODUCT_BRANDS.komplete;
+}
+
+/** The product word for the in-app view title ("<Product> — <View> |
+ *  PracticePro"). Same surface-aware rule as resolveInAppBrand. */
+export function resolveInAppProductName(
+    product: InAppProduct,
+    surface?: 'vega' | 'atrium' | 'komplete' | 'sentry' | 'practicepro' | null,
+): string {
+    const p = product === 'legal' ? 'vega' : product === 'property' ? 'atrium' : product;
+    if (p === 'sentry') return 'Sentry';
+    if (surface === 'vega' && (p === 'unified' || p === 'shortlet')) return 'Vega';
+    return p === 'vega' ? 'Vega'
+        : p === 'atrium' ? 'Atrium'
+        : p === 'unified' ? 'Komplete'
+        : 'PracticePro';
+}
+
 export function useAppProductIdentity(product: 'vega' | 'atrium' | 'unified' | 'legal' | 'property' | 'sentry' | 'shortlet', active: boolean) {
     useEffect(() => {
         if (!active) return;
-        // ProductContext canonicalizes to 'vega' | 'atrium' | 'unified' |
-        // 'sentry', but the wider Product union ('legal' | 'property'
-        // aliases) is accepted defensively — same resolution the rest of
-        // the app uses.
-        const p = product === 'legal' ? 'vega' : product === 'property' ? 'atrium' : product;
-        const brand = p === 'vega' ? PRODUCT_BRANDS.vega
-            : p === 'atrium' ? PRODUCT_BRANDS.atrium
-            : p === 'sentry' ? PRODUCT_BRANDS.sentry
-            : PRODUCT_BRANDS.komplete;
+        // VEGA TITLE ISOLATION (owner directive §8, 2026-12-27): "Legal and
+        // matters sessions must display PracticePro Vega — never PracticePro
+        // Komplete." The IDENTITY is resolved surface-aware: a unified firm
+        // that entered through the VEGA shell (installed Vega PWA,
+        // ?shell=vega, /vega route) is IN a legal & matters session and wears
+        // the Vega brand; Komplete branding remains the identity of the
+        // Komplete shell itself (surface 'komplete', start /?shell=komplete).
+        // The surface is the shell identity signal carried by the manifest
+        // start URL (the same signal every PWA surface resolver already
+        // uses) — feature/product logic still reads ProductContext.
+        let surface: 'vega' | 'atrium' | 'komplete' | 'sentry' | 'practicepro' = 'practicepro';
+        try {
+            surface = resolvePwaSurfaceLive(window.location.pathname, window.location.search, product);
+        } catch { /* no window — keep the neutral surface */ }
+        const brand = resolveInAppBrand(product, surface);
         applyProductIdentity(brand);
         return () => applyCompanyIdentity();
     }, [product, active]);

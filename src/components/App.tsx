@@ -231,7 +231,9 @@ import BottomNav from './BottomNav';
 import FullScreenSearch from './FullScreenSearch';
 import AloaFAB from './aloa/AloaFAB';
 import PwaInstallPrompt from './PwaInstallPrompt';
-import { useAppProductIdentity } from './marketing/brand/useProductBranding';
+import { useAppProductIdentity, resolveInAppProductName } from './marketing/brand/useProductBranding';
+// resolvePwaSurfaceLive is already imported above (line 217) for the Sentry
+// route classification — reused here for the surface-aware title (§8).
 import { useAloa } from '../contexts/AloaProvider';
 // TOUR RETIREMENT (owner brief 2026-12-23): the generic spotlight tour
 // trio (component + context + config) is retired COMPLETELY — no CSS
@@ -1921,10 +1923,13 @@ export const App: React.FC = () => {
         }
         // Portal user titles are set at the early-return points above
         // (lines 210/222) — this useEffect only runs for non-portal users.
-        const productName = product === 'atrium' ? 'Atrium'
-            : product === 'vega' ? 'Vega'
-            : product === 'unified' ? 'Komplete'
-            : 'PracticePro';
+        // VEGA TITLE ISOLATION (owner directive §8, 2026-12-27): the product
+        // word is SURFACE-AWARE — a unified firm inside the VEGA shell
+        // (installed Vega PWA / ?shell=vega / /vega route) is in a legal &
+        // matters session and the tab reads Vega, never Komplete. The
+        // Komplete shell (start /?shell=komplete) keeps Komplete.
+        const surface = resolvePwaSurfaceLive(window.location.pathname, window.location.search, product);
+        const productName = resolveInAppProductName(product, surface);
         const viewLabel = view ? view.charAt(0).toUpperCase() + view.slice(1) : 'Dashboard';
         document.title = `${productName} — ${viewLabel} | PracticePro`;
 
@@ -1934,8 +1939,13 @@ export const App: React.FC = () => {
         // app reads this param to determine features (ProductContext is the
         // source of truth). But having the correct value prevents user
         // confusion ("why does my URL say vega when I'm on Komplete?").
+        // Surface-aware like the title: the Vega shell is always ?app=vega.
         const url = new URL(window.location.href);
-        const expectedApp = product === 'atrium'
+        const expectedApp = surface === 'atrium'
+            ? 'atrium'
+            : surface === 'vega'
+            ? 'vega'
+            : product === 'atrium'
             ? 'atrium'
             : product === 'unified'
             ? 'komplete'

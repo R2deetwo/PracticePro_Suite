@@ -3,9 +3,10 @@ import React, { useState, useEffect } from 'react';
 import { useAloa } from '../../contexts/AloaProvider';
 import { useUI } from '../../contexts/UIContext';
 import { AloaHint } from '../../types';
+import { hasConcreteLabel, deriveActionLabel } from '../../utils/actionValidation';
 import { 
     ZapIcon, PlusIcon, EditIcon, ClipboardListIcon, CloudArrowUpIcon, 
-    BookmarkIcon, CheckIcon, ChevronRightIcon, ScalesIcon, SparklesIcon 
+    BookmarkIcon, CheckIcon, ChevronRightIcon, ScalesIcon, SparklesIcon, SearchIcon 
 } from '../../constants';
 
 interface ActionCardProps {
@@ -50,18 +51,23 @@ export const ActionCard: React.FC<ActionCardProps> = ({
 
     const displayInsights = isLastMessage && liveInsights.length > 0 ? liveInsights : insights;
     const hasWarnings = displayInsights.some(h => h.type === 'warning' || h.type === 'error');
-    let label = "Open Item";
-    let icon: React.ReactNode = <ChevronRightIcon className="w-4 h-4" />;
+    // ─── PHANTOM-ACTION GUARD (owner directive §4.2) ──────────────────────
+    // Generic fallback labels ("Open Item" / "Open Document" / "Open Draft")
+    // are BANNED. The label comes from the SHARED derivation
+    // (deriveActionLabel — the same mapping the render gate validates with),
+    // so an unmapped action with no label renders NOTHING instead of a
+    // generic button.
     const lowerName = actionName.toLowerCase();
-
-    if (lowerName.includes('matter')) { label = "Open Matter Form"; icon = <PlusIcon className="w-4 h-4" />; }
-    else if (lowerName.includes('contact')) { label = "Open Contact Form"; icon = <PlusIcon className="w-4 h-4" />; }
-    else if (lowerName.includes('task')) { label = "Open Task Form"; icon = <PlusIcon className="w-4 h-4" />; }
-    else if (lowerName.includes('event')) { label = "Open Event Form"; icon = <PlusIcon className="w-4 h-4" />; }
-    else if (lowerName.includes('drafting')) { label = "Open Editor"; icon = <EditIcon className="w-4 h-4" />; }
-    else if (lowerName.includes('workflow')) { label = "Review Workflow"; icon = <ClipboardListIcon className="w-4 h-4" />; }
-    else if (lowerName.includes('ingestion')) { label = "Start Ingestion"; icon = <CloudArrowUpIcon className="w-4 h-4" />; }
-    else if (lowerName === 'note') { label = "Open Note"; icon = <BookmarkIcon className="w-4 h-4" />; }
+    const label = deriveActionLabel(actionName);
+    const icon: React.ReactNode = (() => {
+        if (lowerName.includes('matter') || lowerName.includes('contact') || lowerName.includes('task') || lowerName.includes('event')) return <PlusIcon className="w-4 h-4" />;
+        if (lowerName.includes('drafting')) return <EditIcon className="w-4 h-4" />;
+        if (lowerName.includes('workflow')) return <ClipboardListIcon className="w-4 h-4" />;
+        if (lowerName.includes('ingestion')) return <CloudArrowUpIcon className="w-4 h-4" />;
+        if (lowerName === 'note') return <BookmarkIcon className="w-4 h-4" />;
+        if (lowerName.includes('web_search') || lowerName.includes('web search') || lowerName.includes('analysis')) return <SearchIcon className="w-4 h-4" />;
+        return <ChevronRightIcon className="w-4 h-4" />;
+    })();
 
     const isCompleted = args?.context?.isCompleted || !!completedResult;
 
@@ -72,6 +78,12 @@ export const ActionCard: React.FC<ActionCardProps> = ({
         : completedResult
             ? `Open ${completedResult.title}`
             : isCompleted ? 'Action Completed' : label;
+
+    // The hard ban: without a concrete label this card cannot render. The
+    // guard runs AFTER the derivation so pendingOpen customLabels still work.
+    if (!hasConcreteLabel(buttonLabel) && !pendingOpen) {
+        return null;
+    }
 
     return (
         <div className={`mt-2 p-4 bg-white dark:bg-zinc-900 rounded-2xl border ${pendingOpen ? 'border-emerald-400 dark:border-emerald-600 ring-2 ring-emerald-400/30 animate-pulse' : 'border-slate-200 dark:border-zinc-800'} ${isCompleted && !completedResult ? 'opacity-60' : ''}`}>
@@ -93,7 +105,7 @@ export const ActionCard: React.FC<ActionCardProps> = ({
                         <button
                             key={doc}
                             onClick={() => onExecuteCustom({ ...args.context, draftTitle: doc })}
-                            className="w-full flex items-center justify-between p-3 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800 rounded-xl hover:border-primary-500 transition-all duration-150 group/btn active:scale-[0.98]"
+                            className="w-full flex items-center justify-between p-3 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800 rounded-lg hover:border-primary-500 transition-all duration-150 group/btn active:scale-[0.98]"
                         >
                             <div className="flex items-center gap-3">
                                 <div className="p-1.5 bg-primary-100 dark:bg-primary-900/40 text-primary-600 rounded-lg">
@@ -115,7 +127,7 @@ export const ActionCard: React.FC<ActionCardProps> = ({
                         }
                     }}
                     disabled={isCompleted && !completedResult}
-                    className={`w-full flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-bold transition-all duration-150 active:scale-[0.98] ${
+                    className={`w-full flex items-center justify-center gap-2 px-6 py-3 rounded-lg text-sm font-bold transition-all duration-150 active:scale-[0.98] ${
                         isCompleted && !completedResult
                         ? 'bg-slate-200 dark:bg-zinc-700 text-slate-500 cursor-not-allowed'
                         : pendingOpen

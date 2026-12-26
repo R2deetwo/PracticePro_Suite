@@ -18,6 +18,7 @@ import {
   manifestHrefFor,
   resolveInstallVariant,
   resolveInstallVariantForRoute,
+  resolvePwaSurfaceLive,
   setAppleTitle,
   setManifestLink,
 } from '../utils/pwaInstall';
@@ -63,9 +64,13 @@ const InstallPromptCard: React.FC<{ hidden?: boolean }> = ({ hidden = false }) =
     // Portal roles resolve straight from the role (a Komplete firm's
     // tenant is still a resident); workspace users need the product
     // context to have resolved from real data.
+    // VEGA TITLE ISOLATION (owner directive §8): the surface refines the
+    // workspace resolution — the Vega shell never swaps to Komplete copy or
+    // manifest, whatever the firm's product record says.
+    const pwaSurface = resolvePwaSurfaceLive(location.pathname, location.search, product);
     const roleVariant = useMemo(
-        () => resolveInstallVariant(role, product, isPortalUser || isProductResolved),
-        [role, product, isPortalUser, isProductResolved],
+        () => resolveInstallVariant(role, product, isPortalUser || isProductResolved, pwaSurface),
+        [role, product, isPortalUser, isProductResolved, pwaSurface],
     );
 
     // PORTAL PWA (CSO brief, Chunk 6.2): an ANONYMOUS visitor standing on

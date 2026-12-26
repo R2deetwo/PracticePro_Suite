@@ -69,14 +69,16 @@ const CONFIDENCE_STYLES: Record<string, { chip: string; dot: string; label: stri
 
 export const ConfidenceChip: React.FC<{ assessment: ConfidenceAssessment }> = ({ assessment }) => {
     const s = CONFIDENCE_STYLES[assessment.level] ?? CONFIDENCE_STYLES.moderate;
-    const tooltip = `Self-assessed confidence: ${s.label} (${assessment.score}/100) — a text heuristic computed from the response wording. It is NOT an external verification: no citation in this answer has been checked against a legal authority.\n\nEvidence:\n• ${assessment.indicators.join('\n• ')}\n\nThis is NOT a guarantee of correctness. Review Required still applies.`;
+    const basis = assessment.basis ?? 'heuristic';
+    const basisLabel = basis === 'execution-gated' ? 'execution-gated' : 'heuristic';
+    const tooltip = `Self-assessed confidence: ${s.label} (${assessment.score}/100) — a deterministic text heuristic${basis === 'execution-gated' ? ' HARD-CAPPED by the real execution outcomes of this turn (retrieval states, tool errors). A failed or empty retrieval can never produce HIGH' : ' computed from the response wording'}. It is NOT an external verification: no citation in this answer has been checked against a legal authority.\n\nEvidence:\n• ${assessment.indicators.join('\n• ')}\n\nThis is NOT a guarantee of correctness. Review Required still applies.`;
     return (
         <span
             className={`inline-flex items-center gap-1 text-2xs font-black px-1.5 py-0.5 rounded-full uppercase tracking-wide whitespace-nowrap ${s.chip}`}
             title={tooltip}
         >
             <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
-            Confidence: {s.label} (heuristic)
+            Confidence: {s.label} ({basisLabel})
         </span>
     );
 };

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../contexts/AuthContext';
 import { useProduct } from '../contexts/ProductContext';
+import { resolvePwaSurfaceLive } from '../utils/pwaInstall';
 import { Button } from './ui';
 import { Z_CLASS } from '../overlays/constants';
 
@@ -87,7 +88,18 @@ export const PwaInstallPrompt: React.FC<{ isAppActive?: boolean }> = ({ isAppAct
   if (!isEligibleEnv || !visible) return null;
 
   // SENTRY STANDALONE PHASE 1: the install prompt names the real product.
-  const productTitle = isUnified
+  // VEGA TITLE ISOLATION (owner directive §8, 2026-12-27): a unified firm
+  // browsing the VEGA surface installs the VEGA PWA — the surface, not the
+  // product record, decides what the prompt advertises. Komplete copy stays
+  // for the Komplete shell (start /?shell=komplete).
+  const pwaSurface = resolvePwaSurfaceLive(window.location.pathname, window.location.search, isUnified ? 'unified' : undefined);
+  const productTitle = pwaSurface === 'vega'
+    ? 'Add PracticePro Vega to Home Screen'
+    : pwaSurface === 'atrium'
+    ? 'Add PracticePro Atrium to Home Screen'
+    : pwaSurface === 'sentry'
+    ? 'Add PracticePro Sentry to Home Screen'
+    : isUnified
     ? 'Add PracticePro Komplete to Home Screen'
     : isSentry
     ? 'Add PracticePro Sentry to Home Screen'

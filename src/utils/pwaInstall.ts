@@ -166,6 +166,13 @@ export const INSTALL_COPY: Record<InstallVariant, InstallCopy> = {
  * Workspace users resolve off ProductContext's canonical product:
  * 'atrium' | 'vega' | 'unified' (unified = Komplete).
  *
+ * VEGA TITLE ISOLATION (owner directive §8, 2026-12-27): the optional
+ * `surface` refines the WORKSPACE resolution — a unified firm inside the
+ * VEGA shell (installed Vega PWA / ?shell=vega / /vega route) installs the
+ * VEGA identity, because the card and the manifest must advertise the
+ * experience the user is actually in. The Komplete shell (start
+ * /?shell=komplete, no surface marker or marker 'komplete') keeps Komplete.
+ *
  * Returns null when the context cannot be trusted yet (hydration default
  * or an unresolved role) — the caller must NOT render a card then.
  */
@@ -173,6 +180,7 @@ export function resolveInstallVariant(
   role: string | undefined | null,
   product: string | undefined | null,
   isProductResolved: boolean,
+  surface?: 'vega' | 'atrium' | 'komplete' | 'sentry' | 'practicepro' | null,
 ): InstallVariant | null {
   const r = (role ?? '').toLowerCase();
   if (r === 'tenant') return 'resident-portal';
@@ -185,7 +193,11 @@ export function resolveInstallVariant(
   const p = (product ?? '').toLowerCase();
   if (p === 'atrium' || p === 'property') return 'atrium';
   if (p === 'vega' || p === 'legal') return 'vega';
-  if (p === 'unified' || p === 'komplete') return 'komplete';
+  if (p === 'unified' || p === 'komplete') {
+    // Surface-aware: the Vega shell never installs Komplete.
+    if (surface === 'vega') return 'vega';
+    return 'komplete';
+  }
   // SENTRY PWA (product-scoped PWA round, 2026-12-22): a STANDALONE Sentry
   // organisation (firm product 'sentry') gets the dedicated Sentry
   // installation card — their workspace IS the Sentry operations surface
