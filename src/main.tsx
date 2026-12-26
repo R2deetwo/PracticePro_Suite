@@ -6,6 +6,9 @@ import './index.css';
 // utilities (incl. dark: variants) at the end of the compiled stylesheet,
 // so the foreground re-pointings have to land after them to win the cascade.
 import './styles/foreground-overrides.css';
+// Dark-theme text foreground layer + .paper-surface (2026-12-26 legibility overhaul) —
+// must follow foreground-overrides.css so it is the last word at equal specificity.
+import './styles/dark-text-foreground.css';
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { AppProvider } from './contexts/AppProvider';
 

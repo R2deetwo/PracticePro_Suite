@@ -99,16 +99,16 @@ function Card({ title, children, actions }: { title: string; children: ReactNode
 function Stat({ label, value, hint }: { label: string; value: string | number | null | undefined; hint?: string }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-xs uppercase tracking-wide text-muted">{label}</p>
       <p className="mt-1 text-2xl font-semibold text-foreground">{value ?? '—'}</p>
-      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   );
 }
 
 type ChipTone = 'neutral' | 'positive' | 'warning' | 'danger';
 const CHIP_TONES: Record<ChipTone, string> = {
-  neutral: 'bg-muted text-muted-foreground',
+  neutral: 'bg-muted text-muted',
   positive: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   warning: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
   danger: 'bg-destructive/10 text-destructive',
@@ -128,7 +128,7 @@ function Accordion({ title, lede, children, defaultOpen = false }: { title: stri
     <details open={defaultOpen} className="group rounded-2xl border border-border bg-card">
       <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-foreground marker:hidden">
         <span className="inline-block transition-transform group-open:rotate-90">▸</span> {title}
-        {lede ? <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{lede}</span> : null}
+        {lede ? <span className="mt-0.5 block text-xs font-normal text-muted">{lede}</span> : null}
       </summary>
       <div className="border-t border-border px-4 py-4 space-y-3">{children}</div>
     </details>
@@ -260,7 +260,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
       {/* ── Page heading ─────────────────────────────────────────────── */}
       <div>
         <h2 className="text-lg font-semibold text-foreground">Agents &amp; Knowledge</h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted">
           Your firm's intelligence works in the background to support research, drafting, compliance and property operations.
         </p>
       </div>
@@ -273,7 +273,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
       <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
         <div>
           <h3 className="text-base font-semibold text-foreground">What PracticePro handles automatically</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-muted">
             You do not choose skills for ordinary work. PracticePro reads the work you are doing and selects what it needs.
           </p>
         </div>
@@ -301,14 +301,14 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           />
         </div>
 
-        <ul className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
+        <ul className="grid gap-2 text-sm text-muted sm:grid-cols-2">
           <li><span className="font-medium text-foreground">Identifies the work.</span> The active matter, document, jurisdiction and estate context decide what applies.</li>
           <li><span className="font-medium text-foreground">Selects capabilities.</span> Relevant agents and skills are loaded per turn — no manual skill picker.</li>
           <li><span className="font-medium text-foreground">Retrieves authorised knowledge.</span> Matter, firm and estate information is read only with permission, scoped to your firm and jurisdiction.</li>
           <li><span className="font-medium text-foreground">Keeps the record.</span> The capabilities and sources used are recorded on turns and runs, and quality checks run before documents leave the firm.</li>
         </ul>
 
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted">
           Technical settings are in <span className="font-medium text-foreground">Advanced controls</span> below, collapsed by default.
         </p>
       </section>
@@ -318,7 +318,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
         <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h3 className="text-base font-semibold text-foreground">What your AI capabilities can do</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1 text-sm text-muted">
               Grouped by outcome. Registration, firm enablement, recorded use and measured quality are different things — none implies another.
             </p>
           </div>
@@ -338,9 +338,9 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
         </div>
 
         {skills === undefined ? (
-          <p className="text-sm text-muted-foreground">Loading skills…</p>
+          <p className="text-sm text-muted">Loading skills…</p>
         ) : skills.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted">
             The skill registry has not been initialised yet. Click “Initialise skill registry” to register the skills this build ships with (drafting, compliance, citation verification, matter intelligence). Chat works normally without it.
           </p>
         ) : (
@@ -349,7 +349,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
               <div key={group.key} className="space-y-1">
                 <div className="flex items-baseline gap-2">
                   <h4 className="text-sm font-semibold text-foreground">{group.label}</h4>
-                  <span className="text-xs text-muted-foreground">{group.blurb}</span>
+                  <span className="text-xs text-muted">{group.blurb}</span>
                 </div>
                 <ul className="divide-y divide-border">
                   {groupedSkills.get(group.key)!.map((skill) => {
@@ -364,9 +364,9 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-foreground">
                               {skill.name}
-                              <span className="ml-1 text-xs text-muted-foreground">v{skill.version}</span>
+                              <span className="ml-1 text-xs text-muted">v{skill.version}</span>
                             </p>
-                            <p className="text-xs text-muted-foreground">{skill.description}</p>
+                            <p className="text-xs text-muted">{skill.description}</p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               <Chip tone="neutral">Registered</Chip>
                               {String((skill as any).visibility ?? '') === 'internal' && (
@@ -376,7 +376,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                               <Chip tone={lifecycle === 'experimental' ? 'warning' : lifecycle === 'deprecated' ? 'danger' : 'neutral'}>
                                 {lifecycle || 'status not set'}
                               </Chip>
-                              <span className="text-xs text-muted-foreground">
+                              <span className="text-xs text-muted">
                                 {usage?.invocations > 0
                                   ? `${usage.invocations} use${usage.invocations === 1 ? '' : 's'} in 30 days`
                                   : 'No use recorded'}
@@ -415,11 +415,11 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                         {expanded ? (
                           <dl className="mt-3 grid gap-x-4 gap-y-2 rounded-lg bg-background p-3 text-xs sm:grid-cols-2">
                             <div>
-                              <dt className="text-muted-foreground">Last used</dt>
+                              <dt className="text-muted">Last used</dt>
                               <dd className="font-medium text-foreground">{relativeTime(usage?.lastUsedAt)}</dd>
                             </div>
                             <div>
-                              <dt className="text-muted-foreground">Recorded runs</dt>
+                              <dt className="text-muted">Recorded runs</dt>
                               <dd className="font-medium text-foreground">
                                 {usage?.executions?.total
                                   ? `${usage.executions.total} (${usage.executions.completed} completed · ${usage.executions.failed} failed)`
@@ -427,7 +427,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                               </dd>
                             </div>
                             <div>
-                              <dt className="text-muted-foreground">Quality evidence</dt>
+                              <dt className="text-muted">Quality evidence</dt>
                               <dd className="font-medium text-foreground">
                                 {evaluated
                                   ? `${usage.evaluation.count} evaluation${usage.evaluation.count === 1 ? '' : 's'} · ${usage.evaluation.avgScore}/100 average`
@@ -435,12 +435,12 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                               </dd>
                             </div>
                             <div>
-                              <dt className="text-muted-foreground">Human review</dt>
+                              <dt className="text-muted">Human review</dt>
                               <dd className="font-medium text-foreground">{skill.outputContract?.humanReviewRequired ? 'Required' : 'Not required'}</dd>
                             </div>
                             <div className="sm:col-span-2">
-                              <dt className="text-muted-foreground">Activation</dt>
-                              <dd className="text-muted-foreground">
+                              <dt className="text-muted">Activation</dt>
+                              <dd className="text-muted">
                                 {skill.activation?.triggers?.length ? skill.activation.triggers.slice(0, 8).join(' · ') : 'Task type only'}
                                 {skill.agents?.length ? <span className="ml-2">Bound to: {skill.agents.join(', ')}</span> : null}
                               </dd>
@@ -461,30 +461,30 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
       <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
         <div>
           <h3 className="text-base font-semibold text-foreground">What PracticePro knows</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-muted">
             Automatic indexing is not approval. Only approved items become reusable institutional knowledge.
           </p>
         </div>
 
         <div className="grid gap-3 lg:grid-cols-3">
           <div className="rounded-lg border border-border bg-background p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Working knowledge</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Working knowledge</p>
             <p className="mt-1 text-sm font-medium text-foreground">Automatic</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-muted">
               Relevant documents, notes and work context are indexed for retrieval, subject to your access permissions. Nothing here is authoritative until approved.
             </p>
           </div>
           <div className="rounded-lg border border-border bg-background p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Firm &amp; estate knowledge</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Firm &amp; estate knowledge</p>
             <p className="mt-1 text-sm font-medium text-foreground">Approval controlled</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-muted">
               Approved precedents, policies, procedures, leases and estate rules. {knowledge ? `${knowledge.itemsByStatus.approved ?? 0} approved · ${pendingApprovals} awaiting approval.` : 'Loading…'}
             </p>
           </div>
           <div className="rounded-lg border border-border bg-background p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Authoritative legal knowledge</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Authoritative legal knowledge</p>
             <p className="mt-1 text-sm font-medium text-foreground">Curated</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-muted">
               Statutes, rules and court forms keep separate source-verification and currency controls. Index status lives in Advanced controls → Legal knowledge engine.
             </p>
           </div>
@@ -495,7 +495,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium text-foreground">Save useful work as firm knowledge</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted">
                 Submits an item into the existing folder taxonomy and approval workflow. Nothing is promoted automatically.
               </p>
             </div>
@@ -515,7 +515,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                 {captureTarget === 'estate' ? 'Save to Estate Knowledge' : 'Save to Firm Knowledge'}
               </p>
               {captureTarget === 'estate' && captureFolders.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No estate or property folder exists yet — pick any firm folder below, or create one in Advanced controls.</p>
+                <p className="text-xs text-muted">No estate or property folder exists yet — pick any firm folder below, or create one in Advanced controls.</p>
               ) : null}
               <div className="grid gap-2 sm:grid-cols-2">
                 <Select
@@ -557,7 +557,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                     {itemApproveNow ? '☑' : '☐'} Approve immediately
                   </Button>
                 ) : (
-                  <p className="text-xs text-muted-foreground">Non-admin saves create a draft for admin approval.</p>
+                  <p className="text-xs text-muted">Non-admin saves create a draft for admin approval.</p>
                 )}
                 <Button
                   type="button"
@@ -593,12 +593,12 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
         <div className="grid gap-2">
           <p className="text-sm font-medium text-foreground">
             Approvals &amp; recent items
-            {knowledge ? <span className="ml-2 text-xs text-muted-foreground">{pendingApprovals} awaiting approval</span> : null}
+            {knowledge ? <span className="ml-2 text-xs text-muted">{pendingApprovals} awaiting approval</span> : null}
           </p>
           {knowledge === undefined ? (
-            <p className="text-sm text-muted-foreground">Loading knowledge…</p>
+            <p className="text-sm text-muted">Loading knowledge…</p>
           ) : knowledge.recentItems.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No knowledge items yet — use Save to Firm Knowledge above; approved items are what ALOA/ARIA actually read.</p>
+            <p className="text-sm text-muted">No knowledge items yet — use Save to Firm Knowledge above; approved items are what ALOA/ARIA actually read.</p>
           ) : (
             <ul className="divide-y divide-border">
               {knowledge.recentItems.map((item) => (
@@ -606,10 +606,10 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                   <div>
                     <p className="text-sm font-medium text-foreground">
                       {item.title}
-                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">v{item.version}</span>
+                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted">v{item.version}</span>
                       {item.conflict ? <span className="ml-2 rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive">conflict</span> : null}
                     </p>
-                    <p className="text-xs text-muted-foreground">Authority rank {item.authorityRank} · {item.jurisdiction} · {item.status}</p>
+                    <p className="text-xs text-muted">Authority rank {item.authorityRank} · {item.jurisdiction} · {item.status}</p>
                   </div>
                   {item.status === 'draft' ? (
                     <Button
@@ -632,14 +632,14 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
       <section className="space-y-3">
         <div>
           <h3 className="text-base font-semibold text-foreground">Advanced controls</h3>
-          <p className="text-sm text-muted-foreground">Technical and administrative settings. Leave collapsed unless you administer the system.</p>
+          <p className="text-sm text-muted">Technical and administrative settings. Leave collapsed unless you administer the system.</p>
         </div>
 
         <Accordion
           title="What this handles"
           lede="How PracticePro selects capabilities and keeps knowledge permission-aware."
         >
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted">
             Skills are selected per turn from the registry, filtered by product, lifecycle status, the agent's bindings, the firm's enable/disable choice and the
             task at hand. Knowledge retrieval is scoped to your firm and jurisdiction, and institutional knowledge requires approval. Automatic indexing never
             silently promotes a document or an AI draft into authoritative guidance.
@@ -651,17 +651,17 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           lede="The agent directory and each agent's firm-level enable state."
         >
           {agents === undefined ? (
-            <p className="text-sm text-muted-foreground">Loading agents…</p>
+            <p className="text-sm text-muted">Loading agents…</p>
           ) : agents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">The directory has not been initialised yet. Use “Initialise agent directory” in Registry and permissions.</p>
+            <p className="text-sm text-muted">The directory has not been initialised yet. Use “Initialise agent directory” in Registry and permissions.</p>
           ) : (
             <ul className="divide-y divide-border">
               {agents.map((agent) => (
                 <li key={agent.agentKey} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">{agent.name} <span className="ml-1 text-xs text-muted-foreground">({agent.product})</span></p>
-                    <p className="text-xs text-muted-foreground">{agent.purpose}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">Model: {agent.model} · Audit findings: {(agent.auditWeaknesses ?? []).length}</p>
+                    <p className="text-sm font-medium text-foreground">{agent.name} <span className="ml-1 text-xs text-muted">({agent.product})</span></p>
+                    <p className="text-xs text-muted">{agent.purpose}</p>
+                    <p className="mt-1 text-xs text-muted">Model: {agent.model} · Audit findings: {(agent.auditWeaknesses ?? []).length}</p>
                   </div>
                   <Button
                     type="button"
@@ -684,10 +684,10 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           lede="Folders, metadata inheritance and the firm's capture path."
         >
           {knowledge === undefined ? (
-            <p className="text-sm text-muted-foreground">Loading knowledge…</p>
+            <p className="text-sm text-muted">Loading knowledge…</p>
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted">
                 {knowledge.systemFolders} system folders · {knowledge.folders - knowledge.systemFolders} firm folders · {knowledge.openConflicts} unresolved source conflicts
               </p>
               {folders !== undefined && folders.length > 0 && (
@@ -695,7 +695,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                   {folders.map((f) => (
                     <li key={f._id} className="flex items-baseline justify-between gap-2 rounded-lg bg-background px-3 py-1.5 text-xs">
                       <span className="truncate text-foreground">{f.isSystem ? '📦 ' : '🏢 '}{f.name}</span>
-                      <span className="shrink-0 text-muted-foreground">{f.itemCount} item{f.itemCount === 1 ? '' : 's'} · floor {f.effective?.authorityFloor ?? '—'}</span>
+                      <span className="shrink-0 text-muted">{f.itemCount} item{f.itemCount === 1 ? '' : 's'} · floor {f.effective?.authorityFloor ?? '—'}</span>
                     </li>
                   ))}
                 </ul>
@@ -757,7 +757,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           title="AI providers and engines"
           lede="Providers, model ladders and API keys are configured in AI Settings."
         >
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted">
             This panel does not duplicate provider configuration. Open <span className="font-medium text-foreground">Settings → AI Settings</span> for the legal
             knowledge engine index status, provider keys and model ladders.
           </p>
@@ -788,7 +788,7 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
               {needsSkillSeed ? 'Initialise skill registry' : 'Refresh skill registry'}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted">
             Seeding is idempotent and admin-only. Skills removed from this build are retired to “deprecated”, never silently deleted.
           </p>
         </Accordion>
@@ -811,8 +811,8 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
               options={[{ value: '', label: 'Auto-classify' }, ...DOCUMENT_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] }))]}
             />
             <div className="text-sm">
-              <span className="text-muted-foreground">Pipeline stages</span>
-              <p className="mt-1 text-xs leading-6 text-muted-foreground">Task understanding → Classification → Knowledge retrieval → Planning → Draft generation → Quality review → Finalisation</p>
+              <span className="text-muted">Pipeline stages</span>
+              <p className="mt-1 text-xs leading-6 text-muted">Task understanding → Classification → Knowledge retrieval → Planning → Draft generation → Quality review → Finalisation</p>
             </div>
           </div>
           <Textarea
@@ -848,13 +848,13 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
                     QC {pipeline.evaluation.score}/100 · {pipeline.evaluation.passed ? 'passed' : 'revision required'}
                   </span>
                 ) : null}
-                {pipeline.executionId ? <span className="text-xs text-muted-foreground">execution {pipeline.executionId.slice(0, 12)}…</span> : null}
+                {pipeline.executionId ? <span className="text-xs text-muted">execution {pipeline.executionId.slice(0, 12)}…</span> : null}
               </div>
-              <ol className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
+              <ol className="grid gap-1 text-xs text-muted sm:grid-cols-2">
                 {pipeline.stages.map((s) => (
                   <li key={s.stage} className="flex items-center justify-between gap-2 rounded-lg bg-background px-3 py-1.5">
                     <span>{s.stage.replace(/_/g, ' ')}</span>
-                    <span className={s.status === 'completed' ? 'text-emerald-700' : s.status === 'skipped' ? 'text-muted-foreground' : 'text-destructive'}>{s.status}</span>
+                    <span className={s.status === 'completed' ? 'text-emerald-700' : s.status === 'skipped' ? 'text-muted' : 'text-destructive'}>{s.status}</span>
                   </li>
                 ))}
               </ol>
@@ -875,18 +875,18 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
             <p className="text-sm font-medium text-foreground">Improvement proposals</p>
             <ul className="mt-1 divide-y divide-border">
               {proposals === undefined || proposals.length === 0 ? (
-                <li className="py-2 text-sm text-muted-foreground">No proposals yet. Capture recurring weaknesses from feedback and QC findings, then propose a change for review.</li>
+                <li className="py-2 text-sm text-muted">No proposals yet. Capture recurring weaknesses from feedback and QC findings, then propose a change for review.</li>
               ) : proposals.map((p) => (
                 <li key={p._id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground">
                       {p.title}
-                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{p.status.replace('_', ' ')}</span>
-                      {p.agentKey ? <span className="ml-2 text-xs text-muted-foreground">{p.agentKey}</span> : null}
+                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted">{p.status.replace('_', ' ')}</span>
+                      {p.agentKey ? <span className="ml-2 text-xs text-muted">{p.agentKey}</span> : null}
                     </p>
-                    <p className="text-xs text-muted-foreground">{p.problem}</p>
+                    <p className="text-xs text-muted">{p.problem}</p>
                     {p.regressionResult ? (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-muted">
                         Regression: {p.regressionResult.ran ? `avg ${p.regressionResult.before} → ${p.regressionResult.after}, ${p.regressionResult.regressions.length} regressions` : 'not run (no prior executions)'}
                       </p>
                     ) : null}
@@ -930,31 +930,31 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           lede="Runs, outcomes, QC results and feedback counts for this firm."
         >
           {dashboard === undefined ? (
-            <p className="text-sm text-muted-foreground">Loading diagnostics…</p>
+            <p className="text-sm text-muted">Loading diagnostics…</p>
           ) : (
             <dl className="grid gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
               <div>
-                <dt className="text-muted-foreground">Runs in 30 days</dt>
+                <dt className="text-muted">Runs in 30 days</dt>
                 <dd className="font-medium text-foreground">
                   {dashboard.executions.last30Days}
                   {Object.keys(dashboard.executions.byStatus).length
-                    ? <span className="ml-1 text-muted-foreground">({Object.entries(dashboard.executions.byStatus).map(([k, v]) => `${v} ${k}`).join(' · ')})</span>
+                    ? <span className="ml-1 text-muted">({Object.entries(dashboard.executions.byStatus).map(([k, v]) => `${v} ${k}`).join(' · ')})</span>
                     : null}
                 </dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">QC evaluations</dt>
+                <dt className="text-muted">QC evaluations</dt>
                 <dd className="font-medium text-foreground">
                   {dashboard.quality.evaluations30Days}
-                  {dashboard.quality.avgScore !== null ? <span className="ml-1 text-muted-foreground">avg {dashboard.quality.avgScore}/100 · {dashboard.quality.passRate ?? 0}% pass</span> : null}
+                  {dashboard.quality.avgScore !== null ? <span className="ml-1 text-muted">avg {dashboard.quality.avgScore}/100 · {dashboard.quality.passRate ?? 0}% pass</span> : null}
                 </dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Skills used in 30 days</dt>
+                <dt className="text-muted">Skills used in 30 days</dt>
                 <dd className="font-medium text-foreground">{skillUsage?.totals.turnsWithSkills ?? '—'} turns</dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Proposals</dt>
+                <dt className="text-muted">Proposals</dt>
                 <dd className="font-medium text-foreground">
                   {(dashboard.proposals.proposed ?? 0) + (dashboard.proposals.under_review ?? 0)} awaiting review
                 </dd>

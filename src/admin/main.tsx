@@ -17,6 +17,8 @@ import { AdminApp } from './AdminApp';
 import '../index.css';
 // P0 contrast fix — MUST come after index.css (see src/main.tsx).
 import '../styles/foreground-overrides.css';
+// Dark-theme text foreground layer + .paper-surface (2026-12-26 legibility overhaul).
+import '../styles/dark-text-foreground.css';
 // 2026-12-21 resource round: ONE Convex URL resolver app-wide — the founder
 // console must never silently connect to a hardcoded production deployment.
 import { convexUrlFromEnv } from '../utils/convexEnv';

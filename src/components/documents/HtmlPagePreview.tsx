@@ -107,7 +107,7 @@ const PageSheet: React.FC<{
     const heightMm = SHEET_HEIGHT_MM * scale;
     return (
         <div
-            className="bg-white dark:bg-zinc-900 shadow-2xl border border-slate-300 dark:border-zinc-700 relative flex-shrink-0"
+            className="paper-surface shadow-2xl border border-slate-300 dark:ring-1 dark:ring-white/10 relative flex-shrink-0"
             style={{
                 width: `${widthMm}mm`,
                 height: `${heightMm}mm`,
@@ -125,7 +125,10 @@ const PageSheet: React.FC<{
                 <div
                     className={`html-page-sheet${selectable ? ' selectable' : ''}`}
                     dangerouslySetInnerHTML={{
-                        __html: sanitize(html) || '<p style="color:#94a3b8;text-align:center;padding:40px;">No content on this page.</p>',
+                        // Paper ink for the empty-page note and the page label: slate-500 (#64748b)
+                        // is 4.8:1 on white paper — the old #94a3b8 was 2.6:1 on the
+                        // dark sheet it was tuned for (2026-12-26 dark-legibility pass).
+                        __html: sanitize(html) || '<p style="color:#64748b;text-align:center;padding:40px;">No content on this page.</p>',
                     }}
                 />
             </div>
@@ -136,7 +139,7 @@ const PageSheet: React.FC<{
                         bottom: `${10 * scale}mm`,
                         right: `${SHEET_MARGIN_MM * scale}mm`,
                         fontSize: `${9 * scale}pt`,
-                        color: '#94a3b8',
+                        color: '#64748b',
                         fontWeight: 600,
                     }}
                 >

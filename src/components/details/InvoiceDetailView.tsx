@@ -3,8 +3,7 @@ import React, { useState } from 'react';
 import { Invoice, FirmDetails, Contact, ModalType, View, InvoiceStatus } from '../../types';
 import { PrinterIcon, MailIcon, CheckCircleIcon, TrashIcon, RevertIcon, ZoomInIcon, ZoomOutIcon } from '../../constants';
 import { formatNaira } from '../../utils/formatting';
-import { addressDisplayLines } from '../../utils/nigeriaAddress';
-import { invoiceTotalAmount, invoiceOutstanding, invoiceAmountPaid } from '../../utils/invoiceFinancials';
+import { invoiceTotalAmount, invoiceOutstanding } from '../../utils/invoiceFinancials';
 import NairaSymbol from '../NairaSymbol';
 import { generateInvoicePdf } from '../../services/reportGenerator';
 import { useCoreState } from '../../contexts/CoreContext';
@@ -18,6 +17,7 @@ import { VoidInvoiceModal } from '../BillingView';
 import ErrorBoundary from '../ErrorBoundary';
 
 import { Skeleton } from '../ui/Skeleton';
+import { InvoiceSheet } from '../documents/InvoiceSheet';
 const InvoiceDetailViewContent: React.FC = () => {
     const { financeState } = useFinanceState();
     const { coreState, isDataLoaded } = useCoreState();
@@ -76,18 +76,12 @@ const InvoiceDetailViewContent: React.FC = () => {
 
 
     // ─── V2 (V-FIN-10): the ONE totals contract — same helpers the server
-    //    fence and every other surface use. The pre-V2 local recomputation
-    //    (`subTotal !== undefined ? subTotal : lineItems` + tax) was yet
-    //    another formula that could disagree with the persisted total.
-    const subTotal = invoice.subTotal !== undefined
-        ? invoice.subTotal
-        : (invoice.lineItems || []).reduce((sum: number, item: any) => sum + (item.total || 0), 0);
-    const taxAmount = invoice.taxAmount !== undefined ? invoice.taxAmount : 0;
+    //    fence and every other surface use. The sheet's own breakdown (subtotal,
+    //    VAT, WHT, net receivable, paid, outstanding) lives in <InvoiceSheet>,
+    //    which computes from the same helpers; the toolbar below needs only
+    //    the persisted total and the outstanding balance for the payment path.
     const totalAmount = invoiceTotalAmount(invoice as any);
-    const amountPaid = invoiceAmountPaid(invoice as any);
     const outstanding = invoiceOutstanding(invoice as any);
-    const whtAmount = (invoice as any).withholdingAmount ?? 0;
-    const netReceivable = (invoice as any).netReceivable ?? totalAmount - whtAmount;
 
     const isLocked = invoice.status === InvoiceStatus.Paid || invoice.status === InvoiceStatus.Reversed;
     const isVoided = (invoice as any).recordStatus === 'voided' || invoice.status === InvoiceStatus.Void;
@@ -153,8 +147,6 @@ const InvoiceDetailViewContent: React.FC = () => {
         }
     };
 
-    const dateOptions: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' };
-    const headerTextColor = firmDetails.headerTextColor || '#111827'; // Default to slate-900
 
     return (
         <div className="h-full flex flex-col bg-slate-100 dark:bg-zinc-900 relative overflow-hidden">
@@ -213,148 +205,7 @@ const InvoiceDetailViewContent: React.FC = () => {
 
             {/* Preview Area - Simulates A4 Paper */}
             <div className="flex-grow overflow-auto bg-slate-200/50 dark:bg-zinc-900 flex justify-center items-start lg:items-start p-2 sm:p-8 pt-4 pb-24">
-                <div
-                    className="bg-white dark:bg-zinc-900 text-black shadow-2xl transition-transform duration-200 origin-top flex-shrink-0 relative overflow-hidden"
-                    style={{
-                        width: '210mm',
-                        minWidth: '210mm',
-                        minHeight: '297mm',
-                        transform: `scale(${zoom})`,
-                        transformOrigin: 'top center',
-                        marginBottom: `${297 * (1 - zoom)}mm`, 
-                    }}
-                >
-                    {/* Letterhead Background Image (Absolute Positioned) */}
-                    {firmDetails.letterheadUrl && (
-                        <img
-                            src={firmDetails.letterheadUrl}
-                            alt="Letterhead"
-                            className="absolute inset-0 w-[210mm] max-w-none h-full object-cover z-0 pointer-events-none"
-                        />
-                    )}
-
-                    {/* Content Container (Relative Z-10) */}
-                    <div className="relative z-10 p-[15mm] h-full flex flex-col">
-
-                        {/* Header Section */}
-                        <header className="mb-8">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    {firmDetails.logoUrl && !firmDetails.letterheadUrl && (
-                                        <img src={firmDetails.logoUrl} alt="Firm Logo" className="h-24 w-auto object-contain" />
-                                    )}
-                                </div>
-                                <div className="text-right ml-auto" style={{ color: headerTextColor }}>
-                                    <h2 className="text-3xl font-bold mb-1" style={{ color: 'inherit' }}>{firmDetails.name}</h2>
-                                    <p className="text-xs whitespace-pre-line" style={{ color: 'inherit', opacity: 0.9 }}>{firmDetails.address}</p>
-                                </div>
-                            </div>
-                            <div className="py-6 border-b border-dim-200"></div>
-                        </header>
-
-                        <div className="flex justify-between mb-12">
-                            <div className="max-w-[50%]">
-                                <p className="text-xs font-bold text-dim-500 uppercase tracking-wider mb-2">Billed To</p>
-                                <p className="font-bold text-dim-900 text-lg truncate">{client?.name}</p>
-                                {client?.address && <p className="text-sm text-dim-600 whitespace-pre-line mt-1">{addressDisplayLines(client.address)}</p>}
-                            </div>
-                            <div className="text-right">
-                                <h1 className="text-4xl font-bold text-dim-900 mb-2">INVOICE</h1>
-                                <div className="text-sm">
-                                    <p><span className="font-semibold text-dim-600">Invoice #:</span> {invoice.invoiceNumber}</p>
-                                    <p><span className="font-semibold text-dim-600">Date:</span> {new Date(invoice.issueDate).toLocaleDateString('en-GB', dateOptions)}</p>
-                                    <p><span className="font-semibold text-dim-600">Due Date:</span> {new Date(invoice.dueDate).toLocaleDateString('en-GB', dateOptions)}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <table className="w-full mb-8 table-fixed">
-                            <thead>
-                                <tr className="bg-primary-600 text-white">
-                                    <th className="py-2 px-3 text-left text-sm font-bold uppercase w-1/2">Description</th>
-                                    <th className="py-2 px-3 text-right text-sm font-bold uppercase w-1/6">Hours</th>
-                                    <th className="py-2 px-3 text-right text-sm font-bold uppercase w-1/6">Rate</th>
-                                    <th className="py-2 px-3 text-right text-sm font-bold uppercase w-1/6">Amount</th>
-                                </tr>
-                            </thead>
-                            <tbody className="text-sm text-dim-700">
-                                {(invoice.lineItems || []).map((item: any, idx: number) => (
-                                    <tr key={item.id} className={idx % 2 === 0 ? 'bg-white dark:bg-zinc-900' : 'bg-slate-50 dark:bg-zinc-800/50'}>
-                                        <td className="py-3 px-3 border-b border-slate-100 whitespace-pre-wrap break-words">{item.description}</td>
-                                        <td className="py-3 px-3 text-right border-b border-slate-100 whitespace-nowrap">{item.hours > 0 ? item.hours.toFixed(2) : '-'}</td>
-                                        <td className="py-3 px-3 text-right border-b border-slate-100 whitespace-nowrap">{item.rate > 0 ? <><NairaSymbol />{formatNaira(item.rate)}</> : '-'}</td>
-                                        <td className="py-3 px-3 text-right border-b border-slate-100 font-medium whitespace-nowrap"><NairaSymbol />{formatNaira(item.total)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-
-                        <div className="flex justify-end">
-                            <div className="w-1/2">
-                                <div className="flex justify-between py-2 text-sm">
-                                    <span className="font-medium text-dim-600">Subtotal</span>
-                                    <span className="whitespace-nowrap text-right"><NairaSymbol />{formatNaira(subTotal)}</span>
-                                </div>
-                                {taxAmount > 0 && (
-                                    <div className="flex justify-between py-2 text-sm border-b border-dim-200">
-                                        <span className="font-medium text-dim-600">VAT{typeof (invoice as any).taxRate === 'number' ? ` (${(invoice as any).taxRate}%)` : ''}</span>
-                                        <span className="whitespace-nowrap text-right"><NairaSymbol />{formatNaira(taxAmount)}</span>
-                                    </div>
-                                )}
-                                {whtAmount > 0 && (
-                                    <div className="flex justify-between py-2 text-sm">
-                                        <span className="font-medium text-dim-600">Withholding tax{typeof (invoice as any).withholdingRate === 'number' ? ` (${(invoice as any).withholdingRate}%)` : ''}</span>
-                                        <span className="whitespace-nowrap text-right"><NairaSymbol />{formatNaira(whtAmount)}</span>
-                                    </div>
-                                )}
-                                {whtAmount > 0 && (
-                                    <div className="flex justify-between py-2 text-sm border-b border-dim-200">
-                                        <span className="font-medium text-dim-600">Net receivable</span>
-                                        <span className="whitespace-nowrap text-right"><NairaSymbol />{formatNaira(netReceivable)}</span>
-                                    </div>
-                                )}
-                                <div className="flex justify-between py-3 text-xl font-bold text-dim-900 mt-2">
-                                    <span>Total</span>
-                                    <span className="whitespace-nowrap text-right" title={`₦${formatNaira(totalAmount)}`}><NairaSymbol />{formatNaira(totalAmount)}</span>
-                                </div>
-                                {amountPaid > 0 && (
-                                    <>
-                                        <div className="flex justify-between py-2 text-sm text-emerald-700 dark:text-emerald-400">
-                                            <span className="font-medium">Paid to date</span>
-                                            <span className="whitespace-nowrap text-right"><NairaSymbol />{formatNaira(amountPaid)}</span>
-                                        </div>
-                                        <div className="flex justify-between py-2 text-sm font-bold">
-                                            <span>Outstanding</span>
-                                            <span className="whitespace-nowrap text-right"><NairaSymbol />{formatNaira(outstanding)}</span>
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                        </div>
-
-                        <div className="mt-auto pt-12">
-                            <h4 className="font-bold text-dim-800 text-sm uppercase tracking-wider mb-2">Payment Details</h4>
-                            <div className="bg-slate-50 dark:bg-zinc-800/50 p-4 rounded-lg border border-slate-200 text-sm text-dim-700">
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <span className="block text-xs text-dim-500">Bank Name</span>
-                                        <span className="font-semibold">{invoice.paymentDetails?.bankName || 'N/A'}</span>
-                                    </div>
-                                    <div>
-                                        <span className="block text-xs text-dim-500">Account Number</span>
-                                        <span className="font-semibold">{invoice.paymentDetails?.accountNumber || 'N/A'}</span>
-                                    </div>
-                                    <div className="col-span-2">
-                                        <span className="block text-xs text-dim-500">Account Name</span>
-                                        <span className="font-semibold">{invoice.paymentDetails?.accountName || firmDetails.name}</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <p className="text-center text-xs text-dim-400 mt-8">Thank you for your business.</p>
-                        </div>
-
-                    </div>
-                </div>
+                    <InvoiceSheet invoice={invoice} client={client ?? null} firmDetails={firmDetails} zoom={zoom} />
             </div>
 
             {/* UX-22: the audited retirement path — same modal, same

@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Dark-legibility VISUAL + MEASUREMENT harness (2026-12-26).
+     Renders the shipped class strings (probes.ts, pinned verbatim by test) and
+     the REAL document components (InvoiceSheet, HtmlPagePreview, Accordion),
+     then measures WCAG contrast from computed styles. Nothing here is a mock-up
+     of a component: every probe string is a verbatim substring of shipped source.
+     URL: ?scenario=probes|invoice|htmlpage|accordion&theme=light|dark|oled&skin=vega|atrium|none -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dark legibility harness</title>
+    <style>
+      html, body { margin: 0; min-height: 100%; }
+      .canvas { position: fixed; inset: 0; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./dark-harness.tsx"></script>
+  </body>
+</html>

@@ -152,7 +152,7 @@ export const DocxPreview: React.FC<{ file: any; activeUrl: string }> = ({ file, 
                 desktop, phone-appropriate margins (~18px) on narrow screens,
                 and table cells keep readable multi-word lines. */}
             <div
-                className="bg-white dark:bg-zinc-900 rounded-lg shadow-2xl border border-slate-200 mx-auto"
+                className="paper-surface rounded-lg shadow-2xl border border-slate-200 dark:ring-1 dark:ring-white/10 mx-auto"
                 style={{ maxWidth: '210mm', minHeight: '297mm', padding: 'min(25mm, 5vw)' }}
             >
                 <style>{`

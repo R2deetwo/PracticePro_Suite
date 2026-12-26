@@ -484,7 +484,7 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                     placeholder={`Search by invoice #, client, or ${isProperty ? 'property' : 'matter'}...`}
                     value={filter}
                     onChange={e => setFilter(e.target.value)}
-                    className="w-full md:w-1/3 px-4 py-2 bg-white dark:bg-zinc-700 text-slate-900 dark:text-dim-300 border border-slate-300 dark:border-zinc-600 rounded-lg focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full md:w-1/3 px-4 py-2 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg placeholder:text-slate-500 dark:placeholder:text-zinc-400 focus:ring-primary-500 focus:border-primary-500"
                 />
                 {/* UX-25 (Phase 1): the status filter now has a control. The
                     statusFilter state and the filteredInvoices logic always
@@ -496,7 +496,7 @@ const InvoicesContent: React.FC<{ invoices: Invoice[], showOriginBadges?: boolea
                     id="invoice-status-filter"
                     aria-label="Filter invoices by status"
                     styleVariant="bare"
-                    selectClassName="w-full md:w-auto px-4 py-2 bg-white dark:bg-zinc-700 text-slate-900 dark:text-dim-300 border border-slate-300 dark:border-zinc-600 rounded-lg focus:ring-primary-500 focus:border-primary-500 text-sm"
+                    selectClassName="w-full md:w-auto px-4 py-2 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg focus:ring-primary-500 focus:border-primary-500 text-sm"
                     value={statusFilter}
                     onChange={e => setStatusFilter(e.target.value as 'All' | InvoiceStatus)}
                 >

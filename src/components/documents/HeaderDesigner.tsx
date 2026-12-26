@@ -475,7 +475,7 @@ export const HeaderDesigner: React.FC<HeaderDesignerProps> = ({ config, onChange
                     >
                         <div
                             ref={canvasRef}
-                            className="bg-white dark:bg-zinc-900 shadow-2xl relative transition-transform duration-75 ease-out origin-top-left"
+                            className="paper-surface shadow-2xl dark:ring-1 dark:ring-white/10 relative transition-transform duration-75 ease-out origin-top-left"
                             style={{
                                 width: '210mm', // A4 Width
                                 height: '297mm', // A4 Height (though we only care about top part usually)

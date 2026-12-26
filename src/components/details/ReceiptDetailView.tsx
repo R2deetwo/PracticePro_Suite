@@ -109,7 +109,7 @@ const ReceiptDetailViewContent: React.FC = () => {
       {/* Preview Area */}
       <div className="flex-grow overflow-auto bg-slate-200/50 dark:bg-zinc-900 flex justify-center p-8">
         <div
-          className="bg-white dark:bg-zinc-900 text-black shadow-2xl transition-transform duration-200 origin-top relative"
+          className="paper-surface shadow-2xl dark:ring-1 dark:ring-white/10 transition-transform duration-200 origin-top relative"
           style={{
             width: '210mm',
             minHeight: '297mm',
@@ -173,7 +173,7 @@ const ReceiptDetailViewContent: React.FC = () => {
               </table>
             </div>
 
-            <div className="bg-slate-50 dark:bg-zinc-800/50 p-8 rounded-lg text-center border border-slate-100 my-8">
+            <div className="bg-slate-50 p-8 rounded-lg text-center border border-slate-100 my-8">
               <p className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">Total Amount Paid</p>
               <p className="text-4xl font-bold text-slate-900"><NairaSymbol />{formatNaira(totalAmount)}</p>
             </div>

@@ -56,7 +56,10 @@ const PrintPreviewDrawer: React.FC<PrintPreviewDrawerProps> = ({
 <title>${title}</title>
 <style>
 ${PAGE_CSS_PRINT}
-  /* Drawer-specific on-screen sheet chrome (print media resets it) */
+  /* Drawer-specific on-screen sheet chrome (print media resets it).
+     dark-contrast: paper — this preview is an iframe srcdoc document with its own
+     white .page surface (no dark theme reaches inside), so it is paper by
+     construction; see scripts/check-dark-contrast.mjs. */
   .page {
     width: 210mm;
     min-height: 297mm;

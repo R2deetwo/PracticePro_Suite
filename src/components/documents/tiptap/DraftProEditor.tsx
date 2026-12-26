@@ -3676,7 +3676,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                        engine (--color-white flips dark), which
                                        turned the sheet into a transparent/dark
                                        slab — the "coloured panel" the owner saw. */
-                                    className="draftpro-page-sheet border border-slate-200 relative shrink-0 overflow-hidden print:shadow-none"
+                                    className="draftpro-page-sheet paper-surface border border-slate-200 relative shrink-0 overflow-hidden print:shadow-none"
                                     style={{
                                         width: `${PAGE_WIDTH_PX}px`,
                                         height: `${PAGE_HEIGHT_PX}px`,

@@ -28,11 +28,11 @@
 // (rounded-sm — "drawn, not inflated"), matching the button system; every
 // variant now carries a visible focus ring (keyboard nav must never be
 // invisible — engagement non-negotiable #2).
-export const inputModern = "w-full bg-white dark:bg-zinc-800/60 border-none ring-1 ring-slate-200 dark:ring-zinc-700 rounded-sm px-4 py-2.5 text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-400 focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 outline-none transition-all shadow-sm";
+export const inputModern = "w-full bg-white dark:bg-zinc-800/60 border-none ring-1 ring-slate-200 dark:ring-zinc-700 rounded-sm px-4 py-2.5 text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-500 dark:placeholder:text-zinc-400 focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 outline-none transition-all shadow-sm";
 
-export const inputClassic = "text-slate-900 dark:text-zinc-100 w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-sm shadow-sm p-2 focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 focus:border-primary-500 dark:focus:border-primary-400 placeholder:text-slate-400 dark:placeholder:text-zinc-400";
+export const inputClassic = "text-slate-900 dark:text-zinc-100 w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-sm shadow-sm p-2 focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 focus:border-primary-500 dark:focus:border-primary-400 placeholder:text-slate-500 dark:placeholder:text-zinc-400";
 
-export const inputLarge = "text-slate-900 dark:text-zinc-100 w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-sm shadow-sm p-3 min-h-[48px] focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 focus:border-primary-500 dark:focus:border-primary-400 placeholder:text-slate-400 dark:placeholder:text-zinc-400";
+export const inputLarge = "text-slate-900 dark:text-zinc-100 w-full bg-slate-50 dark:bg-zinc-800/60 border border-slate-300 dark:border-zinc-700 rounded-sm shadow-sm p-3 min-h-[48px] focus:ring-2 focus:ring-primary-500 dark:focus:ring-primary-400 focus:border-primary-500 dark:focus:border-primary-400 placeholder:text-slate-500 dark:placeholder:text-zinc-400";
 
 // Chunk B (Task 61) — the settings-screen form family: flat (no shadow),
 // zinc-700 dark surface, zinc-600 dark border, p-2. MEASURED pattern.

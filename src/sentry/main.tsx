@@ -41,6 +41,8 @@ import '../index.css';
 // workspace boot: generated utilities land last, the foreground re-pointings
 // have to win the cascade).
 import '../styles/foreground-overrides.css';
+// Dark-theme text foreground layer + .paper-surface (2026-12-26 legibility overhaul).
+import '../styles/dark-text-foreground.css';
 import { ConvexProvider, ConvexReactClient } from 'convex/react';
 import { AppProvider } from '../contexts/AppProvider';
 

@@ -90,5 +90,8 @@ jobs:
       - name: UI-primitives ratchet gate (ADR-0004 — raw form elements may not grow)
         run: node scripts/check-ui-primitives.mjs
 
+      - name: Dark-contrast gate (2026-12-26 — dead text classes, paperless document sheets, unreachable low-contrast patterns)
+        run: node scripts/check-dark-contrast.mjs
+
       - name: Run unit test suite
         run: npx vitest run

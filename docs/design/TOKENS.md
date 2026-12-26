@@ -225,3 +225,24 @@ section is the current contract; earlier sections are the dated history.
 ### 6.6 Gates that hold all of the above (CI, `.github/workflows/tests.yml`)
 
 gray-* zero-tolerance · rounded-xl / text-[Npx] / animate-pulse ratchets · `z-[N]` literals only in `overlays/constants.ts` (Z_CLASS ≡ Z_TIERS) · UI-primitives ratchet (raw `<button>/<input>` may only shrink — 2081 → 2079 in this round) · foreground/surface split pins · `status-*` vocabulary pins.
+
+---
+
+## 7. Dark-theme text foreground layer + paper (2026-12-26 legibility overhaul)
+
+**Defect (root cause).** Every dark theme authors the slate/zinc/dim ramps as *surface* ramps — OLED sets 500 = `#505050`, 600 = `#323232`; plain `.dark` pins slate at its light values (`slate-500` = `#64748b` on `#18181b` = 4.3:1) — but the same variables feed `text-slate-500`, `dark:text-dim-300`, `dark:text-zinc-500`: the de-facto "secondary text" vocabulary (≈7,600 sites). Result: 1.47–1.97:1 table headers, client names and dates; `!text-*` light shades no `dark:` partner could beat; document sheets (`bg-white` → dark card) carrying navy/`text-dim-900` ink.
+
+**Fix (generated, guarded).** `src/styles/dark-text-foreground.css` is produced by `scripts/gen-dark-text-layer.mjs` and imported last (after `foreground-overrides.css`) in `main.tsx`, `admin/main.tsx`, `sentry/main.tsx`:
+
+| Role | Value | Use |
+|---|---|---|
+| `--dark-fg-strong` | `#f4f4f5` | slate/zinc 800–950, dim 700+ (bare, non-`dark:`) → primary text & headings |
+| `--dark-fg-body` | `#d4d4d8` | slate/zinc 600–700, dim 600 → body / emphasised secondary |
+| `--dark-fg-muted` | `#cbd5e1` | slate/zinc 400–500, dim 50–500 → secondary text, headers, dates, labels |
+| `--dark-fg-subtle` | `#94a3b8` | placeholders, disabled → the floor |
+
+Under `.dark` the bare + variant (hover/focus/group/placeholder/disabled…) + alpha + `!important` TEXT utilities of those shades resolve to the roles; the explicit `dark:` partners on 400–700 and dim 50–700 are lifted too. **`dark:text-{800,900,950}` partners are untouched** (the light-accent exception: dark ink on light badge fills). The P4 semantic roles (`--text-strong/body/muted/subtle`) follow the same targets under `.dark`. Specificity discipline: bare rules are `:where(.dark) .text-x` (utility-level), partners reuse Tailwind's `:is(.dark *)` shape — nothing beats an explicit partner except where the partner itself is the defect.
+
+**Paper.** `.paper-surface` is a true sheet of paper under every theme: it resets slate/zinc/dim/white/black to the `:root` light ramp (parsed from `index.css` by the generator, parity pinned by test) and re-asserts the light ink for every utility the layer touches; `dark:` text partners inside paper fall back to the sheet ink. Document sheets — `InvoiceSheet`, `ReceiptDetailView`, `HtmlPagePreview`, `DraftProEditor` page, `previewSurfaces`, `HeaderDesigner` — are paper (clean dark framing via `dark:ring-1 dark:ring-white/10`); `PrintPreviewDrawer` owns a white `srcdoc` page. **Never add `dark:`-prefixed SURFACE partners inside a sheet** — they resolve to light-ramp values. Print/PDF output is unchanged (it was always a white sheet).
+
+**Gate.** `scripts/check-dark-contrast.mjs` (CI + lint): dead `text-muted-foreground`/`text-gray-N` must be 0; every A4/document sheet must be paper; `!text-*`, `text-[#hex]`, inline `color:` and light-fill strong text are ratchets that may only shrink (`scripts/.dark-contrast-baseline.json`). Audit numbers at the overhaul: mutedBare 4,799 · mutedDark 2,771 · strongBare 3,821 — all CSS-covered; the gate reports them for information.

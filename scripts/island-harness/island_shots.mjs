@@ -19,7 +19,7 @@ import { join } from 'node:path';
 const REPO = join(import.meta.dirname, '..', '..');
 const OUT = '/tmp/render/island';
 const PORT = 5199;
-const BASE = `http://127.0.0.1:${PORT}/index.html`;
+const BASE = `http://127.0.0.1:${PORT}/island-harness/index.html`;
 
 mkdirSync(OUT, { recursive: true });
 const require = createRequire(join(REPO, 'package.json'));
