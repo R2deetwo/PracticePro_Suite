@@ -1,5 +1,6 @@
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
+import { geminiModelPath } from "../src/utils/geminiModelTag";
 // ─── R2.1 (2026-12-23): deliberate rate limits on the remaining public ──────
 // routes. The AI proxy, landing chat, portal verification, gatehouse, Sentry
 // sync and shortlet booking were already fenced; three routes were not:
@@ -311,7 +312,18 @@ const handleAiStream = httpAction(async (ctx, request) => {
 
     // S2: the key rides in the x-goog-api-key HEADER — never in the URL
     // query string, where it would land in access logs and error trackers.
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+    // DEB-01 (2026-12-26): the browser posts `modelTag` WITH the `models/`
+    // prefix (aiProvider.providerStreamGenerateContent) — prefixing it again
+    // produced `models/models/<id>` and a 404 at Google for every drafting
+    // ladder entry. Normalise once here so either shape works.
+    const modelTag = geminiModelPath(model);
+    if (!modelTag) {
+      return new Response(
+        JSON.stringify({ error: "bad_request", message: "A Gemini model name is required." }),
+        { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }
+      );
+    }
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelTag}:streamGenerateContent?alt=sse`;
 
     const body: any = { contents };
     if (systemInstruction) body.systemInstruction = typeof systemInstruction === "string"

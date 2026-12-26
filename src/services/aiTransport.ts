@@ -21,6 +21,7 @@
 
 import { bearerStorageKey } from '../utils/authStorage';
 import { convexUrlFromEnv } from '../utils/convexEnv';
+import { geminiModelPath } from '../utils/geminiModelTag';
 
 const CONVEX_URL = convexUrlFromEnv();
 
@@ -154,7 +155,9 @@ export const serverProxyStream = async (
         },
         signal,
         body: JSON.stringify({
-            model: modelTag,
+            // DEB-01: the route normalises too, but send the bare id so the
+            // wire contract is unambiguous (never `models/models/...`).
+            model: geminiModelPath(modelTag),
             contents: payload.contents,
             systemInstruction: payload.systemInstruction?.parts?.[0]?.text,
             ...(payload.tools ? { tools: payload.tools } : {}),
