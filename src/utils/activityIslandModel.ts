@@ -35,6 +35,15 @@
  *    50 success confirmation        — completed work, brief confirmation
  *    40 informational               — info toast, setup complete
  *
+ * SYNC VISIBILITY: the sync row is never a resting status light. Anything
+ * outstanding — offline, queued changes, items awaiting sign-in, dead-letter
+ * or conflicts — keeps the row up for as long as it lasts; the idle-healthy
+ * state ("All changes synced") is a CONFIRMATION anchored on the queue
+ * module's real lastSyncedAt stamp: it shows briefly after a real sync
+ * (SYNC_HEALTHY_VISIBLE_MS) and then the island hides. A device that was
+ * synced long ago shows nothing — the top-bar status pill owns the resting
+ * sync status, the island only owns exceptions and fresh confirmations.
+ *
  * Channel de-duplication: when a tracked task and a success toast report
  * the same operation (e.g. the exporter both completes its task and fires
  * "Export complete"), the toast carries the confirmation and the done-task
@@ -59,6 +68,13 @@ import {
 } from './dictationPresence';
 import type { AloaActivity } from '../assistant/core/activity';
 import type { PacketActivitySnapshot } from './packetActivityBridge';
+
+/** How long the idle-healthy sync row ("All changes synced") stays after a
+ *  real sync, measured from the queue module's lastSyncedAt stamp. Same
+ *  family as the other completion windows (setup 7s, dictation 5s); the
+ *  provider's 4s poll re-evaluates it, so the row drops within one poll of
+ *  expiry. */
+export const SYNC_HEALTHY_VISIBLE_MS = 5000;
 
 // ─── Producer shapes (presentation snapshots from the owner systems) ────────
 
@@ -230,6 +246,27 @@ export function isSetupVisible(progress: SetupProgressState, now: number = Date.
   return progress.completedAt !== null && now - progress.completedAt < SETUP_COMPLETE_VISIBLE_MS;
 }
 
+/** Fully idle + healthy: online, nothing queued, nothing awaiting sign-in,
+ *  nothing failed. requiresAuth counts as OUTSTANDING (those changes have
+ *  not synced — they wait for the user to sign in), matching getQueueStats,
+ *  which classifies auth-blocked items out of pending. */
+export function isSyncHealthy(sync: IslandSyncActivity): boolean {
+  return sync.online
+    && sync.stats.pending === 0
+    && sync.stats.requiresAuth === 0
+    && sync.stats.dead === 0
+    && sync.stats.conflicts === 0;
+}
+
+/** The sync row's visibility rule (see the header — SYNC VISIBILITY):
+ *  outstanding states persist; the healthy state is a brief confirmation
+ *  anchored on the REAL lastSyncedAt stamp. No stamp → no confirmation
+ *  ("All changes synced" is never claimed without a sync having happened). */
+export function isSyncVisible(sync: IslandSyncActivity, now: number = Date.now()): boolean {
+  if (!isSyncHealthy(sync)) return true;
+  return sync.lastSyncedAt !== null && now - sync.lastSyncedAt < SYNC_HEALTHY_VISIBLE_MS;
+}
+
 export function isDictationCompletionVisible(c: DictationCompletion, now: number = Date.now()): boolean {
   return now - c.at < DICTATION_COMPLETE_VISIBLE_MS;
 }
@@ -325,7 +362,7 @@ export function buildIslandItems(input: {
     items.push({ kind: 'dictation-complete', key: 'dictation-complete', completion: input.dictationCompletion });
   }
   for (const update of input.updates ?? []) items.push({ kind: 'update', key: update.id, update });
-  if (input.sync) items.push({ kind: 'sync', key: input.sync.id, sync: input.sync });
+  if (input.sync && isSyncVisible(input.sync, now)) items.push({ kind: 'sync', key: input.sync.id, sync: input.sync });
   if (input.aloa) items.push({ kind: 'aloa', key: `aloa:${input.aloa.activity.id}`, aloa: input.aloa });
   for (const packet of input.packets ?? []) items.push({ kind: 'packet', key: packet.id, packet });
   for (const banner of input.banners ?? []) items.push({ kind: 'banner', key: `banner:${banner.id}`, banner });

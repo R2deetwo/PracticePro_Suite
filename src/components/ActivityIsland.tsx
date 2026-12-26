@@ -485,12 +485,15 @@ const UpdateRow: React.FC<{ item: Extract<IslandItem, { kind: 'update' }>; expan
 const SyncRow: React.FC<{ item: Extract<IslandItem, { kind: 'sync' }>; expanded: boolean }> = ({ item: { sync }, expanded }) => {
   const { stats, online } = sync;
   const attention = stats.dead + stats.conflicts;
+  // Everything not yet synced — queued now, or queued and blocked on sign-in
+  // (getQueueStats classifies auth-blocked items out of pending).
+  const outstanding = stats.pending + stats.requiresAuth;
   const headline = !online
-    ? stats.pending > 0 ? `Offline · ${stats.pending} change${stats.pending === 1 ? '' : 's'} queued` : 'Offline — changes will sync when you reconnect'
+    ? outstanding > 0 ? `Offline · ${outstanding} change${outstanding === 1 ? '' : 's'} queued` : 'Offline — changes will sync when you reconnect'
     : attention > 0
       ? `${attention} item${attention === 1 ? '' : 's'} need attention`
-      : stats.pending > 0
-        ? `${stats.pending} change${stats.pending === 1 ? '' : 's'} waiting to sync`
+      : outstanding > 0
+        ? `${outstanding} change${outstanding === 1 ? '' : 's'} waiting to sync`
         : 'All changes synced';
   const subline = expanded ? (
     <>
@@ -504,7 +507,7 @@ const SyncRow: React.FC<{ item: Extract<IslandItem, { kind: 'sync' }>; expanded:
       <RowFrame expanded={expanded}>
         <span
           className={`flex-shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm ${
-            attention > 0 ? 'bg-status-warning/10 text-status-warning' : !online ? 'bg-slate-100 dark:bg-zinc-700/60 text-slate-500 dark:text-zinc-400' : 'bg-status-success/10 text-status-success'
+            attention > 0 ? 'bg-status-warning/10 text-status-warning' : !online || outstanding > 0 ? 'bg-slate-100 dark:bg-zinc-700/60 text-slate-500 dark:text-zinc-400' : 'bg-status-success/10 text-status-success'
           }`}
           aria-hidden="true"
         >

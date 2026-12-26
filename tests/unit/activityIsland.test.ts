@@ -48,11 +48,14 @@ import {
   isDictationCompletionVisible,
   isPassiveItem,
   isSetupVisible,
+  isSyncHealthy,
+  isSyncVisible,
   isTaskVisible,
   othersCount,
   priorityOf,
   sameMessage,
   selectHead,
+  SYNC_HEALTHY_VISIBLE_MS,
   taskLabel,
   taskProgress,
   type IslandItem,
@@ -455,6 +458,50 @@ describe('§F1 — the extended priority ladder', () => {
     expect(priorityOf({ kind: 'sync', key: 'sync', sync: syncActivity({}, false) })).toBe(60);
   });
 
+  it('the idle-healthy sync row is a BRIEF confirmation — shown after a real sync, then the island hides', () => {
+    const healthy = { ...syncActivity({}), lastSyncedAt: T0 }; // the queue module's real stamp
+    expect(isSyncHealthy(healthy)).toBe(true);
+    // fresh stamp → the confirmation is visible
+    expect(isSyncVisible(healthy, T0 + 1000)).toBe(true);
+    expect(isSyncVisible(healthy, T0 + SYNC_HEALTHY_VISIBLE_MS - 1)).toBe(true);
+    // past the window → GONE (the fixed defect: it must not stay there forever)
+    expect(isSyncVisible(healthy, T0 + SYNC_HEALTHY_VISIBLE_MS)).toBe(false);
+    expect(isSyncVisible(healthy, T0 + SYNC_HEALTHY_VISIBLE_MS + 4000)).toBe(false);
+    // no stamp → "All changes synced" is never claimed without a sync having happened
+    expect(isSyncHealthy(syncActivity({}))).toBe(true);
+    expect(isSyncVisible(syncActivity({}))).toBe(false);
+  });
+
+  it('outstanding sync states persist — offline, queued, sign-in-blocked, dead-letter, conflicts', () => {
+    const at = T0 + 600_000; // long after any stamp
+    expect(isSyncVisible({ ...syncActivity({}, false), lastSyncedAt: T0 }, at)).toBe(true);
+    expect(isSyncVisible({ ...syncActivity({ pending: 2 }), lastSyncedAt: T0 }, at)).toBe(true);
+    // items blocked on sign-in are OUTSTANDING (getQueueStats keeps them out of pending)
+    expect(isSyncHealthy(syncActivity({ requiresAuth: 1 }))).toBe(false);
+    expect(isSyncVisible({ ...syncActivity({ requiresAuth: 1 }), lastSyncedAt: T0 }, at)).toBe(true);
+    expect(isSyncVisible({ ...syncActivity({ dead: 1 }), lastSyncedAt: T0 }, at)).toBe(true);
+    expect(isSyncVisible({ ...syncActivity({ conflicts: 1 }), lastSyncedAt: T0 }, at)).toBe(true);
+  });
+
+  it('buildIslandItems drops the stale healthy sync — the island disappears when everything is synced', () => {
+    const fresh: IslandSyncActivity = { ...syncActivity({}), lastSyncedAt: T0 };
+    const stale: IslandSyncActivity = { ...syncActivity({}), lastSyncedAt: T0 - SYNC_HEALTHY_VISIBLE_MS - 1 };
+    const base = { toasts: [] as Toast[], tasks: [], setup: null, dictation: null, dictationCompletion: null };
+    // synced long ago → no sync row at all (the resting state shows nothing)
+    expect(buildIslandItems({ ...base, sync: stale, now: T0 })).toEqual([]);
+    // a real sync just happened → the confirmation row is built
+    expect(buildIslandItems({ ...base, sync: fresh, now: T0 }).map((i) => i.kind)).toEqual(['sync']);
+    // an outstanding sync is visible regardless of the stamp
+    const queuedOld: IslandSyncActivity = { ...syncActivity({ pending: 1 }), lastSyncedAt: T0 - 600_000 };
+    expect(buildIslandItems({ ...base, sync: queuedOld, now: T0 }).map((i) => i.kind)).toEqual(['sync']);
+    // the confirmation coexists with other feedback and never masks more
+    // urgent work: an error toast (95) outranks the healthy sync (60)
+    const withToast = buildIslandItems({ ...base, toasts: [toast(9, 'Invoice recorded')], sync: fresh, now: T0 });
+    expect(withToast.map((i) => i.kind).sort()).toEqual(['sync', 'toast']);
+    const withError = buildIslandItems({ ...base, toasts: [toast(10, 'Export failed', 'error')], sync: fresh, now: T0 });
+    expect(selectHead(withError)?.kind).toBe('toast');
+  });
+
   it('system banners: backend outage is critical (105), offline is attention (85) — the sync row owns offline', () => {
     expect(priorityOf({ kind: 'banner', key: 'b', banner: banner('backend-unreachable') })).toBe(105);
     expect(priorityOf({ kind: 'banner', key: 'b', banner: banner('critical') })).toBe(105);
@@ -647,5 +694,13 @@ describe('§F4 — consolidation guarantees (source pins)', () => {
     expect(island).toContain('Conditional');
     expect(island).toContain('Optional');
     expect(island).toContain('minTouchTarget');
+  });
+
+  it('the sync row is filtered through the visibility rule — never a resting status light', () => {
+    const model = read('src/utils/activityIslandModel.ts');
+    expect(model).toContain('isSyncVisible(input.sync');
+    expect(model).toContain('SYNC_HEALTHY_VISIBLE_MS = 5000');
+    // the island never fabricates a synced claim beyond the honest headline
+    expect(read('src/components/ActivityIsland.tsx')).toContain("'All changes synced'");
   });
 });
