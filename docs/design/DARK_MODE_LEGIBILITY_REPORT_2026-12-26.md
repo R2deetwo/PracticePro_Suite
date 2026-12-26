@@ -67,3 +67,8 @@ Modified: `src/main.tsx`, `src/admin/main.tsx`, `src/sentry/main.tsx` (import or
 - `!text-*` (20) and arbitrary hex text (6, marketing/error screens) are ratcheted; each `!text-*` is still a maintenance trap even though the layer lifts it.
 - Light-mode placeholders on controls that hand-roll `placeholder:text-slate-400` outside the shared tokens (if any remain) keep the old 2.6:1; the shared `Input`/`Select`/`Textarea` are AA now.
 - On-device acceptance: Android native select popup and a TalkBack pass on Accounts / invoice preview / Conversations / Help.
+
+## 7. Deployment
+
+**LIVE.** `430b592` (rebased over `446a6ea`): Deploy to Production run 51891267202 — **success** (2026-12-26 03:43Z). Production `version.json` pins `430b592bca8d223d10197fcbcdf18df397a3f7b8` (builtAt 03:40Z); frontend `/` 200, Convex 200. The shipped stylesheet carries the four roles, `.paper-surface`, the lifted `dark:text-dim-300` partner and the alpha rules (verified in the live CSS). Gates on the merged head: tsc 0 · vitest 468 files / 8,819 passed · dark-contrast, design-token and primitives gates green · build 7.7 s.
+
