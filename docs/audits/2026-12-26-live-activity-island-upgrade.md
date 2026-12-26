@@ -182,8 +182,13 @@ SUCCESS, briefly live before the concurrent `615f169` deploy superseded it; the 
 foundation is in production's lineage), `0d144f3` (live-activity island), `691c9db`
 (version marker, `[skip ci]` — which, as the push's HEAD message, suppressed CI for the
 whole push event; recorded here so the re-trigger below is explicable). This commit
-re-triggers the pipeline for the full round. No Convex schema/function changes were made —
-the backend is untouched.
+re-triggered the pipeline (workflow_dispatch after the skip — see above): **CI Tests SUCCESS
++ Deploy to Production SUCCESS on `787685d`**; production `version.json` pins `787685d`
+healthy (builtAt 2026-12-26T15:56:51Z). Live-bundle verification: `ActivityIsland-jlqBhrHY-787685de.css`
+(495KB chain) carries `surface-glass-modal` + the `prefers-reduced-transparency` fallback;
+`ActivityIsland-DW0SpS9k.js` (110KB) carries the `web-update`/`apk-update` activity ids, the
+honest sync copy and the manifest marker. No Convex schema/function changes were made — the
+backend is untouched.
 
 ## 16. Outstanding work
 
