@@ -64,7 +64,9 @@ describe('the independent application entry point', () => {
     expect(sentryMain).toContain('ConvexProvider');
     expect(sentryMain).toContain('AppProvider');
     expect(sentryMain).toContain('SentryStandaloneApp');
-    expect(sentryMain).not.toMatch(/import.*App(\.tsx)?['"]/);
+    // the workspace App is never imported (SentryApp itself is the product
+    // root — the regex anchors on a path segment before App)
+    expect(sentryMain).not.toMatch(/from ['"][^'"]*\/App(\.tsx)?['"]/);
     expect(sentryMain).toContain('convexUrlFromEnv'); // no hardcoded backend, ever
     // the workspace boot's SW/native registrations are deliberately absent
     expect(sentryMain).not.toContain('registerServiceWorker');
@@ -100,13 +102,20 @@ describe('the independent application entry point', () => {
 describe('the dedicated Sentry build', () => {
   it('vite.sentry.config.ts builds sentry.html AS dist/index.html (a self-contained deployment artifact)', () => {
     expect(sentryViteConfig).toContain("index: path.resolve(__dirname, 'sentry.html')");
-    // NO workspace entries in the standalone output
-    expect(sentryViteConfig).not.toContain("'index.html'");
+    // The rollup input block carries ONLY the sentry.html → index mapping
+    // (no workspace entries in the standalone output — the font-preload
+    // list legitimately names index.html, so the check targets the input)
+    const inputBlock = sentryViteConfig.match(/input: \{[\s\S]*?\},\n      \},/)?.[0] ?? '';
+    expect(inputBlock).toContain("index: path.resolve(__dirname, 'sentry.html')");
+    expect(inputBlock).not.toContain('index.html\'' );
+    expect(inputBlock).not.toContain('vega.html');
+    expect(inputBlock).not.toContain('atrium.html');
+    expect(inputBlock).not.toContain('visitormanagement.html');
     expect(sentryViteConfig).not.toContain('vega.html');
     expect(sentryViteConfig).not.toContain('atrium.html');
     expect(sentryViteConfig).not.toContain('visitormanagement.html');
     // the build-mode marker is BAKED, not ambient
-    expect(sentryViteConfig).toMatch(/VITE_SENTRY_STANDALONE['"]\]\s*:\s*JSON\.stringify\('1'\)/);
+    expect(sentryViteConfig).toMatch(/VITE_SENTRY_STANDALONE['"]\s*:\s*JSON\.stringify\('1'\)/);
   });
 
   it('npm run build:sentry wires the dedicated build; the shared build gains the sentryApp entry', () => {

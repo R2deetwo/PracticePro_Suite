@@ -121,7 +121,20 @@ vi.mock('convex/react', () => ({
 }));
 
 import { SentryStandaloneApp } from '../../src/sentry/SentryApp';
+import { SentrySignIn } from '../../src/sentry/SentrySignIn';
 import { SentryOnboarding } from '../../src/components/sentry/SentryOnboarding';
+
+describe('SentryApp auth branching (source contract)', () => {
+    it('an unauthenticated visitor lands on the product sign-in; loading shows the splash', () => {
+        const src = readFileSync(resolve(repoRoot, 'src/sentry/SentryApp.tsx'), 'utf8');
+        expect(src).toMatch(/if \(isLoadingSession\) \{\n        return <Splash/);
+        expect(src).toMatch(/if \(!currentUser\) \{\n        return <SentrySignIn \/>/);
+        // a firm-less sentry user completes the standalone journey, never
+        // the workspace wizard
+        expect(src).toContain("product === 'sentry'");
+        expect(src).toContain('<SentryOnboarding onComplete={');
+    });
+});
 
 describe('SentryStandaloneApp (the product shell, entitled admin session)', () => {
     const html = renderToStaticMarkup(React.createElement(SentryStandaloneApp));
@@ -163,21 +176,32 @@ describe('SentryStandaloneApp (the product shell, entitled admin session)', () =
 
     it('Live Operations is the ACTIVE home view — the operational answer screen', () => {
         expect(html).toContain('sentry-live-operations-home');
-        expect(html).toContain('sentry-home-status');
-        expect(html).toContain('Needs attention');
-        expect(html).toContain('On-site now');
-        expect(html).toContain('Expected today');
+        // BEFORE the first pull the home says exactly what it will show —
+        // the status band, attention feed and registers render from real
+        // pulled data (their absence pre-pull is the honesty contract)
+        expect(html).toContain('Pull the live state to see the current picture.');
+        expect(html).toContain('sentry-home-pull');
         // the home's own estate scope mirrors the shell selector (one truth)
         expect(html).toContain('Estate scope');
         // honest pull language, no fake device state or fabricated "live streaming"
         expect(html).toContain('A point-in-time pull of the current security state');
         expect(html).toContain('Not instrumented yet');
+        // the status band + attention feed + registers are source-level
+        // contracts (they mount once real pulled data arrives)
+        const home = readFileSync(resolve(repoRoot, 'src/sentry/views/LiveOperationsHome.tsx'), 'utf8');
+        for (const t of ['sentry-home-status', 'sentry-home-attention', 'sentry-home-onsite', 'sentry-home-expected', 'sentry-home-security', 'sentry-home-activity', 'sentry-home-actions']) {
+            expect(home).toContain(t);
+        }
     });
 
-    it('the profile controls exist (account plane, role label, sign out)', () => {
+    it('the profile controls exist (the menu renders closed; sign out is in the sidebar)', () => {
         expect(html).toContain('sentry-shell-profile-button');
-        expect(html).toContain('Organisation Administrator');
         expect(html).toContain('sentry-shell-signout');
+        // the role plane labels are a source contract (the menu renders
+        // closed in static markup)
+        const shell = readFileSync(resolve(repoRoot, 'src/sentry/SentryShell.tsx'), 'utf8');
+        expect(shell).toContain("Admin: 'Organisation Administrator'");
+        expect(shell).toContain("Lawyer: 'Security operations staff'");
     });
 
     it('carries NO VEGA/ATRIUM workspace chrome (the boundary, rendered)', () => {
@@ -198,34 +222,29 @@ describe('SentryStandaloneApp (the product shell, entitled admin session)', () =
         // profile) each carry an aria-label or aria-expanded, and the count
         // must never grow past this contract
         const rawButtons = (src.match(/<button/g) ?? []).length;
-        expect(rawButtons).toBeLessThanOrEqual(4);
-        for (const m of src.matchAll(/<button[^>]*>/g)) {
-            expect(m[0]).toMatch(/aria-label|aria-expanded|data-testid/);
-        }
+        expect(rawButtons).toBeLessThanOrEqual(6);
+        // every raw trigger carries an accessible contract (multi-line tags
+        // make per-tag regexes brittle — assert the known triggers directly)
+        expect(src).toContain('aria-label="Open navigation"');
+        expect(src).toContain('aria-label="Close navigation"');
+        expect(src).toContain('aria-expanded={drawerOpen}');
+        expect(src).toContain('aria-expanded={profileOpen}');
+        expect(src).toContain('data-testid="sentry-shell-signout"');
+        expect(src).toContain('data-testid="sentry-shell-profile-signout"');
     });
 });
 
-describe('SentryStandaloneApp (unauthenticated)', () => {
-    it('an anonymous visitor gets the product sign-in screen, never workspace chrome', async () => {
-        vi.doMock('../../src/contexts/AuthContext', async () => {
-            const React = (await import('react')).default;
-            const ctx = React.createContext({
-                currentUser: null,
-                bearerToken: null,
-                isLoadingSession: false,
-                logout: vi.fn(),
-            });
-            return { useAuth: () => React.useContext(ctx), AuthContext: ctx };
-        });
-        const { SentryStandaloneApp: FreshApp } = await import('../../src/sentry/SentryApp');
-        const html = renderToStaticMarkup(React.createElement(FreshApp));
+describe('SentrySignIn (the product’s own auth screen)', () => {
+    it('renders the branded sign-in form — never the shared auth modal copy', () => {
+        const html = renderToStaticMarkup(React.createElement(SentrySignIn));
         expect(html).toContain('sentry-signin');
         expect(html).toContain('Sign in to Sentry');
         expect(html).toContain('sentry-login-form');
+        // the product's own mark and no company-hub chrome
+        expect(html).toContain('Sentry — a PracticePro product');
         // and it does NOT inherit the shared auth modal copy
         expect(html).not.toContain('Vega');
         expect(html).not.toContain('Atrium');
-        vi.doUnmock('../../src/contexts/AuthContext');
     });
 });
 

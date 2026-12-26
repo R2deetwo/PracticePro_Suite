@@ -102,7 +102,9 @@ describe('sentryEntry — App.tsx wiring (source contract)', () => {
 
   it('App.tsx mounts the standalone PRODUCT at the Sentry surfaces (the intermediate surface is retired)', () => {
     expect(appTsx).toContain("import('../sentry/SentryApp')");
-    expect(appTsx).not.toContain('SentryAdminSurface');
+    // the intermediate surface is retired: no import, no mount, no lazy factory
+    expect(appTsx).not.toContain("./sentry/SentryAdminSurface");
+    expect(appTsx).not.toContain('<SentryAdminSurface');
   });
 });
 
