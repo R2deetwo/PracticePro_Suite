@@ -35,6 +35,7 @@
     "apk:atrium:release": "npm run cap:sync:atrium && cd android && ./gradlew assembleRelease",
     "apk:komplete:debug": "npm run cap:sync:komplete && cd android && ./gradlew assembleDebug",
     "apk:komplete:release": "npm run cap:sync:komplete && cd android && ./gradlew assembleRelease",
+    "build:sentry": "npx vite build --config vite.sentry.config.ts",
     "build:admin": "npx vite build --config vite.admin.config.ts",
     "cap:sync:admin": "npm run build:admin && node scripts/sync-admin-config.cjs",
     "cap:open:admin": "node scripts/sync-admin-config.cjs --open",

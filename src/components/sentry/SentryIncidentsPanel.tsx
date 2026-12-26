@@ -106,7 +106,23 @@ interface IncidentRow {
     createdAt: number;
 }
 
-export const SentryIncidentsPanel: React.FC = () => {
+export interface SentryIncidentsPanelProps {
+    /**
+     * Initial status filter (the standalone shell's Incident History lens
+     * mounts the same panel preset to 'resolved'). Optional — default ''
+     * (all statuses), the historical contract.
+     */
+    defaultStatus?: string;
+    /**
+     * INTELLIGENCE lens framing (standalone shell): emphasises the
+     * resolved/closed record rather than the live workflow. Purely
+     * presentational — the workflow, server enforcement and testids are
+     * identical.
+     */
+    historyLens?: boolean;
+}
+
+export const SentryIncidentsPanel: React.FC<SentryIncidentsPanelProps> = ({ defaultStatus = '', historyLens = false }) => {
     const { currentUser, bearerToken } = useAuth();
     const { addToast } = useUI();
     const firmId = currentUser?.firmId || '';
@@ -122,7 +138,7 @@ export const SentryIncidentsPanel: React.FC = () => {
         [properties],
     );
 
-    const [statusFilter, setStatusFilter] = useState<string>('');
+    const [statusFilter, setStatusFilter] = useState<string>(defaultStatus);
     const list = useQuery(
         (api as any).sentryIncidents.listIncidentsForFirm,
         firmId && sessionToken
@@ -236,6 +252,13 @@ export const SentryIncidentsPanel: React.FC = () => {
 
     return (
         <div data-testid="sentry-incidents-panel">
+            {historyLens && (
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mb-4 leading-relaxed" data-testid="sentry-incidents-lens-note">
+                    The historical record — every resolved (and reopened) incident with its full
+                    audit trail. Live incident workflow lives under Operations → Security Incidents;
+                    transitions stay admin-only on the server in both views.
+                </p>
+            )}
             {/* Status strip */}
             <div className="flex flex-wrap items-center gap-2 mb-4">
                 <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-2xs font-bold" data-testid="sentry-incidents-count-open">

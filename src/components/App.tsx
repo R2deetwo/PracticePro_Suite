@@ -201,7 +201,9 @@ import InstallPromptCard from './InstallPromptCard';
 // PRODUCT-SCOPED PWA ROUND (2026-12-22, Phases 5-6): the server-verified
 // product-surface gate for the staff workspace shell + the canonical
 // surface registry + route classifier + the live surface resolver.
-import ProductSurfaceGate, { SentryAdminGate } from './ProductSurfaceGate';
+// SentryAdminGate moved INSIDE the standalone app (src/sentry/SentryApp) —
+// the workspace no longer mounts it directly.
+import ProductSurfaceGate from './ProductSurfaceGate';
 import type { SurfaceId } from '../config/productSurfaces';
 // SENTRY STANDALONE ISOLATION (2026-12-24): the route classification the
 // isolation redirect uses — same tested helpers the gate architecture
@@ -267,7 +269,13 @@ const SentryPortal = lazyWithReload(() => import('./sentry/SentryPortal').then(m
 // (organisation + facility, no Atrium surfaces); the admin surface at
 // /sentry/admin is the Sentry estate admin extracted from the Atrium shell.
 const SentryOnboarding = lazyWithReload(() => import('./sentry/SentryOnboarding').then(m => ({ default: m.SentryOnboarding })));
-const SentryAdminSurface = lazyWithReload(() => import('./sentry/SentryAdminSurface').then(m => ({ default: m.SentryAdminSurface })));
+// SENTRY PRODUCT SHELL (2026-12-24): /sentry/admin (and the /sentry/app
+// preview surface) mount the standalone Sentry APPLICATION — the dedicated
+// entry (src/sentry/SentryApp, booted by sentry.html on a dedicated
+// deployment) whose module graph never imports App.tsx. It carries its own
+// auth states, onboarding, entitlement gate (SentryAdminGate, inside) and
+// product shell — the intermediate SentryAdminSurface is retired.
+const SentryStandaloneApp = lazyWithReload(() => import('../sentry/SentryApp').then(m => ({ default: m.SentryStandaloneApp })));
 const WhatsNew = lazyWithReload(() => import('./WhatsNew'));
 
 import NotFoundView from './NotFoundView';
@@ -2286,24 +2294,31 @@ export const App: React.FC = () => {
           return <React.Suspense fallback={<GenericSkeleton />}><SentryPortal /></React.Suspense>;
         }
 
-        // ── SENTRY STANDALONE ADMIN (Phase 1, brief §14-PH1) ────────────
-        // /sentry/admin — the standalone Sentry estate admin, extracted from
-        // the Atrium workspace shell. A FIRM surface: deliberately NOT in
-        // publicPaths (an anonymous visitor is handed to the landing page,
-        // never shown the admin shell); signed-in firm users render it
-        // outside the workspace chrome entirely.
-        if (location.pathname === '/sentry/admin') {
-          if (!currentUser) {
+        // ── SENTRY STANDALONE ADMIN (Phase 1, brief §14-PH1; product shell
+        //  2026-12-24) ───────────────────────────────────────────────────
+        // /sentry/admin and /sentry/app mount the standalone Sentry
+        // APPLICATION (src/sentry/SentryApp): auth states → onboarding →
+        // entitlement gate → product shell, with its own navigation and no
+        // workspace chrome. A FIRM surface: /sentry/admin stays
+        // deliberately NOT in publicPaths (an anonymous visitor is handed
+        // to the landing page, never shown the shell); the /sentry/app
+        // preview surface handles its own auth states (an anonymous visitor
+        // gets the product's own sign-in screen, never workspace chrome).
+        // Entitlement is enforced INSIDE SentryApp by the SAME
+        // SentryAdminGate verdict as before — Atrium membership alone is
+        // never access, and every mutation stays server-enforced.
+        const isSentryAppSurface =
+            location.pathname === '/sentry/admin' ||
+            location.pathname === '/sentry/app' ||
+            location.pathname.startsWith('/sentry/app/');
+        if (isSentryAppSurface) {
+          if (location.pathname === '/sentry/admin' && !currentUser) {
             if (!isLoadingSession) navigate('/', { replace: true });
             return null;
           }
           // Portal users keep their own boundary (the guard above already
-          // redirected them); everyone else gets the standalone admin —
-          // BEHIND THE SENTRY ENTITLEMENT GATE (product-scoped PWA round,
-          // Phase 5): the server verdict must say the organisation holds
-          // Sentry (standalone org or vms add-on) before the admin surface
-          // mounts. Atrium membership alone is never access.
-          return <React.Suspense fallback={<GenericSkeleton />}><SentryAdminGate><SentryAdminSurface /></SentryAdminGate></React.Suspense>;
+          // redirected them); everyone else gets the standalone product.
+          return <React.Suspense fallback={<GenericSkeleton />}><SentryStandaloneApp /></React.Suspense>;
         }
 
         if (!currentUser && !isLoadingSession) {

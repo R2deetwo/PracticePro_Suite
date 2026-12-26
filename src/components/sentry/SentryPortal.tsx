@@ -58,7 +58,7 @@ import { scopedAuthKey } from '../../utils/authStorage';
 // registry) so the browser title, installed app name and login screen
 // agree. The plain /sentry link (from the Atrium site) keeps the
 // SentryPass branding — two surfaces, one authentication architecture.
-import { isAppShell, isSentrySurfaceContext, openMainSiteExternal, websiteUrlForShell } from '../../utils/pwaInstall';
+import { isSentrySurfaceContext } from '../../utils/pwaInstall';
 import { PRODUCT_SURFACES } from '../../config/productSurfaces';
 import { SentryVerifier } from './SentryVerifier';
 import { SentryGateLog } from './SentryGateLog';
@@ -537,18 +537,16 @@ const SentryPortalHeader: React.FC<{
                 </div>
             ) : (
                 <a
-                    href="/atrium"
-                    onClick={(e) => {
-                        if (isAppShell()) {
-                            e.preventDefault();
-                            openMainSiteExternal(websiteUrlForShell('/atrium'));
-                        }
-                    }}
-                    target={isAppShell() ? '_blank' : undefined}
-                    rel={isAppShell() ? 'noopener noreferrer' : undefined}
+                    // SENTRY PRODUCT BOUNDARY (2026-12-24): this link pointed
+                    // at /atrium — a shared-workspace artifact. The portal is
+                    // the product's own operations surface; its signed-out
+                    // destination is the product's admin console
+                    // (/sentry/admin → the standalone app on every deployment
+                    // shape), never another product's shell.
+                    href="/sentry/admin"
                     className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
                 >
-                    Back to website
+                    Admin console
                 </a>
             )}
         </div>

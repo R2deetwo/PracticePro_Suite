@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      script-src 'self' 'unsafe-inline' data: blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://cdn.quilljs.com;
+      style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.quilljs.com https://cdn.jsdelivr.net;
+      font-src 'self' https://fonts.gstatic.com;
+      img-src 'self' data: blob: https://*.convex.cloud https://i.pravatar.cc https://randomuser.me https://ui-avatars.com;
+      connect-src 'self' blob: data: https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://generativelanguage.googleapis.com https://api.openai.com https://api.paystack.co https://api.resend.com;
+      worker-src 'self' blob:;
+      frame-src 'self' blob: data:;
+      object-src 'self' blob: data:;
+    ">
+
+  <!-- SENTRY — the standalone security-operations product shell.
+       This is NOT a head variant of the workspace hub: it boots the
+       dedicated Sentry application entry (src/sentry/main.tsx), whose
+       module graph never imports App.tsx — no VEGA/ATRIUM workspace,
+       no marketing landing, no workspace navigation exists in this
+       bundle. This file is the APPLICATION for the dedicated Sentry
+       deployment (vite.sentry.config.ts maps it to dist/index.html)
+       and a first-class product surface on the shared deployment
+       (vercel.json maps /sentry/app → /sentry.html). -->
+
+  <link rel="icon" href="/brand/sentry/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/brand/sentry/favicon-48.png" sizes="48x48" type="image/png" />
+  <link rel="apple-touch-icon" href="/brand/sentry/apple-touch-icon.png" />
+
+  <!-- WCAG 1.4.4: zoom reaches 200% (the same viewport contract the
+       main shell carries since the 2026-12-18 audit remediation). -->
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sentry">
+  <meta name="theme-color" content="#0B1220" />
+  <meta name="format-detection" content="telephone=no">
+  <meta name="msapplication-tap-highlight" content="no">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+
+  <!-- The Sentry product's own PWA identity (id /sentry-app,
+       start_url /sentry?app=sentry, gatehouse-dark theme). -->
+  <link rel="manifest" href="/brand/sentry/manifest.webmanifest" />
+
+  <title>Sentry — Security Operations | PracticePro</title>
+  <meta name="description" content="Sentry — the standalone visitor management and security operations platform: live operations, visitor pre-authorisation, gatehouse stations, security incidents and audit history for estates and organisations. A PracticePro product." />
+  <meta name="keywords" content="Sentry security operations, visitor management Nigeria, gatehouse operations, estate access control, security incidents, PracticePro Sentry" />
+
+  <!-- Social card: the product's own OG assets (og-sentry.png). -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="PracticePro" />
+  <meta property="og:title" content="Sentry — Security Operations | PracticePro" />
+  <meta property="og:description" content="Live operations, visitor pre-authorisation, gatehouse stations, security incidents and audit history — the standalone security operations platform for estates and organisations." />
+  <meta property="og:image" content="https://practice-pro-vega.vercel.app/assets/landing/og-sentry.png" />
+  <meta property="og:image:alt" content="Sentry — visitor management and security operations" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Sentry — Security Operations | PracticePro" />
+  <meta name="twitter:description" content="Live operations, visitor pre-authorisation, gatehouse stations, security incidents and audit history — the standalone security operations platform." />
+  <meta name="twitter:image" content="https://practice-pro-vega.vercel.app/assets/landing/og-sentry.png" />
+
+  <!-- Pre-paint: the gatehouse dark register (#0B1220) so the pre-app
+       phase never flashes white on a dark product. -->
+  <style>
+    html, body { margin: 0; padding: 0; background: #0B1220; }
+    #root { min-height: 100dvh; }
+    .sentry-boot {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0B1220;
+      color: #94a3b8;
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    }
+  </style>
+
+  <script type="module" src="/src/sentry/main.tsx"></script>
+</head>
+
+<body>
+  <div id="root">
+    <div class="sentry-boot" aria-hidden="true">
+      <div style="text-align:center">
+        <div style="font-size:13px; letter-spacing:0.18em; font-weight:700; color:#e2e8f0;">SENTRY</div>
+        <div style="font-size:11px; margin-top:6px;">Security operations · starting…</div>
+      </div>
+    </div>
+  </div>
+</body>
+
+</html>
