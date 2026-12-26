@@ -97,7 +97,7 @@ describe('optimistic concurrency wiring (no silent overwrite)', () => {
     const form = read('src/components/forms/DocumentForm.tsx');
     expect(form).toContain('expectedUpdatedAt');
     const provider = read('src/contexts/DataProvider.tsx');
-    expect(provider).toMatch(/opts \?&& typeof opts\.expectedUpdatedAt === 'number'/.source.replace('\\?&&', '? &&'));
+    expect(provider).toContain("typeof opts.expectedUpdatedAt === 'number'");
     const server = read('convex/myFunctions.ts');
     expect(server).toContain('CONFLICT: this record changed on the server after your edit');
   });
