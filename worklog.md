@@ -28106,3 +28106,131 @@ Execution evidence for the policy round (audit doc §4 has the table):
 - VEGA MATTER-VIEW AUDIT (Phases 8 + 1/9 + 2.4 + 10): PHASE 8 — getFirmData's notePages return now derives from fNotePages (the private-matter-filtered collection; the old code computed it and returned the UNFILTERED lightNotePages — restricted endorsements/notes leaked to every firm caller); trustAccount enforces matter visibility on record/reverse/delete/getTrustTransactions via loadVisibility+resolveMatterAnyId (fail-closed; both id conventions; direct hidden-matter queries refuse; the firm ledger drops hidden-matter rows; the firm-wide balance keeps its sum-based behaviour). PHASE 1/9 — `src/legal/demo/vegaLitigationPortfolio.ts`: 9 authored demo matters (8 slots + VEGA-LIT-15T, the appeal's parent trial record, so the appellate parentMatterId is never broken) with full Nigerian litigation stories — part-heard magistrates' possession trial, newly-filed summary judgment, interlocutory amendment/discovery compliance, PRIVATE shareholder dispute (privileged strategy memo on the restricted matter; Tunde never assigned), written-addresses/judgment-pending employment trial, regulatory judicial review, probate caveat, judgment+garnishee enforcement, Court of Appeal record/briefs/stay; every sitting is a dated past jacket, every amount synthetic + labelled, every document DEMO-FICTIONAL-NOT-FOR-FILING with [AUTHORITY TO BE VERIFIED] flags. `convex/demoVegaLitigation.ts` seeds it through the CANONICAL CORES — proceedings/applications/courtOrders were refactored to export writeProceedingCore/writeApplicationCore/applyApplicationStatusTransitionCore/writeCourtOrderCore/applyOrderStatusTransitionCore (the public mutations keep their exact auth+visibility blocks and delegate; all 161 writer-suite tests pass unchanged); the demo path runs the same validation, idempotency (seed keys + by_firm_idempotency), event-linking and transactional consistency; matters/notePages/documents/events/matter_applications/court_orders gained additive demoSeedKey (+ demoSeedVersion/demoSeededAt on matters; endorsementCategory+category per Phase 2.4) with by_firm_demo_seed indexes; provisioner wires the seeder internally for its own demo firm only. PHASE 2.4 — the endorsement timeline gains data-driven category filters (structured endorsementCategory metadata, honest "other" fallback, live counts, Stitch pill grammar). OFFLINE DEMO: VEGA_DEMO_APP_STATE now carries the portfolio via the shared composer module (9 matters/8 contacts/63 note pages/43 tasks/42 events/37 documents; existing records untouched; fees/trust skipped — the offline AppState has no such tables, nothing invented).
 - GATES: tsc --noEmit **0 errors** (6144 heap); vite build green (11.52s); eslint clean on all 26 changed sources; vitest — the full-suite runner stalls in this sandbox (twice at the identical log point; environment), so the suite was verified in bands covering EVERY tests/unit file: the round47→roundTenancyWrites band 391+226, the roundV1→roundV7 band 327, the tail band 2398 (1 pre-existing pin retargeted above), plus the touched-file suites: cardsUnitsPolish 15 (+tablePrimitive 4, unitDetailDrawerPhase3 25, unitsConsoleHealth 33, statusTokens 7, atriumBriefPartA 14, adjacent 174), proceedings/applications/courtOrders family 161, privacy family 68, endorsement family 61, roundV3/V7/cards 96, workspaceShell/useWorkspaceTabs/zTiers/demoProvisioning 67 — 0 failures. Screenshots (scripts/stitch_design_shots.mjs, Playwright, dev server + demo session): VEGA Matters pills+rail at 1440/1024/390/360 dark + 1440 light, matter detail, ATRIUM Properties rail — download/stitch-design-round/.
 - NOTES: the demo portfolio report states the baseline honestly — the provisioner ships 3 demo matters (owner-reported baseline 7), the seed ADDs 8 slots + the appeal's parent (total 12 on a fresh provision; the owner's live 7 would make 16 with the same seed keys, all additive); the appeal slot's parent dependency is documented rather than silently breaking the chain. CI runs the complete suite on the pushed head.
+## 2026-12-22 — Migration executor completed + Woosh recovery probe fixed (sandbox-continuation round)
+
+- CONTEXT: the previous build-agent session died mid-implementation of the
+  controlled import executor (`scripts/migrate-legacy-convex.ts` left uncommitted
+  with undefined helpers). This round finished, tested and committed that work;
+  no prior investigation was repeated.
+- MIGRATION EXECUTOR COMPLETE (P1 §4): the deferred import phase of
+  migrate-legacy-convex.ts is implemented behind a FOUR-PART approval gate
+  (--import + --approve-table ×N + --deployment + a deployment credential in the
+  environment; any shortfall exits 3). Parents-first table ordering by v.id()
+  dependency (cycle → name-order fallback with a note). Map renames/dropFields
+  transform layer strips unknown fields. Records not provably attributable are
+  QUARANTINED (per-table JSONL, machine-readable reasons) — never guessed in.
+  Source IDs PRESERVED so references survive the move; the verification pass
+  reports every reference whose target was not imported in the same run
+  (dangling IDs surfaced for human review, never silently accepted). An atomic
+  run journal makes runs RESUMABLE and IDEMPOTENT (imported batches skipped on
+  resume; failed batches never blind-retried; foreign-deployment journals
+  refused). A failed batch stops the WHOLE run fail-closed — later tables never
+  import on top of a failed parent (this was a real bug found in review: the
+  original code only broke the inner batch loop). --no-execute builds the exact
+  batches/journal as a rehearsal with nothing written anywhere and stamps the
+  verification report "NO-EXECUTE REHEARSAL — script success is not data
+  recovery". Import mechanism: `npx convex import` per batch (transactional per
+  call); NO delete/overwrite path exists.
+- TESTS (P1 §7): migrateLegacyConvex.test.ts now 35 tests, all passing — the
+  executor gate (3 negative paths + credential), ordering (dependency + cycle),
+  transform, quarantine, no-execute rehearsal, injected-success run WITH
+  dangling-reference detection (s2→uX flagged), fail-closed run stop (firms
+  fails → users/sessions stay pending), resume/no-retry/deployment-mismatch,
+  credential custody. Old STOP-gate tests updated to the four-part gate
+  (strengthened, not weakened). Old "old-to-new ID map" report assertion moved
+  to the new PRESERVE-source-IDs policy.
+- CUTOVER BOOKKEEPING: legacy-convex-export.mjs + convex-production-deploy.yml
+  re-labelled — grand-starfish-982 is the live backend, gregarious-malamute-537
+  the legacy source (export target). The export tool REFUSES the live backend
+  without --allow-current-prod and requires the token in
+  CONVEX_OVERRIDE_ACCESS_TOKEN (never pasted into code/tracked files).
+- WOOSH RECOVERY PROBE FIX (ops): two CI-burner bugs fixed in
+  woosh-recovery-probe.yml — (1) `curl | python3 - <<PY` collides pipe and
+  heredoc (verified locally: the heredoc steals stdin, the API payload never
+  reaches the script → JSONDecodeError); all three occurrences now write the
+  API response to a file first, like the rest of the workflow. (2) All 7
+  embedded python blocks compile AND run clean against mock API responses
+  (scripts/validate_workflow_py_blocks.py).
+- LIVE PROBES (credential-free): woosh.dpdns.org /api/health → 200 ok; woosh
+  bootstrap with an invalid master key → 401 fail-closed; unauthenticated audit
+  endpoint → 401 fail-closed. Convex grand-starfish-982 ping → ok:true;
+  gregarious-malamute-537 → free-plan disabled (matches the cutover record).
+  Production frontend practice-pro-vega.vercel.app serves version.json
+  sha a0fcf2fc / backend grand-starfish-982 / healthy; all four product
+  manifests verified live with distinct identities (Vega /vega?shell=vega,
+  Atrium /atrium?shell=atrium, Komplete /?shell=komplete, Sentry
+  /sentry?app=sentry). Staging frontend serves but its backend
+  (shiny-echidna-432) stays data-plane disabled — unchanged, owner-gated.
+- CUSTODY (the recurring sandbox-wipe pattern, again): the GitHub token pasted
+  in chat on 2026-12-22 and the Convex keys in the prior build-agent custody
+  store (/home/z/my-project/config/convex-deploy-keys.env) died with the
+  recycled sandbox — only the ghp_Pw2t… prefix survives anywhere. The store is
+  rebuilt (0700 dir, 0600 files, git-ignored, values entered via
+  scripts/custody.sh with hidden input and live verification, never echoed).
+  scripts/deploy_with_custody.sh is the ONE-SHOT pipeline the moment values
+  are back: verify token → push ops/woosh-recovery → dispatch the recovery
+  probe → watch + collect artifacts.
+- BLOCKED ONLY ON CREDENTIAL RE-ENTRY (owner, ~2 minutes): 1)
+  scripts/custody.sh set-github (push + probe dispatch); 2) the probe's run
+  needs CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID repo secrets (the probe
+  fails its own sanity step with a clear message if they're absent); 3)
+  scripts/custody.sh set-convex-legacy for the legacy export; 4) then the
+  migration sequence in the executor's STOP message (export → dry-run → owner
+  map → target backup → approved import).
+
+## 2026-12-22 — WOOSH PRODUCTION FIXES DEPLOYED AND VERIFIED (recovered source + surgical patch)
+
+- CREDENTIALS BACK IN CUSTODY: owner re-entered GitHub + Cloudflare tokens and
+  the Woosh API key; custody store rebuilt at config/ (0600, git-ignored,
+  masked in all outputs). Repo secrets CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID
+  set via sealed box; 19 CI secrets confirmed surviving server-side.
+- PUSHED: ops/woosh-recovery → origin (migration executor + probe fixes +
+  worklog). Probe dispatched (run 50963867261 — failed at the D1-list step:
+  the CF token lacks D1 scope, error 7403; fixed this round with
+  continue-on-error so artifacts upload regardless).
+- WORKSPACE_SECRET VERIFIED PRESENT AND FUNCTIONAL: binding metadata (names
+  only) shows secret_text WORKSPACE_SECRET on the deployed worker; version
+  history confirms the owner's dashboard sequence (v19 variable → v20 deleted
+  → v21 secret). Registration under the deployed fail-closed pepper succeeded
+  end-to-end — the secret is not merely bound, it is READ and USED.
+- DEPLOYED SOURCE RECOVERED: GET script → 314,653-byte bundle saved as
+  download/woosh-recovery/recovered-worker.js (+ worker-bundle.js extracted).
+  The bundle CONFIRMED both audited defects verbatim: (1) pepperOf() =
+  WORKSPACE_SECRET || API_KEY || "woosh-pepper" (fail-open chain);
+  (2) both audit endpoints calling listAudit(env, …) instead of listAudit(DB).
+- SURGICAL PATCH (4 edits, no refactor): pepperOf fail-closed on missing
+  WORKSPACE_SECRET (no API_KEY/static fallback); bounded legacy-pepper
+  transparent upgrade at login (hashes created under the removed chain verify
+  against API_KEY/static then RE-HASH to the primary pepper immediately —
+  existing accounts keep working); listAudit(env.DB) on both audit endpoints.
+  node --check clean; deployed bundle re-downloaded and marker-checked.
+- DEPLOY: wrangler 4 with a reconstructed config — assets config recovered
+  from version metadata (not_found_handling single-page-application,
+  serve_directly, run_worker_first /api/*), 21 static assets spidered
+  byte-exact (20/21 asset hashes matched the existing manifest — only
+  robots.txt differed by a trailing byte), cron 17 * * * * preserved, D1/DB,
+  send_email EMAIL, vars MAIL_DOMAIN wired, SECRETS NOT TOUCHED (never in
+  config; wrangler preserves them). New version f1e70b3a deployed; workers.dev
+  + custom domain routing unchanged.
+- LIVE VERIFICATION (all green): /api/health 200; / /console /app.js serve
+  (assets intact); invalid master key 401; registration 201 under new pepper;
+  login/session/logout/re-login 200; wrong password 401; PLATFORM audit
+  endpoint (X-API-Key master) returns REAL EVENTS (was 500); ORG audit
+  endpoint returns events after session org-select (was 500); admin overview
+  reconciles the platform (4 orgs / 5 users / 4 identities / 2 mailboxes /
+  1 verified domain / 31 legacy inboxes / 2 credentials / 1 webhook).
+- KEY SEMANTICS ESTABLISHED: the platform master key is X-API-Key compared to
+  env.API_KEY (masterPrincipal) — the owner-pasted "woosh api key" IS the
+  platform master key; org-scoped keys are wsk_… lookup-by-hash; admin
+  bootstrap = POST /api/admin/bootstrap with X-API-Key + owner email/password.
+- QA RECONCILIATION (no deletions, per instruction): pre-existing QA orgs
+  e2e-7c8691 (acf63202…), qa2-rot-a-35fe24 (89b478ad…), qa2-rot-b-35fe24
+  (73e860b3…) + their users remain untouched. This round added a verification
+  user deploy-verify-1222@woosh-verify.test (408df01f…) and org
+  deploy-verify-qa-1222 (b06787b2…) — both flagged for owner-approved
+  cleanup. A CF token WITH D1 scope is still needed for direct D1 recon
+  (row-level QA data beyond the audit stream).
+- REMAINING OWNER ACTIONS: 1) run the bootstrap command locally (password
+  stays off chat): POST /api/admin/bootstrap with X-API-Key + owner
+  email/password; 2) approve QA cleanup list; 3) optionally mint a D1-scoped
+  CF token so the probe's D1 recon runs end-to-end.

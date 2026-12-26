@@ -33,7 +33,10 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { resolve, isAbsolute } from 'node:path';
 
-const CURRENT_PROD = 'gregarious-malamute-537'; // pinned by convex.json — the LIVE backend
+const CURRENT_PROD = 'grand-starfish-982'; // the LIVE continuation backend (cutover 2026-12-22, see docs/ops/CONVEX_TEMPORARY_SWITCH.md §6)
+// NOTE (2026-12-22): `gregarious-malamute-537` — formerly "current prod" — is
+// now the LEGACY SOURCE this tool exists to export. Exporting it is the point;
+// only the live continuation backend stays guarded.
 const TOKEN_VAR = 'CONVEX_OVERRIDE_ACCESS_TOKEN';
 
 function fail(msg, code = 2) {
@@ -53,7 +56,7 @@ if (!deployment) {
   fail('missing --deployment <deployment-name|team:project:ref>. Discover the legacy deployment name in the dashboard under the practicepro-s-projects team (each project card shows its deployment, e.g. adjective-noun-123).');
 }
 if (String(deployment).trim() === CURRENT_PROD && !args['allow-current-prod']) {
-  fail(`refusing to export "${CURRENT_PROD}" — that is the CURRENT production backend (convex.json), not the legacy project. Pass --allow-current-prod only if you truly intend a snapshot of the live (currently disabled) deployment.`);
+  fail(`refusing to export "${CURRENT_PROD}" — that is the LIVE production backend (cutover 2026-12-22). Pass --allow-current-prod only if you truly intend a snapshot of the live backend. The legacy source (gregarious-malamute-537) needs no override.`);
 }
 if (!process.env[TOKEN_VAR]) {
   fail(`missing ${TOKEN_VAR} in the environment. Create the token in the Convex dashboard while the practicepro-s-projects team is SELECTED (Team switcher → practicepro-s-projects → Settings → Access Tokens → Create Token), then export it in the SAME terminal session. Never paste it into code or tracked files.`);
