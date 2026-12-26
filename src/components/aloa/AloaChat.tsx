@@ -1508,8 +1508,11 @@ export const AloaChat: React.FC<{
 
                         // ARIA's estate operations ride the same aggregation the
                         // Operations command centre reads; ALOA never issues it.
+                        // Demo sessions: skipped — the server's strict caller
+                        // auth rejects them and the demo estate workspace has
+                        // no verified backend to aggregate from.
                         let estateActions: any[] = [];
-                        if (isAtrium && (coreState.properties || []).length > 0) {
+                        if (isAtrium && currentUser?.email !== 'demo@demo.invalid' && (coreState.properties || []).length > 0) {
                             const propertyIds = Array.from(
                                 new Set(
                                     (coreState.properties || [])

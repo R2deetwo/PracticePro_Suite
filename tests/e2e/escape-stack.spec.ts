@@ -52,9 +52,21 @@ async function bootAtriumDemo(page: import('@playwright/test').Page) {
 
 async function openDirtyPropertyForm(page: import('@playwright/test').Page) {
   // Modern shell so the flow runs under the same chrome the workspace ships.
-  await page.click('button[aria-label="User menu"]');
-  await page.getByText('Switch to Modern workspace').click();
-  await expect(page.locator('[role="tablist"][aria-label="Open applications"]')).toBeVisible({ timeout: 15000 });
+  // (2026-12-26: Modern is now the BOOT DEFAULT — the user-menu switch only
+  // exists when the Classic shell is showing. Gate on the Modern tablist
+  // itself: there are two "Open application launcher" buttons in the DOM
+  // (desktop rail + mobile bar) and the first can be hidden, which made a
+  // launcher-based gate flake.)
+  const modernTabs = page.locator('[role="tablist"][aria-label="Open applications"]');
+  const modernMounted = await modernTabs
+    .waitFor({ state: 'visible', timeout: 15000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!modernMounted) {
+    await page.click('button[aria-label="User menu"]');
+    await page.getByText('Switch to Modern workspace').click();
+  }
+  await expect(modernTabs).toBeVisible({ timeout: 15000 });
 
   await page.click('button[aria-label="Open application launcher"]');
   await expect(page.locator('[aria-label="Application launcher"]')).toBeVisible({ timeout: 10000 });

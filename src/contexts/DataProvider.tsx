@@ -224,6 +224,15 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             // already-created doc and returns it instead of inserting a
             // duplicate. This is the structural fix for "saved the same
             // thing multiple times" on flaky connections.
+            // DEMO SESSIONS (DEV-only — the ?demo funnel and the dev e2e
+            // harness): there is no verified backend session, so the strict
+            // caller auth would reject every write with Unauthenticated and
+            // every demo save would surface "Failed to save". The optimistic
+            // state update above IS the demo persistence (session-scoped,
+            // in-memory) — return success without a backend round-trip.
+            if (currentUser?.email === 'demo@demo.invalid') {
+                return { ...data, id: tempId };
+            }
             if (effectivelyOfflineRef.current) {
                 queueMutation({
                     mutationName: 'createItem',
@@ -322,6 +331,12 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 addToast(`Saved offline — ${itemName || 'item'} will sync when you reconnect.`, { type: 'info' });
                 return;
             }
+            // DEMO SESSIONS (DEV-only): the optimistic merge above IS the
+            // demo persistence — no backend session to write through (see
+            // the addItem note).
+            if (currentUser?.email === 'demo@demo.invalid') {
+                return;
+            }
 
             try {
                 await updateItemMutation({ table, id: mutationId, data: item, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), ...(opts && typeof opts.expectedUpdatedAt === 'number' && Number.isFinite(opts.expectedUpdatedAt) ? { expectedUpdatedAt: opts.expectedUpdatedAt } : {}) });
@@ -370,6 +385,12 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                     label: itemName || table,
                 });
                 addToast(`${itemName || 'Item'} removed — deletion will sync when you reconnect.`, { type: 'info' });
+                return;
+            }
+            // DEMO SESSIONS (DEV-only): the optimistic removal above IS the
+            // demo persistence — no backend session to write through (see
+            // the addItem note).
+            if (currentUser?.email === 'demo@demo.invalid') {
                 return;
             }
 

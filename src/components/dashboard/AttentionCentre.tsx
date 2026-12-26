@@ -70,6 +70,12 @@ export interface AttentionCentreProps {
     canCompleteTask?: (item: AttentionItem) => boolean;
     /** ATRIUM §4 — open the invoice resolution workflow for a money row. */
     onResolveInvoice?: (item: AttentionItem) => void;
+    /** Wave 4 (2026-12-26) — open the WORK AREA a truncated group belongs
+     *  to (Financials → Invoices, Tasks, Operations…), with the dashboard's
+     *  navigation contract carried so the right tab/filter lands. Only the
+     *  "See the related work area below" phrase is clickable — never the
+     *  whole sentence. Absent (or an insight group) → plain text. */
+    onOpenWorkArea?: (group: AttentionGroup) => void;
 }
 
 /** Rows shown inside one accordion lane before the honest "…and N more" line. */
@@ -100,6 +106,7 @@ export const AttentionCentre: React.FC<AttentionCentreProps> = ({
     onCompleteTask,
     canCompleteTask,
     onResolveInvoice,
+    onOpenWorkArea,
 }) => {
     const sections = useMemo(
         () => (feed ? groupAttentionByState(feed.items) : []),
@@ -156,6 +163,14 @@ export const AttentionCentre: React.FC<AttentionCentreProps> = ({
                                 </span>
                             )}
                         </span>
+                        {/* WAVE 4 ①A — a consolidated service-charge assessment
+                            shows its component breakdown right on the row: one
+                            obligation, itemised. Never a second ledger line. */}
+                        {item.breakdown && item.breakdown.length > 0 && (
+                            <span className="block text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                {item.breakdown.map((b) => `₦${Math.round(b.amount).toLocaleString('en-NG')} ${b.label}`).join(' · ')}
+                            </span>
+                        )}
                         <span className="block text-2xs text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
                             {item.recommendedAction}
                         </span>
@@ -349,8 +364,21 @@ export const AttentionCentre: React.FC<AttentionCentreProps> = ({
                                                         {group.items.length > MAX_PER_GROUP && (
                                                             <p className="px-4 sm:px-5 py-2 text-2xs text-slate-500 dark:text-zinc-400">
                                                                 …and {group.items.length - MAX_PER_GROUP} more in{' '}
-                                                                {group.label.toLowerCase()} — see the related work area below
-                                                                for the full list.
+                                                                {group.label.toLowerCase()} —{' '}
+                                                                {onOpenWorkArea && group.key !== 'insight' ? (
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        onClick={() => onOpenWorkArea(group)}
+                                                                        className="!px-0 !py-0 !h-auto !rounded-none underline decoration-slate-300 dark:decoration-zinc-600 underline-offset-2 font-bold text-slate-600 dark:text-zinc-300 hover:!text-slate-800 dark:hover:!text-white hover:decoration-slate-500 dark:hover:decoration-zinc-400 transition-colors normal-case tracking-normal"
+                                                                        aria-label={`Open the ${group.label} work area for the full list`}
+                                                                    >
+                                                                        See the related work area below
+                                                                    </Button>
+                                                                ) : (
+                                                                    <span>see the related work area below</span>
+                                                                )}
+                                                                {' '}for the full list.
                                                             </p>
                                                         )}
                                                     </AccordionContent>

@@ -21,6 +21,7 @@ import { XIcon } from '../../constants';
 import { Z_TIERS } from '../constants';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { pushEscapeHandler } from './escapeStack';
+import { acquireBodyScrollLock } from './bodyScrollLock';
 
 // PHASE 3 (interaction polish round): overlays that host long forms can
 // register an unsaved-change guard — ModalShell routes EVERY dismissal path
@@ -100,31 +101,41 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   // Focus trap (Tab/Shift+Tab cycles inside the modal, ESC closes)
   useFocusTrap(modalRef, isOpen && isMounted);
 
-  // Lock body scroll when open (preserve scrollbar width to prevent layout shift)
+  // Lock body scroll when open — REFERENCE-COUNTED via the shared primitive
+  // (bodyScrollLock.ts): stacked overlays (registry modal → unsaved-changes
+  // confirm, docked panel → sub-drawer) must not fight over the restore.
+  // The body unlocks exactly when the LAST overlay closes, under any effect
+  // teardown order.
   useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    const originalPaddingRight = document.body.style.paddingRight;
-    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
-    document.body.style.overflow = 'hidden';
-    if (scrollbarWidth > 0) {
-      document.body.style.paddingRight = `${scrollbarWidth}px`;
-    }
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      document.body.style.paddingRight = originalPaddingRight;
-    };
+    return acquireBodyScrollLock();
   }, [isOpen]);
 
   // PHASE 3: one guarded dismissal path for Escape, backdrop and header
   // close. confirmClose (default: the shared closeGuard registry) may cancel
   // the close — e.g. when a form holds unsaved edits it shows its own
   // "Discard changes?" prompt instead of silently destroying them.
+  //
+  // Overlay reliability round (2026-12-26): the dismissal path reads the
+  // CURRENT props through refs, so requestClose's identity is stable. The
+  // Escape-stack registration below depends on requestClose — an unstable
+  // identity (inline onClose/confirmClose from the parent) re-registered on
+  // EVERY parent re-render, which popped and re-pushed this modal's handler
+  // and MOVED IT TO THE TOP of the shared stack even while a nested child
+  // (soft gate, receipt drawer, confirm) sat above it. One Escape then
+  // closed this modal — and its unsaved form state — instead of the child.
+  const onCloseRef = useRef(onClose);
+  const confirmCloseRef = useRef(confirmClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    confirmCloseRef.current = confirmClose;
+  });
+
   const requestClose = useCallback(() => {
-    const guard = confirmClose ?? runCloseGuard;
+    const guard = confirmCloseRef.current ?? runCloseGuard;
     if (!guard()) return;
-    onClose();
-  }, [confirmClose, onClose]);
+    onCloseRef.current();
+  }, []);
 
   // ESC key closes — VIA THE SHARED ESCAPE STACK (overlay-audit D3).
   // The old window-level listener stayed live while nested overlays (soft
@@ -132,6 +143,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   // Escape closed the ENTIRE chain including unsaved form state. The stack
   // invokes only the topmost handler: a child overlay closes alone; this
   // modal's Escape is inert while anything registered later is still open.
+  // Registered ONCE per open — requestClose is identity-stable (refs above).
   useEffect(() => {
     if (!isOpen) return;
     return pushEscapeHandler(requestClose);

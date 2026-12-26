@@ -27,13 +27,29 @@ export type CloseGuardFn = () => boolean;
 
 const guardStack: CloseGuardFn[] = [];
 
-/** Register the active guard. Pass `null` to unregister (cleanup). */
+/** Register the active guard. Pass `null` to unregister (cleanup) — pops the
+ *  top of the stack (legacy LIFO contract). */
 export function registerCloseGuard(fn: CloseGuardFn | null): void {
   if (fn) {
     guardStack.push(fn);
   } else {
     guardStack.pop();
   }
+}
+
+/**
+ * Remove a SPECIFIC guard by identity (overlay reliability round
+ * 2026-12-26). The legacy `registerCloseGuard(null)` pop is only correct
+ * when guards unmount in exact LIFO order; when a parent form unmounts
+ * while a nested guarded form stays mounted, the pop removes the LIVE
+ * guard and leaves the unmounted one registered — a zombie guard then
+ * either vetoes closes forever or (worse) approves them, silently
+ * discarding the live form's unsaved edits. Identity-based removal makes
+ * unregister order-independent.
+ */
+export function removeCloseGuard(fn: CloseGuardFn): void {
+  const idx = guardStack.lastIndexOf(fn);
+  if (idx >= 0) guardStack.splice(idx, 1);
 }
 
 /** true = close may proceed; false = a guard vetoed it (it shows its own prompt). */

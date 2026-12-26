@@ -51,10 +51,15 @@ export const CommunicationsPane: React.FC<{
     const { currentUser, bearerToken } = useAuth();
     const { navigateTo } = useUI();
     const firmId = currentUser?.firmId || '';
+    // Demo sessions are DEV-only synthetic identities with no verified bearer
+    // token — the server's strict caller auth rightly rejects them. Skip the
+    // subscriptions client-side so the demo pane renders its honest empty
+    // state instead of throwing inside useQuery.
+    const isDemoSession = currentUser?.email === 'demo@demo.invalid';
 
     const allNotices = useQuery(
         api.portals.getAllNotices,
-        firmId ? { firmId, userEmail: currentUser?.email, sessionToken: bearerToken ?? undefined } : 'skip',
+        firmId && !isDemoSession ? { firmId, userEmail: currentUser?.email, sessionToken: bearerToken ?? undefined } : 'skip',
     ) as NoticeRow[] | undefined;
 
     // The unread pulse rides the Command Centre's ONE aggregation query
@@ -68,7 +73,7 @@ export const CommunicationsPane: React.FC<{
     }, []);
     const overview = useQuery(
         api.estateOperations.getEstateOpsOverview,
-        firmId
+        firmId && !isDemoSession
             ? {
                 firmId,
                 propertyIds: estates.map(e => e.id),

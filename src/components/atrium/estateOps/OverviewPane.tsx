@@ -53,6 +53,12 @@ export const OverviewPane: React.FC<{
 }> = ({ estateFilter, estates, onNavigate }) => {
     const { currentUser, bearerToken } = useAuth();
     const firmId = currentUser?.firmId || '';
+    // Demo sessions are DEV-only synthetic identities with no verified
+    // bearer token — the server's strict caller auth (callerAuth.ts Phase B)
+    // rightly rejects them. Skip the subscription client-side so the demo
+    // estate workspace renders its honest empty state instead of throwing
+    // inside useQuery and tripping the tab's error boundary.
+    const isDemoSession = currentUser?.email === 'demo@demo.invalid';
     const sessionToken = bearerToken ?? undefined;
     const userEmail = currentUser?.email;
 
@@ -65,7 +71,7 @@ export const OverviewPane: React.FC<{
 
     const overview = useQuery(
         api.estateOperations.getEstateOpsOverview,
-        firmId
+        firmId && !isDemoSession
             ? { firmId, propertyIds, periodStarts, today, userEmail, sessionToken }
             : 'skip',
     ) as any;

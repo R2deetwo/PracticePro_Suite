@@ -4,7 +4,7 @@ import { Matter, Task, Invoice, CalendarEvent, CustomEventType, TimeEntry, Expen
 import TasksWidget from './dashboard/TasksWidget';
 import RecentMattersWidget from './dashboard/FocusMatterWidget';
 import AttentionCentre from './dashboard/AttentionCentre';
-import { buildAttentionFeed, type AttentionItem, type AttentionFeed } from '../utils/attentionCentre';
+import { buildAttentionFeed, type AttentionItem, type AttentionFeed, type AttentionGroup } from '../utils/attentionCentre';
 import { canSeeAssignedRecord, isFirmWideRole } from '../utils/workloadScope';
 import { derivePriorityActions, deriveBuckets, type OverviewQueryResult } from '../components/atrium/estateOps/overviewModel';
 import { usePermissions } from '../hooks/usePermissions';
@@ -328,6 +328,13 @@ const Dashboard: React.FC = () => {
     // Both are 'skip'-guarded, so a legal-only firm issues no estate query and
     // a signed-out shell issues neither.
     const firmId = (currentUser as any)?.firmId || (firmDetails as any)?.id || '';
+    // Demo sessions (DEV-only synthetic identity, no verified bearer token) are
+    // rejected by the server's strict caller auth — every staff-gated Convex
+    // subscription below is skipped client-side so the demo dashboard renders
+    // its honest empty state instead of throwing inside useQuery and blanking
+    // the whole workspace behind an error boundary (2026-12-26: the boot-time
+    // crash that killed the Properties tab in the dev e2e harness).
+    const isDemoSession = currentUser?.email === 'demo@demo.invalid';
     const showAiSuggestions = (currentUser as any)?.showAiSuggestions !== false;
     const proactiveInsights = useQuery(
         api.proactive.getInsights,
@@ -350,7 +357,7 @@ const Dashboard: React.FC = () => {
     );
     const estateOverview = useQuery(
         api.estateOperations.getEstateOpsOverview,
-        hasPropertyFeatures && firmId
+        hasPropertyFeatures && firmId && !isDemoSession
             ? {
                 firmId,
                 propertyIds: estatePropertyIds,
@@ -387,7 +394,7 @@ const Dashboard: React.FC = () => {
 
     const attentionFollowUps = useQuery(
         api.invoiceFollowUps.listFollowUps,
-        coreState?.firmDetails?.id
+        coreState?.firmDetails?.id && !isDemoSession
             ? { firmId: coreState.firmDetails.id, sessionToken: bearerToken ?? undefined }
             : 'skip',
     ) as any[] | undefined;
@@ -397,7 +404,7 @@ const Dashboard: React.FC = () => {
     // billing-scoped exactly like the invoice lane.
     const pendingApprovals = useQuery(
         api.financialApprovals.listApprovals,
-        canViewBilling && coreState?.firmDetails?.id
+        canViewBilling && coreState?.firmDetails?.id && !isDemoSession
             ? {
                 firmId: coreState.firmDetails.id,
                 status: 'pending',
@@ -474,6 +481,54 @@ const Dashboard: React.FC = () => {
             return;
         }
         navigateTo(record.view, record.id ?? null, record.context);
+    };
+
+    // Wave 4 (2026-12-26) — the truncated group's "See the related work area
+    // below" navigation contract: the phrase is the ONLY clickable part of
+    // the sentence, and it lands on the EXACT work area the group's records
+    // belong to (never a generic Financials page without its tab context):
+    //   invoices → Financials → Invoices & Demands; service-charge arrears →
+    //   Financials overview (the demands/assessments work area for property
+    //   scope); tasks → Tasks; hearings → Calendar; tenancies → Properties;
+    //   maintenance/estate → Operations command centre; approvals → the
+    //   approvals panel on the Financials reports tab.
+    const handleOpenWorkArea = (group: AttentionGroup) => {
+        switch (group.key) {
+            case 'invoice_overdue':
+                navigateTo('billing', null, { billingTab: 'invoices', openedFrom: 'attentionCentre' });
+                return;
+            case 'service_charge_overdue':
+                navigateTo('billing', null, { openedFrom: 'attentionCentre' });
+                return;
+            case 'pending_approval':
+                navigateTo('billing', null, {
+                    billingTab: 'reports',
+                    approvalsPanel: true,
+                    openedFrom: 'attentionCentre',
+                });
+                return;
+            case 'task_overdue':
+            case 'task_due':
+                navigateTo('tasks', null, { openedFrom: 'attentionCentre' });
+                return;
+            case 'hearing_due':
+                navigateTo('calendar', null, { openedFrom: 'attentionCentre' });
+                return;
+            case 'tenancy_expiry':
+                navigateTo('properties', null, { openedFrom: 'attentionCentre' });
+                return;
+            case 'maintenance_issue':
+            case 'estate_operations':
+                navigateTo('operations', null, { openedFrom: 'attentionCentre' });
+                return;
+            case 'review_due':
+                navigateTo('matters', null, { openedFrom: 'attentionCentre' });
+                return;
+            default:
+                // 'insight' has no workspace — the component renders the
+                // phrase as plain text for that group.
+                return;
+        }
     };
 
     // ATRIUM §4 — open the invoice RESOLUTION workflow (payments, credit
@@ -754,6 +809,7 @@ const Dashboard: React.FC = () => {
                         onCompleteTask={handleCompleteTaskFromFeed}
                         canCompleteTask={canCompleteTaskFromFeed}
                         onResolveInvoice={resolveInvoiceFromFeed}
+                        onOpenWorkArea={handleOpenWorkArea}
                     />
                 </ErrorBoundary>
 

@@ -27,7 +27,7 @@
  */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
-import { registerCloseGuard } from './closeGuard';
+import { registerCloseGuard, removeCloseGuard } from './closeGuard';
 
 export interface UnsavedFormGuardOptions {
   /** The form's real close (unguarded) — called by the prompt's Discard. */
@@ -81,11 +81,14 @@ export function useUnsavedFormGuard({ onClose, isSubmitting = false, dirtyRef: e
     return false;
   }, [confirmFn, dirtyRef]);
 
-  // Registered for the form's whole mounted lifetime (stack discipline in
-  // closeGuard.ts handles coexisting guarded overlays).
+  // Registered for the form's whole mounted lifetime. Removed BY IDENTITY
+  // (not the legacy LIFO pop): when a parent form unmounts while a nested
+  // guarded form stays mounted, the pop would remove the LIVE guard and
+  // leave a zombie one registered — the nested form's unsaved edits could
+  // then be discarded without a prompt (closeGuard.ts, 2026-12-26).
   useEffect(() => {
     registerCloseGuard(guardedClose);
-    return () => registerCloseGuard(null);
+    return () => removeCloseGuard(guardedClose);
   }, [guardedClose]);
 
   const markDirty = useCallback(() => {

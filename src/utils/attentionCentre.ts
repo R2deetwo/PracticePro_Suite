@@ -99,6 +99,12 @@ export interface AttentionItem {
     recommendedAction: string;
     /** ATRIUM §1.2: derived operational state (see AttentionOperationalState). */
     operationalState: AttentionOperationalState;
+    /** WAVE 4 ①A (2026-12-26): for a consolidated service-charge obligation
+     *  — the unpaid component rows of ONE assessment (same unit + resident
+     *  + billing period) — the itemised components behind the total. Never
+     *  merged across units, residents, assessments or periods. Absent on
+     *  single-row obligations. */
+    breakdown?: Array<{ label: string; amount: number }>;
     /** For completed rows: the would-be ACTIVE key this row supersedes
      *  (e.g. 'invoice:INV-1'). When that active row exists the completed row
      *  is dropped — a paid obligation and its settlement note must never
@@ -200,6 +206,12 @@ export interface AttentionServiceCharge {
     daysOverdue?: number;
     serviceChargeStatus?: 'PAID_FULLY' | 'PARTIALLY_PAID' | 'UNPAID' | string;
     outstandingBalance?: number;
+    /** ATRIUM FINANCIALS (Wave 4 ①A): grouping inputs — the rows of ONE
+     *  assessment share unit + tenant + billing period. Additive/optional:
+     *  legacy records without them fall back to the due-date day key. */
+    tenantId?: string | null;
+    billingPeriod?: string | null;
+    cycle?: string | null;
 }
 
 /** ATRIUM §1.1 — tenancy rows (lease expiry lane). Only the fields the
@@ -677,6 +689,27 @@ function collectInvoices(input: AttentionInput, scope: AttentionScope): Attentio
 function collectServiceCharges(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
     if (!scope.hasPropertyFeatures) return [];
     const items: AttentionItem[] = [];
+
+    // WAVE 4 ①A (2026-12-26): first pass — evaluate every unpaid, surfaced
+    // charge row; second pass — group the rows by ASSESSMENT (same unit +
+    // resident + billing period) so one obligation appears ONCE with its
+    // component breakdown instead of N fragments. The group identity never
+    // merges across units, residents, assessments or periods; a group of
+    // one renders exactly like the single-row item did before (same key,
+    // same shape — follow-up targets and deep links are unchanged).
+    const eligible: Array<{
+        charge: AttentionServiceCharge;
+        id: string;
+        balance: number;
+        daysLate: number;
+        diff: number | null;
+        dayKey: string | null;
+        reasons: string[];
+        score: number;
+        operationalState: AttentionOperationalState;
+        resolvedButOwing: boolean;
+    }> = [];
+
     for (const charge of input.serviceCharges || []) {
         if (!charge) continue;
         const id = String(charge._id ?? charge.id ?? '');
@@ -715,22 +748,97 @@ function collectServiceCharges(input: AttentionInput, scope: AttentionScope): At
         if (surface.reason === 'promise to pay broken') reasons.push('promised payment date passed unpaid');
         if (followUp?.status === 'disputed') reasons.push('disputed — awaiting review resolution');
 
-        pushItem(items, {
-            key: `service_charge:${id}`,
-            kind: 'service_charge_overdue',
-            title: charge.category ? `Service charge — ${charge.category}` : 'Service charge',
-            detail: 'Estate service charge',
-            urgency: 'critical',
-            score,
+        eligible.push({
+            charge,
+            id,
+            balance: hasMoney ? balance : 0,
+            daysLate,
+            diff,
+            dayKey,
             reasons,
-            dueDayKey: dayKey || null,
-            daysUntil: diff != null ? diff : -daysLate,
-            dueLabel: describeDaysUntil(diff != null ? diff : -daysLate),
+            score,
+            operationalState: followUp?.status === 'disputed' ? 'in_progress' : 'needs_attention',
+            resolvedButOwing,
+        });
+    }
+
+    // Second pass — group by assessment identity. The group key IS the
+    // obligation identity: unit + resident + billing period (the due-date
+    // day key + cycle as the legacy fallback). It must never merge across
+    // units, residents, assessments or periods — and it feeds the item key,
+    // so two assessments of the same unit can never collide.
+    const groups = new Map<string, typeof eligible>();
+    for (const row of eligible) {
+        const c = row.charge;
+        const periodId = String(c.billingPeriod || '').trim()
+            || (row.dayKey ? `${row.dayKey}${c.cycle ? `|${c.cycle}` : ''}` : `undated|${c.category || ''}`);
+        const groupKey = `unit:${String(c.unitId ?? '')}|tenant:${String(c.tenantId ?? '')}|period:${periodId}`;
+        const bucket = groups.get(groupKey);
+        if (bucket) bucket.push(row);
+        else groups.set(groupKey, [row]);
+    }
+
+    for (const [groupKey, rows] of groups) {
+        const naira = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
+
+        if (rows.length === 1) {
+            // ─── SINGLE-ROW OBLIGATION — the historical shape, unchanged. ───
+            const row = rows[0];
+            const charge = row.charge;
+            pushItem(items, {
+                key: `service_charge:${row.id}`,
+                kind: 'service_charge_overdue',
+                title: charge.category ? `Service charge — ${charge.category}` : 'Service charge',
+                detail: 'Estate service charge',
+                urgency: 'critical',
+                score: row.score,
+                reasons: row.reasons,
+                dueDayKey: row.dayKey || null,
+                daysUntil: row.diff != null ? row.diff : -row.daysLate,
+                dueLabel: describeDaysUntil(row.diff != null ? row.diff : -row.daysLate),
+                record: { view: 'billing' },
+                assigneeIds: [],
+                source: 'verified',
+                recommendedAction: 'Follow up with the resident or record a payment',
+                operationalState: row.operationalState,
+            });
+            continue;
+        }
+
+        // ─── CONSOLIDATED ASSESSMENT — one obligation with a breakdown. ───
+        // The worst member drives urgency/score/date; the money is the sum
+        // of the members' outstanding balances (each member's follow-up
+        // semantics were already evaluated in the first pass).
+        const worst = rows.reduce((a, b) => (b.score > a.score ? b : a));
+        const total = rows.reduce((s, r) => s + (Number.isFinite(r.balance) ? r.balance : 0), 0);
+        const breakdown = rows.map((r) => ({
+            label: r.charge.category || 'Component',
+            amount: Number.isFinite(r.balance) ? Math.round(r.balance) : 0,
+        }));
+        const sortedByAge = [...rows].sort((a, b) => (a.diff ?? -a.daysLate) - (b.diff ?? -b.daysLate));
+        const oldest = sortedByAge[0];
+        const disputed = rows.some((r) => r.charge && (scope.followUpByTarget.get(`service_charge:${r.id}`)?.status) === 'disputed');
+
+        pushItem(items, {
+            key: `service_charge_assessment:${groupKey}`,
+            kind: 'service_charge_overdue',
+            title: `Service charge assessment — ${rows.length} components`,
+            detail: `Estate service charge · one assessment, ${rows.length} unpaid components · ${naira(total)} outstanding`,
+            breakdown,
+            urgency: 'critical',
+            score: worst.score,
+            reasons: [
+                ...new Set(rows.flatMap((r) => r.reasons)),
+                `components: ${breakdown.map((b) => `${b.label} ${naira(b.amount)}`).join(', ')}`,
+            ],
+            dueDayKey: oldest.dayKey || null,
+            daysUntil: oldest.diff != null ? oldest.diff : -oldest.daysLate,
+            dueLabel: describeDaysUntil(oldest.diff != null ? oldest.diff : -oldest.daysLate),
             record: { view: 'billing' },
             assigneeIds: [],
             source: 'verified',
             recommendedAction: 'Follow up with the resident or record a payment',
-            operationalState: followUp?.status === 'disputed' ? 'in_progress' : 'needs_attention',
+            operationalState: disputed ? 'in_progress' : worst.operationalState,
         });
     }
     return items;

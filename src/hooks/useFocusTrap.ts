@@ -18,6 +18,13 @@ import { useEffect, RefObject } from 'react';
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Monotonic activation counter — the MOST RECENTLY activated trap owns the
+ *  delayed autofocus. When a nested overlay opens while a parent's 100ms
+ *  autofocus timer is still pending, the parent's callback sees a newer
+ *  activation and declines, so the top overlay always wins the focus race
+ *  regardless of which timer was armed first. */
+let latestTrapActivation = 0;
+
 export function useFocusTrap(
   ref: RefObject<HTMLElement>,
   isActive: boolean,
@@ -30,23 +37,24 @@ export function useFocusTrap(
     const element = ref.current;
     const previouslyFocused = document.activeElement as HTMLElement | null;
 
-    // Auto-focus the first focusable element
+    // Auto-focus the first focusable element. The timer is CLEARED in the
+    // cleanup (overlay reliability round 2026-12-26 — it used to leak), and
+    // the callback refuses to steal focus: by the time it fires, a nested
+    // overlay may have opened on top (its own trap owns focus now) or the
+    // user may have moved focus somewhere deliberately. We only take focus
+    // when nobody else holds it (activeElement is the body) or when focus
+    // already sits inside THIS panel.
+    let autoFocusTimer: number | undefined;
+    const activation = ++latestTrapActivation;
     if (autoFocus) {
       const focusable = element.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
       if (focusable.length > 0) {
-        // Small delay so any entrance animation finishes first.
-        const timer = window.setTimeout(() => {
+        autoFocusTimer = window.setTimeout(() => {
+          // A newer trap activated after ours — the top overlay owns focus now.
+          if (activation !== latestTrapActivation) return;
+          if (!element.isConnected) return;
           focusable[0].focus();
         }, 100);
-        // We'll clear this timer in cleanup.
-        // (Can't early-return — we still need to attach the Tab handler.)
-        const cleanup = () => window.clearTimeout(timer);
-        // Attach cleanup to run when this effect tears down.
-        // We do this by registering a one-time listener.
-        // (Simple approach — for production we'd use a ref.)
-        // For now, just stash it.
-        // eslint-disable-next-line no-unused-expressions
-        cleanup;
       }
     }
 
@@ -76,6 +84,7 @@ export function useFocusTrap(
     element.addEventListener('keydown', handleTab);
     return () => {
       element.removeEventListener('keydown', handleTab);
+      if (autoFocusTimer !== undefined) window.clearTimeout(autoFocusTimer);
       // Restore focus to whatever had it before the trap activated
       if (previouslyFocused && previouslyFocused.focus) {
         try {
