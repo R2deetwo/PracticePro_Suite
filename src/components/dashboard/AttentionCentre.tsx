@@ -366,15 +366,22 @@ export const AttentionCentre: React.FC<AttentionCentreProps> = ({
                                                                 …and {group.items.length - MAX_PER_GROUP} more in{' '}
                                                                 {group.label.toLowerCase()} —{' '}
                                                                 {onOpenWorkArea && group.key !== 'insight' ? (
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        onClick={() => onOpenWorkArea(group)}
-                                                                        className="!px-0 !py-0 !h-auto !rounded-none underline decoration-slate-300 dark:decoration-zinc-600 underline-offset-2 font-bold text-slate-600 dark:text-zinc-300 hover:!text-slate-800 dark:hover:!text-white hover:decoration-slate-500 dark:hover:decoration-zinc-400 transition-colors normal-case tracking-normal"
+                                                                    /* A link, not a control row: the ONE clickable
+                                                                       phrase in the sentence. A plain anchor keeps
+                                                                       native link semantics (keyboard, contrast)
+                                                                       without fighting the Button tokens — and adds
+                                                                       no raw form element (ADR-0004). */
+                                                                    <a
+                                                                        href="#related-work-area"
+                                                                        onClick={(e) => {
+                                                                            e.preventDefault();
+                                                                            onOpenWorkArea(group);
+                                                                        }}
+                                                                        className="underline decoration-slate-300 dark:decoration-zinc-600 underline-offset-2 font-bold text-slate-600 dark:text-zinc-300 hover:text-slate-800 dark:hover:text-white hover:decoration-slate-500 dark:hover:decoration-zinc-400 transition-colors"
                                                                         aria-label={`Open the ${group.label} work area for the full list`}
                                                                     >
                                                                         See the related work area below
-                                                                    </Button>
+                                                                    </a>
                                                                 ) : (
                                                                     <span>see the related work area below</span>
                                                                 )}

@@ -95,14 +95,15 @@ describe('Attention Centre — truncated group work-area link', () => {
         expect(line).toContain('and 2 more in overdue invoices');
         expect(line).toContain('for the full list.');
 
-        // Exactly ONE interactive element inside the overflow paragraph.
+        // Exactly ONE interactive element inside the overflow paragraph —
+        // the phrase (rendered as a link anchor, never a padded control).
         const paragraphs = Array.from(container.querySelectorAll('p')).filter(p =>
             /more in overdue invoices/.test(p.textContent || ''));
         expect(paragraphs).toHaveLength(1);
         const p = paragraphs[0];
-        const buttons = p.querySelectorAll('button');
-        expect(buttons).toHaveLength(1);
-        expect(buttons[0].textContent?.trim()).toBe('See the related work area below');
+        const links = p.querySelectorAll('a, button');
+        expect(links).toHaveLength(1);
+        expect(links[0].textContent?.trim()).toBe('See the related work area below');
 
         // The sentence text OUTSIDE the button is inert — clicking the
         // paragraph's own text nodes must not trigger anything.
@@ -111,7 +112,7 @@ describe('Attention Centre — truncated group work-area link', () => {
         expect(outsideText).toContain('for the full list.');
         expect(onOpenWorkArea).not.toHaveBeenCalled();
 
-        act(() => { buttons[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+        act(() => { links[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
         expect(onOpenWorkArea).toHaveBeenCalledTimes(1);
         const group = onOpenWorkArea.mock.calls[0][0];
         expect(group.key).toBe('invoice_overdue');
