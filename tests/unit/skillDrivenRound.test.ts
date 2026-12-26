@@ -109,7 +109,12 @@ describe('Phase 3 — skill-version tracking and the execution ledger', () => {
     expect(svc).toContain('ledgerExecutionId'); // start/complete/fail wiring
     expect(svc).toContain('never break drafting on ledger errors');
     const chat = read('src/components/aloa/AloaChat.tsx');
-    expect(chat).toContain('executionLedger: draftExecutionLedger');
+    // MERGE NOTE (2026-12-27): chat-originated drafting now runs through the
+    // shared seven-stage pipeline (generationRouting.test.ts pins that); the
+    // client execution ledger still wraps the run — start → complete/fail
+    // around the pipeline call — so chat-originated runs stay visible on the
+    // founder's execution board exactly as the intelligence round intended.
+    expect(chat).toContain('draftExecutionLedger.start(');
     expect(chat).toContain('api.agentExecution.startExecution');
     expect(chat).toContain('api.agentExecution.completeExecution');
     expect(chat).toContain('api.agentExecution.failExecution');

@@ -1306,6 +1306,18 @@ export const AloaChat: React.FC<{
 
         const task = (async (): Promise<PacketDraftResult> => {
             await recordBundleGeneration(packet, (doc as any).docKey, 'started');
+            // EXECUTION LEDGER (intelligence round, preserved 2026-12-27):
+            // chat-originated pipeline runs stay visible on the founder's
+            // execution board — start → complete/fail around the pipeline
+            // call. Best-effort by contract: a ledger failure never breaks
+            // drafting (the helpers swallow their own errors).
+            let ledgerExecutionId: string | null = null;
+            try {
+                ledgerExecutionId = await draftExecutionLedger.start({
+                    instructions: prompt,
+                    product: coreState?.firmDetails?.product ?? 'all',
+                });
+            } catch { /* ledger start is best-effort */ }
             // SHARED SEVEN-STAGE PIPELINE (2026-12-17): the packet prompt
             // (conversation context, playbooks, packet-aware structure, matter
             // context) is the lawyer's instruction; the server pipeline
@@ -1326,6 +1338,7 @@ export const AloaChat: React.FC<{
                 sessionToken: bearerToken ?? undefined,
             });
             if (result.status === 'failed') {
+                if (ledgerExecutionId) await draftExecutionLedger.fail(ledgerExecutionId, result.error || 'The drafting pipeline failed.');
                 return { status: 'error', draftKey, draftUrl, hadContent: false, error: result.error || 'The drafting pipeline failed.' };
             }
             // Shared deterministic pipeline — the same cleanup + [PLACEHOLDER]
@@ -1333,9 +1346,11 @@ export const AloaChat: React.FC<{
             // are pixel-identical in quality to in-editor ones.
             const html = finalizeDraftHtml(String(result.draft || ''));
             if (!draftHasSubstance(html)) {
+                if (ledgerExecutionId) await draftExecutionLedger.fail(ledgerExecutionId, 'The drafting model returned an empty draft.');
                 await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, 'The drafting model returned an empty draft.');
                 return { status: 'error', draftKey, draftUrl, hadContent: false, error: 'The drafting model returned an empty draft.' };
             }
+            if (ledgerExecutionId) await draftExecutionLedger.complete(ledgerExecutionId, String(result.draft || ''));
             try {
                 saveDraftSession(fid, draftKey, {
                     title: doc.name,
