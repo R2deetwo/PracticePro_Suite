@@ -97,6 +97,20 @@ import PrintPreviewDrawer from './PrintPreviewDrawer';
 import { HeaderConfiguration } from '../../../types';
 import Tooltip from '../../Tooltip';
 import { classifyAndCheckCitation } from '../../../utils/citationClassifier';
+import {
+    reconcileIssues,
+    overrideIssue,
+    markNotApplicable,
+    reopenIssue,
+    activeIssues,
+    activeIssueCount,
+    historyIssues,
+    severityLabel,
+    serializeIssues,
+    deserializeIssues,
+    type ReviewIssue,
+    type IssueSeverity,
+} from '../../../agent-system/issueLifecycle';
 // ── VOICE → DRAFTPRO PIPELINE (owner spec 2026-11-19, §7 Phase 4) ──────────
 import type { DraftBundle } from '../../../legal/drafting/types';
 import { DOCUMENT_TYPE_LABELS } from '../../../legal/drafting/documentTypes';
@@ -304,7 +318,7 @@ const HIGHLIGHTS = [
 import * as aiService from '../../../services/aiService';
 import { installBeforeUnloadGuard, shouldBlockNavigation, openInNewTab, buildRouteUrlWithHashContext } from '../../../utils/tabNavigation';
 import { hasWorkspaceTabHost, setWorkspaceTabDirty, notifyWorkspaceTabSaved, WORKSPACE_TAB_SAVE_REQUEST_EVENT } from '../../../workspace/workspaceTabHost';
-import { Button } from '../../ui';
+import { Button, Textarea } from '../../ui';
 import { Menu } from '../../ui/Menu';
 
 import { Z_CLASS } from '../../../overlays/constants';
@@ -364,6 +378,25 @@ export interface SaveControl {
 }
 
 export type DocumentEditorProps = DraftProEditorProps;
+
+/** Severity-class chip colouring for the issue lifecycle card — the six
+ *  classes stay visually distinguishable at a glance (owner spec). */
+const severityChipClass = (severity: IssueSeverity): string => {
+    switch (severity) {
+        case 'legal_procedural_blocker':
+            return 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300';
+        case 'unsupported_authority':
+            return 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300';
+        case 'missing_fact':
+            return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
+        case 'drafting_defect':
+            return 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300';
+        case 'stylistic_suggestion':
+            return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300';
+        default:
+            return 'bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400';
+    }
+};
 
 export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     initialContent,
@@ -893,6 +926,49 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const [draftReviewOpen, setDraftReviewOpen] = useState(false);
     const [draftReviewRunning, setDraftReviewRunning] = useState(false);
 
+    // ─── R28.2 — SELF-REVIEW ISSUE LIFECYCLE (2026-12-27) ──────────────────
+    // The review result is no longer a frozen snapshot: its findings live as
+    // ISSUES with a lifecycle (active / resolved / overridden with note /
+    // reopened / not applicable) driven by re-evaluation on every edit.
+    // An issue leaves the active list ONLY when the deterministic check that
+    // raised it now passes on the UPDATED document (reconcileIssues) — never
+    // because the user clicked it, dismissed it, or edited an unrelated
+    // paragraph. Model-layer findings await a full re-review. Counsel can
+    // override (reason required, user + timestamp recorded) or reopen.
+    // The original finding text and the full history trail are preserved.
+    const [reviewIssues, setReviewIssues] = useState<ReviewIssue[]>(() => {
+        try {
+            const t = (title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60);
+            return deserializeIssues(globalThis.localStorage?.getItem(`draftpro-review-issues:v1:${t}`) || null);
+        } catch { return []; }
+    });
+    const reviewIssuesRef = useRef<ReviewIssue[]>([]);
+    useEffect(() => { reviewIssuesRef.current = reviewIssues; }, [reviewIssues]);
+    const isDraftingRef = useRef(false);
+    useEffect(() => { isDraftingRef.current = isDrafting; }, [isDrafting]);
+    const reEvalDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const reEvalTriggerRef = useRef<(() => void) | null>(null);
+    // The persisted issue set is keyed by the document's identity (title,
+    // plus the linked matter when present) so resolution history survives a
+    // reload — the same discipline the draft session store applies.
+    const reviewIssuesStorageKey = `${(title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}${linkedMatterId ? `:${linkedMatterId.slice(0, 12)}` : ''}`;
+    useEffect(() => {
+        try {
+            setReviewIssues(deserializeIssues(globalThis.localStorage?.getItem(`draftpro-review-issues:v1:${reviewIssuesStorageKey}`) || null));
+        } catch { /* storage unavailable — lifecycle still works in memory */ }
+    }, [reviewIssuesStorageKey]);
+    useEffect(() => {
+        try {
+            globalThis.localStorage?.setItem(`draftpro-review-issues:v1:${reviewIssuesStorageKey}`, serializeIssues(reviewIssues));
+        } catch { /* storage unavailable */ }
+    }, [reviewIssues, reviewIssuesStorageKey]);
+    // Override / not-applicable flow state — an explicit counsel action with
+    // a REQUIRED reason (an override without a recorded reason is rejected
+    // by the lifecycle and surfaces its error here).
+    const [overrideTarget, setOverrideTarget] = useState<{ issueId: string; mode: 'overridden' | 'not_applicable' } | null>(null);
+    const [overrideReason, setOverrideReason] = useState('');
+    const [overrideError, setOverrideError] = useState<string | null>(null);
+
     // ─── Citation Registry ──────────────────────────────────────────────
     // Hydrated from the `citations` prop (passed from ALOA when sending
     // content from research mode to DraftPro). When the drafting AI runs,
@@ -1360,6 +1436,12 @@ const DRAFTPRO_TAB_KEY = 'draftpro:root';
                                 return next;
                             });
                         }
+                        // ─── R28.2 — ISSUE RE-EVALUATION on edit ──────────
+                        // Every settled edit re-checks the active issues
+                        // against the UPDATED document (see the scheduler
+                        // defined after the editor). Debounced again so a
+                        // burst of keystrokes runs one re-evaluation.
+                        reEvalTriggerRef.current?.();
                     } catch (htmlErr) {
                         console.error('[DraftPro] getHTML failed in debounced onContentChange:', htmlErr);
                     }
@@ -1391,6 +1473,95 @@ const DRAFTPRO_TAB_KEY = 'draftpro:root';
         editor.on('transaction', onTransaction);
         return () => { editor.off('transaction', onTransaction); };
     }, [editor]);
+
+    // ─── R28.2 — ISSUE LIFECYCLE HANDLERS ─────────────────────────────────────
+    // Re-evaluation scheduler: every settled edit re-runs the DETERMINISTIC
+    // checks on the UPDATED document and reconciles the issue set. An issue
+    // leaves the active list ONLY when the check that raised it now passes
+    // on the updated document; model-layer issues are flagged awaiting a
+    // full re-review (the local layer cannot settle them honestly).
+    const scheduleIssueReEvaluation = useCallback(() => {
+        if (reEvalDebounceRef.current) clearTimeout(reEvalDebounceRef.current);
+        reEvalDebounceRef.current = setTimeout(() => {
+            reEvalDebounceRef.current = null;
+            (async () => {
+                if (isDraftingRef.current || !editor || editor.isDestroyed) return;
+                if (reviewIssuesRef.current.length === 0) return; // no lifecycle on an un-reviewed document
+                try {
+                    const { reviewDraftDeterministic } = await import('../../../services/geminiService');
+                    const verifiedSet = (citationRegistry.getAll() || []).map((c: any) => String(c.text || c.rawText || '')).filter(Boolean);
+                    const html = safeGetHTML(editor);
+                    if (!html || html.trim().length < 40) return;
+                    const result = reviewDraftDeterministic(html, verifiedSet.length > 0 ? verifiedSet : undefined);
+                    const outcome = reconcileIssues(
+                        reviewIssuesRef.current,
+                        result.findings,
+                        { actor: 're-evaluation', at: Date.now() },
+                        'deterministic_only'
+                    );
+                    if (outcome.changed) setReviewIssues(outcome.issues);
+                } catch (e) {
+                    console.warn('[DraftPro] Issue re-evaluation failed (non-fatal):', e);
+                }
+            })();
+        }, 900);
+    }, [editor, citationRegistry]);
+    useEffect(() => {
+        reEvalTriggerRef.current = scheduleIssueReEvaluation;
+        return () => {
+            if (reEvalDebounceRef.current) {
+                clearTimeout(reEvalDebounceRef.current);
+                reEvalDebounceRef.current = null;
+            }
+        };
+    }, [scheduleIssueReEvaluation]);
+
+    /** Override / not-applicable — explicit counsel actions, reason REQUIRED. */
+    const applyCounselAction = (issue: ReviewIssue, mode: 'overridden' | 'not_applicable') => {
+        const who = { actor: currentUser?.name || 'counsel', at: Date.now() };
+        const outcome = mode === 'overridden' ? overrideIssue(issue, overrideReason, who) : markNotApplicable(issue, overrideReason, who);
+        if (!outcome.ok) {
+            setOverrideError(outcome.error);
+            return;
+        }
+        const updated = outcome.issue;
+        setReviewIssues(prev => prev.map(i => (i.id === issue.id ? updated : i)));
+        setOverrideTarget(null);
+        setOverrideReason('');
+        setOverrideError(null);
+    };
+
+    /** Reopen a resolved / overridden / not-applicable issue. */
+    const handleReopen = (issue: ReviewIssue) => {
+        const outcome = reopenIssue(issue, { actor: currentUser?.name || 'counsel', at: Date.now() });
+        if (!outcome.ok) return;
+        const updated = outcome.issue;
+        setReviewIssues(prev => prev.map(i => (i.id === issue.id ? updated : i)));
+    };
+
+    /** Full re-review (deterministic + model) — the only path that settles
+     *  model-layer issues; deterministic issues reconcile by fingerprint. */
+    const runFullReReview = async () => {
+        if (draftReviewRunning || !editor || editor.isDestroyed) return;
+        setDraftReviewRunning(true);
+        try {
+            const { reviewDraft } = await import('../../../services/geminiService');
+            const verifiedSet = (citationRegistry.getAll() || []).map((c: any) => String(c.text || c.rawText || '')).filter(Boolean);
+            const result = await reviewDraft(safeGetHTML(editor), {
+                documentTitle: title || 'Untitled Draft',
+                verifiedCitations: verifiedSet.length > 0 ? verifiedSet : undefined,
+                isProperty: (appState.firmDetails as any)?.product === 'property' || (appState.firmDetails as any)?.product === 'atrium',
+            });
+            setDraftReview(result);
+            setReviewIssues(prev =>
+                reconcileIssues(prev, result.findings, { actor: currentUser?.name || 'counsel', at: Date.now() }, 'full_review').issues
+            );
+        } catch (e) {
+            console.warn('[DraftPro] Full re-review failed (non-fatal):', e);
+        } finally {
+            setDraftReviewRunning(false);
+        }
+    };
     /** Footnote markers open the Notes view for editing (Footnote node view event). */
     useEffect(() => {
         const open = (e: Event) => {
@@ -1749,6 +1920,20 @@ ${sourceList}
                                 if (!isCancelled) {
                                     setDraftReview(result);
                                     setDraftReviewOpen(true);
+                                    // ─── R28.2 — reconcile the ISSUE LIFECYCLE ──
+                                    // A full review settles deterministic AND
+                                    // model-layer issues: still-failing findings
+                                    // keep their issue identity (dedupe by
+                                    // fingerprint); resolved issues whose check
+                                    // fails again are REOPENED as reintroduced.
+                                    setReviewIssues(prev =>
+                                        reconcileIssues(
+                                            prev,
+                                            result.findings,
+                                            { actor: currentUser?.name || 'ALOA self-review', at: Date.now() },
+                                            'full_review'
+                                        ).issues
+                                    );
                                 }
                             } catch (revErr) {
                                 console.warn('[DraftPro] Self-review pass failed (non-fatal):', revErr);
@@ -3940,25 +4125,28 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 citations are parsed from the draft output after completion.
                 Without this, the floater wouldn't appear until a full remount. */}
 
-            {/* ─── R28 — SELF-REVIEW CARD ──────────────────────────────────
-                ALOA re-read its own draft; this card reports the verdict.
-                Mirrors the Sources floater (bottom-right) from the left so
-                the two draft-quality surfaces never collide. */}
-            {(draftReviewRunning || draftReview) && (
-                <div className={`fixed bottom-20 left-4 ${Z_CLASS.panelFloat} w-80 max-w-[calc(100vw-2rem)] no-print`}>
+            {/* ─── R28.2 — SELF-REVIEW ISSUE LIFECYCLE CARD ────────────
+                ALOA re-read its own draft; the findings live as ISSUES with
+                a lifecycle. The active count updates immediately as the
+                user edits (re-evaluation), and counsel can override (with
+                a recorded reason), mark not applicable, or reopen. Mirrors
+                the Sources floater (bottom-right) from the left so the two
+                draft-quality surfaces never collide. */}
+            {(draftReviewRunning || draftReview || reviewIssues.length > 0) && (
+                <div className={`fixed bottom-20 left-4 ${Z_CLASS.panelFloat} w-96 max-w-[calc(100vw-2rem)] no-print`}>
                     <Button
                         variant="bare"
-                        onClick={() => draftReview && setDraftReviewOpen(!draftReviewOpen)}
+                        onClick={() => (draftReview || reviewIssues.length > 0) && setDraftReviewOpen(!draftReviewOpen)}
                         className={`w-full flex items-center gap-2 px-3 py-2 rounded-full shadow-lg transition-colors text-xs font-bold text-left ${
                             draftReviewRunning
                                 ? 'bg-slate-700 text-white'
-                                : draftReview?.status === 'clean'
-                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                : draftReview?.status === 'issues'
+                                : activeIssueCount(reviewIssues) > 0
                                 ? 'bg-amber-600 text-white hover:bg-amber-700'
+                                : reviewIssues.length > 0 || draftReview?.status === 'clean'
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                                 : 'bg-slate-600 text-white hover:bg-slate-700'
                         }`}
-                        title="ALOA self-review of this draft"
+                        title="ALOA self-review issues for this draft"
                     >
                         {draftReviewRunning ? (
                             <>
@@ -3971,50 +4159,190 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         ) : (
                             <>
                                 <svg className="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                                    {draftReview!.status === 'clean' ? (
+                                    {activeIssueCount(reviewIssues) === 0 ? (
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                                     ) : (
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
                                     )}
                                 </svg>
                                 <span className="truncate">
-                                    {draftReview!.status === 'clean'
-                                        ? 'Self-review passed'
-                                        : draftReview!.status === 'issues'
-                                        ? `Self-review: ${draftReview!.findings.filter(f => f.severity === 'error').length} issue${draftReview!.findings.filter(f => f.severity === 'error').length === 1 ? '' : 's'}`
-                                        : 'Self-review unavailable'}
+                                    {reviewIssues.length === 0
+                                        ? draftReview?.status === 'clean'
+                                            ? 'Self-review passed'
+                                            : 'Self-review unavailable'
+                                        : `Self-review: ${activeIssueCount(reviewIssues)} active issue${activeIssueCount(reviewIssues) === 1 ? '' : 's'}`}
                                 </span>
-                                <span className="ml-auto opacity-70 text-[10px]">{draftReviewOpen ? 'Hide' : 'Details'}</span>
+                                <span className="ml-auto opacity-70 text-2xs">{draftReviewOpen ? 'Hide' : 'Details'}</span>
                             </>
                         )}
                     </Button>
 
-                    {draftReviewOpen && draftReview && (
+                    {draftReviewOpen && (draftReview || reviewIssues.length > 0) && (
                         <div className="mt-2 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
                             <div className="px-4 py-3 border-b border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/50">
-                                <p className="text-xs font-bold text-slate-900 dark:text-white">ALOA Self-Review</p>
-                                <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">{draftReview.summary}</p>
+                                <p className="text-xs font-bold text-slate-900 dark:text-white">ALOA Self-Review — Issues</p>
+                                <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                                    {activeIssueCount(reviewIssues) > 0
+                                        ? `${activeIssueCount(reviewIssues)} active issue${activeIssueCount(reviewIssues) === 1 ? '' : 's'} — re-checked automatically every time you edit; an issue leaves the active list only when the check that raised it now passes on the updated document.`
+                                        : draftReview?.summary || 'No active issues — the checks that raised issues now pass on the updated document.'}
+                                </p>
                             </div>
-                            <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
-                                {draftReview.findings.length === 0 ? (
+
+                            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
+                                {activeIssues(reviewIssues).length === 0 ? (
                                     <p className="px-4 py-3 text-2xs text-slate-500 dark:text-zinc-400">
-                                        Structure, citations, spacing and placeholders all cleared the quality bar.
+                                        No active issues. Everything raised so far is resolved, overridden or marked not applicable — see the review history below.
                                     </p>
                                 ) : (
-                                    draftReview.findings.map((f, i) => (
-                                        <div key={i} className="px-4 py-2.5 flex gap-2.5">
-                                            <span
-                                                className={`mt-0.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                                                    f.severity === 'error' ? 'bg-rose-500' : f.severity === 'warning' ? 'bg-amber-500' : 'bg-sky-500'
-                                                }`}
-                                            />
-                                            <div className="min-w-0">
-                                                <p className="text-2xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500">{f.check}</p>
-                                                <p className="text-xs text-slate-700 dark:text-zinc-300 leading-snug">{f.message}</p>
+                                    activeIssues(reviewIssues).map((issue) => {
+                                        const isOverrideTarget = overrideTarget?.issueId === issue.id;
+                                        return (
+                                            <div key={issue.id} className="px-4 py-2.5">
+                                                <div className="flex gap-2.5">
+                                                    <span className="mt-0.5 w-1.5 h-1.5 rounded-full flex-shrink-0 bg-rose-500" />
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className={`text-2xs font-bold rounded-full px-2 py-0.5 ${severityChipClass(issue.severity)}`}>
+                                                                {severityLabel(issue.severity)}
+                                                            </span>
+                                                            {issue.status === 'reopened' && (
+                                                                <span className="text-2xs font-bold rounded-full px-2 py-0.5 bg-rose-600 text-white">Reopened</span>
+                                                            )}
+                                                            <span className="text-2xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500">{issue.check}</span>
+                                                        </div>
+                                                        <p className="text-xs text-slate-700 dark:text-zinc-300 leading-snug mt-1">{issue.message}</p>
+                                                        {issue.awaitingFullReview && (
+                                                            <p className="text-2xs text-amber-600 dark:text-amber-400 mt-1">
+                                                                Awaiting a full re-review — the local re-check cannot settle a model-layer issue.
+                                                            </p>
+                                                        )}
+                                                        {isOverrideTarget ? (
+                                                            <div className="mt-2 rounded-lg border border-slate-200 dark:border-zinc-700 p-2">
+                                                                <label className="block text-2xs font-bold text-slate-600 dark:text-zinc-300 mb-1">
+                                                                    {overrideTarget.mode === 'overridden' ? 'Override reason (required)' : 'Why this does not apply (required)'}
+                                                                </label>
+                                                                <Textarea
+                                                                    value={overrideReason}
+                                                                    onChange={(e: any) => { setOverrideReason(e.target.value); setOverrideError(null); }}
+                                                                    rows={2}
+                                                                    className="text-xs"
+                                                                    placeholder="Record why counsel is not following this recommendation…"
+                                                                />
+                                                                {overrideError && (
+                                                                    <p className="text-2xs text-rose-600 dark:text-rose-400 mt-1">{overrideError}</p>
+                                                                )}
+                                                                <div className="flex gap-2 mt-2">
+                                                                    <Button
+                                                                        variant="bare"
+                                                                        onClick={() => overrideTarget && applyCounselAction(issue, overrideTarget.mode)}
+                                                                        className="text-2xs font-bold px-2.5 py-1 rounded-full bg-slate-800 text-white hover:bg-slate-700"
+                                                                    >
+                                                                        Confirm {overrideTarget.mode === 'overridden' ? 'override' : 'not applicable'}
+                                                                    </Button>
+                                                                    <Button
+                                                                        variant="bare"
+                                                                        onClick={() => { setOverrideTarget(null); setOverrideReason(''); setOverrideError(null); }}
+                                                                        className="text-2xs font-bold px-2.5 py-1 rounded-full text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+                                                                    >
+                                                                        Cancel
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="flex gap-2 mt-1.5">
+                                                                <Button
+                                                                    variant="bare"
+                                                                    onClick={() => { setOverrideTarget({ issueId: issue.id, mode: 'overridden' }); setOverrideReason(''); setOverrideError(null); }}
+                                                                    className="text-2xs font-bold px-2 py-0.5 rounded-full text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                                                                    title="Counsel is not following this recommendation — requires a recorded reason"
+                                                                >
+                                                                    Override
+                                                                </Button>
+                                                                <Button
+                                                                    variant="bare"
+                                                                    onClick={() => { setOverrideTarget({ issueId: issue.id, mode: 'not_applicable' }); setOverrideReason(''); setOverrideError(null); }}
+                                                                    className="text-2xs font-bold px-2 py-0.5 rounded-full text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                                                                    title="This check does not bear on this document — requires a recorded note"
+                                                                >
+                                                                    Not applicable
+                                                                </Button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
                                             </div>
-                                        </div>
-                                    ))
+                                        );
+                                    })
                                 )}
+
+                                {historyIssues(reviewIssues).length > 0 && (
+                                    <div className="px-4 py-2.5">
+                                        <p className="text-2xs font-bold uppercase tracking-wide text-slate-400 dark:text-zinc-500 mb-1.5">Review history</p>
+                                        <div className="space-y-2">
+                                            {historyIssues(reviewIssues).map((issue) => {
+                                                const last = issue.history[issue.history.length - 1];
+                                                const when = last ? new Date(last.at).toLocaleString() : '';
+                                                return (
+                                                    <div key={issue.id} className="rounded-lg border border-slate-200 dark:border-zinc-800 px-2.5 py-2">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {issue.status === 'resolved' && (
+                                                                <span className="text-2xs font-bold rounded-full px-2 py-0.5 bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Resolved</span>
+                                                            )}
+                                                            {issue.status === 'overridden' && (
+                                                                <span className="text-2xs font-bold rounded-full px-2 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Overridden with note</span>
+                                                            )}
+                                                            {issue.status === 'not_applicable' && (
+                                                                <span className="text-2xs font-bold rounded-full px-2 py-0.5 bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400">Not applicable</span>
+                                                            )}
+                                                            <span className="text-2xs text-slate-400 dark:text-zinc-500">{when}</span>
+                                                        </div>
+                                                        <p className="text-2xs text-slate-700 dark:text-zinc-300 leading-snug mt-1">{issue.message}</p>
+                                                        {issue.status === 'overridden' && (
+                                                            <>
+                                                                <p className="text-2xs text-amber-700 dark:text-amber-300 mt-1">
+                                                                    Reason: {issue.overrideNote} — recorded by {issue.overriddenBy ?? 'counsel'}.
+                                                                </p>
+                                                                <p className="text-2xs text-amber-600 dark:text-amber-400 mt-0.5">
+                                                                    An override does not mean the underlying legal risk has disappeared.
+                                                                </p>
+                                                            </>
+                                                        )}
+                                                        {issue.status === 'not_applicable' && issue.overrideNote && (
+                                                            <p className="text-2xs text-slate-500 dark:text-zinc-400 mt-1">Note: {issue.overrideNote}</p>
+                                                        )}
+                                                        {issue.status === 'resolved' && issue.resolvedBy && (
+                                                            <p className="text-2xs text-emerald-600 dark:text-emerald-400 mt-1">Resolved by {issue.resolvedBy}.</p>
+                                                        )}
+                                                        <div className="mt-1.5">
+                                                            <Button
+                                                                variant="bare"
+                                                                onClick={() => handleReopen(issue)}
+                                                                className="text-2xs font-bold px-2 py-0.5 rounded-full text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                                                                title="Return this issue to the active list"
+                                                            >
+                                                                Reopen
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="px-4 py-2 border-t border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/50 flex items-center gap-2">
+                                <Button
+                                    variant="bare"
+                                    onClick={runFullReReview}
+                                    disabled={draftReviewRunning}
+                                    className="text-2xs font-bold px-2.5 py-1 rounded-full bg-slate-800 text-white hover:bg-slate-700 disabled:opacity-50"
+                                >
+                                    {draftReviewRunning ? 'Reviewing…' : 'Re-review with ALOA'}
+                                </Button>
+                                <p className="text-2xs text-slate-400 dark:text-zinc-500 leading-tight">
+                                    Full re-read settles model-layer issues; deterministic issues re-check on every edit.
+                                </p>
                             </div>
                         </div>
                     )}

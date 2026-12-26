@@ -28,6 +28,8 @@ import { api } from "../../convex/_generated/api";
 import { processAttachments } from '../utils/attachmentProcessor';
 import { buildJurisdictionContextBlock, buildJurisdictionalReasoning } from '../utils/jurisdictionConfig';
 import { bearerStorageKey } from '../utils/authStorage';
+import { auditLegislationReferences } from '../legal/legislationStatus';
+import { assessTerritorialApplicability, detectLagosExemptArea } from '../legal/tenancyTerritory';
 
 const CONVEX_URL = convexUrlFromEnv();
 const convex = new ConvexHttpClient(CONVEX_URL);
@@ -1906,6 +1908,11 @@ export interface DraftReviewFinding {
     severity: 'error' | 'warning' | 'info';
     check: string;
     message: string;
+    /** Which review layer produced this finding. Deterministic findings are
+     *  locally re-evaluable (the issue lifecycle can honestly re-check them
+     *  against an updated document); model findings are only settled by a
+     *  full re-review. See src/agent-system/issueLifecycle.ts. */
+    layer?: 'deterministic' | 'model';
 }
 
 export interface DraftReviewResult {
@@ -1925,6 +1932,7 @@ const deterministicReview = (
     draftHtml: string,
     verifiedCitations: string[] | undefined
 ): DraftReviewFinding[] => {
+    const markLayer = (f: DraftReviewFinding): DraftReviewFinding => ({ ...f, layer: 'deterministic' });
     const findings: DraftReviewFinding[] = [];
     const text = draftHtml || '';
     const plain = text.replace(/<[^>]+>/g, ' ');
@@ -1994,7 +2002,85 @@ const deterministicReview = (
         });
     }
 
-    return findings;
+    // ─── R28.2 — Nigerian legal-source verification (2026-12-27) ─────────
+    // (1) Legislation status: a PROPOSED BILL must never be represented as
+    // enacted law. The Lagos State Tenancy and Recovery of Premises Bill
+    // 2025 is published by the House of Assembly as a DRAFT; no assent or
+    // commencement instrument has been verified — the Tenancy Law of Lagos
+    // State 2011 remains the active baseline where it applies. Never
+    // silently replaced, never silently stripped (the audit flags, counsel
+    // decides — legitimate legal text is never removed from the draft).
+    try {
+        const legislationAudit = auditLegislationReferences(plain);
+        for (const flag of legislationAudit.flags) {
+            if (flag.type === 'proposed_represented_as_law' || flag.type === 'proposed_used_instead_of_baseline') {
+                findings.push({
+                    severity: 'error',
+                    check: 'Legal sources',
+                    message: flag.message,
+                });
+            } else if (flag.type === 'unregistered_statutory_reference') {
+                findings.push({
+                    severity: 'warning',
+                    check: 'Legal sources',
+                    message: flag.message,
+                });
+            }
+        }
+    } catch { /* the audit must never break the review pass */ }
+
+    // (2) Territorial applicability: when the draft relies on the Lagos
+    // Tenancy Law while the premises address names an exempted area
+    // (s. 1(3): Apapa, Ikeja GRA, Ikoyi, Victoria Island), flag the POSSIBLE
+    // exclusion for counsel verification — a place name alone never decides
+    // the applicable regime, and a possible exclusion is never treated as a
+    // confirmed one.
+    try {
+        const tenancyReliance = /tenancy\s+law|landlord|tenant|notice\s+to\s+quit|recover(?:y)?\s+of\s+(?:possession|premises)|premises/i.test(plain);
+        const exemptArea = detectLagosExemptArea(plain);
+        if (tenancyReliance && exemptArea) {
+            const assessment = assessTerritorialApplicability({ state: 'Lagos', address: plain });
+            findings.push({
+                severity: 'warning',
+                check: 'Territorial applicability',
+                message: `${assessment.note} Verify before any period, deadline or drafting position in this document is fixed on the Tenancy Law of Lagos State 2011.`,
+            });
+        }
+    } catch { /* the territorial check must never break the review pass */ }
+
+    return findings.map(markLayer);
+};
+
+/**
+ * Layer 1 only — the deterministic re-evaluation entry point for the issue
+ * lifecycle (R28.2, 2026-12-27): when the user edits a draft, the active
+ * issues must be re-checked against the UPDATED document — instantly and
+ * deterministically, with no model call and no cost. An issue is resolved
+ * only when the deterministic check that raised it now PASSES; the model
+ * layer's findings are never settled here (they await a full re-review).
+ * Mirrors reviewDraft's shape so callers can reconcile with the same code.
+ */
+export const reviewDraftDeterministic = (
+    draftHtml: string,
+    verifiedCitations?: string[]
+): DraftReviewResult => {
+    if (!draftHtml || draftHtml.trim().length < 40) {
+        return { status: 'unavailable', findings: [], summary: 'Draft too short to review.' };
+    }
+    const findings = deterministicReview(draftHtml, verifiedCitations);
+    if (findings.length === 0) {
+        return {
+            status: 'clean',
+            findings,
+            summary: 'Deterministic checks pass on the updated document.',
+        };
+    }
+    const errors = findings.filter(f => f.severity === 'error').length;
+    return {
+        status: 'issues',
+        findings,
+        summary: `${errors > 0 ? `${errors} critical issue${errors === 1 ? '' : 's'}` : 'No critical issues'}, ${findings.length - errors} improvement point${findings.length - errors === 1 ? '' : 's'} — from the deterministic checks only.`,
+    };
 };
 
 /** Layer 2 — the model re-reads its own draft. Best-effort: any failure
@@ -2051,6 +2137,7 @@ ${draftHtml.slice(0, 60000)}`;
                 severity: f.severity === 'error' ? 'error' : f.severity === 'warning' ? 'warning' : 'info',
                 check: String(f.check || 'Review').slice(0, 40),
                 message: String(f.message).slice(0, 400),
+                layer: 'model' as const,
             }));
     } catch {
         return [];
@@ -2084,9 +2171,12 @@ export const reviewDraft = async (
     if (apiKey && !signal?.aborted) {
         const modelFindings = await modelReview(draftHtml, context.documentTitle, context.isProperty, apiKey, context.aiSettings);
         // Merge: deterministic findings first, then model-only findings.
-        const seen = new Set(findings.map(f => f.check + f.message.slice(0, 30)));
+        // Fingerprint on check + the first 90 normalised characters — the
+        // issue lifecycle's dedupe key, so a model finding that survives a
+        // re-review keeps its issue identity instead of duplicating.
+        const seen = new Set(findings.map(f => f.check + f.message.replace(/\s+/g, ' ').trim().slice(0, 90).toLowerCase()));
         for (const f of modelFindings) {
-            if (!seen.has(f.check + f.message.slice(0, 30))) findings.push(f);
+            if (!seen.has(f.check + f.message.replace(/\s+/g, ' ').trim().slice(0, 90).toLowerCase())) findings.push(f);
         }
     }
 
