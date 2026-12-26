@@ -917,7 +917,15 @@ export const getFirmData = query({
     });
 
     // Do NOT strip content from notePages as it's used directly in lists and inline editors
-    const lightNotePages = notePagesOut;
+    // PHASE-8 FIX (matter-view audit, 2026-12-26): the payload below now
+    // derives from fNotePages (the PRIVATE-MATTER-filtered collection).
+    // It previously returned lightNotePages — the UNFILTERED rows — so a
+    // caller assigned away from a private matter still received that
+    // matter's endorsements and user notes through getFirmData, even though
+    // every other table here (documents, tasks, events…) filters correctly.
+    // lightNotePages stays only as the name of the same unfiltered array for
+    // the projection comment above; the returned collection is fNotePages.
+    const lightNotePages = fNotePages;
 
     // Research Sources: strip ONLY the heavy binary 'file' object, but KEEP
     // the 'content' field (text). Previously both were stripped, which broke
@@ -973,6 +981,12 @@ export const getFirmData = query({
       // (NotesView filtered private notebooks by nb.userId). Matter notes,
       // endorsements and ALOA saved notes live in firm-scope notebooks and
       // are unaffected.
+      // PHASE-8 FIX: this filter now operates on fNotePages — matter-linked
+      // pages of restricted matters are dropped server-side (both the
+      // Convex _id and the legacy custom matter id conventions are covered
+      // by the visibility scope), and formal endorsements (type:
+      // 'endorsement') and user notes are protected alike. Private-
+      // NOTEBOOK owner restrictions below still apply on top.
       notePages: (lightNotePages || []).filter((p: any) => {
         const parent = (noteNotebooks || []).find((nb: any) => String(nb.id ?? "") === String(p.notebookId ?? ""));
         if (parent && parent.scope === "private") {

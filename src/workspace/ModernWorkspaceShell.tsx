@@ -49,6 +49,7 @@ import { registerWorkspaceTabOpener, isWorkspaceTabDirty, clearWorkspaceTabDirty
 import { useConfirm } from '../components/ui';
 import { LAUNCHER_OPEN_EVENT } from './workspaceMode';
 import { Z_CLASS } from '../overlays/constants';
+import { pushEscapeHandler } from '../overlays/primitives/escapeStack';
 import { loadSplitRatio, saveSplitRatio } from './workspacePreferences';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { useWorkspaceTabs } from './useWorkspaceTabs';
@@ -345,11 +346,12 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     if (explicitCompare?.kind === 'upload') URL.revokeObjectURL(explicitCompare.url);
   }, [explicitCompare]);
 
+  // Split compare pane closes through the SHARED escape stack — if a menu
+  // or confirm sits above the pane, it closes first instead of the pane
+  // (and the active document context behind it) vanishing in one press.
   useEffect(() => {
     if (!splitOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSplitOpen(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return pushEscapeHandler((e: KeyboardEvent) => { e.preventDefault(); setSplitOpen(false); });
   }, [splitOpen]);
 
 

@@ -415,12 +415,21 @@ export default defineSchema({
     archivedAt: nullableString,
     archivedById: nullableString,
     archivedByName: nullableString,
+    // PHASE 9 (matter-view audit, demo seeding): stable seed identity for
+    // demo-authored matters ("VEGA-LIT-08") — reruns recognise and skip,
+    // user edits are never reset. Absent on every customer matter.
+    demoSeedKey: nullableString,
+    demoSeedVersion: nullableString,
+    demoSeededAt: nullableString,
     id: nullableString, // Legacy field — frontend copy of _id
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_custom_id", ["id"])
     .index("by_status", ["firmId", "status"])
     .index("by_client", ["firmId", "clientId"])
+    // PHASE 9: demo seed identity seeks (firmId + demoSeedKey) — the
+    // provisioner's rerun-safety lookup.
+    .index("by_firm_demo_seed", ["firmId", "demoSeedKey"])
     // ROUND 1-A1 (private-matter visibility): scope lookups seek a firm's
     // private matters directly instead of scanning the firm's rows —
     // optional-boolean index, docs without the field are excluded.
@@ -657,11 +666,15 @@ export default defineSchema({
      *  subfolder, or General/Unassigned). Additive — legacy rows simply
      *  leave it unset and keep their existing placement. */
     customFolderId: nullableString,
+    // PHASE 9 (demo seeding): stable seed identity for demo-authored
+    // documents ("VEGA-LIT-08:DOCUMENT:01") — reruns recognise and skip.
+    demoSeedKey: nullableString,
     createdAt: nullableString,
     updatedAt: nullableString,
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"]).index("by_property", ["propertyId"])
     .index("by_category", ["firmId", "categoryId"])
     .index("by_firm_type", ["firmId", "documentType"])
+    .index("by_firm_demo_seed", ["firmId", "demoSeedKey"])
     .searchIndex("search_title", { searchField: "title" }),
 
   // ── Round 39 (2026-12-01): Google Drive–style Documents file manager ──
@@ -948,7 +961,10 @@ export default defineSchema({
     // event as the matter's synced next-date record (cleared dates cancel
     // ONLY these rows, never a sitting the lawyer scheduled by hand).
     source: v.optional(v.string()),
-  }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"]),
+    // PHASE 9 (demo seeding): stable seed identity for demo-authored diary
+    // rows ("VEGA-LIT-08:EVENT:01") — reruns recognise and skip them.
+    demoSeedKey: nullableString,
+  }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"]).index("by_firm_demo_seed", ["firmId", "demoSeedKey"]),
 
   timeEntries: defineTable({
     firmId: nullableString,
@@ -1043,6 +1059,16 @@ export default defineSchema({
     recordedByName: nullableString,
     // Double-submit guard (client UUID; one row per firm+key).
     idempotencyKey: nullableString,
+    // PHASE 2.4 (matter-view audit): the endorsement's structured category
+    // (validated vocabulary in proceedings.ts — appearance | adjournment |
+    // order | costs | substituted_service | further_address | ruling |
+    // other). Written alongside the endorsement by the canonical flow; the
+    // timeline filters read it with an honest "other" fallback for legacy
+    // rows. Null on refixes (they are not endorsements).
+    category: nullableString,
+    // PHASE 9 (demo seeding): the seed version that wrote this row — demo
+    // provenance only, absent on every authenticated path.
+    demoSeedVersion: nullableString,
     id: nullableString, // Legacy field — frontend copy of _id
     createdAt: nullableString,
     updatedAt: nullableString,
@@ -1102,6 +1128,8 @@ export default defineSchema({
     recordedByName: nullableString,
     // Double-submit guard (client UUID; one row per firm+key).
     idempotencyKey: nullableString,
+    // PHASE 9 (demo seeding): demo provenance for seeded orders.
+    demoSeedKey: nullableString,
     id: nullableString, // Legacy field — frontend copy of _id
     createdAt: nullableString,
     updatedAt: nullableString,
@@ -1185,6 +1213,8 @@ export default defineSchema({
     recordedByName: nullableString,
     // Double-submit guard (client UUID; one row per firm+key).
     idempotencyKey: nullableString,
+    // PHASE 9 (demo seeding): demo provenance for seeded applications.
+    demoSeedKey: nullableString,
     id: nullableString, // Legacy field — frontend copy of _id
     createdAt: nullableString,
     updatedAt: nullableString,
@@ -1451,9 +1481,18 @@ export default defineSchema({
       completedAt: nullableString,
       completedBy: nullableString,
     }))),
+    // PHASE 2.4 (matter-view audit): the endorsement's structured category
+    // (same vocabulary as proceedings.category), stamped by the canonical
+    // proceedings flow on endorsement-type rows. Legacy/seedless notes stay
+    // readable — the timeline falls back to "other".
+    endorsementCategory: nullableString,
+    // PHASE 9 (demo seeding): stable seed identity for demo-authored note
+    // rows ("VEGA-LIT-08:ENDORSEMENT:01") — reruns recognise and skip them.
+    demoSeedKey: nullableString,
   })
     .index("by_notebook", ["notebookId"])
     .index("by_firm", ["firmId"])
+    .index("by_firm_demo_seed", ["firmId", "demoSeedKey"])
     .index("by_matter", ["matterId"])
     .index("by_property", ["propertyId"])
     .index("by_context", ["contextType"])

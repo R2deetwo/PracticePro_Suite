@@ -857,6 +857,20 @@ export const applyProvision = internalMutation({
           updatedAt: iso(now),
         } as any);
       }
+
+      // ── PHASE 1/9 (matter-view audit): the 15-matter litigation portfolio.
+      // Runs INSIDE the provisioner's internal path only — never publicly
+      // callable, never for a non-demo firm. The seeder resolves the demo
+      // users above (authorship = real identity rows) and writes through the
+      // canonical proceedings/applications/orders transaction cores.
+      await ctx.runMutation(internal.demoVegaLitigation.seedVegaLitigationPortfolio, {
+        firmId: vegaFirmId,
+        userIds: {
+          partner: String(partner._id),
+          associate: String(associate._id),
+          paralegal: String(paralegal._id),
+        },
+      });
     }
 
     // ── Sentry standalone data (estate, settings, shift, station, visitors,

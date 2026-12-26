@@ -152,7 +152,7 @@ export const AppLauncher: React.FC<AppLauncherProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search applications…"
             aria-label="Search applications"
-            className="flex-1 bg-transparent text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none rounded-md focus-visible:ring-2 focus-visible:ring-primary-500/60 py-1"
           />
           <button
             type="button"

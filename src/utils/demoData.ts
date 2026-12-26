@@ -6,6 +6,12 @@ import {
     CalendarEvent, FirmSpecialty
 } from '../types';
 import { EMPTY_APP_STATE } from './mockData';
+import {
+    VEGA_LITIGATION_PORTFOLIO, composeEndorsementJacket, composeDemoDocument,
+    VEGA_LITIGATION_SEED_VERSION,
+    DemoActor, DemoLitigationMatterSpec
+} from '../legal/demo/vegaLitigationPortfolio';
+import { isCourtTypeLike } from './courtDateSync';
 
 // Helper to generate stable demo IDs
 const dId = (prefix: string, id: string) => `demo-${prefix}-${id}`;
@@ -15,6 +21,348 @@ const now = () => Date.now();
 const daysFromNow = (d: number) => new Date(now() + d * 86400000).toISOString();
 const hoursFromNow = (h: number) => new Date(now() + h * 3600000).toISOString();
 const daysAgo = (d: number) => new Date(now() - d * 86400000).toISOString();
+
+// ═════════════════════════════════════════════════════════════════════════
+// VEGA LITIGATION PORTFOLIO → offline client demo state
+//
+// The authored 9-matter Nigerian litigation portfolio
+// (src/legal/demo/vegaLitigationPortfolio.ts — the SAME pure data module the
+// Convex seeder consumes) mapped into THIS file's offline AppState shape, so
+// the demo@demo.invalid login shows a connected litigation history in the
+// Matters surfaces (list + Endorsements / Applications & Orders / Tasks &
+// Events / Accounts / Documents detail tabs) with zero network. The builder
+// is pure and deterministic: same portfolio in, same demo state out.
+//
+// Mapping notes (mirrors convex/proceedings.ts + the server seeder's
+// conventions wherever the offline shape allows):
+//   • matter id          — `demo-lm-<seedKey suffix>` (demo-lm-08 … demo-lm-15T)
+//   • referenceNumber    — the spec's suit number (also on Matter.suitNumber)
+//   • nextAdjournedDate  — the LAST sitting's next-adjourned day key (the
+//                          proceedings sole-writer convention); the derived
+//                          diary row for that sitting lands on the same day
+//                          (source 'record_proceeding') so the matter's
+//                          canonical date and its calendar row never drift
+//   • appeal chain       — VEGA-LIT-15 carries appealNumber / appealType /
+//                          whoAppealed / parentMatterId → demo-lm-15T, and
+//                          the 15T parent flips onAppeal (spec.marksOnAppeal)
+//   • endorsements       — one NotePage (type 'endorsement') per authored
+//                          sitting, jacket composed by composeEndorsementJacket;
+//                          endorsementCategory rides ON the page (the Convex
+//                          notes-table field — the client NotePage type does
+//                          not carry it, hence the cast)
+//   • documents          — content-only demo docs via composeDemoDocument
+//                          (source 'generated' — the closest Document.source
+//                          value for composed demo content)
+//   • applications/orders/fees/trust — SKIPPED: the offline AppState carries
+//                          no applications/orders/feeEntries/
+//                          trustTransactions tables (those reads are
+//                          Convex-only and demo sessions skip them by design),
+//                          so there is nothing to map them into.
+// ═════════════════════════════════════════════════════════════════════════
+
+/** Seed provenance — the authored portfolio version this demo state is built from (imported, never duplicated). */
+export const VEGA_LITIGATION_DEMO_SEED_VERSION = VEGA_LITIGATION_SEED_VERSION;
+
+const VEGA_DEMO_FIRM_ID = 'demo-firm-id';
+
+/** Portfolio team roles → the three demo workspace users (Seun / Kemi / Tunde). */
+const VEGA_ROLE_USER_ID: Record<DemoActor, string> = {
+    partner: dId('u', '1'),
+    associate: dId('u', '2'),
+    paralegal: dId('u', '3'),
+};
+
+/** Provenance stamp on the derived hearing diary rows — mirrors
+ *  convex/proceedings.ts recordProceeding (the canonical next-date writer). */
+const VEGA_RECORD_PROCEEDING_SOURCE = 'record_proceeding';
+
+/** Day-key ('YYYY-MM-DD') → an ISO instant at 09:00 Africa/Lagos wall-clock
+ *  (composeLagosInstant's default court time) — resolves back to the SAME
+ *  Lagos day on every device via utils/lagosDate. */
+const isoOfDemoDay = (dayKey: string) => new Date(`${dayKey}T08:00:00.000Z`).toISOString();
+
+/** Every activity day-key a matter spec carries (drives createdAt / stageLastUpdated). */
+const demoMatterActivityDayKeys = (spec: DemoLitigationMatterSpec): string[] => [
+    ...spec.sittings.map(s => s.sittingDate),
+    ...spec.notes.map(n => n.date),
+    ...spec.tasks.map(t => t.dueDate),
+    ...spec.documents.map(d => d.dateFiled),
+    ...spec.applications.map(a => a.filedOn),
+    ...spec.orders.map(o => o.madeOn),
+    ...spec.extraEvents.map(e => e.date),
+    ...spec.fees.map(f => f.incurredOn),
+    ...spec.trust.map(t => t.date),
+].filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort();
+
+const seedSuffixOf = (seedKey: string) => seedKey.replace(/^VEGA-LIT-/, '');
+
+/** Portfolio matter id — `demo-lm-<suffix>` (demo-lm-08 … demo-lm-15T). */
+const portfolioMatterId = (seedKey: string) => `demo-lm-${seedSuffixOf(seedKey)}`;
+
+/** Spec.type is authored in MatterType VALUE spelling ('Civil Litigation',
+ *  'Employment & Labor') — map it back onto the enum, defaulting honestly. */
+const demoMatterTypeOf = (type: string): MatterType =>
+    (Object.values(MatterType) as string[]).includes(type) ? (type as MatterType) : MatterType.Other;
+
+/** Endorsement authorship: the partner when the jacket's appearances record
+ *  'A. Ogunleye' (the portfolio's partner-of-record), else the associate. */
+const demoEndorsementAuthorOf = (appearances: string[]): string =>
+    appearances.some(a => a.includes('A. Ogunleye'))
+        ? VEGA_ROLE_USER_ID.partner
+        : VEGA_ROLE_USER_ID.associate;
+
+function buildVegaLitigationDemoState(): Partial<AppState> {
+    const contacts: Contact[] = [];
+    const matters: Matter[] = [];
+    const notePages: NotePage[] = [];
+    const tasks: Task[] = [];
+    const events: CalendarEvent[] = [];
+    const documents: Document[] = [];
+
+    // One client contact per UNIQUE spec.client (the appellate matter and its
+    // parent share Arise Energy Ltd → one contact), appended after the
+    // existing demo contacts (c1…c10).
+    const clientIdByClientName = new Map<string, string>();
+    let nextContactSeq = 21;
+    for (const spec of VEGA_LITIGATION_PORTFOLIO) {
+        if (clientIdByClientName.has(spec.client.name)) continue;
+        const id = dId('c', String(nextContactSeq++));
+        clientIdByClientName.set(spec.client.name, id);
+        contacts.push({
+            id, firmId: VEGA_DEMO_FIRM_ID,
+            name: spec.client.name, email: spec.client.email, phone: spec.client.phone,
+            contactType: ContactType.Company, category: 'Client'
+        });
+    }
+
+    let noteOrder = 2; // the existing demo pages use orders 0–1 — the portfolio pages sort after
+
+    for (const spec of VEGA_LITIGATION_PORTFOLIO) {
+        const matterId = portfolioMatterId(spec.seedKey);
+        const suffix = seedSuffixOf(spec.seedKey);
+        const activityDays = demoMatterActivityDayKeys(spec);
+        const assignedUsers = spec.assigned.map(role => VEGA_ROLE_USER_ID[role]);
+        const lastSitting = spec.sittings.length > 0 ? spec.sittings[spec.sittings.length - 1] : undefined;
+
+        // ── Matter ────────────────────────────────────────────────────────
+        matters.push({
+            id: matterId,
+            firmId: VEGA_DEMO_FIRM_ID,
+            referenceNumber: spec.suitNumber,
+            suitNumber: spec.suitNumber,
+            title: spec.title,
+            type: demoMatterTypeOf(spec.type),
+            clientId: clientIdByClientName.get(spec.client.name) || contacts[0].id,
+            court: spec.court,
+            judicialDivision: spec.judicialDivision,
+            stage: spec.stage,
+            description: spec.description,
+            status: MatterStatus.Active,
+            billingModel: BillingModel.Hourly,
+            hourlyRate: 45000,
+            assignedUsers,
+            presidingJudge: spec.presidingJudge,
+            opposingCounsel: spec.opposingCounsel,
+            // Canonical next date = the LAST sitting's adjourned day key
+            // (proceedings sole-writer convention). Left unset when the last
+            // sitting records no next date (the 15T post-judgment record).
+            nextAdjournedDate: lastSitting?.nextAdjourned?.date,
+            createdAt: isoOfDemoDay(activityDays[0]),
+            stageLastUpdated: isoOfDemoDay(activityDays[activityDays.length - 1]),
+            // ROUND 57 appeal chain — the appeal fields live on the APPELLATE
+            // matter; the parent (15T) carries onAppeal via spec.marksOnAppeal.
+            ...(spec.appeal ? {
+                appealNumber: spec.appeal.appealNumber,
+                appealType: spec.appeal.appealType,
+                whoAppealed: spec.appeal.whoAppealed,
+                parentMatterId: portfolioMatterId(spec.appeal.parentSeedKey),
+            } : {}),
+            ...(spec.marksOnAppeal ? { onAppeal: true } : {}),
+            // Convex-side privacy flag — the client Matter type deliberately
+            // does not carry it; read back via (matter as {isPrivate?:boolean})
+            // in courtModeUtils / MatterDetailView.
+            isPrivate: spec.isPrivate,
+        } as Matter);
+
+        // ── Endorsements (one NotePage per authored sitting) ─────────────
+        spec.sittings.forEach((sitting, idx) => {
+            const createdAt = isoOfDemoDay(sitting.sittingDate);
+            notePages.push({
+                id: dId('n', `lm-${suffix}-en${idx + 1}`),
+                firmId: VEGA_DEMO_FIRM_ID,
+                title: `Endorsement — ${spec.title}`,
+                content: composeEndorsementJacket({
+                    sittingDate: sitting.sittingDate,
+                    court: spec.court,
+                    suitNumber: spec.suitNumber,
+                    appearances: sitting.appearances,
+                    transpired: sitting.transpired,
+                    ordered: sitting.ordered,
+                    costs: sitting.costs,
+                    nextAdjourned: sitting.nextAdjourned,
+                }),
+                // The category rides on the page (convex proceedings.ts); the
+                // client NotePage type doesn't declare it — cast below.
+                endorsementCategory: sitting.category,
+                notebookId: dId('nb', '1'),
+                parentId: null,
+                matterId,
+                authorId: demoEndorsementAuthorOf(sitting.appearances),
+                createdAt,
+                updatedAt: createdAt,
+                order: noteOrder++,
+                type: 'endorsement',
+            } as NotePage);
+        });
+
+        // ── Counsel notes (plain user NotePages) ─────────────────────────
+        spec.notes.forEach((note, idx) => {
+            const createdAt = isoOfDemoDay(note.date);
+            notePages.push({
+                id: dId('n', `lm-${suffix}-no${idx + 1}`),
+                firmId: VEGA_DEMO_FIRM_ID,
+                title: note.title,
+                content: note.content,
+                endorsementCategory: undefined,
+                notebookId: dId('nb', '1'),
+                parentId: null,
+                matterId,
+                authorId: VEGA_ROLE_USER_ID[note.author],
+                createdAt,
+                updatedAt: createdAt,
+                order: noteOrder++,
+                type: 'user',
+            } as NotePage);
+        });
+
+        // ── Tasks ─────────────────────────────────────────────────────────
+        spec.tasks.forEach((t, idx) => {
+            const status = t.status === 'done' ? TaskStatus.Done : t.status === 'in-progress' ? TaskStatus.InProgress : TaskStatus.Todo;
+            const dueDate = isoOfDemoDay(t.dueDate);
+            tasks.push({
+                id: dId('t', `lm-${suffix}-${idx + 1}`),
+                firmId: VEGA_DEMO_FIRM_ID,
+                title: t.title,
+                description: t.description,
+                status,
+                dueDate,
+                assignedUsers: [VEGA_ROLE_USER_ID[t.assignee]],
+                isSharedWithPortal: false,
+                matterId,
+                createdAt: new Date(new Date(dueDate).getTime() - 7 * 86400000).toISOString(),
+                creatorId: dId('u', '1'),
+                priority: t.priority === 'high' ? TaskPriority.High : t.priority === 'medium' ? TaskPriority.Medium : TaskPriority.Low,
+                ...(t.checklist?.length ? {
+                    checklist: {
+                        id: dId('cl', `lm-${suffix}-${idx + 1}`),
+                        items: t.checklist.map((text, itemIdx) => ({
+                            id: dId('cli', `lm-${suffix}-${idx + 1}-${itemIdx + 1}`),
+                            text,
+                            completed: status === TaskStatus.Done,
+                        })),
+                    },
+                } : {}),
+            } as Task);
+        });
+
+        // ── Diary rows ────────────────────────────────────────────────────
+        // (a) One Court Hearing row per authored sitting that adjourned to a
+        //     next date — the recordProceeding convention (title
+        //     `${matter} — ${purpose}`, 09:00 Lagos, +1h, court-eligible,
+        //     'record_proceeding' provenance). The LAST such row is the
+        //     matter's canonical next-date record — same day as
+        //     Matter.nextAdjournedDate above, never conflicting with it.
+        spec.sittings.forEach((sitting, idx) => {
+            if (!sitting.nextAdjourned) return;
+            const date = isoOfDemoDay(sitting.nextAdjourned.date);
+            events.push({
+                id: dId('e', `lm-${suffix}-h${idx + 1}`),
+                firmId: VEGA_DEMO_FIRM_ID,
+                title: `${spec.title} — ${sitting.nextAdjourned.purpose}`,
+                description: 'Next court date for this matter — recorded with its proceeding.',
+                matterId,
+                matterTitle: spec.title,
+                type: 'Court Hearing',
+                date,
+                endDate: new Date(new Date(date).getTime() + 60 * 60000).toISOString(),
+                status: 'Active',
+                court: spec.court,
+                judicialDivision: spec.judicialDivision,
+                assignedUsers,
+                source: VEGA_RECORD_PROCEEDING_SOURCE,
+                courtModeEligible: true,
+            } as CalendarEvent);
+        });
+
+        // (b) The authored extra events (deadlines, registry follow-ups,
+        //     fixed trial / judgment dates).
+        spec.extraEvents.forEach((ev, idx) => {
+            const date = isoOfDemoDay(ev.date);
+            events.push({
+                id: dId('e', `lm-${suffix}-x${idx + 1}`),
+                firmId: VEGA_DEMO_FIRM_ID,
+                title: ev.title,
+                description: ev.description,
+                matterId,
+                matterTitle: spec.title,
+                type: ev.type,
+                date,
+                endDate: new Date(new Date(date).getTime() + 60 * 60000).toISOString(),
+                status: 'Active',
+                court: ev.court || spec.court,
+                judicialDivision: spec.judicialDivision,
+                assignedUsers,
+                courtModeEligible: isCourtTypeLike(ev.type),
+            } as CalendarEvent);
+        });
+
+        // ── Documents ─────────────────────────────────────────────────────
+        spec.documents.forEach((d, idx) => {
+            documents.push({
+                id: dId('d', `lm-${suffix}-${idx + 1}`),
+                firmId: VEGA_DEMO_FIRM_ID,
+                title: d.title,
+                matter: { id: matterId, title: spec.title },
+                matterId,
+                categoryId: d.courtProcess ? 'cat_court' : 'cat_clients',
+                dateFiled: isoOfDemoDay(d.dateFiled),
+                assignedUsers,
+                content: composeDemoDocument({
+                    // Defensive normalization: some authored doc specs omit the
+                    // `paragraphs` array the composer flatMaps — default it to
+                    // empty rather than crash the demo state build. The spec's
+                    // own array always wins when present.
+                    doc: { ...d.doc, paragraphs: d.doc.paragraphs || [] },
+                    matterTitle: spec.title,
+                    suitNumber: spec.suitNumber,
+                    court: spec.court,
+                    judicialDivision: spec.judicialDivision,
+                    docTitle: d.title,
+                    filingPosture: d.courtProcess ? 'filed process — demo' : 'counsel work product — demo',
+                }),
+                source: 'generated',
+                uploadedBy: VEGA_ROLE_USER_ID[spec.assigned[0] || 'partner'],
+                isCourtProcess: d.courtProcess === true,
+                // The authored process taxonomy — carried on processType (the
+                // typed court-process field Court Mode / ALDIA read) and the
+                // open metadata bag so nothing is lost offline.
+                processType: d.documentType,
+                metadata: { documentType: d.documentType, demo: true },
+            });
+        });
+    }
+
+    return { contacts, matters, notePages, tasks, events, documents };
+}
+
+const {
+    matters: VEGA_PORTFOLIO_MATTERS = [],
+    contacts: VEGA_PORTFOLIO_CONTACTS = [],
+    notePages: VEGA_PORTFOLIO_NOTE_PAGES = [],
+    tasks: VEGA_PORTFOLIO_TASKS = [],
+    events: VEGA_PORTFOLIO_EVENTS = [],
+    documents: VEGA_PORTFOLIO_DOCUMENTS = [],
+} = buildVegaLitigationDemoState();
 
 export const VEGA_DEMO_APP_STATE: AppState = {
     ...EMPTY_APP_STATE,
@@ -91,7 +439,9 @@ export const VEGA_DEMO_APP_STATE: AppState = {
             title: 'N.A. v. Z-Alpha Bank PLC', type: MatterType.EmploymentLabor,
             clientId: dId('c', '5'), court: 'National Industrial Court', judicialDivision: 'Lagos', stage: 'Pleadings',
             status: MatterStatus.Active, assignedUsers: [dId('u', '2'), dId('u', '3')], createdAt: daysAgo(30)
-        } as Matter
+        } as Matter,
+        // ─── Authored litigation portfolio (9 matters, see builder above) ──
+        ...VEGA_PORTFOLIO_MATTERS
     ],
     contacts: [
         { id: dId('c', '1'), firmId: 'demo-firm-id', name: 'Chief E.O. (Private Client)', email: 'client1@demo.example', phone: '08031112222', contactType: ContactType.Individual, category: 'Client' },
@@ -103,7 +453,9 @@ export const VEGA_DEMO_APP_STATE: AppState = {
         { id: dId('c', '7'), firmId: 'demo-firm-id', name: 'Hon. Justice I.B. (High Court)', email: 'justice.ib@courts.example', phone: '', contactType: ContactType.Individual, category: 'Judge' },
         { id: dId('c', '8'), firmId: 'demo-firm-id', name: 'Barrister T.L. (Senior Advocate)', email: 'tayo@chambers.example', phone: '08022221111', contactType: ContactType.Individual, category: 'Opposing Counsel' },
         { id: dId('c', '9'), firmId: 'demo-firm-id', name: 'Regulatory Authority', email: 'help@regulatory.example', phone: '', contactType: ContactType.Individual, category: 'Government Authority' },
-        { id: dId('c', '10'), firmId: 'demo-firm-id', name: 'Z-Alpha Bank Legal Dept.', email: 'legal@z-alpha.example', phone: '', contactType: ContactType.Company, category: 'Opposing Party' }
+        { id: dId('c', '10'), firmId: 'demo-firm-id', name: 'Z-Alpha Bank Legal Dept.', email: 'legal@z-alpha.example', phone: '', contactType: ContactType.Company, category: 'Opposing Party' },
+        // ─── Portfolio client contacts (unique spec.clients) ──
+        ...VEGA_PORTFOLIO_CONTACTS
     ],
     tasks: [
         { id: dId('t', '1'), firmId: 'demo-firm-id', title: 'Prepare Witness Statements', status: TaskStatus.InProgress, matterId: dId('m', '1'), assignedUsers: [dId('u', '2')], dueDate: daysFromNow(3), createdAt: daysAgo(10), priority: TaskPriority.High, creatorId: dId('u', '1') },
@@ -114,7 +466,9 @@ export const VEGA_DEMO_APP_STATE: AppState = {
         { id: dId('t', '6'), firmId: 'demo-firm-id', title: 'Review Portfolio Spreadsheets', status: TaskStatus.Todo, matterId: dId('m', '6'), assignedUsers: [dId('u', '1')], dueDate: daysFromNow(14), createdAt: daysAgo(4), priority: TaskPriority.Low, creatorId: dId('u', '1') },
         { id: dId('t', '7'), firmId: 'demo-firm-id', title: 'Weekly Report to Managing Partner', status: TaskStatus.Todo, assignedUsers: [dId('u', '1')], dueDate: daysFromNow(1), createdAt: daysAgo(1), priority: TaskPriority.Medium, creatorId: dId('u', '1') },
         { id: dId('t', '8'), firmId: 'demo-firm-id', title: 'Update NBA Stamp Progress', status: TaskStatus.Done, assignedUsers: [dId('u', '3')], dueDate: daysAgo(2), createdAt: daysAgo(9), priority: TaskPriority.Low, creatorId: dId('u', '1') },
-        { id: dId('t', 'halfway'), firmId: 'demo-firm-id', title: '🌓 Halfway Point: Finalize Court Brief', status: TaskStatus.InProgress, matterId: dId('m', '1'), assignedUsers: [dId('u', '1')], dueDate: hoursFromNow(24), createdAt: hoursFromNow(-24), priority: TaskPriority.High, description: 'You are now 50% through the allocated time for this document review.', creatorId: dId('u', '1') }
+        { id: dId('t', 'halfway'), firmId: 'demo-firm-id', title: '🌓 Halfway Point: Finalize Court Brief', status: TaskStatus.InProgress, matterId: dId('m', '1'), assignedUsers: [dId('u', '1')], dueDate: hoursFromNow(24), createdAt: hoursFromNow(-24), priority: TaskPriority.High, description: 'You are now 50% through the allocated time for this document review.', creatorId: dId('u', '1') },
+        // ─── Portfolio litigation tasks ──
+        ...VEGA_PORTFOLIO_TASKS
     ],
 
     notifications: [
@@ -229,7 +583,11 @@ export const VEGA_DEMO_APP_STATE: AppState = {
             endDate: new Date(now() - 7 * 86400000 + 11 * 3600000).toISOString(),
             matterId: dId('m', '4'), type: 'Client Meeting', status: 'Active',
             assignedUsers: [dId('u', '2')]
-        } as CalendarEvent
+        } as CalendarEvent,
+        // ─── Portfolio diary rows: one Court Hearing per adjourned sitting
+        //     (the last one = the matter's canonical next date) + the authored
+        //     deadline / trial / judgment events ──
+        ...VEGA_PORTFOLIO_EVENTS
     ],
 
     invoices: [
@@ -296,7 +654,9 @@ export const VEGA_DEMO_APP_STATE: AppState = {
         { id: dId('d', '2'), firmId: 'demo-firm-id', title: 'Coastal Plaza CAC Certificate', matter: { id: dId('m', '2'), title: 'Coastal Plaza Redesign Project — Legal Advisory' }, dateFiled: daysAgo(55), assignedUsers: [dId('u', '1')], categoryId: 'cat_corp', file: { name: 'cac_cert.jpg', type: 'image/jpeg', size: 512000, filePath: 'cac_cert.jpg', dataUrl: 'https://images.unsplash.com/photo-1589829085413-56de8ae18c73?auto=format&fit=crop&q=80&w=1200' } } as unknown as Document,
         { id: dId('d', '3'), firmId: 'demo-firm-id', title: 'Executed Deed of Assignment', matter: { id: dId('m', '3'), title: 'Riverside Projects Acquisition & Perfection' }, dateFiled: daysAgo(40), assignedUsers: [dId('u', '3')], categoryId: 'cat_clients', content: '<p>This Deed of Assignment is made between Alhaji Musa Ayinde (Vendor) and Riverside Projects Ltd (Purchaser)...</p>' } as unknown as Document,
         { id: dId('d', '4'), firmId: 'demo-firm-id', title: 'NDA — Horizon Lease Review', matter: { id: dId('m', '6'), title: 'Horizon Properties — Lease Portfolio Review' }, dateFiled: daysAgo(4), assignedUsers: [dId('u', '1')], categoryId: 'cat_clients', content: '<p>Non-Disclosure Agreement between Badejo &amp; Associates and Oduduwa Group Legal regarding the Lease Portfolio Review.</p>' } as unknown as Document,
-        { id: dId('d', '5'), firmId: 'demo-firm-id', title: 'Terms of Settlement (Proposed)', matter: { id: dId('m', '4'), title: 'Family Matter' }, dateFiled: daysAgo(15), assignedUsers: [dId('u', '2')], categoryId: 'cat_clients', content: '<p>Proposed terms of settlement in the matrimonial matter of Adewale v. Adewale.</p>' } as unknown as Document
+        { id: dId('d', '5'), firmId: 'demo-firm-id', title: 'Terms of Settlement (Proposed)', matter: { id: dId('m', '4'), title: 'Family Matter' }, dateFiled: daysAgo(15), assignedUsers: [dId('u', '2')], categoryId: 'cat_clients', content: '<p>Proposed terms of settlement in the matrimonial matter of Adewale v. Adewale.</p>' } as unknown as Document,
+        // ─── Portfolio documents (composed demo content, court processes + work product) ──
+        ...VEGA_PORTFOLIO_DOCUMENTS
     ],
 
     // NoteNotebook — required for the Notes view to work without Convex
@@ -324,6 +684,8 @@ export const VEGA_DEMO_APP_STATE: AppState = {
             createdAt: daysAgo(7), updatedAt: daysAgo(2),
             order: 1, type: 'user'
         } as NotePage,
+        // ─── Portfolio endorsements (one NotePage per authored sitting) + counsel notes ──
+        ...VEGA_PORTFOLIO_NOTE_PAGES
     ],
 
     researchNotebooks: [

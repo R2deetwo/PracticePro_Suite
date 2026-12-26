@@ -120,6 +120,29 @@ export function composeLagosInstant(dayKey: string, timeHHmm?: string | null): s
 const KIND_SITTING = "sitting";
 const KIND_REFIX = "refix";
 
+// ─── PHASE 2.4 (matter-view audit): the endorsement-category vocabulary ────
+// A structured, persisted classifier for the endorsement timeline's data-
+// driven filters (All / Appearances / Adjournments / Orders & directions /
+// Costs / Substituted service / Further addresses / Rulings / Other).
+// Written ALONGSIDE the endorsement (on the proceedings row AND the
+// endorsement note row) by the canonical flow; legacy rows without a
+// category remain readable and fall under "other" honestly.
+export const PROCEEDING_CATEGORIES = [
+  "appearance",
+  "adjournment",
+  "order",
+  "costs",
+  "substituted_service",
+  "further_address",
+  "ruling",
+  "other",
+] as const;
+export type ProceedingCategory = (typeof PROCEEDING_CATEGORIES)[number];
+
+export function isValidProceedingCategory(value: string | null | undefined): boolean {
+  return !!value && (PROCEEDING_CATEGORIES as readonly string[]).includes(value);
+}
+
 /** Court-ish event types (the reader-side classifier mirrored from
  * src/utils/courtDateSync.ts isCourtTypeLike — one vocabulary). */
 const COURT_TYPE_RE = /court|hearing|mention|trial|arraignment|ruling|adjourn/i;
@@ -147,7 +170,366 @@ async function activeCourtEventsOnDay(
   );
 }
 
-// ─── recordProceeding — the sole writer of matters.nextAdjournedDate ───────
+// ─── writeProceedingCore — the shared transaction core ──────────────────────
+//
+// PHASE 9 (demo seeding): the core of recordProceeding — the idempotency
+// guard, shape validation, and the five writes — lives HERE so both the
+// authenticated mutation and the demo-only internal seeder run the SAME
+// rules (same validation, same event-linking, same idempotency, same
+// transactional consistency). The caller supplies a PRE-RESOLVED,
+// FIRM-VERIFIED matter (the public mutation resolves + visibility-gates it;
+// the demo seeder performs the same ownership checks before calling).
+
+export interface ProceedingCoreInput {
+  firmId: string;
+  matterId: string;
+  /** Pre-resolved, firm-verified matter document (the caller's contract). */
+  matter: any;
+  /** The recording counsel — the verified session user, or the demo actor
+   *  named by the seed (authorship is always a real identity row). */
+  actor: { id: string; name: string };
+  kind?: string;
+  sittingDate?: string;
+  endorsementText: string;
+  noteType?: string;
+  nextAdjournedDate?: string;
+  nextAdjournedTime?: string;
+  updateMatterNextDate?: boolean;
+  purpose?: string;
+  appearances?: string;
+  addToDiary?: boolean;
+  eventType?: string;
+  eventTitle?: string;
+  source?: string;
+  idempotencyKey?: string;
+  /** PHASE 2.4: the endorsement category (validated vocabulary). */
+  category?: string;
+  /** PHASE 9: demo seed provenance — stamped on the note/proceedings rows.
+   *  Undefined on every non-demo path. */
+  demoSeedKey?: string;
+  demoSeedVersion?: string;
+}
+
+export async function writeProceedingCore(ctx: any, input: ProceedingCoreInput) {
+  const now = new Date().toISOString();
+  const today = lagosTodayDayKey();
+  const kind = input.kind === KIND_REFIX ? KIND_REFIX : KIND_SITTING;
+  const noteType = kind === KIND_REFIX ? "user" : input.noteType === "user" ? "user" : "endorsement";
+
+  // ── Idempotency — a retried double-submit writes nothing ───────────────
+  if (input.idempotencyKey) {
+    const existing = (await ctx.db
+      .query("proceedings")
+      .withIndex("by_firm_idempotency", (q: any) =>
+        q.eq("firmId", String(input.firmId)).eq("idempotencyKey", String(input.idempotencyKey))
+      )
+      .first()) as any;
+    if (existing) {
+      return {
+        success: true,
+        duplicate: true,
+        proceedingId: existing._id,
+        noteId: existing.endorsementNoteId ?? null,
+        eventId: existing.eventId ?? null,
+        nextAdjournedDate: existing.nextAdjournedDate ?? "",
+      };
+    }
+  }
+
+  // ── Deterministic shape validation (BEFORE any write) ───────────────────
+  const endorsementText = String(input.endorsementText || "");
+  if (!endorsementText.trim()) {
+    throw new Error("The endorsement text is required — a proceeding records what happened in court.");
+  }
+  if (endorsementText.length > 20000) {
+    throw new Error("The endorsement text exceeds the 20,000-character limit.");
+  }
+
+  let sittingDay: string | null = null;
+  if (kind === KIND_SITTING) {
+    const day = String(input.sittingDate || "") || today;
+    if (!isRealDayKey(day)) {
+      throw new Error("The sitting date must be a real calendar date (YYYY-MM-DD).");
+    }
+    if (day > today) {
+      throw new Error(
+        `The sitting date (${day}) is in the future — a sitting that has not happened cannot be recorded. ` +
+        `Today in Lagos is ${today}.`
+      );
+    }
+    sittingDay = day;
+  } else if (input.sittingDate) {
+    throw new Error("An administrative re-fix claims no sitting date.");
+  }
+
+  const nextDate = String(input.nextAdjournedDate || "").slice(0, 10);
+  if (nextDate && !isRealDayKey(nextDate)) {
+    throw new Error(`The next adjourned date (${nextDate}) is not a real calendar date.`);
+  }
+  const nextTime = String(input.nextAdjournedTime || "");
+  if (nextTime && !isValidTimeHHmm(nextTime)) {
+    throw new Error(`The next adjourned time (${nextTime}) must be HH:mm.`);
+  }
+  const updateField = input.updateMatterNextDate !== false;
+  const oldFieldKey = String((input.matter as any).nextAdjournedDate || "").slice(0, 10);
+
+  // PHASE 2.4: category — validated against the closed vocabulary; anything
+  // else is refused rather than stored as a mystery value.
+  const category = input.category ? String(input.category) : null;
+  if (category && !isValidProceedingCategory(category)) {
+    throw new Error(
+      `Unknown endorsement category "${category}". Allowed: ${PROCEEDING_CATEGORIES.join(" | ")}.`
+    );
+  }
+
+  // ── The five writes — ONE transaction (any throw rolls back all) ────────
+
+  // 4a. The endorsement/case note (notePages — the same row shape the
+  // client's handleAddMatterNote writes; the title is composed
+  // deterministically from the matter + recording counsel, mirroring
+  // buildOutcomePlan's convention).
+  const viewerId = String(input.actor.id || "");
+  const viewerName = String(input.actor.name || "");
+  const matter = input.matter;
+  const assigned: string[] = (matter as any).assignedUsers || [];
+  const isColleaguesMatter = assigned.length > 0 && !assigned.includes(viewerId);
+  const noteTitle =
+    `${noteType === "endorsement" ? "Endorsement" : "Note"} — ${matter.title || ""}` +
+    (isColleaguesMatter ? ` (brief held by ${viewerName})` : "");
+  const noteId = await ctx.db.insert("notePages", {
+    firmId: String(input.firmId),
+    matterId: String(input.matterId),
+    title: noteTitle,
+    content: endorsementText,
+    type: noteType,
+    authorId: viewerId,
+    userId: viewerId, // legacy field
+    // PHASE 2.4: the category rides ON the endorsement note so the matter
+    // timeline filters without joining proceedings.
+    ...(noteType === "endorsement" ? { endorsementCategory: category || "other" } : {}),
+    // PHASE 9: demo seed provenance (absent on every non-demo path).
+    ...(input.demoSeedKey ? { demoSeedKey: input.demoSeedKey } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // 4b. The diary row — the FULL Round 54 unified-dates semantics, now
+  // enforced IN the transaction (this is where the client-side
+  // courtDateSync plumbing is absorbed):
+  //   (i)   an ACTIVE court-type row already on the target day → LINKED
+  //         (never a second row for the same sitting);
+  //   (ii)  the upcoming hearing the field pointed at (active court row
+  //         on the OLD date, not in the past) → MOVED in place to the
+  //         new date (time preserved unless a new one is given, endDate
+  //         duration preserved);
+  //   (iii) nothing on the target day → ONE canonical linked row created;
+  //   (iv)  CLEARING cancels ONLY a sync-created row (adjournment_sync /
+  //         record_proceeding provenance) pointing at the old date in the
+  //         future — a real sitting the lawyer scheduled is NEVER touched.
+  // No next date (a clear) or addToDiary off → no new row is created.
+  let eventId: string | null = null;
+  let eventCreated = false;
+  let eventMoved = false;
+  if (nextDate && input.addToDiary !== false) {
+    const existing = await activeCourtEventsOnDay(ctx, String(input.firmId), String(input.matterId), nextDate);
+    if (existing.length > 0) {
+      eventId = String(existing[0]._id);
+    } else {
+      // The upcoming hearing the field pointed at — the move candidate
+      // (same day as the matter's current nextAdjournedDate, future).
+      const allMatter = (await ctx.db
+        .query("events")
+        .withIndex("by_matter", (q: any) => q.eq("matterId", String(input.matterId)))
+        .collect()) as any[];
+      const moveCandidate = allMatter.find(
+        (e: any) =>
+          String(e.firmId || "") === String(input.firmId) &&
+          e.status !== "Cancelled" &&
+          isCourtTypeLike(e.type) &&
+          oldFieldKey &&
+          String(e.date || "").slice(0, 10) === oldFieldKey &&
+          String(e.date || "").slice(0, 10) >= today
+      );
+      if (moveCandidate) {
+        const preservedTime = nextTime || lagosTimeOfServer(String(moveCandidate.date || "")) || "09:00";
+        const newInstant = composeLagosInstant(nextDate, preservedTime);
+        const patch: Record<string, unknown> = {
+          date: newInstant,
+          updatedAt: now,
+        };
+        const oldInstant = new Date(String(moveCandidate.date || "")).getTime();
+        const oldEnd = new Date(String(moveCandidate.endDate || "")).getTime();
+        if (Number.isFinite(oldInstant) && Number.isFinite(oldEnd) && oldEnd > oldInstant) {
+          const durationMs = oldEnd - oldInstant;
+          const newMs = new Date(newInstant).getTime();
+          if (Number.isFinite(newMs)) {
+            patch.endDate = new Date(newMs + durationMs).toISOString();
+          }
+        }
+        await ctx.db.patch(moveCandidate._id, patch);
+        eventId = String(moveCandidate._id);
+        eventMoved = true;
+      } else {
+        const eventDate = composeLagosInstant(nextDate, nextTime || "09:00");
+        eventId = await ctx.db.insert("events", {
+          firmId: String(input.firmId),
+          title:
+            input.eventTitle ||
+            `${matter.title || "Matter"} — ${input.purpose || "Next Hearing"}`,
+          description:
+            "Next court date for this matter — recorded with its proceeding.",
+          matterId: String(input.matterId),
+          matterTitle: (matter as any).title || undefined,
+          type: input.eventType || "Court Hearing",
+          date: eventDate,
+          endDate: new Date(new Date(eventDate).getTime() + 60 * 60_000).toISOString(),
+          status: "Active",
+          court: (matter as any).court || undefined,
+          judicialDivision: (matter as any).judicialDivision || undefined,
+          assignedUsers: assigned.length > 0 ? assigned : [viewerId],
+          // PHASE 9: demo seed provenance on the linked diary row.
+          ...(input.demoSeedKey ? { demoSeedKey: input.demoSeedKey } : {}),
+          createdAt: now,
+          updatedAt: now,
+          // Provenance: created by the proceedings transaction (the Round 54
+          // adjournment_sync convention's successor on this path).
+          source: "record_proceeding",
+          courtModeEligible: true,
+        });
+        eventCreated = true;
+        // Workflow Intelligence: this calendar event was previously a
+        // SILENT insert — it bypassed createItem's event_created hook, so
+        // Automation Studio "Court Hearing Prep"-style rules never fired
+        // for hearing dates recorded through the proceedings flow. Emit
+        // the same event through the backbone (ledger + rules). Non-blocking.
+        try {
+          await dispatchWorkflowEvent(ctx, {
+            firmId: String(input.firmId),
+            type: "event_created",
+            entityType: "event",
+            entityId: String(eventId),
+            title: input.eventTitle || `${matter.title || "Matter"} — ${input.purpose || "Next Hearing"}`,
+            detail: String(input.eventType || "Court Hearing"),
+            ruleEvent: {
+              triggerType: "event_created",
+              value: input.eventType || "Court Hearing",
+              entityId: String(eventId),
+              event: {
+                title: input.eventTitle || `${matter.title || "Matter"} — ${input.purpose || "Next Hearing"}`,
+                type: input.eventType || "Court Hearing",
+                matterId: String(input.matterId),
+              },
+            },
+          });
+        } catch (evtErr: any) {
+          console.warn("[recordProceeding] event_created dispatch failed (non-blocking):", evtErr?.message);
+        }
+      }
+    }
+  } else if (!nextDate && updateField) {
+    // CLEARED — cancel ONLY the sync-created ghost (never a real sitting).
+    const allMatter = (await ctx.db
+      .query("events")
+      .withIndex("by_matter", (q: any) => q.eq("matterId", String(input.matterId)))
+      .collect()) as any[];
+    const ghost = allMatter.find(
+      (e: any) =>
+        String(e.firmId || "") === String(input.firmId) &&
+        e.status !== "Cancelled" &&
+        (String(e.source || "") === "adjournment_sync" ||
+          String(e.source || "") === "record_proceeding") &&
+        oldFieldKey &&
+        String(e.date || "").slice(0, 10) === oldFieldKey &&
+        String(e.date || "").slice(0, 10) >= today
+    );
+    if (ghost) {
+      await ctx.db.patch(ghost._id, { status: "Cancelled", updatedAt: now });
+    }
+  }
+
+  // 4c. The proceedings row — the hearing record itself.
+  const proceedingId = await ctx.db.insert("proceedings", {
+    firmId: String(input.firmId),
+    matterId: String(input.matterId),
+    kind,
+    sittingDate: sittingDay,
+    recordedAt: now,
+    endorsementNoteId: noteId,
+    eventId,
+    nextAdjournedDate: nextDate,
+    nextAdjournedTime: nextTime || null,
+    purpose: input.purpose || null,
+    appearances: input.appearances || null,
+    court: (matter as any).court || null,
+    judicialDivision: (matter as any).judicialDivision || null,
+    judge: (matter as any).presidingJudge || null,
+    source: input.source || null,
+    // PHASE 2.4: the structured category (validated vocabulary).
+    category: category || null,
+    recordedById: viewerId,
+    recordedByName: viewerName,
+    idempotencyKey: input.idempotencyKey || null,
+    id: crypto.randomUUID(),
+    // PHASE 9: demo seed version provenance (absent on non-demo paths).
+    ...(input.demoSeedVersion ? { demoSeedVersion: input.demoSeedVersion } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // 4d. THE field — this transaction is its only writer (unless the
+  // caller explicitly records without re-pointing the matter).
+  if (updateField) {
+    await ctx.db.patch(matter._id, {
+      nextAdjournedDate: nextDate,
+      updatedAt: now,
+    });
+  }
+
+  // 4e. The audit row.
+  try {
+    await insertFirmActivity(ctx, {
+      firmId: String(input.firmId),
+      userId: viewerId,
+      userName: viewerName,
+      action:
+        kind === KIND_SITTING
+          ? "Recorded a court proceeding"
+          : "Re-fixed the next court date",
+      targetType: "Matter",
+      targetId: String((matter as any).id || matter._id),
+      targetName: (matter as any).title || "",
+      matterId: String(input.matterId),
+      metadata: {
+        kind,
+        sittingDate: sittingDay,
+        nextAdjournedDate: nextDate,
+        cleared: !nextDate,
+        fieldUpdated: updateField,
+        source: input.source || null,
+        eventCreated,
+        eventMoved,
+      },
+    });
+  } catch {
+    // The audit insert is the one non-blocking write: the four substance
+    // rows above are the transaction; a failed audit trail entry must not
+    // un-record a sitting that landed (it is retried by the next activity).
+  }
+
+  return {
+    success: true,
+    duplicate: false,
+    proceedingId,
+    noteId,
+    eventId,
+    eventCreated,
+    eventMoved,
+    fieldUpdated: updateField,
+    nextAdjournedDate: nextDate,
+  };
+}
+
+// ─── recordProceeding — the sole writer of matters.nextAdjournedDate ────────
 
 export const recordProceeding = mutation({
   args: {
@@ -212,307 +594,31 @@ export const recordProceeding = mutation({
       );
     }
 
-    const now = new Date().toISOString();
-    const today = lagosTodayDayKey();
-    const kind = args.kind === KIND_REFIX ? KIND_REFIX : KIND_SITTING;
-    const noteType = kind === KIND_REFIX ? "user" : args.noteType === "user" ? "user" : "endorsement";
-
-    // ── 2. Idempotency — a retried double-submit writes nothing ───────────
-    if (args.idempotencyKey) {
-      const existing = (await ctx.db
-        .query("proceedings")
-        .withIndex("by_firm_idempotency", (q: any) =>
-          q.eq("firmId", String(args.firmId)).eq("idempotencyKey", String(args.idempotencyKey))
-        )
-        .first()) as any;
-      if (existing) {
-        return {
-          success: true,
-          duplicate: true,
-          proceedingId: existing._id,
-          noteId: existing.endorsementNoteId ?? null,
-          eventId: existing.eventId ?? null,
-          nextAdjournedDate: existing.nextAdjournedDate ?? "",
-        };
-      }
-    }
-
-    // ── 3. Deterministic shape validation (BEFORE any write) ──────────────
-    const endorsementText = String(args.endorsementText || "");
-    if (!endorsementText.trim()) {
-      throw new Error("The endorsement text is required — a proceeding records what happened in court.");
-    }
-    if (endorsementText.length > 20000) {
-      throw new Error("The endorsement text exceeds the 20,000-character limit.");
-    }
-
-    let sittingDay: string | null = null;
-    if (kind === KIND_SITTING) {
-      // The sitting being recorded is today's unless explicitly backdated
-      // (a missed endorsement records with its own sitting day).
-      const day = String(args.sittingDate || "") || today;
-      if (!isRealDayKey(day)) {
-        throw new Error("The sitting date must be a real calendar date (YYYY-MM-DD).");
-      }
-      if (day > today) {
-        throw new Error(
-          `The sitting date (${day}) is in the future — a sitting that has not happened cannot be recorded. ` +
-          `Today in Lagos is ${today}.`
-        );
-      }
-      sittingDay = day;
-    } else if (args.sittingDate) {
-      throw new Error("An administrative re-fix claims no sitting date.");
-    }
-
-    const nextDate = String(args.nextAdjournedDate || "").slice(0, 10);
-    if (nextDate && !isRealDayKey(nextDate)) {
-      throw new Error(`The next adjourned date (${nextDate}) is not a real calendar date.`);
-    }
-    const nextTime = String(args.nextAdjournedTime || "");
-    if (nextTime && !isValidTimeHHmm(nextTime)) {
-      throw new Error(`The next adjourned time (${nextTime}) must be HH:mm.`);
-    }
-    const updateField = args.updateMatterNextDate !== false;
-    const oldFieldKey = String((matter as any).nextAdjournedDate || "").slice(0, 10);
-
-    // ── 4. The five writes — ONE transaction (any throw rolls back all) ───
-
-    // 4a. The endorsement/case note (notePages — the same row shape the
-    // client's handleAddMatterNote writes; the title is composed
-    // deterministically from the matter + recording counsel, mirroring
-    // buildOutcomePlan's convention).
-    const viewerId = String(auth.userId || "");
-    const viewerName = String((auth.user as any).name || "");
-    const assigned: string[] = (matter as any).assignedUsers || [];
-    const isColleaguesMatter = assigned.length > 0 && !assigned.includes(viewerId);
-    const noteTitle =
-      `${noteType === "endorsement" ? "Endorsement" : "Note"} — ${matter.title || ""}` +
-      (isColleaguesMatter ? ` (brief held by ${viewerName})` : "");
-    const noteId = await ctx.db.insert("notePages", {
+    // ── 2. THE shared transaction core — identical validation, event
+    //    linking, idempotency and transactional consistency for every
+    //    caller (the demo-only internal seeder runs through the same core).
+    return await writeProceedingCore(ctx, {
       firmId: String(args.firmId),
       matterId: String(args.matterId),
-      title: noteTitle,
-      content: endorsementText,
-      type: noteType,
-      authorId: viewerId,
-      userId: viewerId, // legacy field
-      createdAt: now,
-      updatedAt: now,
+      matter,
+      actor: { id: String(auth.userId || ""), name: String((auth.user as any).name || "") },
+      kind: args.kind,
+      sittingDate: args.sittingDate,
+      endorsementText: args.endorsementText,
+      noteType: args.noteType,
+      nextAdjournedDate: args.nextAdjournedDate,
+      nextAdjournedTime: args.nextAdjournedTime,
+      updateMatterNextDate: args.updateMatterNextDate,
+      purpose: args.purpose,
+      appearances: args.appearances,
+      addToDiary: args.addToDiary,
+      eventType: args.eventType,
+      eventTitle: args.eventTitle,
+      source: args.source,
+      idempotencyKey: args.idempotencyKey,
     });
-
-    // 4b. The diary row — the FULL Round 54 unified-dates semantics, now
-    // enforced IN the transaction (this is where the client-side
-    // courtDateSync plumbing is absorbed):
-    //   (i)   an ACTIVE court-type row already on the target day → LINKED
-    //         (never a second row for the same sitting);
-    //   (ii)  the upcoming hearing the field pointed at (active court row
-    //         on the OLD date, not in the past) → MOVED in place to the
-    //         new date (time preserved unless a new one is given, endDate
-    //         duration preserved);
-    //   (iii) nothing on the target day → ONE canonical linked row created;
-    //   (iv)  CLEARING cancels ONLY a sync-created row (adjournment_sync /
-    //         record_proceeding provenance) pointing at the old date in the
-    //         future — a real sitting the lawyer scheduled is NEVER touched.
-    // No next date (a clear) or addToDiary off → no new row is created.
-    let eventId: string | null = null;
-    let eventCreated = false;
-    let eventMoved = false;
-    if (nextDate && args.addToDiary !== false) {
-      const existing = await activeCourtEventsOnDay(ctx, String(args.firmId), String(args.matterId), nextDate);
-      if (existing.length > 0) {
-        eventId = String(existing[0]._id);
-      } else {
-        // The upcoming hearing the field pointed at — the move candidate
-        // (same day as the matter's current nextAdjournedDate, future).
-        const allMatter = (await ctx.db
-          .query("events")
-          .withIndex("by_matter", (q: any) => q.eq("matterId", String(args.matterId)))
-          .collect()) as any[];
-        const moveCandidate = allMatter.find(
-          (e: any) =>
-            String(e.firmId || "") === String(args.firmId) &&
-            e.status !== "Cancelled" &&
-            isCourtTypeLike(e.type) &&
-            oldFieldKey &&
-            String(e.date || "").slice(0, 10) === oldFieldKey &&
-            String(e.date || "").slice(0, 10) >= today
-        );
-        if (moveCandidate) {
-          const preservedTime = nextTime || lagosTimeOfServer(String(moveCandidate.date || "")) || "09:00";
-          const newInstant = composeLagosInstant(nextDate, preservedTime);
-          const patch: Record<string, unknown> = {
-            date: newInstant,
-            updatedAt: now,
-          };
-          const oldInstant = new Date(String(moveCandidate.date || "")).getTime();
-          const oldEnd = new Date(String(moveCandidate.endDate || "")).getTime();
-          if (Number.isFinite(oldInstant) && Number.isFinite(oldEnd) && oldEnd > oldInstant) {
-            const durationMs = oldEnd - oldInstant;
-            const newMs = new Date(newInstant).getTime();
-            if (Number.isFinite(newMs)) {
-              patch.endDate = new Date(newMs + durationMs).toISOString();
-            }
-          }
-          await ctx.db.patch(moveCandidate._id, patch);
-          eventId = String(moveCandidate._id);
-          eventMoved = true;
-        } else {
-          const eventDate = composeLagosInstant(nextDate, nextTime || "09:00");
-          eventId = await ctx.db.insert("events", {
-            firmId: String(args.firmId),
-            title:
-              args.eventTitle ||
-              `${matter.title || "Matter"} — ${args.purpose || "Next Hearing"}`,
-            description:
-              "Next court date for this matter — recorded with its proceeding.",
-            matterId: String(args.matterId),
-            matterTitle: (matter as any).title || undefined,
-            type: args.eventType || "Court Hearing",
-            date: eventDate,
-            endDate: new Date(new Date(eventDate).getTime() + 60 * 60_000).toISOString(),
-            status: "Active",
-            court: (matter as any).court || undefined,
-            judicialDivision: (matter as any).judicialDivision || undefined,
-            assignedUsers: assigned.length > 0 ? assigned : [viewerId],
-            createdAt: now,
-            updatedAt: now,
-            // Provenance: created by the proceedings transaction (the Round 54
-            // adjournment_sync convention's successor on this path).
-            source: "record_proceeding",
-            courtModeEligible: true,
-          });
-          eventCreated = true;
-          // Workflow Intelligence: this calendar event was previously a
-          // SILENT insert — it bypassed createItem's event_created hook, so
-          // Automation Studio "Court Hearing Prep"-style rules never fired
-          // for hearing dates recorded through the proceedings flow. Emit
-          // the same event through the backbone (ledger + rules). Non-blocking.
-          try {
-            await dispatchWorkflowEvent(ctx, {
-              firmId: String(args.firmId),
-              type: "event_created",
-              entityType: "event",
-              entityId: String(eventId),
-              title: args.eventTitle || `${matter.title || "Matter"} — ${args.purpose || "Next Hearing"}`,
-              detail: String(args.eventType || "Court Hearing"),
-              ruleEvent: {
-                triggerType: "event_created",
-                value: args.eventType || "Court Hearing",
-                entityId: String(eventId),
-                event: {
-                  title: args.eventTitle || `${matter.title || "Matter"} — ${args.purpose || "Next Hearing"}`,
-                  type: args.eventType || "Court Hearing",
-                  matterId: String(args.matterId),
-                },
-              },
-            });
-          } catch (evtErr: any) {
-            console.warn("[recordProceeding] event_created dispatch failed (non-blocking):", evtErr?.message);
-          }
-        }
-      }
-    } else if (!nextDate && updateField) {
-      // CLEARED — cancel ONLY the sync-created ghost (never a real sitting).
-      const allMatter = (await ctx.db
-        .query("events")
-        .withIndex("by_matter", (q: any) => q.eq("matterId", String(args.matterId)))
-        .collect()) as any[];
-      const ghost = allMatter.find(
-        (e: any) =>
-          String(e.firmId || "") === String(args.firmId) &&
-          e.status !== "Cancelled" &&
-          (String(e.source || "") === "adjournment_sync" ||
-            String(e.source || "") === "record_proceeding") &&
-          oldFieldKey &&
-          String(e.date || "").slice(0, 10) === oldFieldKey &&
-          String(e.date || "").slice(0, 10) >= today
-      );
-      if (ghost) {
-        await ctx.db.patch(ghost._id, { status: "Cancelled", updatedAt: now });
-      }
-    }
-
-    // 4c. The proceedings row — the hearing record itself.
-    const proceedingId = await ctx.db.insert("proceedings", {
-      firmId: String(args.firmId),
-      matterId: String(args.matterId),
-      kind,
-      sittingDate: sittingDay,
-      recordedAt: now,
-      endorsementNoteId: noteId,
-      eventId,
-      nextAdjournedDate: nextDate,
-      nextAdjournedTime: nextTime || null,
-      purpose: args.purpose || null,
-      appearances: args.appearances || null,
-      court: (matter as any).court || null,
-      judicialDivision: (matter as any).judicialDivision || null,
-      judge: (matter as any).presidingJudge || null,
-      source: args.source || null,
-      recordedById: viewerId,
-      recordedByName: viewerName,
-      idempotencyKey: args.idempotencyKey || null,
-      id: crypto.randomUUID(),
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    // 4d. THE field — this transaction is its only writer (unless the
-    // caller explicitly records without re-pointing the matter).
-    if (updateField) {
-      await ctx.db.patch(matter._id, {
-        nextAdjournedDate: nextDate,
-        updatedAt: now,
-      });
-    }
-
-    // 4e. The audit row.
-    try {
-      await insertFirmActivity(ctx, {
-        firmId: String(args.firmId),
-        userId: viewerId,
-        userName: viewerName,
-        action:
-          kind === KIND_SITTING
-            ? "Recorded a court proceeding"
-            : "Re-fixed the next court date",
-        targetType: "Matter",
-        targetId: String((matter as any).id || matter._id),
-        targetName: (matter as any).title || "",
-        matterId: String(args.matterId),
-        metadata: {
-          kind,
-          sittingDate: sittingDay,
-          nextAdjournedDate: nextDate,
-          cleared: !nextDate,
-          fieldUpdated: updateField,
-          source: args.source || null,
-          eventCreated,
-          eventMoved,
-        },
-      });
-    } catch {
-      // The audit insert is the one non-blocking write: the four substance
-      // rows above are the transaction; a failed audit trail entry must not
-      // un-record a sitting that landed (it is retried by the next activity).
-    }
-
-    return {
-      success: true,
-      duplicate: false,
-      proceedingId,
-      noteId,
-      eventId,
-      eventCreated,
-      eventMoved,
-      fieldUpdated: updateField,
-      nextAdjournedDate: nextDate,
-    };
   },
 });
-
-// ─── getProceedingsForMatter — the visibility-filtered read ────────────────
 
 export const getProceedingsForMatter = query({
   args: {

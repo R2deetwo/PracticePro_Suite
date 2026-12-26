@@ -97,9 +97,9 @@ const FullScreenSearch: React.FC = () => {
         }
     }, [isMobileSearchOpen]);
 
-    // V7 (E): Esc closes the search layer — the same convention every
-    // modal in the app already honors. Without it, keyboard users must
-    // Tab to the Cancel button.
+    // V7 (E): Esc closes the search layer through the SHARED escape stack —
+    // the same convention every modal in the app honors, and a nested menu
+    // or confirm above the search layer closes first.
     useEffect(() => {
         if (!isMobileSearchOpen) return;
         return pushEscapeHandler((e) => {

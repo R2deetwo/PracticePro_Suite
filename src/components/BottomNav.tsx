@@ -303,7 +303,8 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
         setIsMoreMenuOpen(prev => !prev);
     };
 
-    // Close More menu on Escape key
+    // Close More menu on Escape key — through the SHARED escape stack so a
+    // sheet/menu stacked above the More menu closes first.
     useEffect(() => {
         if (!isMoreMenuOpen) return;
         return pushEscapeHandler((e) => {

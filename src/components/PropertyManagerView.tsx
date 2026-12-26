@@ -101,7 +101,10 @@ const PropertyListItem: React.FC<{
     const minRent = allRents.length > 0 ? Math.min(...allRents) : 0;
     const maxRent = allRents.length > 0 ? Math.max(...allRents) : 0;
     const showRange = allRents.length > 1 && minRent !== maxRent;
-    const leaseUrgent = daysLeft !== null && daysLeft <= 90 && daysLeft > 0;
+    // Stitch round (2026-12-26): the amber "lease-urgent" accent encodes the
+    // ≤30-day window (the mock's ⚠ 5d chip register) — the 90-day horizon
+    // stays on the Expiring preset/KPIs, which are list logic, not visuals.
+    const leaseUrgent = daysLeft !== null && daysLeft <= 30 && daysLeft > 0;
     const leaseExpired = daysLeft !== null && daysLeft <= 0;
 
     return (
@@ -202,6 +205,56 @@ const PropertyListItem: React.FC<{
                         </div>
                     </div>
                 </div>
+            </div>
+            {/* Row 2 — the meta chips: units count · annual rent (emerald) ·
+                owner · ⚠ lease-urgent · striped EXPIRED (pinned, jumps to
+                the Units tab's expired filter). */}
+            <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
+                {/* R41 — the unit count is always shown ("8 Units" /
+                    "1 Unit"): the owner's direction was that the
+                    list says how many units each property has. */}
+                {(() => {
+                    const label = unitCount != null ? unitCountLabel(unitCount) : null;
+                    return label ? (
+                        <span className="px-1.5 py-0.5 text-2xs font-bold uppercase rounded bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">{label}</span>
+                    ) : null;
+                })()}
+                {allRents.length > 0 ? (
+                    <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                        {showRange
+                            ? <>₦{minRent.toLocaleString('en-NG')} – ₦{maxRent.toLocaleString('en-NG')}<span className="font-normal text-slate-400">/yr</span></>
+                            : <>₦{minRent.toLocaleString('en-NG')}<span className="font-normal text-slate-400">/yr</span></>
+                        }
+                    </span>
+                ) : !isOccupied && (
+                    <span className="text-2xs font-medium text-slate-400 dark:text-zinc-500 italic">Vacant</span>
+                )}
+                <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[140px]">{ownerName}</span>
+                {leaseUrgent && (
+                    <span className="text-3xs font-black px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+                        ⚠ {daysLeft}d
+                    </span>
+                )}
+                {leaseExpired && isOccupied && (
+                    // R28 — the striped EXPIRED chip: distinct at-a-glance
+                    // grammar (hatched rose) vs the solid reds of overdue
+                    // rent / service charge, matching the Units-tab badge.
+                    //
+                    // INTERACTIVE (2026-12-15, owner brief): tapping the
+                    // chip jumps to this property's Units tab, applies the
+                    // expired-lease filter, and highlights the first expired
+                    // unit (with a "more below" cue in the console).
+                    // stopPropagation — the card itself navigates to Summary.
+                    <Button
+                        variant="bare"
+                        onClick={(e) => { e.stopPropagation(); onJumpToExpired?.(); }}
+                        className="prop-expired-chip prop-expired-chip--interactive"
+                        title="Tenancy has expired — tap to see expired leases in the Units tab"
+                        aria-label={`Tenancy has expired — jump to expired units for ${property.address}`}
+                    >
+                        Expired
+                    </Button>
+                )}
             </div>
         </div>
     );

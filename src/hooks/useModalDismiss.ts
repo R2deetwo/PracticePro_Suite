@@ -80,8 +80,9 @@ export const useModalDismiss = ({
         };
     }, [open]);
 
-    // Escape + focus trap. Escape rides the shared stack so only the
-    // topmost overlay closes when this modal is stacked above another.
+    // Escape + focus trap. Escape rides the SHARED escape stack so only the
+    // topmost overlay closes when this modal is stacked above another (and
+    // a nested confirm/menu above this panel closes first).
     useEffect(() => {
         if (!open) return;
         const unregisterEscape = pushEscapeHandler((event) => {

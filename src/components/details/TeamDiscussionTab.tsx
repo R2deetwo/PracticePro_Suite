@@ -900,8 +900,35 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
         .filter(n => filterType !== 'endorsement' && n.type === 'user')
         .sort((a, b) => new Date(b.createdAt || '').getTime() - new Date(a.createdAt || '').getTime());
 
-    const lastEndorsement = endorsements[0] || null;
-    const previousEndorsements = endorsements.slice(1);
+    // PHASE 2.4 (matter-view audit): DATA-DRIVEN category filters for the
+    // endorsement timeline. The category is structured, persisted metadata
+    // (notePages.endorsementCategory, written by the canonical proceedings
+    // flow) — never a title-substring guess. Rows without a category (legacy
+    // endorsements and plain imports) fall under "other" honestly.
+    const ENDORSEMENT_CATEGORY_LABELS: Record<string, string> = {
+        appearance: 'Appearances',
+        adjournment: 'Adjournments',
+        order: 'Orders & directions',
+        costs: 'Costs',
+        substituted_service: 'Substituted service',
+        further_address: 'Further addresses',
+        ruling: 'Rulings',
+        other: 'Other',
+    };
+    const [endorsementCategoryFilter, setEndorsementCategoryFilter] = useState<string>('all');
+    const endorsementCategoryCounts = React.useMemo(() => {
+        const counts: Record<string, number> = {};
+        for (const e of endorsements) {
+            const cat = (e as any).endorsementCategory || 'other';
+            counts[cat] = (counts[cat] || 0) + 1;
+        }
+        return counts;
+    }, [endorsements]);
+    const filteredEndorsements = endorsementCategoryFilter === 'all'
+        ? endorsements
+        : endorsements.filter(e => ((e as any).endorsementCategory || 'other') === endorsementCategoryFilter);
+    const lastEndorsement = filteredEndorsements[0] || null;
+    const previousEndorsements = filteredEndorsements.slice(1);
 
     const [headerAdjournedEditing, setHeaderAdjournedEditing] = useState(false);
     const [headerAdjournedDate, setHeaderAdjournedDate] = useState(
@@ -1295,6 +1322,34 @@ const TeamDiscussionTab: React.FC<TeamDiscussionTabProps> = ({ matterId, notes, 
              *    tightly spaced, in clear chronological order. */}
             {surface === 'endorsements' ? (
                 <div className="space-y-0 px-2">
+                    {/* PHASE 2.4: the endorsement category pills (live counts,
+                        structured metadata — the Stitch filter grammar). Only
+                        rendered when categories exist on the matter's record. */}
+                    {endorsements.length > 0 && (
+                        <div role="group" aria-label="Endorsement category filters" className="flex items-center gap-1.5 flex-wrap pb-3">
+                            {(['all', ...Object.keys(ENDORSEMENT_CATEGORY_LABELS)] as string[]).map((cat) => {
+                                const count = cat === 'all' ? endorsements.length : (endorsementCategoryCounts[cat] || 0);
+                                if (cat !== 'all' && count === 0) return null;
+                                const active = endorsementCategoryFilter === cat;
+                                return (
+                                    <button
+                                        key={cat}
+                                        type="button"
+                                        onClick={() => setEndorsementCategoryFilter(cat)}
+                                        aria-pressed={active}
+                                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-2xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 ${
+                                            active
+                                                ? 'bg-primary-600 text-white'
+                                                : 'border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-700'
+                                        }`}
+                                    >
+                                        {cat === 'all' ? 'All' : ENDORSEMENT_CATEGORY_LABELS[cat]}
+                                        <span className={`tabular-nums ${active ? 'text-white/80' : 'text-slate-400 dark:text-zinc-500'}`}>({count})</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
                     {lastEndorsement ? (
                         <>
                             <div className="flex items-center justify-between gap-2 pb-2">

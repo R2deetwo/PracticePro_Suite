@@ -285,7 +285,8 @@ const CommandPalette: React.FC = () => {
         return commandFuse.search(query).length + dataCount;
     }, [query, staticCommands, serverDataItems, searchIndex]);
 
-    // Handle Open/Close Shortcut (Cmd+K)
+    // Handle Open/Close Shortcut (Cmd+K) — stays a global listener so the
+    // shortcut works while the palette is closed.
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'k') {

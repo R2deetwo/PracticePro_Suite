@@ -50,11 +50,12 @@ import { AppProvider } from '../contexts/AppProvider';
 import GlobalErrorBoundary from '../components/GlobalErrorBoundary';
 import ConvexErrorBoundary from '../components/ConvexErrorBoundary';
 import { SentryStandaloneApp } from './SentryApp';
-// D3 (standalone experience): the shared feedback surface rides the SAME
+// D3 / B1 (standalone experience): the shared feedback surface rides the SAME
 // ActivityIsland the workspace boots — one island, no second toast store.
 // It is mounted HERE, in the entry file, so the embedded shape (App.tsx
 // mounting SentryStandaloneApp under the workspace's own island) can never
-// render two.
+// render two. This is a ui component, NOT a workspace shell module (the
+// landmark test bans shell imports; the island is shell-free).
 import ActivityIsland from '../components/ActivityIsland';
 import ErrorBoundary from '../components/ErrorBoundary';
 // ONE Convex URL resolver app-wide — no hardcoded fallback ever.

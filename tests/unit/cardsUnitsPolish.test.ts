@@ -8,6 +8,13 @@
  *             the `/` search shortcut focuses+selects without any "jump to
  *             no units", and search covers status/lease terms.
  *
+ *   STITCH ROUND (2026-12-26) — the owner's Google Stitch restyle brings the
+ *             filter pills BACK as a dedicated live-count strip
+ *             (the shared UnifiedFilterToolbar chip row) between Group and
+ *             + Add Unit;
+ *             the 2026-12-15 bans still hold (the strip carries its own
+ *             accessible name and the ⋮ overflow stays the full menu).
+ *
  * Source-pin style (readFileSync + substring/regex) — the house convention
  * for interaction contracts that need a DOM or an app boot to exercise.
  */
@@ -175,4 +182,5 @@ describe("CHUNK 5 — Units tab declutter + search", () => {
     expect(health).toContain("entry.health.daysOverstayed > 0 ? 'expired' : ''");
     expect(health).toContain("${String(entry.unit.status || '')} ${leaseTxt}");
   });
+
 });

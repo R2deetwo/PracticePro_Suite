@@ -84,10 +84,10 @@ function exportMattersToCSV(matters: Matter[], contacts: any[], notePages: any[]
 // ─── Filter Presets ──────────────────────────────────────────────────────────
 type Preset = 'all' | 'my-active' | 'overdue' | 'this-month';
 
-const PRESETS: { id: Preset; label: string }[] = [
+const PRESETS: { id: Preset; label: string; dot?: 'danger' }[] = [
     { id: 'all', label: 'All' },
     { id: 'my-active', label: 'My Active' },
-    { id: 'overdue', label: 'Overdue' },
+    { id: 'overdue', label: 'Overdue', dot: 'danger' },
     { id: 'this-month', label: 'This Month' },
 ];
 
@@ -165,7 +165,7 @@ const MatterCardItem: React.FC<{
     return (
         <div
             onClick={() => selectionMode && onSelect ? onSelect(matter.id, !isSelected) : navigateTo('matterDetail', matter.id)}
-            className={`group relative px-3 py-2 mb-1.5 rounded-lg border-l-4 cursor-pointer transition-all duration-200 hover:shadow-md hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
+            className={`group relative px-3 py-2.5 mb-1.5 rounded-lg border-l-4 cursor-pointer transition-all duration-200 hover:shadow-md hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
                 // UNIFORM SELECTION (owner brief 2026-11-24): selected rows
                 // share the Documents-list treatment (primary highlight +
                 // primary border) — previously Matters used indigo.
@@ -190,6 +190,11 @@ const MatterCardItem: React.FC<{
                         <div className="flex-1 min-w-0">
                             <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-snug">{matter.title}</h3>
                             <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                {matter.referenceNumber && (
+                                    <span className="text-3xs font-mono font-semibold text-slate-400 dark:text-zinc-500 truncate max-w-[120px]" title="Matter reference">
+                                        {matter.referenceNumber}
+                                    </span>
+                                )}
                                 <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[140px]">
                                     {client?.name || 'Client not linked'}
                                 </span>
@@ -338,6 +343,21 @@ export const MatterList: React.FC<MatterListProps> = ({ viewMode: propViewMode, 
             return true;
         });
     }, [validMatters, preset, currentUser, executionState.tasks]);
+
+    // STITCH ROUND: live counts per preset pill — SAME rubric as the filter
+    // above (structure counts, i.e. pre-search/pre-practice-area, the way the
+    // mock's "All (12)" counts the record set, not the search matches).
+    const presetCounts = useMemo(() => {
+        const now = new Date();
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        const counts: Record<Preset, number> = { all: validMatters.length, 'my-active': 0, overdue: 0, 'this-month': 0 };
+        for (const m of validMatters as any[]) {
+            if (m.status === MatterStatus.Active && m.assignedUsers?.includes(currentUser?.id)) counts['my-active']++;
+            if (executionState.tasks.some(t => t.matterId === m.id && t.status !== TaskStatus.Done && t.dueDate && new Date(t.dueDate) < now)) counts.overdue++;
+            if (new Date(m.createdAt) >= startOfMonth) counts['this-month']++;
+        }
+        return counts;
+    }, [validMatters, currentUser, executionState.tasks]);
 
     const filteredMatters = useMemo(() => {
         let result = presetFiltered;
@@ -488,20 +508,37 @@ export const MatterList: React.FC<MatterListProps> = ({ viewMode: propViewMode, 
                 </div>
 
                 {/* ── Consolidated Filter Row ── */}
-                {/* Filter pills (All / My Active / Overdue / This Month) have been
-                    consolidated into a single dropdown next to the Practice Areas
-                    dropdown for a cleaner, more scannable layout. */}
+                {/* STITCH ROUND (2026-12-26): the status preset dropdown returns
+                    to live-count pills (owner's target mock: "All (12)" filled
+                    active, outline rest, red dot on the attention preset).
+                    Same state and predicates as the dropdown it replaces. */}
                 <div className="flex gap-2 flex-wrap items-center">
-                    {/* Status preset filter (was a row of pills) */}
-                    <select
-                        value={preset}
-                        onChange={(e) => setPreset(e.target.value as Preset)}
-                        className="bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-slate-700 dark:text-zinc-300 font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
-                    >
-                        {PRESETS.map(p => (
-                            <option key={p.id} value={p.id}>{p.label}</option>
-                        ))}
-                    </select>
+                    {/* Status preset pills (was a dropdown) */}
+                    <div role="group" aria-label="Matter status filters" className="flex items-center gap-1.5 flex-wrap">
+                        {PRESETS.map(p => {
+                            const active = preset === p.id;
+                            const count = presetCounts[p.id];
+                            return (
+                                <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => setPreset(p.id)}
+                                    aria-pressed={active}
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 ${
+                                        active
+                                            ? 'bg-primary-600 text-white shadow-sm'
+                                            : 'border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-700'
+                                    }`}
+                                >
+                                    {p.dot === 'danger' && (
+                                        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-white' : 'bg-red-500'}`} />
+                                    )}
+                                    {p.label}
+                                    <span className={`tabular-nums ${active ? 'text-white/80' : 'text-slate-400 dark:text-zinc-500'}`}>({count})</span>
+                                </button>
+                            );
+                        })}
+                    </div>
 
                     {uniqueTypes.length > 0 && (
                         <select

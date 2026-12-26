@@ -74,11 +74,15 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
   };
 
   return (
-    <div
-      role="tablist"
-      aria-label="Open applications"
-      className="flex h-9 items-stretch overflow-x-auto border-t border-mw-line bg-mw-surface-1 px-2 custom-scrollbar"
-    >
+    <div className="flex h-9 items-stretch border-b border-mw-line bg-mw-surface-1">
+      {/* The scrollable strip carries ONLY tabs (role=tablist); the split
+          and reopen controls live OUTSIDE it so they never scroll away and
+          assistive tech sees a clean tab list. */}
+      <div
+        role="tablist"
+        aria-label="Open applications"
+        className="flex min-w-0 flex-1 items-stretch overflow-x-auto px-2 custom-scrollbar"
+      >
       {tabs.map((tab, index) => {
         const isActive = tab.key === activeKey;
         const label = labelFor(tab);
@@ -109,7 +113,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               aria-label={`Open ${label}`}
               title={label}
               onClick={() => onActivate(tab)}
-              className="flex h-full max-w-[220px] items-center gap-1.5 focus:outline-none"
+              className="flex h-full min-w-0 max-w-[220px] items-center gap-1.5 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60"
             >
               <span className={`truncate font-mw-body ${isActive ? 'text-label-lg' : 'text-body-sm'}`}>{label}</span>
               {isWorkspaceTabDirty(tab.key) && (
@@ -149,6 +153,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
           </div>
         );
       })}
+      </div>
 
       <div className="ml-auto flex items-center gap-1 pr-1">
         {onToggleSplit && (
@@ -178,6 +183,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
             {closedTabs.length}
           </button>
         )}
+        {closedTabs.length > 0 && (
         <Menu
             anchorRef={reopenAnchorRef}
             open={isReopenOpen}
@@ -203,6 +209,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               Most recent first · older entries clear automatically
             </p>
           </Menu>
+        )}
       </div>
     </div>
   );

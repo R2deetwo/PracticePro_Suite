@@ -380,37 +380,45 @@ export function resolveWorkspaceApps(input: AppVisibilityInput): ResolvedWorkspa
   });
 }
 
+/** View → app mapping. Hoisted to module level (was rebuilt on every
+ *  call, and detail/locked views were silently unmapped). Detail views
+ *  map to their parent app; the Sentry locked view maps to the Sentry
+ *  card so the tray highlights the app that owns the surface. */
+const VIEW_APP: Partial<Record<View, WorkspaceAppId>> = {
+  dashboard: 'dashboard',
+  matters: 'matters',
+  matterDetail: 'matters',
+  timeline: 'matters',
+  documents: 'documents',
+  editor: 'draftpro',
+  documentDetail: 'documents',
+  research: 'research',
+  notes: 'research',
+  analyzer: 'research',
+  indexer: 'indexer',
+  properties: 'properties',
+  propertyDetail: 'properties',
+  residents: 'residents',
+  operations: 'operations',
+  shortlet: 'shortlet',
+  securityAccess: 'sentry',
+  tasks: 'tasks',
+  messaging: 'messaging',
+  calendar: 'calendar',
+  contacts: 'contacts',
+  contactDetail: 'contacts',
+  billing: 'billing',
+  invoiceDetail: 'billing',
+  receiptDetail: 'billing',
+  reporting: 'reporting',
+  archive: 'archive',
+  help: 'help',
+  settings: 'settings',
+};
+
 /** Find the app that owns a view (detail views map to their parent app). */
 export function appForView(view: View): WorkspaceApp | undefined {
-  const map: Partial<Record<View, WorkspaceAppId>> = {
-    dashboard: 'dashboard',
-    matters: 'matters',
-    matterDetail: 'matters',
-    documents: 'documents',
-    editor: 'draftpro',
-    documentDetail: 'documents',
-    research: 'research',
-    notes: 'research',
-    analyzer: 'research',
-    indexer: 'indexer',
-    properties: 'properties',
-    propertyDetail: 'properties',
-    residents: 'residents',
-    operations: 'operations',
-    tasks: 'tasks',
-    messaging: 'messaging',
-    calendar: 'calendar',
-    contacts: 'contacts',
-    contactDetail: 'contacts',
-    billing: 'billing',
-    invoiceDetail: 'billing',
-    receiptDetail: 'billing',
-    reporting: 'reporting',
-    archive: 'archive',
-    help: 'help',
-    settings: 'settings',
-  };
-  const id = map[view];
+  const id = VIEW_APP[view];
   return id ? WORKSPACE_APPS.find((app) => app.id === id) : undefined;
 }
 

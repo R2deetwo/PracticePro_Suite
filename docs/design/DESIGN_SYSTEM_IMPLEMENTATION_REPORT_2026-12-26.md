@@ -207,3 +207,47 @@ Real application (Vite dev server, `demo@demo.invalid` DEV session; NOT mock-ups
 2. Physical-device (Android/APK) acceptance remains outstanding — browser emulation only.
 3. ModalShell `footer` adoption: no existing modal was migrated in this round (the slot is additive); migrating the highest-traffic modals (InvoiceResolutionDrawer family, PaymentGatewayModal) is the next slice.
 4. DraftPro ribbon, Sentry gatehouse terminal, portals and founder/admin surfaces were NOT touched in this round.
+---
+
+# APPENDIX — Stitch design round + VEGA matter-view audit (2026-12-26, this round)
+
+## A. What the owner asked for
+
+The owner generated a target design in Google Stitch (`palm_grove_court_units.html`, "1 Palm Grove Avenue — Units", dark) and ran it as a desktop mock: slim chrome, in-page icon tabs with an accent underline, **filter pills with live counts** (All (12) / ● Action (9) / Arrears (9) / ● Expiring (9)), a left record rail (status pill + meta chips + rent), dense rows (stacked status badges, avatar cells, "Ends 31 Dec 26 · 99%" lease progress, RENT/SC chips), and asked for it on **Properties** and, where applicable, **Matters**. The same message mandated the **VEGA 15-matter Nigerian litigation demo expansion & matter-view audit** (a separate brief, addressed in full below the design section).
+
+## B. Design adoption (both themes, token-driven)
+
+| Element | ATRIUM Properties | VEGA Matters |
+|---|---|---|
+| Filter pills w/ counts | NEW `UnitFilterPills` in the Units toolbar (All (N) + 13 categories, attention dots, ⋮ keeps advanced filters) | Preset dropdown → pills (All (N) filled / ● Overdue / My Active / This Month) with a `presetCounts` memo (same predicates) |
+| Rail cards | `PropertyManagerView` cards restructured (name + status pill; UNITS / emerald rent / owner / ⚠ Nd / pinned EXPIRED chip) | `MatterList` cards + reference-number mono chip, stage pill, amber next-adjourned chip, red overdue chip |
+| Slim record header | `PropertyDetailView` (icon tile + title + type·status·owner + dark Edit pill) | `MatterDetailView` (tinted Matters tile + title + court subtitle) |
+| Untouched pins | REVEAL/TOUCH_HATCH, `prop-expired-chip--interactive`, App.tsx wiring, ui/Table, StatCard, band section order — all still pinned and green | closeMatter openModal pin, archived filter, touch hit-areas — green |
+
+The banned strings from the 2026-12-15 declutter round stay absent (`FILTER_CHIPS`, `aria-label="Filter units"`); `cardsUnitsPolish.test.ts` gained a new pin for the pills contract (none removed). Endorsement timeline pills (Phase 2.4) use the same grammar with the structured category metadata.
+
+## C. VEGA 15-matter litigation demo portfolio (Phases 0/1/2/9 + 8 + 10)
+
+- **Phase 0 honesty:** the provisioner ships 3 demo matters (`DEMO · Adewale & Ogunleye LP`; partner Adebayo Ogunleye / associate Kemi Okonkwo / paralegal Tunde Abubakar @demo.vega.pp-suite.test). The owner-reported baseline of 7 could not be verified in-sandbox (no live Convex deployment); the seed is ADDITIVE with stable seed keys, so it is correct under either baseline. Reported totals: fresh provision → 12 matters; owner's live 7 → 16.
+- **Slots:** 08 Coralview (part-heard, Magistrates' Yaba), 09 Northstar (newly filed, summary judgment), 10 Kora (interlocutory + compliance orders, FCT), **11 Eastbridge (PRIVATE — partner+associate only, privileged strategy memo; Tunde never assigned)**, 12 Daramola (addresses adopted, judgment pending), 13 Kestrel (FHC judicial review), 14 Okeke estate (probate caveat), 15T Arise trial (judgment + garnishee enforcement — the appeal's parent, created so the chain never breaks), 15 Bako v. Arise CA (record, briefs, stay motion; parentMatterId → 15T, whoAppealed 'opposing', onAppeal on the parent).
+- **Canonical writers, shared:** `writeProceedingCore` / `writeApplicationCore` / `applyApplicationStatusTransitionCore` / `writeCourtOrderCore` / `applyOrderStatusTransitionCore` extracted verbatim (public mutations keep their auth+visibility blocks; 161 writer tests green). The demo seeder (`convex/demoVegaLitigation.ts`, internal, provisioner-only) runs the SAME cores → same validation, idempotency (`VEGA-LIT-…:ENDORSEMENT:01`-style keys), event linking, next-adjourned sole-writer semantics. Sittings are historical only; decided/complied states go through the sanctioned append-only transitions.
+- **Phase 2.4:** endorsement categories (`appearance|adjournment|order|costs|substituted_service|further_address|ruling|other`) written on the proceedings row AND the note page by the core; the timeline renders live-count pills with an honest "other" fallback for legacy rows.
+- **Phase 8 (privacy):** `getFirmData` notePages ← `fNotePages` (was the unfiltered array — restricted endorsements/notes leaked); trust-account read/record/reverse/delete all gate on `loadVisibility` + `resolveMatterAnyId` (both id conventions, fail-closed, ledger rows of hidden matters dropped, direct hidden-matter queries refuse).
+- **Schema:** additive only (`demoSeedKey/demoSeedVersion/demoSeededAt`, `endorsementCategory`, `category`, `by_firm_demo_seed` indexes on matters/notePages/documents/events).
+- **Offline demo:** `VEGA_DEMO_APP_STATE` carries the portfolio (9 matters / 63 note pages / 43 tasks / 42 events / 37 documents) through the same composer module; screenshots show the pills, rail and portfolio matter cards live at four sizes + light mode.
+
+## D. Shell/overlay completion + B1 (rebuilt after sandbox recycle)
+
+The uncommitted B2/B3 work from the prior session was lost to a sandbox recycle and fully rebuilt: skip-link focus-token fix (5 entries; the stale pin retargeted with the reason), appRegistry hoist + shortlet/securityAccess/timeline mappings, WorkspaceTabBar tablist/controls split + a11y, AppLauncher pinned bug, compare-pane/shared-stack Escape adoption (palette, search, More menu, useModalDismiss, ConfirmDialog), identity-based closeGuard unregister, ConfirmDialog danger-focus + the DocumentDetailView dialog that could never resolve, and **B1**: the Sentry standalone boot now carries BrowserRouter (UIContext needs a Router context) and mounts the Activity Island exactly once (main.tsx; the shared deployment keeps its single island).
+
+## E. Gates (this round)
+
+| Gate | Result |
+|---|---|
+| `tsc --noEmit` | **0 errors** |
+| `vite build` | green (11.52 s) |
+| `eslint` (all 26 changed sources) | clean |
+| `vitest` — bands covering every tests/unit file (the full-suite runner stalls in this sandbox; twice at the identical point — environment, recorded honestly) | 391 + 226 + 327 + 2398 (tail band; one stale pin retargeted with the documented reason) + touched-file suites (174 + 98 + 161 + 68 + 61 + 96 + 67 …) — **0 failures** |
+| Screenshots | `scripts/stitch_design_shots.mjs` → `download/stitch-design-round/` (Matters pills/rail 1440/1024/390/360 dark + 1440 light, matter detail, Properties rail) |
+
+CI runs the complete suite on the pushed head.

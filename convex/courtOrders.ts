@@ -99,6 +99,388 @@ const DEADLINE_SOURCES = ["verbatim", "manual"] as const;
 
 // ─── recordCourtOrder — the birth transaction ───────────────────────────────
 
+// ─── writeCourtOrderCore — the shared birth transaction ─────────────────────
+//
+// PHASE 9 (demo seeding): the core of recordCourtOrder — idempotency, shape
+// validation, the C2 recompute-verify, the proceeding-linkage check and the
+// three writes — lives HERE so both the authenticated mutation and the
+// demo-only internal seeder run the SAME rules. The caller supplies a
+// PRE-RESOLVED, FIRM-VERIFIED matter.
+
+export interface CourtOrderCoreInput {
+  firmId: string;
+  matterId: string;
+  matter: any;
+  actor: { id: string; name: string };
+  proceedingId?: string;
+  orderType?: string;
+  description: string;
+  madeOn: string;
+  complianceDeadline?: string;
+  deadlineSource?: string;
+  windowDays?: number;
+  counting?: string;
+  source?: string;
+  note?: string;
+  idempotencyKey?: string;
+  /** PHASE 9: demo seed provenance (absent on every non-demo path). */
+  demoSeedKey?: string;
+}
+
+export async function writeCourtOrderCore(ctx: any, input: CourtOrderCoreInput) {
+  const now = new Date().toISOString();
+  const today = lagosTodayDayKey();
+
+  // ── Idempotency — a retried double-submit writes nothing ───────────────
+  if (input.idempotencyKey) {
+    const existing = (await ctx.db
+      .query("court_orders")
+      .withIndex("by_firm_idempotency", (q: any) =>
+        q.eq("firmId", String(input.firmId)).eq("idempotencyKey", String(input.idempotencyKey))
+      )
+      .first()) as any;
+    if (existing) {
+      return {
+        success: true,
+        duplicate: true,
+        orderId: existing._id,
+        status: existing.status ?? COURT_ORDER_BIRTH_STATUS,
+        complianceDeadline: existing.complianceDeadline ?? "",
+      };
+    }
+  }
+
+  // ── Deterministic shape validation (BEFORE any write) ───────────────────
+  const description = String(input.description || "");
+  if (!description.trim()) {
+    throw new Error("The order text is required — an order records what the court directed.");
+  }
+  if (description.length > 20000) {
+    throw new Error("The order text exceeds the 20,000-character limit.");
+  }
+
+  const orderType = String(input.orderType || "").trim();
+  if (orderType.length > 200) {
+    throw new Error("The order type label exceeds the 200-character limit.");
+  }
+
+  const madeOn = String(input.madeOn || "").slice(0, 10);
+  if (!isRealDayKey(madeOn)) {
+    throw new Error("The order date must be a real calendar date (YYYY-MM-DD).");
+  }
+  if (madeOn > today) {
+    throw new Error(
+      `The order date (${madeOn}) is in the future — an order that has not been made cannot be recorded. ` +
+      `Today in Lagos is ${today}.`
+    );
+  }
+
+  const deadline = String(input.complianceDeadline || "").slice(0, 10);
+  if (deadline) {
+    if (!isRealDayKey(deadline)) {
+      throw new Error(`The compliance deadline (${deadline}) is not a real calendar date.`);
+    }
+    // Mechanical sanity only: a deadline before the order's own day is
+    // nonsense regardless of any rule period (C2 adds the recompute).
+    if (deadline < madeOn) {
+      throw new Error(
+        `The compliance deadline (${deadline}) cannot precede the day the order was made (${madeOn}).`
+      );
+    }
+  }
+
+  const deadlineSource = String(input.deadlineSource || "") || null;
+  if (deadlineSource && !(DEADLINE_SOURCES as readonly string[]).includes(deadlineSource)) {
+    throw new Error(`The deadline source must be one of: ${DEADLINE_SOURCES.join(" | ")}.`);
+  }
+  if (deadline && !deadlineSource) {
+    throw new Error("A deadline requires its source — 'verbatim' (the order's own window) or 'manual'.");
+  }
+  if (deadlineSource && !deadline) {
+    throw new Error("A deadline source requires a deadline — record the window or leave both empty.");
+  }
+
+  const windowDays = input.windowDays ?? null;
+  if (windowDays !== null) {
+    if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 3650) {
+      throw new Error("The order's window must be a whole number of days between 1 and 3650.");
+    }
+    if (!deadline) {
+      throw new Error("A window requires its computed deadline — record the deadline it produced.");
+    }
+  }
+  const counting = String(input.counting || "") || null;
+  if (counting && !(COUNTING_VALUES as readonly string[]).includes(counting)) {
+    throw new Error(`The counting must be one of: ${COUNTING_VALUES.join(" | ")}.`);
+  }
+  if (windowDays !== null && !counting) {
+    throw new Error("A window requires its counting ('days' | 'months').");
+  }
+  if (counting && windowDays === null) {
+    throw new Error("A counting requires its window in days/months.");
+  }
+  // C2 (months cap): a months window is a month count, not a day count —
+  // 120 months (10 years) is the ceiling the engine enforces.
+  if (windowDays !== null && counting === "months" && windowDays > 120) {
+    throw new Error("A months window cannot exceed 120 months.");
+  }
+
+  // ── THE C2 RECOMPUTE-VERIFY (the determinism rule, enforceable) ──────
+  // A 'verbatim' deadline must BE the deadline the order's own window
+  // computes to — the same pure engine the client ran, imported here, so
+  // a hand-mangled or hallucinated date math never lands. Manual
+  // deadlines are counsel's own and skip the recompute (the cprWindows
+  // contract: unverified windows are set manually, never guessed).
+  if (deadlineSource === "verbatim" && deadline && windowDays !== null && counting) {
+    const expected = computeOrderComplianceDeadline({
+      madeOn,
+      windowDays,
+      counting: counting as "days" | "months",
+    });
+    if (expected.status === "computed" && expected.deadlineDayKey !== deadline) {
+      throw new Error(
+        `The compliance deadline does not match the order's own recorded window — ` +
+        `${madeOn} + ${windowDays} ${counting} computes to ${expected.deadlineDayKey} ` +
+        `(weekend/public-holiday rollover included by the verified calculator). ` +
+        `Re-run the deadline computation and resubmit.`
+      );
+    }
+  }
+
+  // ── The proceeding linkage is REAL or refused ─────────────────────────
+  // (a stale or cross-matter proceedingId must never link two records.)
+  let linkedProceeding: any = null;
+  if (input.proceedingId) {
+    linkedProceeding = await ctx.db.get(input.proceedingId as any);
+    const sameFirm =
+      linkedProceeding &&
+      String((linkedProceeding as any).firmId || "") === String(input.firmId);
+    const sameMatter =
+      linkedProceeding &&
+      String((linkedProceeding as any).matterId || "") === String(input.matterId);
+    if (!linkedProceeding || !sameFirm || !sameMatter) {
+      throw new Error(
+        "The linked proceeding does not exist on this matter in this firm — an order cannot cite a sitting that did not happen."
+      );
+    }
+  }
+
+  const viewerId = String(input.actor.id || "");
+  const viewerName = String(input.actor.name || "");
+  const matter = input.matter;
+
+  // ── The three writes — ONE transaction (any throw rolls back all) ─────
+
+  // The order row — status is ALWAYS 'active' at birth (the only
+  // status this mutation ever writes; changes go through
+  // updateOrderStatus and its append-only event rows).
+  const orderId = await ctx.db.insert("court_orders", {
+    firmId: String(input.firmId),
+    matterId: String(input.matterId),
+    proceedingId: input.proceedingId || null,
+    orderType: orderType || null,
+    description,
+    madeOn,
+    complianceDeadline: deadline || null,
+    deadlineSource,
+    windowDays,
+    counting,
+    status: COURT_ORDER_BIRTH_STATUS,
+    compliedOn: null,
+    source: input.source || null,
+    recordedById: viewerId,
+    recordedByName: viewerName,
+    idempotencyKey: input.idempotencyKey || null,
+    id: crypto.randomUUID(),
+    // PHASE 9: demo seed provenance (absent on every non-demo path).
+    ...(input.demoSeedKey ? { demoSeedKey: input.demoSeedKey } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // The birth event row — the chain's first link (fromStatus null).
+  await ctx.db.insert("court_order_events", {
+    firmId: String(input.firmId),
+    orderId: String(orderId),
+    fromStatus: null,
+    toStatus: COURT_ORDER_BIRTH_STATUS,
+    reason: String(input.note || "").trim() || "Order recorded",
+    compliedOn: null,
+    actorId: viewerId,
+    actorName: viewerName,
+    createdAt: now,
+  });
+
+  // The audit row (the one non-blocking write — same as B1).
+  try {
+    await insertFirmActivity(ctx, {
+      firmId: String(input.firmId),
+      userId: viewerId,
+      userName: viewerName,
+      action: "Recorded a court order",
+      targetType: "Matter",
+      targetId: String((matter as any).id || matter._id),
+      targetName: (matter as any).title || "",
+      matterId: String(input.matterId),
+      metadata: {
+        orderType: orderType || null,
+        madeOn,
+        complianceDeadline: deadline || null,
+        deadlineSource,
+        windowDays,
+        counting,
+        linkedToProceeding: Boolean(input.proceedingId),
+        source: input.source || null,
+      },
+    });
+  } catch {
+    // The audit insert is the one non-blocking write: the two substance
+    // rows above are the transaction; a failed audit trail entry must not
+    // un-record an order that landed.
+  }
+
+  return {
+    success: true,
+    duplicate: false,
+    orderId,
+    status: COURT_ORDER_BIRTH_STATUS,
+    complianceDeadline: deadline,
+  };
+}
+
+// ─── applyOrderStatusTransitionCore — the shared transition core ────────────
+
+export interface CourtOrderTransitionCoreInput {
+  firmId: string;
+  matterId: string;
+  matter: any;
+  actor: { id: string; name: string };
+  orderId: string;
+  fromStatus: string;
+  toStatus: string;
+  reason: string;
+  compliedOn?: string;
+}
+
+export async function applyOrderStatusTransitionCore(ctx: any, input: CourtOrderTransitionCoreInput) {
+  const now = new Date().toISOString();
+  const today = lagosTodayDayKey();
+  const matter = input.matter;
+
+  // ── The order exists, in this firm, on this matter ───────────────────
+  const order = await ctx.db.get(input.orderId as any);
+  if (
+    !order ||
+    String((order as any).firmId || "") !== String(input.firmId) ||
+    String((order as any).matterId || "") !== String(input.matterId)
+  ) {
+    throw new Error(`Order ${input.orderId} not found on this matter in this firm.`);
+  }
+
+  // ── Deterministic shape validation (BEFORE any write) ─────────────────
+  const reason = String(input.reason || "").trim();
+  if (!reason) {
+    throw new Error("The reason is required — an order's status never changes silently.");
+  }
+  if (reason.length > 2000) {
+    throw new Error("The reason exceeds the 2,000-character limit.");
+  }
+
+  const toStatus = String(input.toStatus || "");
+  if (!(COURT_ORDER_STATUSES as readonly string[]).includes(toStatus)) {
+    throw new Error(`The target status must be one of: ${COURT_ORDER_STATUSES.join(" | ")}.`);
+  }
+
+  const storedStatus = String((order as any).status || COURT_ORDER_BIRTH_STATUS);
+  const fromStatus = String(input.fromStatus || "");
+  if (fromStatus !== storedStatus) {
+    // Stale-state rejection: the caller is acting on a version of the
+    // order that is no longer current (a concurrent transition landed).
+    throw new Error(
+      `The order is '${storedStatus}', not '${fromStatus}' — reload the order and retry the change.`
+    );
+  }
+  if (toStatus === storedStatus) {
+    throw new Error("A same-status change is a no-op — the chain records transitions only.");
+  }
+  if (!isAllowedTransition(fromStatus, toStatus)) {
+    throw new Error(
+      `'${fromStatus}' → '${toStatus}' is not a sanctioned transition. ` +
+      `Sanctioned: active→complied | active→vacated | complied→active | complied→vacated | vacated→active.`
+    );
+  }
+
+  let compliedOn: string | null = null;
+  if (toStatus === "complied") {
+    const day = String(input.compliedOn || "") || today;
+    if (!isRealDayKey(day)) {
+      throw new Error("The compliance date must be a real calendar date (YYYY-MM-DD).");
+    }
+    if (day > today) {
+      throw new Error(
+        `The compliance date (${day}) is in the future — compliance that has not happened cannot be recorded. ` +
+        `Today in Lagos is ${today}.`
+      );
+    }
+    compliedOn = day;
+  } else if (input.compliedOn) {
+    throw new Error("A compliance date is only carried on a 'complied' change.");
+  }
+
+  const viewerId = String(input.actor.id || "");
+  const viewerName = String(input.actor.name || "");
+
+  // ── The two writes — ONE transaction (append-only) ──────────────────
+  // The NEXT chain row (history rows are never touched).
+  await ctx.db.insert("court_order_events", {
+    firmId: String(input.firmId),
+    orderId: String(input.orderId),
+    fromStatus,
+    toStatus,
+    reason,
+    compliedOn,
+    actorId: viewerId,
+    actorName: viewerName,
+    createdAt: now,
+  });
+
+  // The order's current-status pointer (the only field patched —
+  // the chain rows above are the truth, this is the projection).
+  await ctx.db.patch(input.orderId as any, {
+    status: toStatus,
+    compliedOn,
+    updatedAt: now,
+  });
+
+  // The audit row (the one non-blocking write — same as B1).
+  try {
+    await insertFirmActivity(ctx, {
+      firmId: String(input.firmId),
+      userId: viewerId,
+      userName: viewerName,
+      action: "Updated a court order's status",
+      targetType: "Matter",
+      targetId: String((matter as any).id || matter._id),
+      targetName: (matter as any).title || "",
+      matterId: String(input.matterId),
+      metadata: {
+        orderId: String(input.orderId),
+        fromStatus,
+        toStatus,
+        reason,
+        compliedOn,
+      },
+    });
+  } catch {
+    // Non-blocking: the transition landed; the audit entry is retried
+    // by the next activity.
+  }
+
+  return { success: true, orderId: input.orderId, status: toStatus, compliedOn };
+}
+
+// ─── recordCourtOrder — the birth transaction ───────────────────────────────
+
 export const recordCourtOrder = mutation({
   args: {
     /** Bearer session token (R16 identity rule — the only accepted proof). */
@@ -149,221 +531,24 @@ export const recordCourtOrder = mutation({
       );
     }
 
-    const now = new Date().toISOString();
-    const today = lagosTodayDayKey();
-
-    // ── 2. Idempotency — a retried double-submit writes nothing ───────────
-    if (args.idempotencyKey) {
-      const existing = (await ctx.db
-        .query("court_orders")
-        .withIndex("by_firm_idempotency", (q: any) =>
-          q.eq("firmId", String(args.firmId)).eq("idempotencyKey", String(args.idempotencyKey))
-        )
-        .first()) as any;
-      if (existing) {
-        return {
-          success: true,
-          duplicate: true,
-          orderId: existing._id,
-          status: existing.status ?? COURT_ORDER_BIRTH_STATUS,
-          complianceDeadline: existing.complianceDeadline ?? "",
-        };
-      }
-    }
-
-    // ── 3. Deterministic shape validation (BEFORE any write) ──────────────
-    const description = String(args.description || "");
-    if (!description.trim()) {
-      throw new Error("The order text is required — an order records what the court directed.");
-    }
-    if (description.length > 20000) {
-      throw new Error("The order text exceeds the 20,000-character limit.");
-    }
-
-    const orderType = String(args.orderType || "").trim();
-    if (orderType.length > 200) {
-      throw new Error("The order type label exceeds the 200-character limit.");
-    }
-
-    const madeOn = String(args.madeOn || "").slice(0, 10);
-    if (!isRealDayKey(madeOn)) {
-      throw new Error("The order date must be a real calendar date (YYYY-MM-DD).");
-    }
-    if (madeOn > today) {
-      throw new Error(
-        `The order date (${madeOn}) is in the future — an order that has not been made cannot be recorded. ` +
-        `Today in Lagos is ${today}.`
-      );
-    }
-
-    const deadline = String(args.complianceDeadline || "").slice(0, 10);
-    if (deadline) {
-      if (!isRealDayKey(deadline)) {
-        throw new Error(`The compliance deadline (${deadline}) is not a real calendar date.`);
-      }
-      // Mechanical sanity only: a deadline before the order's own day is
-      // nonsense regardless of any rule period (C2 adds the recompute).
-      if (deadline < madeOn) {
-        throw new Error(
-          `The compliance deadline (${deadline}) cannot precede the day the order was made (${madeOn}).`
-        );
-      }
-    }
-
-    const deadlineSource = String(args.deadlineSource || "") || null;
-    if (deadlineSource && !(DEADLINE_SOURCES as readonly string[]).includes(deadlineSource)) {
-      throw new Error(`The deadline source must be one of: ${DEADLINE_SOURCES.join(" | ")}.`);
-    }
-    if (deadline && !deadlineSource) {
-      throw new Error("A deadline requires its source — 'verbatim' (the order's own window) or 'manual'.");
-    }
-    if (deadlineSource && !deadline) {
-      throw new Error("A deadline source requires a deadline — record the window or leave both empty.");
-    }
-
-    const windowDays = args.windowDays ?? null;
-    if (windowDays !== null) {
-      if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 3650) {
-        throw new Error("The order's window must be a whole number of days between 1 and 3650.");
-      }
-      if (!deadline) {
-        throw new Error("A window requires its computed deadline — record the deadline it produced.");
-      }
-    }
-    const counting = String(args.counting || "") || null;
-    if (counting && !(COUNTING_VALUES as readonly string[]).includes(counting)) {
-      throw new Error(`The counting must be one of: ${COUNTING_VALUES.join(" | ")}.`);
-    }
-    if (windowDays !== null && !counting) {
-      throw new Error("A window requires its counting ('days' | 'months').");
-    }
-    if (counting && windowDays === null) {
-      throw new Error("A counting requires its window in days/months.");
-    }
-    // C2 (months cap): a months window is a month count, not a day count —
-    // 120 months (10 years) is the ceiling the engine enforces.
-    if (windowDays !== null && counting === "months" && windowDays > 120) {
-      throw new Error("A months window cannot exceed 120 months.");
-    }
-
-    // ── THE C2 RECOMPUTE-VERIFY (the determinism rule, enforceable) ──────
-    // A 'verbatim' deadline must BE the deadline the order's own window
-    // computes to — the same pure engine the client ran, imported here, so
-    // a hand-mangled or hallucinated date math never lands. Manual
-    // deadlines are counsel's own and skip the recompute (the cprWindows
-    // contract: unverified windows are set manually, never guessed).
-    if (deadlineSource === "verbatim" && deadline && windowDays !== null && counting) {
-      const expected = computeOrderComplianceDeadline({
-        madeOn,
-        windowDays,
-        counting: counting as "days" | "months",
-      });
-      if (expected.status === "computed" && expected.deadlineDayKey !== deadline) {
-        throw new Error(
-          `The compliance deadline does not match the order's own recorded window — ` +
-          `${madeOn} + ${windowDays} ${counting} computes to ${expected.deadlineDayKey} ` +
-          `(weekend/public-holiday rollover included by the verified calculator). ` +
-          `Re-run the deadline computation and resubmit.`
-        );
-      }
-    }
-
-    // ── 4. The proceeding linkage is REAL or refused ──────────────────────
-    // (a stale or cross-matter proceedingId must never link two records.)
-    let linkedProceeding: any = null;
-    if (args.proceedingId) {
-      linkedProceeding = await ctx.db.get(args.proceedingId as any);
-      const sameFirm =
-        linkedProceeding &&
-        String((linkedProceeding as any).firmId || "") === String(args.firmId);
-      const sameMatter =
-        linkedProceeding &&
-        String((linkedProceeding as any).matterId || "") === String(args.matterId);
-      if (!linkedProceeding || !sameFirm || !sameMatter) {
-        throw new Error(
-          "The linked proceeding does not exist on this matter in this firm — an order cannot cite a sitting that did not happen."
-        );
-      }
-    }
-
-    const viewerId = String(auth.userId || "");
-    const viewerName = String((auth.user as any).name || "");
-
-    // ── 5. The three writes — ONE transaction (any throw rolls back all) ──
-
-    // 5a. The order row — status is ALWAYS 'active' at birth (the only
-    // status this mutation ever writes; changes go through
-    // updateOrderStatus and its append-only event rows).
-    const orderId = await ctx.db.insert("court_orders", {
+    // ── 2. THE shared transaction core (same rules for the demo seeder). ──
+    return await writeCourtOrderCore(ctx, {
       firmId: String(args.firmId),
       matterId: String(args.matterId),
-      proceedingId: args.proceedingId || null,
-      orderType: orderType || null,
-      description,
-      madeOn,
-      complianceDeadline: deadline || null,
-      deadlineSource,
-      windowDays,
-      counting,
-      status: COURT_ORDER_BIRTH_STATUS,
-      compliedOn: null,
-      source: args.source || null,
-      recordedById: viewerId,
-      recordedByName: viewerName,
-      idempotencyKey: args.idempotencyKey || null,
-      id: crypto.randomUUID(),
-      createdAt: now,
-      updatedAt: now,
+      matter,
+      actor: { id: String(auth.userId || ""), name: String((auth.user as any).name || "") },
+      proceedingId: args.proceedingId,
+      orderType: args.orderType,
+      description: args.description,
+      madeOn: args.madeOn,
+      complianceDeadline: args.complianceDeadline,
+      deadlineSource: args.deadlineSource,
+      windowDays: args.windowDays,
+      counting: args.counting,
+      source: args.source,
+      note: args.note,
+      idempotencyKey: args.idempotencyKey,
     });
-
-    // 5b. The birth event row — the chain's first link (fromStatus null).
-    await ctx.db.insert("court_order_events", {
-      firmId: String(args.firmId),
-      orderId: String(orderId),
-      fromStatus: null,
-      toStatus: COURT_ORDER_BIRTH_STATUS,
-      reason: String(args.note || "").trim() || "Order recorded",
-      compliedOn: null,
-      actorId: viewerId,
-      actorName: viewerName,
-      createdAt: now,
-    });
-
-    // 5c. The audit row (the one non-blocking write — same as B1).
-    try {
-      await insertFirmActivity(ctx, {
-        firmId: String(args.firmId),
-        userId: viewerId,
-        userName: viewerName,
-        action: "Recorded a court order",
-        targetType: "Matter",
-        targetId: String((matter as any).id || matter._id),
-        targetName: (matter as any).title || "",
-        matterId: String(args.matterId),
-        metadata: {
-          orderType: orderType || null,
-          madeOn,
-          complianceDeadline: deadline || null,
-          deadlineSource,
-          windowDays,
-          counting,
-          linkedToProceeding: Boolean(args.proceedingId),
-          source: args.source || null,
-        },
-      });
-    } catch {
-      // The audit insert is the one non-blocking write: the two substance
-      // rows above are the transaction; a failed audit trail entry must not
-      // un-record an order that landed.
-    }
-
-    return {
-      success: true,
-      duplicate: false,
-      orderId,
-      status: COURT_ORDER_BIRTH_STATUS,
-      complianceDeadline: deadline,
-    };
   },
 });
 
@@ -406,123 +591,20 @@ export const updateOrderStatus = mutation({
       );
     }
 
-    const now = new Date().toISOString();
-    const today = lagosTodayDayKey();
-
-    // ── 2. The order exists, in this firm, on this matter ────────────────
-    const order = await ctx.db.get(args.orderId as any);
-    if (
-      !order ||
-      String((order as any).firmId || "") !== String(args.firmId) ||
-      String((order as any).matterId || "") !== String(args.matterId)
-    ) {
-      throw new Error(`Order ${args.orderId} not found on this matter in this firm.`);
-    }
-
-    // ── 3. Deterministic shape validation (BEFORE any write) ─────────────
-    const reason = String(args.reason || "").trim();
-    if (!reason) {
-      throw new Error("The reason is required — an order's status never changes silently.");
-    }
-    if (reason.length > 2000) {
-      throw new Error("The reason exceeds the 2,000-character limit.");
-    }
-
-    const toStatus = String(args.toStatus || "");
-    if (!(COURT_ORDER_STATUSES as readonly string[]).includes(toStatus)) {
-      throw new Error(`The target status must be one of: ${COURT_ORDER_STATUSES.join(" | ")}.`);
-    }
-
-    const storedStatus = String((order as any).status || COURT_ORDER_BIRTH_STATUS);
-    const fromStatus = String(args.fromStatus || "");
-    if (fromStatus !== storedStatus) {
-      // Stale-state rejection: the caller is acting on a version of the
-      // order that is no longer current (a concurrent transition landed).
-      throw new Error(
-        `The order is '${storedStatus}', not '${fromStatus}' — reload the order and retry the change.`
-      );
-    }
-    if (toStatus === storedStatus) {
-      throw new Error("A same-status change is a no-op — the chain records transitions only.");
-    }
-    if (!isAllowedTransition(fromStatus, toStatus)) {
-      throw new Error(
-        `'${fromStatus}' → '${toStatus}' is not a sanctioned transition. ` +
-        `Sanctioned: active→complied | active→vacated | complied→active | complied→vacated | vacated→active.`
-      );
-    }
-
-    let compliedOn: string | null = null;
-    if (toStatus === "complied") {
-      const day = String(args.compliedOn || "") || today;
-      if (!isRealDayKey(day)) {
-        throw new Error("The compliance date must be a real calendar date (YYYY-MM-DD).");
-      }
-      if (day > today) {
-        throw new Error(
-          `The compliance date (${day}) is in the future — compliance that has not happened cannot be recorded. ` +
-          `Today in Lagos is ${today}.`
-        );
-      }
-      compliedOn = day;
-    } else if (args.compliedOn) {
-      throw new Error("A compliance date is only carried on a 'complied' change.");
-    }
-
-    const viewerId = String(auth.userId || "");
-    const viewerName = String((auth.user as any).name || "");
-
-    // ── 4. The two writes — ONE transaction (append-only) ───────────────
-    // 4a. The NEXT chain row (history rows are never touched).
-    await ctx.db.insert("court_order_events", {
+    // ── 2. THE shared transition core (same rules for the demo seeder). ───
+    return await applyOrderStatusTransitionCore(ctx, {
       firmId: String(args.firmId),
-      orderId: String(args.orderId),
-      fromStatus,
-      toStatus,
-      reason,
-      compliedOn,
-      actorId: viewerId,
-      actorName: viewerName,
-      createdAt: now,
+      matterId: String(args.matterId),
+      matter,
+      actor: { id: String(auth.userId || ""), name: String((auth.user as any).name || "") },
+      orderId: args.orderId,
+      fromStatus: args.fromStatus,
+      toStatus: args.toStatus,
+      reason: args.reason,
+      compliedOn: args.compliedOn,
     });
-
-    // 4b. The order's current-status pointer (the only field patched —
-    // the chain rows above are the truth, this is the projection).
-    await ctx.db.patch(args.orderId as any, {
-      status: toStatus,
-      compliedOn,
-      updatedAt: now,
-    });
-
-    // 4c. The audit row (the one non-blocking write — same as B1).
-    try {
-      await insertFirmActivity(ctx, {
-        firmId: String(args.firmId),
-        userId: viewerId,
-        userName: viewerName,
-        action: "Updated a court order's status",
-        targetType: "Matter",
-        targetId: String((matter as any).id || matter._id),
-        targetName: (matter as any).title || "",
-        matterId: String(args.matterId),
-        metadata: {
-          orderId: String(args.orderId),
-          fromStatus,
-          toStatus,
-          reason,
-          compliedOn,
-        },
-      });
-    } catch {
-      // Non-blocking: the transition landed; the audit entry is retried
-      // by the next activity.
-    }
-
-    return { success: true, orderId: args.orderId, status: toStatus, compliedOn };
   },
 });
-
-// ─── getOrdersForMatter — the visibility-filtered read ──────────────────────
 
 export const getOrdersForMatter = query({
   args: {

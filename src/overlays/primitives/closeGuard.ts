@@ -10,8 +10,11 @@
  * consults the topmost guard first.
  *
  * Contract:
- *   - `registerCloseGuard(fn)` while the form is mounted (call with `null`
- *     in the unmount cleanup to unregister).
+ *   - `registerCloseGuard(fn)` while the form is mounted; the returned
+ *     function unregisters BY IDENTITY (call it in the unmount cleanup).
+ *     Identity-based unregistration keeps the stack correct even when two
+ *     guarded overlays unmount out of registration order — the old
+ *     pop-on-null contract silently removed the WRONG guard in that case.
  *   - `runCloseGuard()` returns true when the close may proceed (no guard,
  *     or the topmost guard approves). Returning false cancels the close —
  *     the guard is expected to surface its own confirmation.
@@ -27,14 +30,19 @@ export type CloseGuardFn = () => boolean;
 
 const guardStack: CloseGuardFn[] = [];
 
-/** Register the active guard. Pass `null` to unregister (cleanup) — pops the
- *  top of the stack (legacy LIFO contract). */
-export function registerCloseGuard(fn: CloseGuardFn | null): void {
+/** Register the active guard. Returns the identity-based unregister
+ *  function for the cleanup path (order-independent — see
+ *  removeCloseGuard below). Passing `null` is still accepted (legacy call
+ *  sites) and yields a no-op unregister. */
+export function registerCloseGuard(fn: CloseGuardFn | null): () => void {
   if (fn) {
     guardStack.push(fn);
-  } else {
-    guardStack.pop();
+    return () => {
+      const idx = guardStack.indexOf(fn);
+      if (idx !== -1) guardStack.splice(idx, 1);
+    };
   }
+  return () => {};
 }
 
 /**

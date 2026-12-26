@@ -49,6 +49,7 @@ import type * as creditNotes from "../creditNotes.js";
 import type * as crons from "../crons.js";
 import type * as debug_env from "../debug_env.js";
 import type * as demoProvisioning from "../demoProvisioning.js";
+import type * as demoVegaLitigation from "../demoVegaLitigation.js";
 import type * as documentsIntegrity from "../documentsIntegrity.js";
 import type * as drafting from "../drafting.js";
 import type * as dunning from "../dunning.js";
@@ -258,6 +259,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   debug_env: typeof debug_env;
   demoProvisioning: typeof demoProvisioning;
+  demoVegaLitigation: typeof demoVegaLitigation;
   documentsIntegrity: typeof documentsIntegrity;
   drafting: typeof drafting;
   dunning: typeof dunning;

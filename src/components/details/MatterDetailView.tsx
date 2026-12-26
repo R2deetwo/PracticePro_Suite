@@ -2,7 +2,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { MoreVertical, ListChecks } from 'lucide-react';
 import { Matter, WorkflowDefinition, User, Document, Task, TimeEntry, Expense, CalendarEvent, Invoice, CustomEventType, NotePage, ClientMessage, FirmDetails, ModalType, AppMode, Contact, View, TaskStatus, MatterType, AriaChatContext } from '../../types';
-import { ChevronRightIcon, GavelIconLarge, ScalesIcon, SparklesIcon, CogIcon, TrashIcon, CloudArrowUpIcon, LockClosedIcon, EditIcon, PlusIcon } from '../../constants';
+import { ChevronRightIcon, GavelIconLarge, MattersIcon, ScalesIcon, SparklesIcon, CogIcon, TrashIcon, CloudArrowUpIcon, LockClosedIcon, EditIcon, PlusIcon } from '../../constants';
 import { useUI } from '../../contexts/UIContext';
 import { useAloa } from '../../contexts/AloaProvider';
 import { useQuery, useMutation } from "convex/react";
@@ -627,8 +627,16 @@ const MatterDetailViewContent: React.FC = () => {
 
                         </div>
                     </div>
-                    <div className="mb-1">
-                        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight truncate">{matterData.title}</h2>
+                    <div className="mb-1 flex items-start gap-2.5 min-w-0">
+                        {/* STITCH ROUND (2026-12-26): slim record header — tinted
+                            icon tile + title, matching the property detail
+                            header grammar. The scales glyph stays RESERVED for
+                            Court Mode; the tile carries the Matters mark. */}
+                        <div className="hidden sm:flex h-9 w-9 shrink-0 rounded-lg bg-primary-50 dark:bg-primary-950/40 text-primary-600 dark:text-primary-300 items-center justify-center ring-1 ring-primary-100 dark:ring-primary-900/60" aria-hidden="true">
+                            <MattersIcon className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-tight truncate">{matterData.title}</h2>
                         {/* Owner polish round (2026-12-16) — COMPACT APPEAL HEADER.
                             The old layout stacked a "LINKED MATTERS" label plus
                             one bulky pill per court rung (High Court · suit no,
@@ -652,6 +660,11 @@ const MatterDetailViewContent: React.FC = () => {
                             never clip or spill (containment contract kept). */}
                         <div className="flex items-center gap-2 mt-0.5 flex-wrap min-w-0 max-w-full">
                             <span className="text-2xs font-mono text-slate-400">{matterData.referenceNumber}</span>
+                            {matterData.court && (
+                                <span className="text-2xs font-medium text-slate-500 dark:text-zinc-400 truncate max-w-[220px]">
+                                    {matterData.court}
+                                </span>
+                            )}
                             {appealChipIdentifier(matterData) ? (
                                 <span className="text-2xs font-mono text-slate-600 dark:text-zinc-300 min-w-0 max-w-full break-words">{appealChipIdentifier(matterData)}</span>
                             ) : null}
@@ -709,6 +722,7 @@ const MatterDetailViewContent: React.FC = () => {
                                     </Button>
                                 ));
                             })()}
+                        </div>
                         </div>
                     </div>
                     {/* UI polish round (owner spec): the review-reminder banner —

@@ -88,6 +88,342 @@ export function isAllowedApplicationTransition(from: string, to: string): boolea
 
 // ─── recordApplication — the birth transaction ──────────────────────────────
 
+// ─── writeApplicationCore — the shared birth transaction ────────────────────
+//
+// PHASE 9 (demo seeding): the core of recordApplication — idempotency, shape
+// validation, the proceeding-linkage check and the three writes — lives HERE
+// so both the authenticated mutation and the demo-only internal seeder run
+// the SAME rules. The caller supplies a PRE-RESOLVED, FIRM-VERIFIED matter.
+
+export interface ApplicationCoreInput {
+  firmId: string;
+  matterId: string;
+  matter: any;
+  actor: { id: string; name: string };
+  proceedingId?: string;
+  party?: string;
+  applicationType?: string;
+  description: string;
+  filedOn: string;
+  returnDate?: string;
+  source?: string;
+  note?: string;
+  idempotencyKey?: string;
+  /** PHASE 9: demo seed provenance (absent on every non-demo path). */
+  demoSeedKey?: string;
+}
+
+export async function writeApplicationCore(ctx: any, input: ApplicationCoreInput) {
+  const now = new Date().toISOString();
+  const today = lagosTodayDayKey();
+
+  // ── Idempotency — a retried double-submit writes nothing ───────────────
+  if (input.idempotencyKey) {
+    const existing = (await ctx.db
+      .query("matter_applications")
+      .withIndex("by_firm_idempotency", (q: any) =>
+        q.eq("firmId", String(input.firmId)).eq("idempotencyKey", String(input.idempotencyKey))
+      )
+      .first()) as any;
+    if (existing) {
+      return {
+        success: true,
+        duplicate: true,
+        applicationId: existing._id,
+        status: existing.status ?? APPLICATION_BIRTH_STATUS,
+      };
+    }
+  }
+
+  // ── Deterministic shape validation (BEFORE any write) ───────────────────
+  const description = String(input.description || "");
+  if (!description.trim()) {
+    throw new Error(
+      "The application text is required — an application records what was moved and on what grounds."
+    );
+  }
+  if (description.length > 20000) {
+    throw new Error("The application text exceeds the 20,000-character limit.");
+  }
+
+  const applicationType = String(input.applicationType || "").trim();
+  if (applicationType.length > 200) {
+    throw new Error("The application type label exceeds the 200-character limit.");
+  }
+
+  // The filing party — a CLOSED two-value vocabulary ('ours' | 'opposing');
+  // anything else is refused rather than stored as a mystery value.
+  const party = String(input.party || "").trim();
+  if (party && party !== "ours" && party !== "opposing") {
+    throw new Error(
+      "The filing party must be 'ours' or 'opposing' — the two real-world postures of an application."
+    );
+  }
+
+  const filedOn = String(input.filedOn || "").slice(0, 10);
+  if (!isRealDayKey(filedOn)) {
+    throw new Error("The filing date must be a real calendar date (YYYY-MM-DD).");
+  }
+  if (filedOn > today) {
+    throw new Error(
+      `The filing date (${filedOn}) is in the future — an application that has not been filed cannot be recorded. ` +
+      `Today in Lagos is ${today}.`
+    );
+  }
+
+  const returnDate = String(input.returnDate || "").slice(0, 10);
+  if (returnDate) {
+    if (!isRealDayKey(returnDate)) {
+      throw new Error(`The return date (${returnDate}) is not a real calendar date.`);
+    }
+    // Mechanical sanity only: the court cannot return an application
+    // before it was filed.
+    if (returnDate < filedOn) {
+      throw new Error(
+        `The return date (${returnDate}) cannot precede the day the application was filed (${filedOn}).`
+      );
+    }
+  }
+
+  // ── The proceeding linkage is REAL or refused ─────────────────────────
+  // (a stale or cross-matter proceedingId must never link two records.)
+  let linkedProceeding: any = null;
+  if (input.proceedingId) {
+    linkedProceeding = await ctx.db.get(input.proceedingId as any);
+    const sameFirm =
+      linkedProceeding &&
+      String((linkedProceeding as any).firmId || "") === String(input.firmId);
+    const sameMatter =
+      linkedProceeding &&
+      String((linkedProceeding as any).matterId || "") === String(input.matterId);
+    if (!linkedProceeding || !sameFirm || !sameMatter) {
+      throw new Error(
+        "The linked proceeding does not exist on this matter in this firm — an application cannot cite a sitting that did not happen."
+      );
+    }
+  }
+
+  const viewerId = String(input.actor.id || "");
+  const viewerName = String(input.actor.name || "");
+  const matter = input.matter;
+
+  // ── The three writes — ONE transaction (any throw rolls back all) ─────
+
+  // The application row — status is ALWAYS 'pending' at birth (the
+  // only status this mutation ever writes; changes go through
+  // updateApplicationStatus and its append-only event rows).
+  const applicationId = await ctx.db.insert("matter_applications", {
+    firmId: String(input.firmId),
+    matterId: String(input.matterId),
+    proceedingId: input.proceedingId || null,
+    party: party || null,
+    applicationType: applicationType || null,
+    description,
+    filedOn,
+    returnDate: returnDate || null,
+    status: APPLICATION_BIRTH_STATUS,
+    decidedOn: null,
+    outcome: null,
+    source: input.source || null,
+    recordedById: viewerId,
+    recordedByName: viewerName,
+    idempotencyKey: input.idempotencyKey || null,
+    id: crypto.randomUUID(),
+    // PHASE 9: demo seed provenance (absent on every non-demo path).
+    ...(input.demoSeedKey ? { demoSeedKey: input.demoSeedKey } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // The birth event row — the chain's first link (fromStatus null).
+  await ctx.db.insert("application_events", {
+    firmId: String(input.firmId),
+    applicationId: String(applicationId),
+    fromStatus: null,
+    toStatus: APPLICATION_BIRTH_STATUS,
+    reason: String(input.note || "").trim() || "Application recorded",
+    decidedOn: null,
+    actorId: viewerId,
+    actorName: viewerName,
+    createdAt: now,
+  });
+
+  // The audit row (the one non-blocking write — same as B1/C1).
+  try {
+    await insertFirmActivity(ctx, {
+      firmId: String(input.firmId),
+      userId: viewerId,
+      userName: viewerName,
+      action: "Recorded a filed application",
+      targetType: "Matter",
+      targetId: String((matter as any).id || matter._id),
+      targetName: (matter as any).title || "",
+      matterId: String(input.matterId),
+      metadata: {
+        applicationType: applicationType || null,
+        party: party || null,
+        filedOn,
+        returnDate: returnDate || null,
+        linkedToProceeding: Boolean(input.proceedingId),
+        source: input.source || null,
+      },
+    });
+  } catch {
+    // The audit insert is the one non-blocking write: the two substance
+    // rows above are the transaction; a failed audit trail entry must not
+    // un-record an application that landed.
+  }
+
+  return {
+    success: true,
+    duplicate: false,
+    applicationId,
+    status: APPLICATION_BIRTH_STATUS,
+  };
+}
+
+// ─── applyApplicationStatusTransitionCore — the shared transition core ──────
+
+export interface ApplicationTransitionCoreInput {
+  firmId: string;
+  matterId: string;
+  matter: any;
+  actor: { id: string; name: string };
+  applicationId: string;
+  fromStatus: string;
+  toStatus: string;
+  reason: string;
+  decidedOn?: string;
+  outcome?: string;
+}
+
+export async function applyApplicationStatusTransitionCore(ctx: any, input: ApplicationTransitionCoreInput) {
+  const now = new Date().toISOString();
+  const today = lagosTodayDayKey();
+  const matter = input.matter;
+
+  // ── The application exists, in this firm, on this matter ─────────────
+  const application = await ctx.db.get(input.applicationId as any);
+  if (
+    !application ||
+    String((application as any).firmId || "") !== String(input.firmId) ||
+    String((application as any).matterId || "") !== String(input.matterId)
+  ) {
+    throw new Error(`Application ${input.applicationId} not found on this matter in this firm.`);
+  }
+
+  // ── Deterministic shape validation (BEFORE any write) ─────────────────
+  const reason = String(input.reason || "").trim();
+  if (!reason) {
+    throw new Error("The reason is required — an application's status never changes silently.");
+  }
+  if (reason.length > 2000) {
+    throw new Error("The reason exceeds the 2,000-character limit.");
+  }
+
+  const toStatus = String(input.toStatus || "");
+  if (!(APPLICATION_STATUSES as readonly string[]).includes(toStatus)) {
+    throw new Error(`The target status must be one of: ${APPLICATION_STATUSES.join(" | ")}.`);
+  }
+
+  const storedStatus = String((application as any).status || APPLICATION_BIRTH_STATUS);
+  const fromStatus = String(input.fromStatus || "");
+  if (fromStatus !== storedStatus) {
+    // Stale-state rejection: the caller is acting on a version of the
+    // application that is no longer current (a concurrent transition
+    // landed).
+    throw new Error(
+      `The application is '${storedStatus}', not '${fromStatus}' — reload the application and retry the change.`
+    );
+  }
+  if (toStatus === storedStatus) {
+    throw new Error("A same-status change is a no-op — the chain records transitions only.");
+  }
+  if (!isAllowedApplicationTransition(fromStatus, toStatus)) {
+    throw new Error(
+      `'${fromStatus}' → '${toStatus}' is not a sanctioned transition. ` +
+      `Sanctioned: pending→decided | pending→withdrawn | decided→pending | withdrawn→pending.`
+    );
+  }
+
+  let decidedOn: string | null = null;
+  let outcome: string | null = null;
+  if (toStatus === "decided") {
+    const day = String(input.decidedOn || "") || today;
+    if (!isRealDayKey(day)) {
+      throw new Error("The decision date must be a real calendar date (YYYY-MM-DD).");
+    }
+    if (day > today) {
+      throw new Error(
+        `The decision date (${day}) is in the future — a ruling that has not been delivered cannot be recorded. ` +
+        `Today in Lagos is ${today}.`
+      );
+    }
+    decidedOn = day;
+    outcome = String(input.outcome || "").trim() || null;
+    if (outcome && outcome.length > 20000) {
+      throw new Error("The outcome text exceeds the 20,000-character limit.");
+    }
+  } else if (input.decidedOn || input.outcome) {
+    throw new Error("A decision date or outcome is only carried on a 'decided' change.");
+  }
+
+  const viewerId = String(input.actor.id || "");
+  const viewerName = String(input.actor.name || "");
+
+  // ── The two writes — ONE transaction (append-only) ──────────────────
+  // The NEXT chain row (history rows are never touched).
+  await ctx.db.insert("application_events", {
+    firmId: String(input.firmId),
+    applicationId: String(input.applicationId),
+    fromStatus,
+    toStatus,
+    reason,
+    decidedOn,
+    actorId: viewerId,
+    actorName: viewerName,
+    createdAt: now,
+  });
+
+  // The application's current-status pointer (the only fields
+  // patched — the chain rows above are the truth, this is the
+  // projection).
+  await ctx.db.patch(input.applicationId as any, {
+    status: toStatus,
+    decidedOn,
+    outcome,
+    updatedAt: now,
+  });
+
+  // The audit row (the one non-blocking write — same as B1/C1).
+  try {
+    await insertFirmActivity(ctx, {
+      firmId: String(input.firmId),
+      userId: viewerId,
+      userName: viewerName,
+      action: "Updated an application's status",
+      targetType: "Matter",
+      targetId: String((matter as any).id || matter._id),
+      targetName: (matter as any).title || "",
+      matterId: String(input.matterId),
+      metadata: {
+        applicationId: String(input.applicationId),
+        fromStatus,
+        toStatus,
+        reason,
+        decidedOn,
+      },
+    });
+  } catch {
+    // Non-blocking: the transition landed; the audit entry is retried
+    // by the next activity.
+  }
+
+  return { success: true, applicationId: input.applicationId, status: toStatus, decidedOn };
+}
+
+// ─── recordApplication — the birth transaction ──────────────────────────────
+
 export const recordApplication = mutation({
   args: {
     /** Bearer session token (R16 identity rule — the only accepted proof). */
@@ -137,169 +473,22 @@ export const recordApplication = mutation({
       );
     }
 
-    const now = new Date().toISOString();
-    const today = lagosTodayDayKey();
-
-    // ── 2. Idempotency — a retried double-submit writes nothing ───────────
-    if (args.idempotencyKey) {
-      const existing = (await ctx.db
-        .query("matter_applications")
-        .withIndex("by_firm_idempotency", (q: any) =>
-          q.eq("firmId", String(args.firmId)).eq("idempotencyKey", String(args.idempotencyKey))
-        )
-        .first()) as any;
-      if (existing) {
-        return {
-          success: true,
-          duplicate: true,
-          applicationId: existing._id,
-          status: existing.status ?? APPLICATION_BIRTH_STATUS,
-        };
-      }
-    }
-
-    // ── 3. Deterministic shape validation (BEFORE any write) ──────────────
-    const description = String(args.description || "");
-    if (!description.trim()) {
-      throw new Error(
-        "The application text is required — an application records what was moved and on what grounds."
-      );
-    }
-    if (description.length > 20000) {
-      throw new Error("The application text exceeds the 20,000-character limit.");
-    }
-
-    const applicationType = String(args.applicationType || "").trim();
-    if (applicationType.length > 200) {
-      throw new Error("The application type label exceeds the 200-character limit.");
-    }
-
-    // The filing party — a CLOSED two-value vocabulary ('ours' | 'opposing');
-    // anything else is refused rather than stored as a mystery value.
-    const party = String(args.party || "").trim();
-    if (party && party !== "ours" && party !== "opposing") {
-      throw new Error(
-        "The filing party must be 'ours' or 'opposing' — the two real-world postures of an application."
-      );
-    }
-
-    const filedOn = String(args.filedOn || "").slice(0, 10);
-    if (!isRealDayKey(filedOn)) {
-      throw new Error("The filing date must be a real calendar date (YYYY-MM-DD).");
-    }
-    if (filedOn > today) {
-      throw new Error(
-        `The filing date (${filedOn}) is in the future — an application that has not been filed cannot be recorded. ` +
-        `Today in Lagos is ${today}.`
-      );
-    }
-
-    const returnDate = String(args.returnDate || "").slice(0, 10);
-    if (returnDate) {
-      if (!isRealDayKey(returnDate)) {
-        throw new Error(`The return date (${returnDate}) is not a real calendar date.`);
-      }
-      // Mechanical sanity only: the court cannot return an application
-      // before it was filed.
-      if (returnDate < filedOn) {
-        throw new Error(
-          `The return date (${returnDate}) cannot precede the day the application was filed (${filedOn}).`
-        );
-      }
-    }
-
-    // ── 4. The proceeding linkage is REAL or refused ──────────────────────
-    // (a stale or cross-matter proceedingId must never link two records.)
-    let linkedProceeding: any = null;
-    if (args.proceedingId) {
-      linkedProceeding = await ctx.db.get(args.proceedingId as any);
-      const sameFirm =
-        linkedProceeding &&
-        String((linkedProceeding as any).firmId || "") === String(args.firmId);
-      const sameMatter =
-        linkedProceeding &&
-        String((linkedProceeding as any).matterId || "") === String(args.matterId);
-      if (!linkedProceeding || !sameFirm || !sameMatter) {
-        throw new Error(
-          "The linked proceeding does not exist on this matter in this firm — an application cannot cite a sitting that did not happen."
-        );
-      }
-    }
-
-    const viewerId = String(auth.userId || "");
-    const viewerName = String((auth.user as any).name || "");
-
-    // ── 5. The three writes — ONE transaction (any throw rolls back all) ──
-
-    // 5a. The application row — status is ALWAYS 'pending' at birth (the
-    // only status this mutation ever writes; changes go through
-    // updateApplicationStatus and its append-only event rows).
-    const applicationId = await ctx.db.insert("matter_applications", {
+    // ── 2. THE shared transaction core (same rules for the demo seeder). ──
+    return await writeApplicationCore(ctx, {
       firmId: String(args.firmId),
       matterId: String(args.matterId),
-      proceedingId: args.proceedingId || null,
-      party: party || null,
-      applicationType: applicationType || null,
-      description,
-      filedOn,
-      returnDate: returnDate || null,
-      status: APPLICATION_BIRTH_STATUS,
-      decidedOn: null,
-      outcome: null,
-      source: args.source || null,
-      recordedById: viewerId,
-      recordedByName: viewerName,
-      idempotencyKey: args.idempotencyKey || null,
-      id: crypto.randomUUID(),
-      createdAt: now,
-      updatedAt: now,
+      matter,
+      actor: { id: String(auth.userId || ""), name: String((auth.user as any).name || "") },
+      proceedingId: args.proceedingId,
+      party: args.party,
+      applicationType: args.applicationType,
+      description: args.description,
+      filedOn: args.filedOn,
+      returnDate: args.returnDate,
+      source: args.source,
+      note: args.note,
+      idempotencyKey: args.idempotencyKey,
     });
-
-    // 5b. The birth event row — the chain's first link (fromStatus null).
-    await ctx.db.insert("application_events", {
-      firmId: String(args.firmId),
-      applicationId: String(applicationId),
-      fromStatus: null,
-      toStatus: APPLICATION_BIRTH_STATUS,
-      reason: String(args.note || "").trim() || "Application recorded",
-      decidedOn: null,
-      actorId: viewerId,
-      actorName: viewerName,
-      createdAt: now,
-    });
-
-    // 5c. The audit row (the one non-blocking write — same as B1/C1).
-    try {
-      await insertFirmActivity(ctx, {
-        firmId: String(args.firmId),
-        userId: viewerId,
-        userName: viewerName,
-        action: "Recorded a filed application",
-        targetType: "Matter",
-        targetId: String((matter as any).id || matter._id),
-        targetName: (matter as any).title || "",
-        matterId: String(args.matterId),
-        metadata: {
-          applicationType: applicationType || null,
-          party: party || null,
-          filedOn,
-          returnDate: returnDate || null,
-          linkedToProceeding: Boolean(args.proceedingId),
-          source: args.source || null,
-        },
-      });
-    } catch {
-      // The audit insert is the one non-blocking write: the two substance
-      // rows above are the transaction; a failed audit trail entry must not
-      // un-record an application that landed.
-    }
-
-    return {
-      success: true,
-      duplicate: false,
-      applicationId,
-      status: APPLICATION_BIRTH_STATUS,
-    };
   },
 });
 
@@ -343,131 +532,21 @@ export const updateApplicationStatus = mutation({
       );
     }
 
-    const now = new Date().toISOString();
-    const today = lagosTodayDayKey();
-
-    // ── 2. The application exists, in this firm, on this matter ──────────
-    const application = await ctx.db.get(args.applicationId as any);
-    if (
-      !application ||
-      String((application as any).firmId || "") !== String(args.firmId) ||
-      String((application as any).matterId || "") !== String(args.matterId)
-    ) {
-      throw new Error(`Application ${args.applicationId} not found on this matter in this firm.`);
-    }
-
-    // ── 3. Deterministic shape validation (BEFORE any write) ─────────────
-    const reason = String(args.reason || "").trim();
-    if (!reason) {
-      throw new Error("The reason is required — an application's status never changes silently.");
-    }
-    if (reason.length > 2000) {
-      throw new Error("The reason exceeds the 2,000-character limit.");
-    }
-
-    const toStatus = String(args.toStatus || "");
-    if (!(APPLICATION_STATUSES as readonly string[]).includes(toStatus)) {
-      throw new Error(`The target status must be one of: ${APPLICATION_STATUSES.join(" | ")}.`);
-    }
-
-    const storedStatus = String((application as any).status || APPLICATION_BIRTH_STATUS);
-    const fromStatus = String(args.fromStatus || "");
-    if (fromStatus !== storedStatus) {
-      // Stale-state rejection: the caller is acting on a version of the
-      // application that is no longer current (a concurrent transition
-      // landed).
-      throw new Error(
-        `The application is '${storedStatus}', not '${fromStatus}' — reload the application and retry the change.`
-      );
-    }
-    if (toStatus === storedStatus) {
-      throw new Error("A same-status change is a no-op — the chain records transitions only.");
-    }
-    if (!isAllowedApplicationTransition(fromStatus, toStatus)) {
-      throw new Error(
-        `'${fromStatus}' → '${toStatus}' is not a sanctioned transition. ` +
-        `Sanctioned: pending→decided | pending→withdrawn | decided→pending | withdrawn→pending.`
-      );
-    }
-
-    let decidedOn: string | null = null;
-    let outcome: string | null = null;
-    if (toStatus === "decided") {
-      const day = String(args.decidedOn || "") || today;
-      if (!isRealDayKey(day)) {
-        throw new Error("The decision date must be a real calendar date (YYYY-MM-DD).");
-      }
-      if (day > today) {
-        throw new Error(
-          `The decision date (${day}) is in the future — a ruling that has not been delivered cannot be recorded. ` +
-          `Today in Lagos is ${today}.`
-        );
-      }
-      decidedOn = day;
-      outcome = String(args.outcome || "").trim() || null;
-      if (outcome && outcome.length > 20000) {
-        throw new Error("The outcome text exceeds the 20,000-character limit.");
-      }
-    } else if (args.decidedOn || args.outcome) {
-      throw new Error("A decision date or outcome is only carried on a 'decided' change.");
-    }
-
-    const viewerId = String(auth.userId || "");
-    const viewerName = String((auth.user as any).name || "");
-
-    // ── 4. The two writes — ONE transaction (append-only) ───────────────
-    // 4a. The NEXT chain row (history rows are never touched).
-    await ctx.db.insert("application_events", {
+    // ── 2. THE shared transition core (same rules for the demo seeder). ───
+    return await applyApplicationStatusTransitionCore(ctx, {
       firmId: String(args.firmId),
-      applicationId: String(args.applicationId),
-      fromStatus,
-      toStatus,
-      reason,
-      decidedOn,
-      actorId: viewerId,
-      actorName: viewerName,
-      createdAt: now,
+      matterId: String(args.matterId),
+      matter,
+      actor: { id: String(auth.userId || ""), name: String((auth.user as any).name || "") },
+      applicationId: args.applicationId,
+      fromStatus: args.fromStatus,
+      toStatus: args.toStatus,
+      reason: args.reason,
+      decidedOn: args.decidedOn,
+      outcome: args.outcome,
     });
-
-    // 4b. The application's current-status pointer (the only fields
-    // patched — the chain rows above are the truth, this is the
-    // projection).
-    await ctx.db.patch(args.applicationId as any, {
-      status: toStatus,
-      decidedOn,
-      outcome,
-      updatedAt: now,
-    });
-
-    // 4c. The audit row (the one non-blocking write — same as B1/C1).
-    try {
-      await insertFirmActivity(ctx, {
-        firmId: String(args.firmId),
-        userId: viewerId,
-        userName: viewerName,
-        action: "Updated an application's status",
-        targetType: "Matter",
-        targetId: String((matter as any).id || matter._id),
-        targetName: (matter as any).title || "",
-        matterId: String(args.matterId),
-        metadata: {
-          applicationId: String(args.applicationId),
-          fromStatus,
-          toStatus,
-          reason,
-          decidedOn,
-        },
-      });
-    } catch {
-      // Non-blocking: the transition landed; the audit entry is retried
-      // by the next activity.
-    }
-
-    return { success: true, applicationId: args.applicationId, status: toStatus, decidedOn };
   },
 });
-
-// ─── getApplicationsForMatter — the visibility-filtered read ────────────────
 
 export const getApplicationsForMatter = query({
   args: {

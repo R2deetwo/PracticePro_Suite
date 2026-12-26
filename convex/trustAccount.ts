@@ -50,6 +50,13 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireFirmUser, requireAdmin } from "./authHelpers";
 import { assertPositiveAmount } from "./moneyUtils";
+// PHASE 8 (matter-view audit, 2026-12-26): private-matter isolation for
+// trust records. A trust row linked to a restricted matter inherits that
+// matter's server-enforced visibility — a caller who cannot SEE the owning
+// matter cannot read, record against, reverse or delete its trust rows.
+// Unlinked (firm-level) rows keep the existing firm-level behaviour.
+import { loadVisibility } from "./matterVisibility";
+import { resolveMatterAnyId } from "./matterLifecycle";
 
 // ─── Kobo-exact balance core ────────────────────────────────────────────────
 
@@ -120,6 +127,33 @@ async function getFirmBalanceRows(ctx: any, firmId: string): Promise<any[]> {
 }
 
 /**
+ * PHASE 8 — resolve a trust record's matter reference through BOTH id
+ * conventions (legacy custom `id` and the Convex `_id`), verify firm
+ * ownership, and refuse when the caller cannot see the owning matter.
+ * Returns the resolved matter document; `null` means the record is
+ * firm-level (unlinked) and no matter boundary applies.
+ * Fail-closed: a reference that resolves to nothing in this firm refuses
+ * the operation rather than silently degrading to firm-level access.
+ */
+async function assertTrustMatterVisible(
+  ctx: any,
+  caller: { _id: any; id?: string | null; email?: string | null },
+  firmId: string,
+  matterRef: string | null | undefined
+): Promise<any | null> {
+  if (!matterRef) return null;
+  const matter = await resolveMatterAnyId(ctx, firmId, matterRef);
+  if (!matter) {
+    throw new Error("The matter linked to this trust record could not be found in this firm.");
+  }
+  const scope = await loadVisibility(ctx, caller, firmId);
+  if (!scope.canSee(matter)) {
+    throw new Error("You do not have access to this matter's trust records.");
+  }
+  return matter;
+}
+
+/**
  * CONCURRENCY ANCHOR — patch the firm's trust counter row so any two trust
  * writes in flight conflict on it and serialize. The counter's VALUE is
  * also a per-firm trust sequence number (audit-friendly); the patch itself
@@ -164,6 +198,12 @@ export const recordTrustTransaction = mutation({
     const firmId = auth.firmId;
     const recordedBy = args.recordedBy || auth.userId;
     const recordedByName = args.recordedByName || auth.user.name || 'Unknown';
+
+    // ─── PHASE 8: MATTER VISIBILITY — BEFORE anything else (including the
+    // idempotent-replay path, so a caller assigned away from the matter
+    // cannot probe its ledger through a replayed key). Handles both id
+    // conventions and fails closed on an unresolvable reference.
+    await assertTrustMatterVisible(ctx, auth.user, firmId, args.matterId);
 
     const amount = assertPositiveAmount(args.amount, "Trust amount");
 
@@ -306,10 +346,28 @@ export const getTrustTransactions = query({
       .order("desc")
       .collect();
 
+    // ─── PHASE 8: PRIVATE-MATTER ISOLATION ──
+    // 1. A DIRECT matter query must resolve to a matter the caller can see
+    //    (fail closed — the caller cannot even learn that a hidden matter
+    //    has trust rows, in either id convention).
+    if (args.matterId) {
+      await assertTrustMatterVisible(ctx, auth.user, firmId, args.matterId);
+    }
+
+    // 2. The firm ledger drops rows whose matter reference names a hidden
+    //    private matter. hiddenMatterIds carries BOTH id conventions
+    //    (matterVisibility.buildScope adds String(_id) and String(id)), so
+    //    rows written with either convention are covered; unlinked firm-
+    //    level rows keep the firm-level behaviour.
+    const scope = await loadVisibility(ctx, auth.user, firmId);
+    const scoped = scope.seesAll
+      ? transactions
+      : transactions.filter((t: any) => !t.matterId || !scope.hiddenMatterIds.has(String(t.matterId)));
+
     // Filter by matter if provided
     const filtered = args.matterId
-      ? transactions.filter((t: any) => t.matterId === args.matterId)
-      : transactions;
+      ? scoped.filter((t: any) => t.matterId === args.matterId)
+      : scoped;
 
     return filtered;
   },
@@ -370,6 +428,10 @@ export const reverseTrustTransaction = mutation({
     if (!original || original.firmId !== firmId) {
       throw new Error("Transaction not found or does not belong to your firm.");
     }
+    // ─── PHASE 8: the caller must SEE the owning matter (both id
+    // conventions resolved server-side) — a restricted matter's rows cannot
+    // be reversed from outside its assignment boundary.
+    await assertTrustMatterVisible(ctx, auth.user, firmId, original.matterId);
     if (original.type === "reversal") {
       throw new Error("Reversals cannot be reversed — reverse the ORIGINAL transaction instead.");
     }
@@ -481,6 +543,11 @@ export const deleteTrustTransaction = mutation({
     if (!tx || tx.firmId !== firmId) {
       throw new Error("Transaction not found or does not belong to your firm.");
     }
+
+    // ─── PHASE 8: even an ADMIN without matter visibility cannot delete a
+    // restricted matter's trust row (the same rule the read/reverse paths
+    // enforce; the matter boundary outranks the role).
+    await assertTrustMatterVisible(ctx, (auth as any).user, firmId, tx.matterId);
 
     if (tx.reversedAt) {
       throw new Error(
