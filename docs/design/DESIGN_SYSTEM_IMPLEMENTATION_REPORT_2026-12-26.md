@@ -219,7 +219,7 @@ The owner generated a target design in Google Stitch (`palm_grove_court_units.ht
 
 | Element | ATRIUM Properties | VEGA Matters |
 |---|---|---|
-| Filter pills w/ counts | NEW `UnitFilterPills` in the Units toolbar (All (N) + 13 categories, attention dots, ⋮ keeps advanced filters) | Preset dropdown → pills (All (N) filled / ● Overdue / My Active / This Month) with a `presetCounts` memo (same predicates) |
+| Filter pills w/ counts | the Units toolbar now drives the shared `UnifiedFilterToolbar` chip row (the concurrent mixed-estate round shipped the SAME Stitch grammar as a shared standard — All (N) + attention chips with live counts, ⋮ keeps advanced filters; my interim `UnitFilterPills` was superseded by it during the rebase and removed) | Preset dropdown → pills (All (N) filled / ● Overdue / My Active / This Month) with a `presetCounts` memo (same predicates) |
 | Rail cards | `PropertyManagerView` cards restructured (name + status pill; UNITS / emerald rent / owner / ⚠ Nd / pinned EXPIRED chip) | `MatterList` cards + reference-number mono chip, stage pill, amber next-adjourned chip, red overdue chip |
 | Slim record header | `PropertyDetailView` (icon tile + title + type·status·owner + dark Edit pill) | `MatterDetailView` (tinted Matters tile + title + court subtitle) |
 | Untouched pins | REVEAL/TOUCH_HATCH, `prop-expired-chip--interactive`, App.tsx wiring, ui/Table, StatCard, band section order — all still pinned and green | closeMatter openModal pin, archived filter, touch hit-areas — green |
