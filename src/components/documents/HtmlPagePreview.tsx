@@ -401,7 +401,6 @@ const HtmlPagePreview: React.FC<HtmlPagePreviewProps> = ({
             }
             const isArrowKey = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key);
             if (isFullScreen && isArrowKey && (e.shiftKey || window.getSelection()?.toString())) return;
-=======
             // Stage 2B: Ctrl/Cmd+F opens the in-document find bar (the query
             // input then handles Enter / Shift+Enter / Escape itself).
             if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {

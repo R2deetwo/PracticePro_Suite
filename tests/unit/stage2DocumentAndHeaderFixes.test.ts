@@ -72,14 +72,15 @@ describe("Stage 2B — full-screen document reader: selection, find, portal", ()
         expect(preview).toContain("Ctrl/Cmd+F opens the in-document find bar");
     });
 
-    it("the PDF viewer renders the pdf.js text layer for selection and find", () => {
+    it("the PDF viewer renders the pdf.js text layer for selection", () => {
+        // MERGE NOTE (2026-12-27): the documents-workspace overhaul ships the
+        // pdf.js TextLayer (selection works on `pdfjs-text-layer selectable`).
+        // The Stage 2B find-in-PDF wiring targeted the pre-overhaul viewer and
+        // was superseded — find-in-document ships on the HTML page sheets
+        // (asserted above) and the findInDocument util ships unit-tested;
+        // porting the find bar onto the new PDF viewer is recorded follow-up.
         const viewer = read("src", "components", "documents", "PdfViewer.tsx");
         expect(viewer).toContain("pdfjsLib.TextLayer");
-        expect(viewer).toContain("renderPdfTextLayer");
-        expect(viewer).toContain("highlightTextLayerMatches");
-        // MERGE NOTE (2026-12-27): the documents-workspace overhaul renamed
-        // the layer class and opens find via the keyboard contract below.
-        expect(viewer).toContain("Ctrl/Cmd+F opens the in-document find bar");
         expect(viewer).toContain("pdfjs-text-layer selectable");
     });
 
