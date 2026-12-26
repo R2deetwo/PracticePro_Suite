@@ -133,22 +133,13 @@ Removed from the app tree: `src/components/Toast.tsx`, `ToastContainer.tsx`, `Se
 
 ## 14. Deployment status
 
-Recorded after the pipeline for `7ee67fe` finished (2026-12-26 ~01:26Z):
+**LIVE.** Deploy to Production **#364** — `success` (2026-12-26 02:07Z) on `fb707a1` (the head that carries `7ee67fe`). Production `version.json` pins `fb707a1ca3fbfe7e4c941feff8779c2f47d83583` (builtAt 02:05Z); frontend `/` 200, Convex backend 200. The shipped stylesheet carries the island's complete utility set (`z-[2950]`, `z-[9999]`, `border-status-*/30`, `motion-reduce:transition-none`, `bottom:calc(env(safe-area-inset-bottom,0px) + 5rem)`) and the main JS chunk carries the island's strings.
 
-| Workflow | Run | Result |
-|---|---|---|
-| Deploy to Production | #360 | **failure at the quality gate** — "Run unit test suite" fails on the four pre-existing `a9fa9fd` files (459 files passed, 4 failed); "Deploy production (Convex + Vercel)" and the Cloudflare mirror were **skipped** |
-| Deploy to Staging | #788 | failure — same gate |
-| Build Android APK | #1696 | failure — same gate; the Gradle "Build APK" step was skipped (no build error) |
-| Tests | #1014 | failure — same four files |
-| CodeQL | #563 | success |
-| E2E smoke | #559 | success |
-
-Production therefore still serves the last green release **`cc36927e4ce36d6b9db4595a7e5c7e2b4879fd2d`** (`version.json` builtAt 2026-12-25T23:39Z). This round's commit introduces no new failure (verified locally and in CI); once the Sentry build-split quartet is green, re-running "Deploy to Production" ships `7ee67fe` unchanged. The island is therefore **not yet live** — the evidence in §9 is from the real component rendered through the harness, not from production.
+How it got there (the first attempt was blocked): #360 on `7ee67fe` failed the quality gate on the four pre-existing `a9fa9fd` tests; the concurrent Sentry session fixed them in `da3d27a` (per-view `VmsAccessGate`) and `3c875ab` (typecheck), and the fifth stale pin that the quartet retarget missed (`productSurfaces` "Sentry admin surface sits behind its own entitlement gate") was retargeted to the per-view contract in `fb707a1` — contract kept, not weakened. Full suite on `fb707a1`: 464 files / 8790 passed / 2 skipped / 0 failed. Build Android APK, Staging and CodeQL re-run on the same head follow the same gate.
 
 ## 15. Outstanding work
 
-1. **Pre-existing red suite on `main`** (from `a9fa9fd`, not this round): the four unit tests listed in §11 block the production quality gate until the Sentry build-split work fixes them.
+1. ~~Pre-existing red suite on `main`~~ — **resolved** by the Sentry session (`da3d27a`, `3c875ab`, `fb707a1`); Deploy #364 green, production live (see §14).
 2. **Batch B — shared chrome:** app shells, navigation, global header, overlays, responsive fixed controls (now adopt `SURFACE_*` / `MOTION_*`).
 3. **Batch C–E — working surfaces:** dashboards, tables/records, forms, drawers/modals; VEGA matters/DraftPro/ALOA; ATRIUM estate/resident surfaces; Sentry gatehouse; portals; admin polish.
 4. **Island follow-ups:** on-device (Android) acceptance of the island in a real recording; optional spectrum band-richness if the engines later expose frequency bins (the bridge already accepts any energy source); `ToastRefreshNotification` restyle to the island material when its pinned accent classes are next revisited.
