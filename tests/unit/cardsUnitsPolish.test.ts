@@ -89,28 +89,39 @@ describe("CHUNK 4 — Properties card + interactive EXPIRED pill", () => {
 });
 
 describe("CHUNK 5 — Units tab declutter + search", () => {
-  it("the resting header has NO filter-pill row and NO stray help button", () => {
+  it("the resting toolbar carries the four Stitch chips inline (All · Action · Arrears · Expiring) with live counts — no stray help button", () => {
+    // MASTER-DETAIL STANDARDISATION (supersedes the 2026-12-15 declutter): the
+    // owner's Stitch design puts the four primary attention filters BACK in
+    // the one-row toolbar, every count live from the same `counts` record the
+    // rows filter with. Secondary filters stay in the ⋮ overflow. Help lives
+    // in that menu (the existing Keyboard Shortcuts modal), not as a button.
     const toolbar = read("src/components/details/units/UnitsToolbar.tsx");
-    // The old always-on chip ROW is gone — no FILTER_CHIPS constant, no
-    // pill-group container, no "All N" mega-pill. (The filter NAMES still
-    // exist inside the ⋮ overflow menu, which is the point.)
+    expect(toolbar).toContain("UnifiedFilterToolbar");
     expect(toolbar).not.toContain("FILTER_CHIPS");
-    expect(toolbar).not.toContain('aria-label="Filter units"');
-    expect(toolbar).not.toContain("All {counts.all}");
+    expect(toolbar).toContain("{ key: 'all', label: 'All', count: counts.all, selected: nothingActive }");
+    expect(toolbar).toContain("{ key: 'action', label: 'Action', tone: 'danger' }");
+    expect(toolbar).toContain("{ key: 'arrears', label: 'Arrears' }");
+    expect(toolbar).toContain("{ key: 'expiring', label: 'Expiring', tone: 'warning' }");
+    expect(toolbar).toContain("count: counts[chip.key]");
     expect(toolbar).not.toContain("HelpCircle"); // the stray help button is gone
-    expect(toolbar).not.toContain("onHelp"); // its prop is gone too
+    expect(toolbar).toContain("onOpenHelp"); // help opens the existing shortcuts modal from the ⋮ menu
   });
 
-  it("the toolbar keeps + Add Unit prominent and moves filters into the ⋮ overflow", () => {
+  it("the toolbar keeps + Add Unit prominent and every SECONDARY filter in the ⋮ overflow", () => {
     const toolbar = read("src/components/details/units/UnitsToolbar.tsx");
     expect(toolbar).toContain('icon={Plus}');
     expect(toolbar).toContain("Add Unit");
     expect(toolbar).toContain("icon={MoreHorizontal}"); // the ⋮ trigger
     expect(toolbar).toContain("MenuLabel"); // "Filter units"
-    expect(toolbar).toContain("'expired'"); // the new Expired-leases filter row
+    expect(toolbar).toContain("'expired'"); // the Expired-leases filter row
     expect(toolbar).toContain("Clear all filters");
     // The active-filter count badge keeps the state discoverable.
     expect(toolbar).toContain("{filterCount > 0 && (");
+    // The legacy Cards presentation and the keyboard help live here too —
+    // never in the resting row.
+    expect(toolbar).toContain("Cards view");
+    expect(toolbar).toContain("Table view");
+    expect(toolbar).toContain("Keyboard shortcuts");
   });
 
   it("the console supports the expired filter (deep link + ⋮ row share one rubric)", () => {

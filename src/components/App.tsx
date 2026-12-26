@@ -149,7 +149,7 @@ void import('./LandingPage');
 import CommandPalette from './CommandPalette';
 import ContextMenu from './ContextMenu';
 import { DraftProLaunchNotice } from './documents/DraftProLaunchNotice';
-import { SplitMasterDetail } from './layout/SplitMasterDetail';
+import { MasterDetailSplit, SplitMasterDetail } from './layout/SplitMasterDetail';
 import ErrorBoundary from './ErrorBoundary';
 import { FeatureGuard } from './FeatureGuard';
 // S2: the route half of the ALOA-X double gate (plan + device opt-in).
@@ -862,12 +862,28 @@ const MainContent = React.memo(({ onToggleToolkit, isToolkitOpen, onCloseToolkit
                 return (
                     <ViewWrapper>
                         <FeatureGuard requiredProduct="property">
-                            <SplitMasterDetail
+                            {/* MASTER-DETAIL (Stitch): the Properties master pane
+                                targets 296px (resizable 260–560, the detail keeps
+                                ≥420px), dressed in the Modern Workspace tokens
+                                through the existing split primitive's optional
+                                `appearance` — Document Manager and the other
+                                adopters keep the default chrome untouched. The
+                                stored `properties` width still wins for users
+                                who resized it before. */}
+                            <MasterDetailSplit
                                 title="Property Details"
+                                appearance="workspace"
                                 resizable
                                 storageKey="properties"
-                                defaultMaster={400}
+                                defaultMaster={296}
+                                minMaster={260}
+                                maxMaster={560}
+                                detailFloor={420}
                                 collapseControlsInline
+                                // The property entity header owns its back affordance (Stitch
+                                // arrow) — suppress the generic mobile "Back / title" bar so
+                                // exactly one back shows on phones.
+                                detailOwnsMobileHeader
                                 isDetailVisible={view === 'propertyDetail' && !!selectedId}
                                 onCloseDetail={() => navigateTo('properties')}
                                 sidebarContent={<React.Suspense fallback={<GenericSkeleton />}><PropertyManagerView contacts={matterState.contacts} onViewDetails={(id: string) => navigateTo('propertyDetail', id)} openModal={openModal} isCompact={true} onJumpToExpiredUnits={(id: string) => navigateTo('propertyDetail', id, { tab: 'units', reason: 'lease_expired', highlight: 'overdue', unitsFilter: 'expired' })} /></React.Suspense>}

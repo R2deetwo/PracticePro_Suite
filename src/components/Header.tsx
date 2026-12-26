@@ -24,6 +24,17 @@ import { useAloa } from '../contexts/AloaProvider';
 import { useHapticFeedback } from '../hooks/useHapticFeedback';
 import { Button } from './ui/Button';
 import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
+// MODERN WORKSPACE CHROME (Stitch standardisation): in Modern mode the header
+// becomes the slim horizontal top bar — the workspace moniker IS the existing
+// switcher (header variant), the four-square AppTrayLauncher opens the ONE
+// AppLauncher overlay through the shared launcherState store, and pinned apps
+// (owned by the shell, read through WorkspaceChromeContext) stay one click
+// away. Classic keeps its hamburger/sidebar-collapse control untouched.
+import { WorkspaceSwitcher } from './workspace/WorkspaceSwitcher';
+import { useLauncherOpen } from '../workspace/launcherState';
+import { useWorkspaceChrome } from '../workspace/WorkspaceChromeContext';
+import { APP_ICONS } from '../workspace/appIcons';
+import { AppTrayLauncher } from './ui';
 // REMINDERS & NOTIFICATION CENTER (owner direction 2026-11-22): quick actions
 // on reminder notifications — Open · Snooze · Done.
 import { snoozeReminder, DEFAULT_SNOOZE_MINUTES } from '../utils/reminderEngine';
@@ -68,6 +79,13 @@ const Header: React.FC = React.memo(() => {
     const isNativePlatform = Capacitor.isNativePlatform();
     const { theme, setTheme, navigateTo, goBack, goForward, canGoBack, canGoForward, setMobileSearchOpen, openModal, toggleCommandPalette, toggleSidebarRetraction, activePeers, addToast, setIsSessionLocked } = useUI();
     const { mode, setMode } = useWorkspaceMode();
+    // ── MODERN WORKSPACE TOP BAR (Stitch standardisation) ──────────────────
+    // The hamburger / sidebar-collapse control is a CLASSIC-only affordance:
+    // Modern renders the four-square AppTray + the workspace moniker instead.
+    // The decision reads the REAL workspace-mode state (never viewport width).
+    const isModern = mode === 'modern';
+    const chrome = useWorkspaceChrome();
+    const [launcherOpen, setLauncherOpenState] = useLauncherOpen();
     const { currentUser, logout, isImpersonating, revertToOriginalUser, bearerToken } = useAuth();
     const { coreState, isDataLoaded } = useCoreState();
     const { matterState } = useMatterState();
@@ -384,8 +402,63 @@ const Header: React.FC = React.memo(() => {
 
     if (!currentUser) return null;
 
+    /** Back/forward chrome: MW tokens in Modern, the measured Classic
+     *  slate/zinc pair otherwise. Disabled is colour-based, never opacity. */
+    const navBtnClass = (enabled: boolean) => isModern
+        ? `flex items-center justify-center w-8 h-8 p-0 rounded-mw transition-colors ${enabled ? 'text-mw-fg-muted hover:bg-mw-surface-3 hover:text-mw-fg active:bg-mw-surface-4' : 'text-mw-fg-subtle/60 cursor-not-allowed'}`
+        : `flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${enabled ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`;
+
+    /** Pinned-app shortcuts — the former icon rail's useful navigation,
+     *  re-homed beside the history controls. Owned by the Modern shell
+     *  (WorkspaceChromeContext); null in Classic so nothing renders. */
+    const pinnedShortcuts = isModern && chrome && chrome.pinnedApps.length > 0 ? (
+        <>
+            <span className="mx-1 h-5 w-px bg-mw-line" aria-hidden="true" />
+            {chrome.pinnedApps.map((app) => {
+                const label = chrome.labelOverrides[app.id] ?? app.label;
+                return (
+                    <Button
+                        key={app.id}
+                        variant="bare"
+                        iconOnly
+                        onClick={() => chrome.onOpenApp(app)}
+                        aria-label={`Open ${label}`}
+                        title={label}
+                        className="h-8 w-8 rounded-mw text-mw-fg-muted transition-colors hover:bg-mw-surface-3 hover:text-mw-fg focus-visible:ring-mw-accent"
+                    >
+                        {APP_ICONS[app.id]}
+                    </Button>
+                );
+            })}
+        </>
+    ) : null;
+
+    /** Centre search pill (Stitch): the existing ⌘K command-palette trigger
+     *  with its shortcut hint, centred in the Modern bar. Classic keeps the
+     *  left-aligned trigger in its right cluster (below). */
+    const modernSearch = (
+        <div className="hidden lg:flex flex-1 basis-0 items-center justify-center">
+            <div className="relative flex w-full max-w-md items-center">
+                <SearchIcon className="pointer-events-none absolute left-3 h-4 w-4 text-mw-fg-muted" />
+                <button
+                    type="button"
+                    onClick={toggleCommandPalette}
+                    aria-label="Search — open command palette"
+                    className="h-8 w-full rounded-full border border-mw-line bg-mw-surface-2 pl-9 pr-12 text-left font-mw-body text-body-md text-mw-fg-muted transition-colors hover:border-mw-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-mw-accent"
+                >
+                    Search…
+                </button>
+                <kbd className="pointer-events-none absolute right-3 rounded-sm border border-mw-line bg-mw-surface-3 px-1.5 py-0.5 font-mw-mono text-mono-sm text-mw-fg-muted">⌘K</kbd>
+            </div>
+        </div>
+    );
+
     return (
-        <header data-layoutdbg="app-header" className="z-40 flex-shrink-0 glass border-b border-slate-200/50 dark:border-zinc-700/50 h-14 md:h-16 flex items-center justify-between px-2 sm:px-4 sticky top-0">
+        <header data-layoutdbg="app-header" className={isModern
+            // MODERN (Stitch): slim 48px horizontal top bar on the MW surface
+            // ladder, hairline bottom border, no glass, shellHeader z rung.
+            ? `sticky top-0 flex-shrink-0 h-12 flex items-center gap-3 px-3 sm:px-4 border-b border-mw-line bg-mw-surface-1 text-mw-fg ${Z_CLASS.shellHeader}`
+            : 'z-40 flex-shrink-0 glass border-b border-slate-200/50 dark:border-zinc-700/50 h-14 md:h-16 flex items-center justify-between px-2 sm:px-4 sticky top-0'}>
             {/* Impersonation Banner — uses isImpersonating (synchronous) rather than
                 originalUser (async query) so the banner is always visible during
                 impersonation, even if the admin's DB record is still loading or
@@ -399,7 +472,7 @@ const Header: React.FC = React.memo(() => {
                 </div>
             )}
 
-            <div className="flex items-center">
+            <div className={`flex items-center ${isModern ? 'min-w-0 flex-1 basis-0 gap-2' : ''}`}>
                 {/* Mobile: back + forward (owner direction 2026-11-29: BOTH
                     nav arrows on phones — forward enables after a back,
                     mirroring the desktop pair; the earlier forward-hidden
@@ -414,7 +487,7 @@ const Header: React.FC = React.memo(() => {
                     <button
                         onClick={goBack}
                         disabled={!canGoBack}
-                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}
+                        className={navBtnClass(canGoBack)}
                         aria-label="Go back"
                     >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
@@ -422,7 +495,7 @@ const Header: React.FC = React.memo(() => {
                     <button
                         onClick={goForward}
                         disabled={!canGoForward}
-                        className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}
+                        className={navBtnClass(canGoForward)}
                         aria-label="Go forward"
                     >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
@@ -435,24 +508,47 @@ const Header: React.FC = React.memo(() => {
                     identity comes from the features themselves, not a logo
                     tile. Desktop keeps its own chrome below. */}
 
-                <div className="hidden md:flex items-center space-x-1">
-                    <button onClick={toggleSidebarRetraction} aria-label="Toggle sidebar" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
-                    </button>
+                <div className="hidden md:flex items-center gap-1">
+                    {isModern ? (
+                        /* MODERN (HARD REQUIREMENT): the three-line hamburger is
+                           NOT rendered. Its slot carries the existing workspace
+                           switcher in its compact header variant — the office
+                           moniker stays a live control, same Convex mutations —
+                           and the four-square App Tray, wired to the ONE
+                           launcherState store so aria-expanded is truthful and
+                           the trigger closes the real AppLauncher overlay. */
+                        <>
+                            <WorkspaceSwitcher variant="header" currentUser={currentUser} />
+                            <AppTrayLauncher
+                                open={launcherOpen}
+                                onToggle={() => setLauncherOpenState(!launcherOpen)}
+                            />
+                        </>
+                    ) : (
+                        /* CLASSIC keeps its hamburger / sidebar-collapse control. */
+                        <button onClick={toggleSidebarRetraction} aria-label="Toggle sidebar" className="flex items-center justify-center w-9 h-9 p-0 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-700 text-slate-500 transition-colors">
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
+                        </button>
+                    )}
                     {/* PAIR-VISIBILITY FIX: `disabled:opacity-30` rendered the
                         forward arrow at ~30% on white — effectively invisible, so
                         the pair looked like a lone back button. Disabled is now
-                        color-based (slate-400), matching the mobile pair. */}
-                    <button onClick={goBack} disabled={!canGoBack} aria-label="Go back" className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoBack ? 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}>
+                        color-based, matching the mobile pair. */}
+                    <button onClick={goBack} disabled={!canGoBack} aria-label="Go back" className={navBtnClass(canGoBack)}>
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"></path></svg>
                     </button>
-                    <button onClick={goForward} disabled={!canGoForward} aria-label="Go forward" className={`flex items-center justify-center w-9 h-9 p-0 rounded-lg transition-colors ${canGoForward ? 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 active:bg-slate-200 dark:active:bg-zinc-600' : 'text-slate-400 dark:text-zinc-500 cursor-not-allowed'}`}>
+                    <button onClick={goForward} disabled={!canGoForward} aria-label="Go forward" className={navBtnClass(canGoForward)}>
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"></path></svg>
                     </button>
+                    {pinnedShortcuts}
                 </div>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-4">
+            {/* MODERN centre: the global search / command-palette pill. */}
+            {isModern && modernSearch}
+
+            <div className={`flex items-center gap-1.5 sm:gap-4 ${isModern ? 'min-w-0 flex-1 basis-0 justify-end' : ''}`}>
+                {!isModern && (
                 <div className="relative hidden lg:block mr-2">
                     <button
                         onClick={toggleCommandPalette}
@@ -463,6 +559,7 @@ const Header: React.FC = React.memo(() => {
                         <kbd className="hidden sm:inline-block px-1.5 text-2xs font-semibold bg-slate-200 dark:bg-zinc-600 rounded">⌘K</kbd>
                     </button>
                 </div>
+                )}
 
                 {/* V7 (D: mobile reachability): this button was
                     hidden below the sm breakpoint — phones (<640px) had NO

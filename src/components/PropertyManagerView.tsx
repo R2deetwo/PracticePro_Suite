@@ -9,7 +9,7 @@ import { useDataActions } from '../contexts/DataContext';
 import { OfficeBuildingIcon, LockClosedIcon, SearchIcon, PlusIcon, CheckCircleIcon, TrashIcon, XIcon } from '../constants';
 // ROUND E (Wave E4): list controls (§5) — sort + pagination through the
 // shared pure brain + ui/ primitives (the ratchet-safe controls).
-import { Select, Button, Pagination, Menu, MenuItem, MenuLabel, MenuSeparator } from './ui';
+import { Select, Button, Input, Pagination, Menu, MenuItem, MenuLabel, MenuSeparator } from './ui';
 import { applyListControls, sortRows, SortDirection } from '../utils/listControls';
 import { ArrowDownUp } from 'lucide-react';
 import { useFeatures } from '../hooks/useFeatures';
@@ -108,13 +108,22 @@ const PropertyListItem: React.FC<{
         <div
             data-item-id={dataItemId}
             onClick={onClick}
-            className={`group relative p-3 mb-2 rounded-lg border-l-4 cursor-pointer transition-all duration-300 hover:shadow-lg hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${isSelected ? 'border-l-primary-600 bg-primary-50 dark:bg-primary-950/30' : leaseExpired ? 'border-l-red-400 bg-white dark:bg-zinc-900 shadow-sm' : leaseUrgent ? 'border-l-amber-400 bg-white dark:bg-zinc-900 shadow-sm' : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 shadow-sm'}`}
+            /* Stitch property card: selected = surface-2 + line; a lease
+               warning/expiry keeps the warning border so urgency reads at a
+               glance (the Expired chip still jumps to the Units filter). */
+            className={`group relative w-full cursor-pointer overflow-hidden rounded-mw-lg border p-3 transition-colors duration-state-change ${
+                isSelected
+                    ? 'border-mw-line bg-mw-surface-2'
+                    : leaseExpired || leaseUrgent
+                        ? 'border-mw-warning/60 hover:bg-mw-surface-2'
+                        : 'border-mw-line/60 hover:bg-mw-surface-2'
+            }`}
         >
             <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-start mb-1">
                         <div className="flex-1 min-w-0 pr-2">
-                            <h3 className="text-sm font-bold text-slate-800 dark:text-white truncate group-hover:text-primary-600 transition-colors leading-tight">{property.address}</h3>
+                            <h3 className="truncate font-mw-body text-title-md text-mw-fg leading-tight">{property.address}</h3>
                             <div className="flex items-center gap-2 mt-0.5">
                                 {/* R41 — the unit count is always shown ("8 Units" /
                                     "1 Unit"): the owner's direction was that the
@@ -122,25 +131,25 @@ const PropertyListItem: React.FC<{
                                 {(() => {
                                     const label = unitCount != null ? unitCountLabel(unitCount) : null;
                                     return label ? (
-                                        <span className="px-1.5 py-0.5 text-3xs font-bold uppercase rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300">{label}</span>
+                                        <span className="whitespace-nowrap rounded-sm bg-mw-surface-3 px-2 py-1 font-mw-body text-label-sm uppercase tracking-wide text-mw-fg-muted tabular-nums">{label}</span>
                                     ) : null;
                                 })()}
-                                <span className="text-2xs text-slate-500 dark:text-zinc-400 font-medium truncate max-w-[140px]">{ownerName}</span>
+                                <span className="max-w-[140px] truncate font-mw-body text-body-sm text-mw-fg-muted">{ownerName}</span>
                                 {allRents.length > 0 ? (
-                                    <span className="text-2xs font-bold text-emerald-600 dark:text-emerald-400">
+                                    <span className="whitespace-nowrap font-mw-body text-body-sm text-mw-success-text tabular-nums">
                                         {showRange
-                                            ? <>₦{minRent.toLocaleString('en-NG')} – ₦{maxRent.toLocaleString('en-NG')}<span className="font-normal text-slate-400">/yr</span></>
-                                            : <>₦{minRent.toLocaleString('en-NG')}<span className="font-normal text-slate-400">/yr</span></>
+                                            ? <>₦{minRent.toLocaleString('en-NG')} – ₦{maxRent.toLocaleString('en-NG')}<span className="text-mw-fg-muted">/yr</span></>
+                                            : <>₦{minRent.toLocaleString('en-NG')}<span className="text-mw-fg-muted">/yr</span></>
                                         }
                                     </span>
                                 ) : !isOccupied && (
-                                    <span className="text-2xs font-medium text-slate-400 dark:text-zinc-500 italic">Vacant</span>
+                                    <span className="font-mw-body text-body-sm italic text-mw-fg-muted">Vacant</span>
                                 )}
                             </div>
                         </div>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                             {leaseUrgent && (
-                                <span className="text-3xs font-black px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+                                <span className="inline-flex items-center gap-0.5 rounded-sm bg-mw-warning-container px-1.5 py-0.5 font-mw-body text-label-sm text-mw-on-warning-container tabular-nums">
                                     ⚠ {daysLeft}d
                                 </span>
                             )}
@@ -164,12 +173,12 @@ const PropertyListItem: React.FC<{
                                     Expired
                                 </Button>
                             )}
-                            <span className={`text-3xs px-2 py-0.5 rounded-full font-black uppercase tracking-widest ${
-                                isOccupied 
-                                    ? 'text-green-600 bg-green-50 dark:bg-green-900/20 dark:text-green-400' 
+                            <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-mw-body text-label-sm uppercase tracking-wide ${
+                                isOccupied
+                                    ? 'bg-mw-success-container text-mw-on-success-container'
                                     : isListed
-                                    ? 'text-blue-600 bg-blue-50 dark:bg-blue-900/20 dark:text-blue-400'
-                                    : 'text-slate-400 bg-slate-50 dark:bg-zinc-800 dark:text-zinc-500'
+                                    ? 'bg-mw-surface-3 text-mw-accent-text'
+                                    : 'bg-mw-surface-3 text-mw-fg-muted'
                             }`}>
                                 {property.status}
                             </span>
@@ -180,14 +189,16 @@ const PropertyListItem: React.FC<{
                                 touch WebViews and phones (no hover) always see
                                 it. Keeps the original touch lesson while
                                 decluttering the resting card. */}
-                            <button
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                icon={TrashIcon}
                                 onClick={onDelete}
                                 title="Delete property"
                                 aria-label="Delete property"
-                                className="p-1.5 rounded-md text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
-                            >
-                                <TrashIcon className="w-3.5 h-3.5" />
-                            </button>
+                                className="h-7 w-7 rounded-mw text-mw-fg-muted hover:bg-mw-surface-3 hover:text-mw-danger-text opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                            />
                         </div>
                     </div>
                 </div>
@@ -502,10 +513,12 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
     if (isCompact) {
         return (
             <ErrorBoundary>
-            <div className="flex flex-col h-full bg-slate-50 dark:bg-zinc-900/30 border-r border-slate-200 dark:border-zinc-800">
-                <div className="flex-shrink-0 py-4 px-4 border-b border-slate-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 sticky top-0 z-10 space-y-3">
-                    <div className="flex items-center justify-between">
-                        <h2 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Properties</h2>
+            <div className="flex flex-col h-full bg-mw-surface-1">
+                {/* Stitch sidebar header: Properties · ⋮ pane options · New ·
+                   filter/sort · search · select-page. Same state and handlers. */}
+                <div className="flex-shrink-0 space-y-3 border-b border-mw-line bg-mw-surface-1 px-4 pb-3 pt-4 sticky top-0 z-10">
+                    <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-mw-headline text-headline-lg text-mw-fg">Properties</h2>
                         {/* CHUNK 5: the pane controls (focus preview / collapse /
                             reset) live in a compact ⋮ overflow menu — the same
                             streamlined header pattern as Documents — instead of
@@ -522,7 +535,7 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
                                     aria-expanded={moreMenuOpen}
                                     aria-label="More properties controls"
                                     title="Layout & preview options"
-                                    className="h-9 w-9 rounded-full bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-500 dark:text-zinc-300 hover:bg-slate-200/80 dark:hover:bg-zinc-700 transition-colors flex items-center justify-center shrink-0"
+                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-mw-line bg-mw-surface-3 text-mw-fg-muted transition-colors hover:bg-mw-surface-4 hover:text-mw-fg"
                                 >
                                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 6h.01M12 12h.01M12 18h.01" />
@@ -558,50 +571,67 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
                                     )}
                                 </Menu>
                             </div>
-                            <button
+                            <Button
+                                variant="primary"
+                                icon={PlusIcon}
                                 onClick={() => openModal('newProperty')}
-                                className="p-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-opacity shadow-sm flex items-center gap-2 text-xs font-bold"
+                                aria-label="New property"
+                                className="h-8 shrink-0 rounded-full border border-mw-line bg-mw-accent px-3 font-semibold text-mw-on-accent shadow-none hover:bg-mw-accent-hover"
                             >
-                                <PlusIcon className="w-4 h-4" /> New
-                            </button>
+                                New
+                            </Button>
                         </div>
                     </div>
                     {/* Filter Preset — consolidated dropdown (was a row of pills) */}
                     <div className="flex items-center gap-2">
                         <div className="flex-1 min-w-0">
-                            <select
+                            <Select
+                                aria-label="Filter properties"
                                 value={preset}
                                 onChange={(e) => { setPreset(e.target.value as PropPreset); resetPage(); }}
-                                className="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-slate-700 dark:text-zinc-300 font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
-                            >
-                                {PROP_PRESETS.map(p => (
-                                    <option key={p.id} value={p.id}>{p.label}</option>
-                                ))}
-                            </select>
+                                options={PROP_PRESETS.map(p => ({ value: p.id, label: p.label }))}
+                                styleVariant="bare"
+                                containerClassName="mb-0"
+                                selectClassName="h-8 w-full cursor-pointer rounded-full border border-mw-line bg-mw-surface-2 px-3 font-mw-body text-body-sm text-mw-fg focus:border-mw-accent focus:outline-none focus:ring-0"
+                            />
                         </div>
                         {/* E4 (§5): sort key + direction — ui/ primitives, ratchet-safe. */}
-                        <div className="w-40 flex-shrink-0">
+                        <div className="w-36 flex-shrink-0">
                             <Select
                                 aria-label="Sort properties"
                                 value={sortKey}
                                 onChange={(e) => { setSortKey(e.target.value); resetPage(); }}
                                 options={PROPERTY_SORT_OPTIONS}
-                                selectClassName="!py-1.5 text-xs"
+                                styleVariant="bare"
+                                containerClassName="mb-0"
+                                selectClassName="h-8 w-full cursor-pointer rounded-full border border-mw-line bg-mw-surface-2 px-3 font-mw-body text-body-sm text-mw-fg focus:border-mw-accent focus:outline-none focus:ring-0"
                             />
                         </div>
                         <Button
                             size="sm"
-                            variant="secondary"
+                            variant="bare"
                             icon={ArrowDownUp}
                             iconOnly
                             aria-label={sortDir === 'asc' ? 'Sort ascending' : 'Sort descending'}
                             title={sortDir === 'asc' ? 'Ascending' : 'Descending'}
                             onClick={() => { setSortDir(d => (d === 'asc' ? 'desc' : 'asc')); resetPage(); }}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-mw-line bg-mw-surface-2 text-mw-fg-muted hover:bg-mw-surface-3 hover:text-mw-fg"
                         />
                     </div>
                     <div className="relative">
-                        <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                        <input autoComplete="off" data-lpignore="true"  type="search" placeholder="Search properties..." value={searchTerm} onChange={e => { setSearchTerm(e.target.value); resetPage(); }} className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all" />
+                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mw-fg-muted" />
+                        <Input
+                            autoComplete="off"
+                            data-lpignore="true"
+                            type="search"
+                            placeholder="Search properties..."
+                            aria-label="Search properties"
+                            value={searchTerm}
+                            onChange={e => { setSearchTerm(e.target.value); resetPage(); }}
+                            styleVariant="bare"
+                            containerClassName="mb-0"
+                            inputClassName="h-8 w-full rounded-full border border-mw-line bg-mw-surface-2 pl-9 pr-3 font-mw-body text-body-sm text-mw-fg placeholder:text-mw-fg-muted transition-all focus:border-mw-accent focus:outline-none focus:ring-0"
+                        />
                     </div>
                 </div>
                 <div className="flex-grow flex flex-col overflow-hidden">
@@ -640,7 +670,7 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
 
                     {/* Compact List Header with Select All — unified styling
                         with the Matters list (w-5 h-5 checkbox, same font weights). */}
-                    <div className="bg-slate-50 dark:bg-zinc-900/50 px-4 py-2 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+                    <div className="flex items-center justify-between border-b border-mw-line bg-mw-surface-1 px-4 py-2">
                         <div
                             onClick={() => {
                                 const visibleIds = paged.pageRows.map(p => p.property.id);
@@ -677,14 +707,14 @@ const PropertyManagerView: React.FC<PropertyManagerViewProps> = ({ contacts, onV
                                     );
                                 })()}
                             </div>
-                            <span className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest group-hover:text-primary-600 transition-colors">Select page</span>
+                            <span className="font-mw-body text-label-sm uppercase tracking-widest text-mw-fg-muted transition-colors group-hover:text-mw-accent-text">Select page</span>
                         </div>
-                        <span className="text-2xs font-black text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
+                        <span className="font-mw-body text-label-sm uppercase tracking-widest text-mw-fg-muted tabular-nums">
                             {filteredProperties.length} Total{paged.pageCount > 1 ? ` · Page ${paged.page}/${paged.pageCount}` : ''}
                         </span>
                     </div>
 
-                    <div className="flex-grow overflow-y-auto custom-scrollbar p-2 pb-16 md:pb-2">
+                    <div className="flex flex-grow flex-col gap-2 overflow-y-auto custom-scrollbar p-2 pb-16 md:pb-2">
                         {paged.pageRows.length > 0 ? (
                             paged.pageRows.map((item, idx) => (
                                 <PropertyListItem

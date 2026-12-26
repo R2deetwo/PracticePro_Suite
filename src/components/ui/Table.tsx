@@ -29,8 +29,16 @@ import React, { createContext, useContext } from 'react';
 
 const cx = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ');
 
-type Density = 'comfortable' | 'compact';
+// 'stitch' — the Modern Workspace health-table rhythm (master-detail
+// standardisation): 12px cell padding so the dot + value columns match the
+// Stitch design; heads still override their typography through className.
+type Density = 'comfortable' | 'compact' | 'stitch';
 const DensityCtx = createContext<Density>('comfortable');
+const densityPadding = (density: Density): string => {
+  if (density === 'stitch') return 'px-3 py-3';
+  if (density === 'compact') return 'px-4 py-2.5';
+  return 'px-6 py-3';
+};
 
 type Align = 'left' | 'center' | 'right';
 const alignClass = (a: Align | undefined) =>
@@ -94,7 +102,8 @@ export const TableHead: React.FC<TableHeadProps> = ({ align, sortable, className
     <th
       scope={scope}
       className={cx(
-        density === 'comfortable' ? 'px-6 py-3 text-xs font-semibold' : 'px-4 py-2.5 text-2xs font-bold',
+        densityPadding(density),
+        density === 'compact' ? 'text-2xs font-bold' : 'text-xs font-semibold',
         'text-muted dark:text-zinc-400 uppercase tracking-wider whitespace-nowrap',
         alignClass(align),
         sortable && 'cursor-pointer select-none hover:text-body dark:hover:text-zinc-200',
@@ -114,7 +123,7 @@ export const TableCell: React.FC<TableCellProps> = ({ align, className, ...rest 
   return (
     <td
       className={cx(
-        density === 'comfortable' ? 'px-6 py-4' : 'px-4 py-2.5',
+        density === 'comfortable' ? 'px-6 py-4' : densityPadding(density),
         // Colour intentionally NOT defaulted: cells inherit from the
         // row/table context, and money surfaces set explicit per-cell
         // colours that must not fight a default (same-property Tailwind

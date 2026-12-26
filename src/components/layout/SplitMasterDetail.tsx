@@ -191,7 +191,20 @@ interface SplitMasterDetailProps {
      * of the floating absolute top-right block that overlapped the view's
      * own header buttons. Opt-in, like `resizable`. */
     collapseControlsInline?: boolean;
+    /** Master-detail standardisation (Phase 3.4): 'workspace' dresses the
+     *  SAME split in the Modern Workspace token layer (MW surface ladder,
+     *  hairline lines, accent resize handle) so Properties/Units matches
+     *  the Stitch design. Default keeps the measured slate/zinc chrome the
+     *  Document Manager and every other adopter were migrated against —
+     *  zero visual change for them. */
+    appearance?: 'default' | 'workspace';
 }
+
+/** Conceptual alias for the Modern Workspace master/detail primitive — the
+ *  existing SplitMasterDetail (Round 46/47) with the optional
+ *  `appearance="workspace"` token skin. One implementation, no second
+ *  master/detail architecture. */
+export type MasterDetailSplitProps = SplitMasterDetailProps;
 
 export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     sidebarContent,
@@ -207,7 +220,12 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     defaultMaster = 400,
     detailFloor = 360,
     collapseControlsInline = false,
+    appearance = 'default',
 }) => {
+    const workspace = appearance === 'workspace';
+    const surfaceClass = workspace
+        ? { root: 'bg-mw-base', master: 'bg-mw-surface-1', detail: 'bg-mw-base', border: 'border-mw-line', divider: 'bg-mw-line' }
+        : { root: 'bg-white dark:bg-zinc-900', master: 'bg-slate-50 dark:bg-zinc-900/50', detail: 'bg-white dark:bg-zinc-900', border: BORDER_STANDARD, divider: DIVIDER_HANDLE };
     const effectiveKey = resizable ? (storageKey || 'default') : undefined;
 
     const [masterW, setMasterW] = useState<number>(() =>
@@ -353,7 +371,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
     return (
         <div ref={containerRef}
             style={rootStyle}
-            className="flex h-full w-full overflow-hidden bg-white dark:bg-zinc-900 relative">
+            className={`flex h-full w-full overflow-hidden ${surfaceClass.root} relative`}>
             {/* Inline collapse controls (Round 47) — provided to the sidebar
                 header through context; the floating block below is skipped so
                 the pane controls and the view's own header buttons can never
@@ -365,10 +383,10 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
                 data-testid="master-pane"
                 className={`
                     flex-col h-full flex-shrink-0
-                    bg-slate-50 dark:bg-zinc-900/50
+                    ${surfaceClass.master}
                     ${resizable
-                        ? (focusPreview ? 'md:border-r-0' : `border-r ${BORDER_STANDARD}`)
-                        : `border-r ${BORDER_STANDARD}`}
+                        ? (focusPreview ? 'md:border-r-0' : `border-r ${surfaceClass.border}`)
+                        : `border-r ${surfaceClass.border}`}
                     overflow-hidden relative
                     ${isDetailVisible ? 'hidden md:flex' : 'flex w-full md:w-auto'}
                     ${widthClasses}
@@ -477,8 +495,8 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
                     <span aria-hidden="true" className={`
                         h-full transition-[width] duration-100
                         ${dragging
-                            ? 'w-[3px] bg-primary-500'
-                            : `w-px ${DIVIDER_HANDLE} group-hover:w-[3px] group-hover:bg-primary-400`}
+                            ? `w-[3px] ${workspace ? 'bg-mw-accent' : 'bg-primary-500'}`
+                            : `w-px ${surfaceClass.divider} group-hover:w-[3px] ${workspace ? 'group-hover:bg-mw-accent' : 'group-hover:bg-primary-400'}`}
                     `} />
                 </div>
             )}
@@ -487,7 +505,7 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
             <div
                 className={`
                     flex-col h-full flex-1 min-w-0 relative
-                    bg-white dark:bg-zinc-900
+                    ${surfaceClass.detail}
                     ${isDetailVisible ? `flex w-full fixed inset-0 z-20 ${detailOwnsMobileHeader ? '' : 'pt-16'} md:pt-0 md:static md:z-0` : 'hidden md:flex'}
                 `}
             >
@@ -553,3 +571,8 @@ export const SplitMasterDetail: React.FC<SplitMasterDetailProps> = ({
         </div>
     );
 };
+
+/** The Modern Workspace's conceptual master/detail API (Phase 3.4) —
+ *  the one SplitMasterDetail, exported under the shared name the master-
+ *  detail standard specifies.  */
+export const MasterDetailSplit = SplitMasterDetail;

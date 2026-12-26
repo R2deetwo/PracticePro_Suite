@@ -29,6 +29,19 @@
 @import '@fontsource/dancing-script/700.css';
 @import '@fontsource-variable/fraunces';
 @import '@fontsource-variable/fraunces/wght-italic.css';
+/* Modern Workspace (MW) type register — extracted from the owner-supplied
+   Google Stitch design (palm_grove_court_units.html): Montserrat carries the
+   display/headline voice, Instrument Sans the interface/body voice, and
+   Source Code Pro the monospaced values (identifiers, counts, kbd hints).
+   Self-hosted through @fontsource exactly like the registers above, so the
+   APKs never depend on a font CDN at runtime. Scoped through the
+   --font-mw-* variables below: NO global product typography changes. */
+@import '@fontsource/montserrat/600.css';
+@import '@fontsource/montserrat/700.css';
+@import '@fontsource/instrument-sans/400.css';
+@import '@fontsource/instrument-sans/500.css';
+@import '@fontsource/instrument-sans/600.css';
+@import '@fontsource/source-code-pro/500.css';
 
 @tailwind base;
 @tailwind components;
@@ -4704,3 +4717,145 @@ nav,
 .dark .help-article .text-slate-400,
 .dark .help-article .text-zinc-500 { color: rgb(var(--text-muted)); }
 
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MODERN WORKSPACE (MW) DESIGN TOKENS — master-detail standardisation
+   Source of truth: the owner-supplied Google Stitch design
+   (palm_grove_court_units.html). Every value below is copied from that
+   file's Tailwind config; nothing is approximated.
+
+   Scoping: the shell root carries `data-mw` (ModernWorkspaceShell), so the
+   ladder, the type register and the semantic status colours apply ONLY to
+   the Modern workspace. Classic, marketing pages, portals, the DraftPro
+   canvas and Sentry standalone never see these variables — the global
+   product typography is untouched (Phase 1 requirement).
+
+   Product identity is NOT part of the surface ladder: the accent family
+   (--mw-accent*) resolves through the existing --color-primary-* ramp, so
+   the SAME shared component wears Atrium jade under .app-skin-atrium and
+   Vega blue under .app-skin-vega / .app-skin-komplete. No product accent is
+   hardcoded in a shared component (Phase 5 isolation).
+
+   Light ladder:  base #F5FBF4 · surface-1 #FFFFFF · surface-2 #EFF5EE ·
+                  surface-3 #E9F0E8 · surface-4 #E4EAE3
+   Dark ladder:   base #111315 · surface-1 #16191C · surface-2 #1C1F23 ·
+                  surface-3 #23272C · surface-4 #2C3137
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root {
+  /* Type register — consumed through Tailwind fontFamily (font-mw-headline /
+     font-mw-body / font-mw-mono) and the compiled fontSize tokens below. */
+  --font-mw-headline: 'Montserrat', 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mw-body: 'Instrument Sans', 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mw-mono: 'Source Code Pro', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Density (exact Stitch geometry): 296px master, 32px toolbar controls,
+     12px card radius, 8px control radius, full-round chips. */
+  --mw-master-w: 296px;
+  --mw-control-h: 32px;
+  --mw-radius: 8px;
+  --mw-radius-lg: 12px;
+  --mw-gutter-xs: 4px;
+  --mw-gutter-sm: 8px;
+  --mw-gutter-md: 12px;
+  --mw-gutter-lg: 16px;
+  --mw-gutter-xl: 24px;
+  /* Motion (Stitch transitionDuration): state changes settle in 120ms. */
+  --mw-duration-state-change: 120ms;
+}
+
+[data-mw] {
+  /* Base typography — scoped to the Modern shell only. */
+  font-family: var(--font-mw-body);
+  color: rgb(var(--mw-fg));
+  background: rgb(var(--mw-base));
+  -webkit-font-smoothing: antialiased;
+
+  /* ── LIGHT surface ladder ─────────────────────────────────────────────── */
+  --mw-base: 245 251 244;          /* #F5FBF4 dark-surface == base in Stitch light */
+  --mw-surface-1: 255 255 255;    /* #FFFFFF surface-container-lowest */
+  --mw-surface-2: 239 245 238;    /* #EFF5EE surface-container-low */
+  --mw-surface-3: 233 240 232;     /* #E9F0E8 surface-container */
+  --mw-surface-4: 228 234 227;     /* #E4EAE3 surface-container-high */
+
+  /* ── LIGHT semantic text / line colours ─────────────────────────────── */
+  --mw-fg: 23 29 25;               /* #171D19 on-surface */
+  --mw-fg-muted: 62 74 65;         /* #3E4A41 on-surface-variant */
+  --mw-fg-subtle: 109 122 113;     /* #6D7A71 outline */
+  --mw-line: 189 202 191;          /* #BDCABF outline-variant */
+  --mw-line-strong: 109 122 113;   /* #6D7A71 outline */
+
+  /* ── Status (theme-independent in the Stitch config: the same success /
+     warning / danger + container + on-container trio in both themes) ── */
+  --mw-success: 38 164 109;        /* #26A46D */
+  --mw-success-container: 18 48 35; /* #123023 */
+  --mw-on-success-container: 92 224 160; /* #5CE0A0 */
+  --mw-warning: 229 147 58;        /* #E5933A */
+  --mw-warning-container: 51 34 17; /* #332211 */
+  --mw-on-warning-container: 245 184 110; /* #F5B86E */
+  --mw-danger: 229 72 77;           /* #E5484D */
+  --mw-danger-container: 59 24 27; /* #3B181B */
+  --mw-on-danger-container: 255 138 142; /* #FF8A8E */
+  /* Text-safe variants (Stitch light-primary / light-tertiary / light-error):
+     the #26A46D trio is a fill/dot colour; running text needs the darker
+     register to hold WCAG AA on the light surfaces. */
+  --mw-success-text: 0 106 66;      /* #006A42 light-primary */
+  --mw-warning-text: 154 75 8;      /* #9A4B08 — readable amber on light */
+  --mw-danger-text: 186 26 26;       /* #BA1A1A light-error */
+
+  /* ── LIGHT product-scoped accent (reads the active app skin) ────────── */
+  --mw-accent: var(--color-primary-600);
+  --mw-on-accent: 255 255 255;
+  --mw-accent-text: var(--color-primary-700);
+  --mw-accent-container: var(--color-primary-50);
+  --mw-on-accent-container: var(--color-primary-900);
+  --mw-accent-hover: var(--color-primary-700);
+}
+
+.dark [data-mw] {
+  /* ── DARK surface ladder ──────────────────────────────────────────────── */
+  --mw-base: 17 19 21;             /* #111315 dark-background */
+  --mw-surface-1: 22 25 28;         /* #16191C surface-container-low */
+  --mw-surface-2: 28 31 35;         /* #1C1F23 surface-container */
+  --mw-surface-3: 35 39 44;         /* #23272C surface-container-high */
+  --mw-surface-4: 44 49 55;         /* #2C3137 surface-container-highest */
+
+  /* ── DARK semantic text / line colours ──────────────────────────────── */
+  --mw-fg: 241 243 245;             /* #F1F3F5 on-surface */
+  --mw-fg-muted: 155 161 168;      /* #9BA1A8 on-surface-variant */
+  --mw-fg-subtle: 110 117 125;     /* #6E757D outline */
+  --mw-line: 44 49 55;              /* #2C3137 outline-variant */
+  --mw-line-strong: 110 117 125;   /* #6E757D outline */
+
+  /* ── DARK status containers ───────────────────────────────────────────── */
+  --mw-success: 38 164 109;        /* #26A46D */
+  --mw-success-container: 18 48 35; /* #123023 */
+  --mw-on-success-container: 92 224 160; /* #5CE0A0 */
+  --mw-warning: 229 147 58;        /* #E5933A */
+  --mw-warning-container: 51 34 17; /* #332211 */
+  --mw-on-warning-container: 245 184 110; /* #F5B86E */
+  --mw-danger: 229 72 77;           /* #E5484D */
+  --mw-danger-container: 59 24 27; /* #3B181B */
+  --mw-on-danger-container: 255 138 142; /* #FF8A8E */
+  --mw-success-text: 38 164 109;    /* #26A46D */
+  --mw-warning-text: 229 147 58;   /* #E5933A */
+  --mw-danger-text: 229 72 77;      /* #E5484D */
+
+  /* ── DARK product-scoped accent ──────────────────────────────────────── */
+  --mw-accent: var(--color-primary-500);
+  --mw-on-accent: 255 255 255;
+  --mw-accent-text: var(--color-primary-300);
+  --mw-accent-container: var(--color-primary-950);
+  --mw-on-accent-container: var(--color-primary-300);
+  --mw-accent-hover: var(--color-primary-400);
+}
+
+/* OLED keeps its pure-black promise inside the Modern shell. */
+html.theme-oled [data-mw] {
+  --mw-base: 0 0 0;
+  --mw-surface-1: 6 8 10;
+}
+
+/* Custom dark themes (midnight, army-dark, city-lights, neon-cyber, oled)
+   each remap --color-zinc-* / --color-white to their own ramp; the MW
+   ladder above is the Stitch register and stays stable so a Modern user
+   sees the same designed surface under every named theme. */

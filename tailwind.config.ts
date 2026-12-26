@@ -27,6 +27,17 @@ const config: Config = {
                         // .theme-vega scoping in index.css); every other
                         // page keeps the geometric-sans voice.
                         vega: ['var(--font-vega-display)', 'Georgia', 'serif'],
+                        // ─── MODERN WORKSPACE type register (MW) ───────────────
+                        // Extracted from the owner-supplied Google Stitch design
+                        // (palm_grove_court_units.html). var()-backed and SCOPED:
+                        // the --font-mw-* variables and the compiled sizes below
+                        // are consumed only by the Modern workspace chrome and
+                        // its shared master/detail primitives (data-mw root), so
+                        // Classic and the marketing surfaces keep Figtree /
+                        // Space Grotesk untouched.
+                        'mw-headline': ['var(--font-mw-headline)'],
+                        'mw-body': ['var(--font-mw-body)'],
+                        'mw-mono': ['var(--font-mw-mono)'],
                 },
                 colors: {
                         // ─── UX-02: SEMANTIC STATUS COLORS ────────────────────
@@ -233,6 +244,48 @@ const config: Config = {
                                 clay: 'rgb(var(--color-clay) / <alpha-value>)',
                                 cream: 'rgb(var(--color-cream) / <alpha-value>)',
                         },
+                        // ─── MODERN WORKSPACE TOKENS (MW) — Stitch-extracted ──────
+                        // The Modern workspace's own surface ladder, text/line
+                        // roles, status trio and PRODUCT-SCOPED accent. Every
+                        // entry is a CSS variable defined in index.css under
+                        // [data-mw] (light) and .dark [data-mw] (dark), so the
+                        // same utility resolves per theme. The accent family
+                        // (--mw-accent*) reads the active app skin's
+                        // --color-primary-* ramp: Atrium jade, Vega/Komplete
+                        // blue — never a hardcoded product colour.
+                        mw: {
+                                base: 'rgb(var(--mw-base) / <alpha-value>)',
+                                surface: {
+                                        DEFAULT: 'rgb(var(--mw-surface-1) / <alpha-value>)',
+                                        1: 'rgb(var(--mw-surface-1) / <alpha-value>)',
+                                        2: 'rgb(var(--mw-surface-2) / <alpha-value>)',
+                                        3: 'rgb(var(--mw-surface-3) / <alpha-value>)',
+                                        4: 'rgb(var(--mw-surface-4) / <alpha-value>)',
+                                },
+                                fg: 'rgb(var(--mw-fg) / <alpha-value>)',
+                                'fg-muted': 'rgb(var(--mw-fg-muted) / <alpha-value>)',
+                                'fg-subtle': 'rgb(var(--mw-fg-subtle) / <alpha-value>)',
+                                line: 'rgb(var(--mw-line) / <alpha-value>)',
+                                'line-strong': 'rgb(var(--mw-line-strong) / <alpha-value>)',
+                                success: 'rgb(var(--mw-success) / <alpha-value>)',
+                                'success-container': 'rgb(var(--mw-success-container) / <alpha-value>)',
+                                'on-success-container': 'rgb(var(--mw-on-success-container) / <alpha-value>)',
+                                'success-text': 'rgb(var(--mw-success-text) / <alpha-value>)',
+                                warning: 'rgb(var(--mw-warning) / <alpha-value>)',
+                                'warning-container': 'rgb(var(--mw-warning-container) / <alpha-value>)',
+                                'on-warning-container': 'rgb(var(--mw-on-warning-container) / <alpha-value>)',
+                                'warning-text': 'rgb(var(--mw-warning-text) / <alpha-value>)',
+                                danger: 'rgb(var(--mw-danger) / <alpha-value>)',
+                                'danger-container': 'rgb(var(--mw-danger-container) / <alpha-value>)',
+                                'on-danger-container': 'rgb(var(--mw-on-danger-container) / <alpha-value>)',
+                                'danger-text': 'rgb(var(--mw-danger-text) / <alpha-value>)',
+                                accent: 'rgb(var(--mw-accent) / <alpha-value>)',
+                                'on-accent': 'rgb(var(--mw-on-accent) / <alpha-value>)',
+                                'accent-text': 'rgb(var(--mw-accent-text) / <alpha-value>)',
+                                'accent-container': 'rgb(var(--mw-accent-container) / <alpha-value>)',
+                                'on-accent-container': 'rgb(var(--mw-on-accent-container) / <alpha-value>)',
+                                'accent-hover': 'rgb(var(--mw-accent-hover) / <alpha-value>)',
+                        },
                 },
                 // ─── BORDER RADIUS (3 tokens, enforced) ─────────────────────────
                 // sm  = 6px   → Buttons, inputs, badges, pills
@@ -249,6 +302,10 @@ const config: Config = {
                         full: '9999px',
                         premium: '20px',    // alias to lg (backward compat)
                         icon: '12px',       // alias to md (backward compat)
+                        // Modern Workspace (Stitch): 8px control radius (inputs,
+                        // buttons, icon triggers) and 12px card/table radius.
+                        mw: '8px',
+                        'mw-lg': '12px',
                 },
                 // ─── SHADOW (4 elevation levels, enforced) ───────────────────────
                 // elevation-1 = buttons at rest
@@ -283,6 +340,24 @@ const config: Config = {
                         'xl':  ['1.25rem',  { lineHeight: '1.75rem',    letterSpacing: '-0.02em' }],   // 20px / 28px
                         '2xl': ['1.5rem',   { lineHeight: '2rem',       letterSpacing: '-0.02em' }],   // 24px / 32px
                         '3xl': ['1.875rem', { lineHeight: '2.25rem',    letterSpacing: '-0.03em' }],   // 30px / 36px
+                        // ─── MODERN WORKSPACE scale (Stitch-extracted, px-exact) ──
+                        // Scoped by convention: these names are applied only inside
+                        // data-mw surfaces (Modern chrome + shared master/detail
+                        // primitives), never on the global product typography.
+                        'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '700' }],
+                        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+                        'headline-sm': ['15px', { lineHeight: '20px', letterSpacing: '-0.1px', fontWeight: '600' }],
+                        'title-md':    ['14px', { lineHeight: '20px', letterSpacing: '0px',   fontWeight: '600' }],
+                        'body-md':     ['13px', { lineHeight: '18px', letterSpacing: '0px',   fontWeight: '400' }],
+                        'body-sm':     ['12px', { lineHeight: '16px', letterSpacing: '0px',   fontWeight: '400' }],
+                        'label-lg':    ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+                        'label-md':    ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+                        'label-sm':    ['12px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+                        'mono-sm':     ['12px', { lineHeight: '14px', letterSpacing: '0px',   fontWeight: '500' }],
+                },
+                // Stitch transitionDuration: state changes settle in 120ms.
+                transitionDuration: {
+                        'state-change': '120ms',
                 },
                 letterSpacing: {
                         'wide-label': '0.05em',

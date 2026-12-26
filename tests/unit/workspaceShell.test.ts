@@ -107,8 +107,14 @@ describe('Round 6 — mobile Modern shell (responsive cutover)', () => {
     expect(shell).toContain('pb-safe');
     // Locked apps never take a bar slot — the launcher owns the upgrade.
     expect(shell).toContain('!app.locked');
-    // The desktop rail is untouched (hidden on phones, visible at md+).
-    expect(shell).toContain('hidden md:flex');
+    // Master-detail standardisation (Phase 2): the 56px icon rail is RETIRED —
+    // the horizontal top bar carries the workspace switcher + App Tray, and the
+    // shell hands the header its pinned shortcuts through the chrome context.
+    // The shell root is the Modern Workspace token scope.
+    expect(shell).not.toContain('w-14 shrink-0');
+    expect(shell).not.toContain('Browse all applications');
+    expect(shell).toContain('WorkspaceChromeContext.Provider');
+    expect(shell).toContain('data-mw');
   });
 
   it('hover-revealed controls stay reachable on touch devices', () => {
@@ -117,7 +123,8 @@ describe('Round 6 — mobile Modern shell (responsive cutover)', () => {
   });
 
   it('the split-pane toggle is hidden where the pane cannot render', () => {
-    expect(read('src/workspace/WorkspaceTabBar.tsx')).toContain('hidden lg:flex h-7');
+    // Stitch strip: the split control is a compact 28px square, hidden below lg.
+    expect(read('src/workspace/WorkspaceTabBar.tsx')).toMatch(/hidden h-7[\s\S]{0,320}lg:flex/);
     expect(read('src/workspace/SplitViewPane.tsx')).toContain('hidden lg:flex');
   });
 

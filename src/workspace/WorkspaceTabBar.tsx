@@ -1,17 +1,26 @@
 /**
- * WorkspaceTabBar — the Modern Workspace's persistent tabs (Round 3).
+ * WorkspaceTabBar — the Modern Workspace's persistent tabs (Round 3),
+ * restyled to the Stitch browser-style tab strip (master-detail
+ * standardisation, Phase 2.3).
  *
  * One tab per open context (app root or record). The bar is chrome only:
  * activating navigates via the shell's `navigateToTab`, closing/pinning/
- * reordering mutate the model in useWorkspaceTabs. Pinned tabs render as
- * a stable prefix. HTML5 drag-and-drop reorders within the strip; the
- * drop target is the bar's own indices and the model normalizes pinned
- * tabs to the front on commit.
+ * reordering mutate the model in useWorkspaceTabs. Pinned tabs render as a
+ * stable prefix. HTML5 drag-and-drop reorders within the strip; the drop
+ * target is the bar's own indices and the model normalizes pinned tabs to
+ * the front on commit.
  *
  * Recently-closed restore rides the shared ui/Menu primitive (ADR-0004).
- * Round 3: the bar derives nothing from its own click state — the active
- * tab always comes from `activeKey`, so in-app navigation and the strip
- * can never disagree.
+ * The bar derives nothing from its own click state — the active tab always
+ * comes from `activeKey`, so in-app navigation and the strip can never
+ * disagree. Unsaved-work protection, deep links and entity restore are the
+ * host's; nothing about them changed in the restyle.
+ *
+ * Visual (Stitch): compact 36px strip on surface-1, hairline top border,
+ * restrained inactive tabs separated by hairline `border-r`, the active tab
+ * carrying an accent-container wash, the accent text colour and a fine
+ * bottom accent border. Accent = the product skin (Atrium jade / Vega blue)
+ * through the --mw-accent* tokens — never a hardcoded colour.
  */
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { Pin, PinOff, X, History, PanelRight } from 'lucide-react';
@@ -68,7 +77,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
     <div
       role="tablist"
       aria-label="Open applications"
-      className="flex h-10 items-stretch gap-1 overflow-x-auto border-b border-slate-200/70 dark:border-zinc-800/80 bg-white/60 dark:bg-zinc-900/60 px-2 custom-scrollbar"
+      className="flex h-9 items-stretch overflow-x-auto border-t border-mw-line bg-mw-surface-1 px-2 custom-scrollbar"
     >
       {tabs.map((tab, index) => {
         const isActive = tab.key === activeKey;
@@ -87,11 +96,11 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
             onDragOver={(e) => { e.preventDefault(); setDragOverIndex(index); }}
             onDrop={(e) => { e.preventDefault(); handleDrop(index); }}
             onDragEnd={() => { dragIndex.current = null; setDragOverIndex(null); }}
-            className={`group flex items-center gap-1.5 rounded-t-lg border-b-2 px-3 text-xs font-semibold transition-colors ${
+            className={`group flex items-center gap-1.5 border-b-2 border-r border-r-mw-line px-3 transition-colors duration-state-change focus-within:bg-mw-surface-2 ${
               isActive
-                ? 'border-primary-600 text-primary-700 dark:text-primary-300 bg-primary-50/60 dark:bg-primary-950/20'
-                : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:bg-slate-100/70 dark:hover:bg-zinc-800/60'
-            } ${isDragOver ? 'ring-1 ring-primary-400' : ''} ${dragIndex.current === index ? 'opacity-40' : ''}`}
+                ? 'border-b-mw-accent bg-mw-accent-container/60 text-mw-accent-text focus-within:bg-mw-accent-container/60'
+                : 'border-b-transparent text-mw-fg-muted hover:bg-mw-surface-2 hover:text-mw-fg'
+            } ${isDragOver ? 'ring-1 ring-inset ring-mw-accent' : ''} ${dragIndex.current === index ? 'opacity-40' : ''}`}
           >
             <button
               type="button"
@@ -102,13 +111,13 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               onClick={() => onActivate(tab)}
               className="flex h-full max-w-[220px] items-center gap-1.5 focus:outline-none"
             >
-              <span className="truncate">{label}</span>
+              <span className={`truncate font-mw-body ${isActive ? 'text-label-lg' : 'text-body-sm'}`}>{label}</span>
               {isWorkspaceTabDirty(tab.key) && (
                 <span
                   aria-hidden="true"
                   title="Unsaved changes"
                   data-testid={`tab-dirty-${tab.key}`}
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-mw-warning"
                 />
               )}
             </button>
@@ -117,10 +126,10 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               onClick={(e) => { e.stopPropagation(); onTogglePin(tab.key); }}
               aria-label={tab.isPinned ? `Unpin ${label}` : `Pin ${label}`}
               aria-pressed={tab.isPinned}
-              className={`flex h-5 w-5 items-center justify-center rounded-md transition-opacity ${
+              className={`flex h-5 w-5 items-center justify-center rounded-mw transition-opacity ${
                 tab.isPinned
-                  ? 'text-primary-600 dark:text-primary-400 opacity-100'
-                  : 'text-slate-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-200/70 dark:hover:bg-zinc-700 [@media(hover:none)]:opacity-100'
+                  ? 'text-mw-accent-text opacity-100'
+                  : 'text-mw-fg-subtle opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-mw-surface-3 [@media(hover:none)]:opacity-100'
               }`}
             >
               {tab.isPinned ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
@@ -129,10 +138,10 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               type="button"
               onClick={() => onClose(tab.key)}
               aria-label={`Close ${label} tab`}
-              className={`flex h-5 w-5 items-center justify-center rounded-md transition-colors [@media(hover:none)]:h-6 [@media(hover:none)]:w-6 ${
+              className={`flex h-5 w-5 items-center justify-center rounded-mw transition-colors [@media(hover:none)]:h-6 [@media(hover:none)]:w-6 ${
                 isActive
-                  ? 'text-primary-500 hover:bg-primary-100 dark:hover:bg-primary-900/40'
-                  : 'text-slate-400 hover:bg-slate-200/70 dark:hover:bg-zinc-700 hover:text-slate-600 dark:hover:text-zinc-300'
+                  ? 'text-mw-accent-text hover:bg-mw-accent-container'
+                  : 'text-mw-fg-subtle hover:bg-mw-surface-3 hover:text-mw-fg'
               }`}
             >
               <X className="h-3 w-3" />
@@ -141,7 +150,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
         );
       })}
 
-      <div className="ml-auto flex items-center pr-1">
+      <div className="ml-auto flex items-center gap-1 pr-1">
         {onToggleSplit && (
           <button
             type="button"
@@ -149,7 +158,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
             aria-label={splitOpen ? 'Close split pane' : 'Open split pane'}
             aria-pressed={splitOpen}
             title={splitOpen ? 'Close compare pane' : 'Compare another open record side-by-side'}
-            className="hidden lg:flex h-7 items-center gap-1 rounded-md px-2 text-2xs font-bold text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-600 dark:hover:text-zinc-300 data-[open=true]:bg-primary-50 data-[open=true]:text-primary-700 dark:data-[open=true]:bg-primary-950/30 dark:data-[open=true]:text-primary-300"
+            className="hidden h-7 w-7 items-center justify-center rounded-mw text-mw-fg-muted transition-colors hover:bg-mw-surface-3 hover:text-mw-fg data-[open=true]:bg-mw-accent-container data-[open=true]:text-mw-accent-text lg:flex"
             data-open={splitOpen ? 'true' : 'false'}
           >
             <PanelRight className="h-3.5 w-3.5" />
@@ -163,7 +172,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
             aria-label={`Reopen closed tab (${closedTabs.length} closed)`}
             aria-haspopup="menu"
             aria-expanded={isReopenOpen}
-            className="flex h-7 items-center gap-1 rounded-md px-2 text-2xs font-bold text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-600 dark:hover:text-zinc-300"
+            className="flex h-7 items-center gap-1 rounded-mw px-1.5 font-mw-body text-label-md text-mw-fg-muted tabular-nums transition-colors hover:bg-mw-surface-3 hover:text-mw-fg"
           >
             <History className="h-3.5 w-3.5" />
             {closedTabs.length}

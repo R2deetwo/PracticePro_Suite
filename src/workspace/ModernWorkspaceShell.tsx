@@ -1,10 +1,10 @@
 /**
  * ModernWorkspaceShell — the Modern presentation layer.
  *
- * Layout:
- *   [icon rail]  [existing Header]
- *                [workspace tab bar]
- *                [the same view content Classic renders]
+ * Layout (Stitch master-detail standardisation, Phase 2):
+ *   [slim horizontal top bar]   ← the existing Header, Modern layout
+ *   [browser-style tab strip]   ← WorkspaceTabBar
+ *   [the same view content Classic renders]
  *
  * The shell owns navigation chrome only. It does NOT remount, wrap or
  * duplicate any product view: `children` is the exact content node the
@@ -18,18 +18,25 @@
  * graceful fallbacks until record data hydrates — the tab model refreshes
  * titles on every navigation pass.
  *
- * Round 6: the shell is responsive. `md`+ keeps the icon rail; phones get
- * a fixed h-14 bottom app bar (launcher + up to four pinned/recent app
- * slots) with the EXACT geometry the Classic BottomNav contract reserves,
- * so the shared content node's mobile bottom padding stays pixel-exact.
- * No second shell, no duplicated views — one component, CSS-selected chrome.
+ * Round 6: the shell is responsive. Phones get a fixed h-14 bottom app bar
+ * (launcher + up to four pinned/recent app slots) with the EXACT geometry
+ * the Classic BottomNav contract reserves, so the shared content node's
+ * mobile bottom padding stays pixel-exact. No second shell, no duplicated
+ * views — one component, CSS-selected chrome.
+ *
+ * Phase 2 (Stitch): the 56px icon rail is RETIRED. Its workspace switcher
+ * and launcher trigger moved into the horizontal top bar (Header) and the
+ * rail's pinned-app shortcuts are handed to the header through
+ * WorkspaceChromeContext — the shell stays the single owner of the app
+ * registry, pinned/recent state and the launcher (launcherState). The
+ * root carries `data-mw`, the scope of the Modern Workspace token layer
+ * (surface ladder, type register, product accent) in index.css.
  */
 import React, { useCallback, useEffect, useMemo, useState , useRef } from 'react';
-import { LayoutGrid, ChevronDown } from 'lucide-react';
+import { LayoutGrid } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
 import type { View } from '../types';
 import { WorkspaceSwitcher } from '../components/workspace/WorkspaceSwitcher';
-import { GlassSurface } from '../components/ui/GlassSurface';
 import {
   appForView,
   ResolvedWorkspaceApp,
@@ -46,6 +53,8 @@ import { loadSplitRatio, saveSplitRatio } from './workspacePreferences';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { useWorkspaceTabs } from './useWorkspaceTabs';
 import { buildTabDescriptor, WorkspaceTab } from './tabMapping';
+import { useLauncherOpen } from './launcherState';
+import { WorkspaceChromeContext } from './WorkspaceChromeContext';
 import {
   loadPinnedApps,
   loadRecentApps,
@@ -86,7 +95,10 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   documents, matterTitleOf, navigationContext,
 }) => {
   const { openModal } = useUI();
-  const [launcherOpen, setLauncherOpen] = useState(false);
+  // Launcher open/closed lives in the shared launcherState store so the
+  // header's AppTrayLauncher trigger (and the phone bar) can both toggle the
+  // ONE AppLauncher overlay with a truthful aria-expanded.
+  const [launcherOpen, setLauncherOpen] = useLauncherOpen();
   const [pinnedIds, setPinnedIds] = useState<WorkspaceAppId[]>(() => loadPinnedApps(currentUser?.id));
   const [recentIds, setRecentIds] = useState<WorkspaceAppId[]>(() => loadRecentApps(currentUser?.id));
   // Round 4: split compare pane (open/closed is session state; the ratio persists).
@@ -436,80 +448,26 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pinnedApps derives from pinnedIds + visibleApps, both listed
   }, [pinnedIds, recentIds, visibleApps]);
 
+  // Chrome facts the shared Header renders inside this shell (pinned
+  // shortcuts + product labels). Null outside → the header renders none.
+  const chromeValue = useMemo(() => ({
+    pinnedApps,
+    onOpenApp: handleOpenApp,
+    labelOverrides,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- labelOverrides is memoised upstream
+  }), [pinnedApps, labelOverrides]);
+
   return (
-    <div className="flex h-full w-full min-w-0">
-      {/* ── Icon rail ─────────────────────────────────────────────── */}
-      {/* GLASS MATERIAL SYSTEM adopter (docs/design/TOKENS.md §8): the
-          rail is global navigation chrome → GLASS_STANDARD. The old
-          hand-rolled per-surface opacity/blur recipe that lived on this
-          aside is retired; the material class owns tint, blur, edge and
-          elevation via the shared tokens (theme-tracking,
-          accent-agnostic). The structural border-r utilities went with
-          it: the material's own 1px edge ring draws the rail's edge in
-          every theme. */}
-      <GlassSurface
-        as="aside"
-        strength="standard"
-        className="hidden md:flex w-14 shrink-0 flex-col items-center py-3 gap-2"
-      >
-        {/* Workspace identity — the same switcher the Classic Sidebar
-            renders (workspace/WorkspaceSwitcher), in its compact rail
-            variant: monogram + dropdown indicator, menu opens to the
-            right, Escape and click-outside close it. Previously this was a
-            STATIC div, so Modern users had no way to switch workspace. */}
-        <WorkspaceSwitcher variant="rail" currentUser={currentUser} />
-
-        <button
-          type="button"
-          onClick={() => setLauncherOpen(true)}
-          aria-label="Open application launcher"
-          aria-expanded={launcherOpen}
-          className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-            launcherOpen
-              ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
-              : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-800 dark:hover:text-zinc-100'
-          }`}
-        >
-          <LayoutGrid className="h-5 w-5" />
-        </button>
-
-        <div className="my-1 h-px w-8 bg-slate-200 dark:bg-zinc-800" aria-hidden="true" />
-
-        {pinnedApps.map((app) => {
-          const isActive = app.id === activeAppId;
-          return (
-            <button
-              key={app.id}
-              type="button"
-              onClick={() => { void handleOpenApp(app); }}
-              aria-label={`Open ${labelOverrides[app.id] ?? app.label}`}
-              title={labelOverrides[app.id] ?? app.label}
-              className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-                isActive
-                  ? 'bg-primary-50 text-primary-700 dark:bg-primary-950/40 dark:text-primary-300'
-                  : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-800 dark:hover:text-zinc-100'
-              }`}
-            >
-              {APP_ICONS[app.id]}
-            </button>
-          );
-        })}
-
-        <div className="flex-1" aria-hidden="true" />
-
-        <button
-          type="button"
-          onClick={() => setLauncherOpen(true)}
-          aria-label="Browse all applications"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-600 dark:hover:text-zinc-300"
-        >
-          <ChevronDown className="h-4 w-4" />
-        </button>
-      </GlassSurface>
+    <div data-mw className="flex h-full w-full min-w-0 bg-mw-base text-mw-fg">
+      {/* ── Icon rail — RETIRED (Phase 2, Stitch): the workspace switcher
+          and the launcher trigger live in the horizontal top bar (Header);
+          the rail's pinned-app shortcuts ride WorkspaceChromeContext. */}
 
       {/* ── Content column ───────────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {header}
+        <WorkspaceChromeContext.Provider value={chromeValue}>
+          {header}
+        </WorkspaceChromeContext.Provider>
         <WorkspaceTabBar
           tabs={tabs}
           activeKey={activeKey}
@@ -575,7 +533,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           onClick={() => setLauncherOpen(true)}
           aria-label="Open application launcher"
           aria-expanded={launcherOpen}
-          className="flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-slate-500 dark:text-zinc-400 transition-colors"
+          className="flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-mw-fg-muted transition-colors"
         >
           <span className="flex h-5 w-5 items-center justify-center" aria-hidden="true">
             <LayoutGrid className="h-5 w-5" />
@@ -594,8 +552,8 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
               aria-current={isActive ? 'page' : undefined}
               className={`active-press flex h-14 flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 transition-colors ${
                 isActive
-                  ? 'text-primary-600 dark:text-primary-400'
-                  : 'text-slate-500 dark:text-zinc-400'
+                  ? 'text-mw-accent-text'
+                  : 'text-mw-fg-muted'
               }`}
             >
               <span className="flex h-5 w-5 items-center justify-center" aria-hidden="true">

@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T14:58:09.066Z",
+  "generatedAt": "2026-12-26T16:36:21.313Z",
   "totals": {
-    "button": 1512,
-    "input": 364,
-    "select": 143,
-    "textarea": 58
+    "button": 1513,
+    "input": 395,
+    "select": 140,
+    "textarea": 59
   },
-  "total": 2077,
+  "total": 2107,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -106,7 +106,7 @@
       "button": 4
     },
     "src/components/Header.tsx": {
-      "button": 21
+      "button": 22
     },
     "src/components/HelpView.tsx": {
       "button": 6,
@@ -160,9 +160,7 @@
       "button": 1
     },
     "src/components/PropertyManagerView.tsx": {
-      "button": 6,
-      "input": 1,
-      "select": 1
+      "button": 4
     },
     "src/components/PwaAuthLanding.tsx": {
       "button": 4
@@ -209,6 +207,12 @@
     "src/components/TimelineView.tsx": {
       "button": 1,
       "input": 1
+    },
+    "src/components/Toast.tsx": {
+      "button": 2
+    },
+    "src/components/ToastRefreshNotification.tsx": {
+      "button": 2
     },
     "src/components/TrialNudgeBanner.tsx": {
       "button": 2
@@ -265,7 +269,7 @@
     },
     "src/components/atrium/AtriumPublicApplicationForm.tsx": {
       "button": 1,
-      "input": 2,
+      "input": 3,
       "textarea": 1
     },
     "src/components/atrium/AutomationCenter.tsx": {
@@ -275,13 +279,13 @@
     },
     "src/components/atrium/ComposeModal.tsx": {
       "button": 18,
-      "input": 2,
+      "input": 7,
       "select": 1,
       "textarea": 1
     },
     "src/components/atrium/LedgerManager.tsx": {
       "button": 17,
-      "input": 3,
+      "input": 4,
       "select": 2,
       "textarea": 1
     },
@@ -297,12 +301,12 @@
     },
     "src/components/atrium/ServiceChargeMonitor.tsx": {
       "button": 19,
-      "input": 3,
+      "input": 5,
       "select": 3
     },
     "src/components/atrium/VacancyPipeline.tsx": {
       "button": 4,
-      "input": 4,
+      "input": 5,
       "select": 1,
       "textarea": 1
     },
@@ -381,19 +385,19 @@
       "button": 2
     },
     "src/components/details/PropertyDetailView.tsx": {
-      "button": 20,
+      "button": 17,
       "input": 2,
       "textarea": 1
     },
     "src/components/details/PropertyRelationshipsTab.tsx": {
       "button": 3,
-      "input": 5,
+      "input": 6,
       "select": 6,
       "textarea": 1
     },
     "src/components/details/PropertyTrackingView.tsx": {
       "button": 11,
-      "input": 8,
+      "input": 9,
       "select": 4,
       "textarea": 2
     },
@@ -401,7 +405,8 @@
       "button": 5
     },
     "src/components/details/ServiceChargeBars.tsx": {
-      "button": 10
+      "button": 10,
+      "input": 1
     },
     "src/components/details/StatutoryTaskTimeline.tsx": {
       "button": 3
@@ -415,9 +420,12 @@
     },
     "src/components/details/TrustAccountTab.tsx": {
       "button": 6,
-      "input": 3,
+      "input": 4,
       "select": 1,
       "textarea": 1
+    },
+    "src/components/details/units/UnitRow.tsx": {
+      "button": 1
     },
     "src/components/documents/DocumentPreviewModal.tsx": {
       "button": 1
@@ -477,8 +485,9 @@
     },
     "src/components/forms/ContactForm.tsx": {
       "button": 11,
-      "input": 10,
-      "select": 3
+      "input": 5,
+      "select": 1,
+      "textarea": 1
     },
     "src/components/forms/DocumentCategoryForm.tsx": {
       "button": 3,
@@ -502,7 +511,7 @@
     },
     "src/components/forms/ExpenseForm.tsx": {
       "button": 2,
-      "input": 2,
+      "input": 3,
       "textarea": 1
     },
     "src/components/forms/ExternalCounselInviteForm.tsx": {
@@ -517,13 +526,13 @@
     },
     "src/components/forms/FirmDetailsForm.tsx": {
       "button": 4,
-      "input": 3,
+      "input": 4,
       "select": 2,
       "textarea": 1
     },
     "src/components/forms/InvoiceForm.tsx": {
       "button": 4,
-      "input": 6,
+      "input": 8,
       "select": 3
     },
     "src/components/forms/InvoiceGeneratorForm.tsx": {
@@ -538,7 +547,7 @@
     },
     "src/components/forms/MatterForm.tsx": {
       "button": 19,
-      "input": 13,
+      "input": 15,
       "select": 7
     },
     "src/components/forms/NewChannelForm.tsx": {
@@ -566,7 +575,7 @@
     },
     "src/components/forms/PropertyForm.tsx": {
       "button": 14,
-      "input": 19,
+      "input": 26,
       "select": 10
     },
     "src/components/forms/RequestFinancialDocumentForm.tsx": {
@@ -581,7 +590,7 @@
     },
     "src/components/forms/SmartMatterModal.tsx": {
       "button": 9,
-      "input": 30,
+      "input": 37,
       "select": 14,
       "textarea": 2
     },
@@ -694,7 +703,7 @@
     },
     "src/components/modals/CollectRentModal.tsx": {
       "button": 4,
-      "input": 3,
+      "input": 4,
       "select": 1
     },
     "src/components/modals/ComposeEmailModal.tsx": {
@@ -947,7 +956,8 @@
       "button": 21
     },
     "src/components/tenant/TenantPortal/DashboardTab.tsx": {
-      "button": 11
+      "button": 11,
+      "input": 1
     },
     "src/components/tenant/TenantPortal/DocumentsTab.tsx": {
       "button": 11
@@ -971,7 +981,7 @@
     },
     "src/components/tenant/TenantPortal/PaymentsTab.tsx": {
       "button": 8,
-      "input": 4
+      "input": 5
     },
     "src/components/tenant/TenantPortal/PortalHeader.tsx": {
       "button": 3

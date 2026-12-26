@@ -85,9 +85,12 @@ interface UnitDetailBandProps {
      *  (4700/4701) instead of the modal-context drawer rung (4500/4501)
      *  they would otherwise share with THIS drawer. */
     nestedInDrawer?: boolean;
+    /** Master-detail §4.7: true when rendered as the health table's inline
+     *  expansion row (flat full-width surface). Default keeps the card chrome. */
+    embedded?: boolean;
 }
 
-const UnitDetailBand: React.FC<UnitDetailBandProps> = ({ entry, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, nestedInDrawer }) => {
+const UnitDetailBand: React.FC<UnitDetailBandProps> = ({ entry, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, nestedInDrawer, embedded = false }) => {
     const { unit, display: d, health } = entry;
     const rental = (unit.rentalDetails || {}) as any;
     const uStatus = String(unit.status || 'Vacant');
@@ -191,8 +194,21 @@ const UnitDetailBand: React.FC<UnitDetailBandProps> = ({ entry, actions, propert
     );
 
     return (
-        <div className="mx-1 sm:mx-2 mb-2 rounded-2xl border border-primary-200/70 dark:border-primary-800/40 bg-white dark:bg-zinc-800/80 shadow-sm animate-fade-in" role="region" aria-label={`${d.name} details`}>
-            <div className="p-3 sm:p-4 space-y-4">
+        /* EMBEDDED (master-detail §4.7): when the band is rendered inside the
+           health table's inline expansion row it spans that row's full width
+           as a flat MW surface — no second card frame, no horizontal overflow,
+           the table's column geometry untouched. The default card chrome is
+           unchanged for the cards view and every other host. */
+        <div
+            className={
+                embedded
+                    ? 'w-full bg-mw-surface-1 animate-fade-in'
+                    : 'mx-1 sm:mx-2 mb-2 rounded-2xl border border-primary-200/70 dark:border-primary-800/40 bg-white dark:bg-zinc-800/80 shadow-sm animate-fade-in'
+            }
+            role="region"
+            aria-label={`${d.name} details`}
+        >
+            <div className={embedded ? 'space-y-4 border-t border-mw-line px-4 py-4' : 'p-3 sm:p-4 space-y-4'}>
                 {/* ── Statutory line — one calm sentence instead of 7 badges ── */}
                 {evictionLine && (
                     <p className="flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300 font-semibold bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/40 rounded-lg px-3 py-2">

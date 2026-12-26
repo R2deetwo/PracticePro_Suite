@@ -49,7 +49,7 @@ import { CheckCircleIcon, ChevronDownIcon, PlusIcon } from '../../constants';
 import { formatFirmLegalName } from '../../utils/professionalIdentity';
 import { Z_TIERS } from '../../overlays/constants';
 
-export type WorkspaceSwitcherVariant = 'classic' | 'rail' | 'mobile';
+export type WorkspaceSwitcherVariant = 'classic' | 'rail' | 'mobile' | 'header';
 
 interface WorkspaceItem {
   id: string;
@@ -213,9 +213,9 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     // Preferred side per variant, flipping when the viewport has no room.
     const maxTop = Math.max(COLLISION_PADDING, vh - COLLISION_PADDING - height);
     let top: number;
-    if (variant === 'classic') {
-      // Below the sidebar header; flip above when the bottom edge is
-      // closer than the menu is tall.
+    if (variant === 'classic' || variant === 'header') {
+      // Below the sidebar header / top-bar moniker; flip above when the
+      // bottom edge is closer than the menu is tall.
       top = rect.bottom + ANCHOR_GAP;
       if (height > 0 && top + height > vh - COLLISION_PADDING) {
         top = rect.top - height - ANCHOR_GAP;
@@ -361,6 +361,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               ${!retracted && !disabled ? 'hover:bg-slate-50 dark:hover:bg-zinc-800/50 cursor-pointer' : 'cursor-default'}
               transition-colors focus:outline-none
             `
+            : variant === 'header'
+            ? `
+              inline-flex h-8 max-w-[220px] items-center gap-2 rounded-mw pl-1 pr-2
+              transition-colors duration-state-change focus:outline-none focus-visible:ring-2 focus-visible:ring-mw-accent
+              ${disabled ? 'cursor-default' : 'cursor-pointer hover:bg-mw-surface-3'}
+            `
             : `
               relative flex items-center justify-center overflow-hidden rounded-lg bg-primary-600 text-xs font-bold text-white shadow-sm
               focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1
@@ -391,6 +397,20 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               {monogram}
             </div>
           )
+        ) : variant === 'header' ? (
+          /* Modern top bar moniker (Stitch): product-coloured monogram tile +
+             the office name as live text + a chevron. ONE control — the name
+             is never static text, it is the switch. Same Convex mutations and
+             the same menu as the Classic header; only the chrome differs. */
+          <>
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-mw bg-mw-accent text-label-md font-semibold text-mw-on-accent">
+              {monogram}
+            </span>
+            <span className="truncate font-mw-body text-label-lg text-mw-fg">{firmName}</span>
+            {!disabled && (
+              <ChevronDownIcon className={`h-3.5 w-3.5 shrink-0 text-mw-fg-muted transition-transform duration-state-change ${open ? 'rotate-180' : ''}`} />
+            )}
+          </>
         ) : (
           <>
             {monogram}

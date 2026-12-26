@@ -149,7 +149,10 @@ describe('Round 47 — Bug 2: collapse/toggle controls never overlap DraftPro', 
     it('App wires both resizable splits (Documents + Properties) to inline controls', () => {
         const app = read('src/components/App.tsx');
         expect(app).toMatch(/storageKey="documents"[\s\S]{0,120}collapseControlsInline/);
-        expect(app).toMatch(/storageKey="properties"[\s\S]{0,120}collapseControlsInline/);
+        // Master-detail standardisation: the Properties split now rides the
+        // MasterDetailSplit alias with appearance/bounds props between the key
+        // and the inline-controls opt-in — same wiring, more configuration.
+        expect(app).toMatch(/storageKey="properties"[\s\S]{0,260}collapseControlsInline/);
     });
 
     it('PropertyManagerView hosts the pane controls in its header ⋮ menu (streamlined pattern)', () => {

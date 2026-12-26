@@ -52,6 +52,9 @@ import { Table, TableHeader, TableBody, TableHead, TableCell } from '../ui/Table
 // state machine moved verbatim to ./units/evictionTracker.ts (shared,
 // import-cycle-free).
 import UnitsConsole from './units/UnitsConsole';
+// Master-detail standardisation (Phase 4.2): the property header and its
+// icon-led section tabs ride the shared EntityTabBar primitive.
+import { EntityTabBar, type EntityTab } from '../ui';
 import { getEvictionTracker, getNoticePeriodEndDate, type EvictionTracker, type EvictionEvent } from './units/evictionTracker';
 // R4.1: one canonical definition of archived / muted units (unitStatus.ts).
 import { isUnitArchived, isUnitHiddenFromOperations } from '../../utils/unitStatus';
@@ -1002,69 +1005,64 @@ const PropertyDetailViewContent: React.FC = () => {
     };
 
 
+    // ── Entity tabs (Stitch tabs-with-icon via the shared EntityTabBar) ──
+    // Labels map to the SAME internal tab values and handler (setActiveTab);
+    // Units and Finance stay gated exactly as before (leased / multi-unit).
+    const propertyTabs: EntityTab[] = [
+        { id: 'summary', label: 'Summary', icon: <ClipboardList className="h-4 w-4" /> },
+        { id: 'units', label: 'Units', icon: <Home className="h-4 w-4" />, hidden: !(isLeased || hasMultipleUnits) },
+        { id: 'notices', label: 'Notice Board', icon: <Megaphone className="h-4 w-4" /> },
+        { id: 'financials', label: 'Finance', icon: <Wallet className="h-4 w-4" />, hidden: !(isLeased || hasMultipleUnits) },
+        { id: 'relationships', label: 'Use Relationships', icon: <Link2 className="h-4 w-4" /> },
+        { id: 'tracking', label: 'Activity & Tracking', icon: <Radio className="h-4 w-4" /> },
+    ];
+
     return (
-        <div className="flex flex-col bg-slate-50 dark:bg-zinc-900 h-full overflow-hidden">
-            {/* Header */}
-            <div className="flex-shrink-0 border-b border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 z-20 shadow-sm">
-                <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4 flex justify-between items-center gap-2 sm:gap-4">
-                <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
-                    <button onClick={onGoBack} className="text-slate-500 hover:text-slate-800 dark:hover:text-white transition-colors text-xs font-bold uppercase flex items-center gap-1 flex-shrink-0">
-                        &larr;
-                    </button>
-                    <div className="h-6 w-px bg-slate-200 dark:bg-zinc-700 flex-shrink-0"></div>
-                    <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                        <div className={`p-1.5 rounded-lg flex-shrink-0 ${isLeased ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>
-                            <OfficeBuildingIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+        <div className="flex flex-col bg-mw-base h-full overflow-hidden">
+            {/* Compact entity header (Stitch): back · avatar tile · headline ·
+                type/owner line · Edit. Same property, owner and actions. */}
+            <div className="flex-shrink-0 border-b border-mw-line bg-mw-surface-1 z-20">
+                <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-3 pb-2 flex items-center justify-between gap-3 sm:gap-4">
+                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                        <Button
+                            variant="ghost"
+                            iconOnly
+                            onClick={onGoBack}
+                            aria-label="Back to properties"
+                            title="Back to properties"
+                            className="h-8 w-8 shrink-0 rounded-mw text-mw-fg-muted hover:bg-mw-surface-3 hover:text-mw-fg"
+                        >
+                            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                        </Button>
+                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${isLeased ? 'bg-mw-accent-container text-mw-on-accent-container' : 'bg-mw-surface-3 text-mw-fg-muted'}`}>
+                            <OfficeBuildingIcon className="h-5 w-5" />
                         </div>
                         <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                                <h2 className="text-sm sm:text-lg font-bold text-slate-900 dark:text-white truncate leading-none max-w-[160px] sm:max-w-md">{property.address}</h2>
-                            </div>
-                            <p className="text-2xs sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5 flex gap-1 sm:gap-2 truncate">
+                            <h2 className="font-mw-headline text-headline-md text-mw-fg leading-tight truncate max-w-[280px] sm:max-w-xl">{property.address}</h2>
+                            <p className="font-mw-body text-body-sm text-mw-fg-muted truncate">
                                 {property.propertyType || 'Property'} • {owner?.name || 'Owner'}
                             </p>
                         </div>
                     </div>
-                </div>
-                <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-                    <button
+                    <Button
+                        variant="secondary"
+                        icon={EditIcon}
                         onClick={() => openModal('editProperty', property.id, { contactId: owner?.id })}
-                        className="px-2 sm:px-3 py-1.5 bg-slate-100 dark:bg-zinc-700 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-600 transition-colors text-slate-600 dark:text-zinc-300 text-xs font-bold flex items-center gap-1 sm:gap-2"
+                        className="h-8 shrink-0 rounded-full border border-mw-line bg-mw-surface-3 text-mw-fg text-mw-fg shadow-none hover:bg-mw-surface-4"
                     >
-                        <EditIcon className="w-4 h-4" /><span className="hidden sm:inline">Edit</span>
-                    </button>
+                        Edit
+                    </Button>
                 </div>
-            </div>
-            </div>
-
-
-            {/* Tabs — horizontally scrollable on mobile */}
-            <div className="flex-shrink-0 border-b border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800">
                 <div className="max-w-7xl mx-auto px-3 sm:px-6">
-                    <nav className="-mb-px flex space-x-3 sm:space-x-6 overflow-x-auto no-scrollbar whitespace-nowrap scrollbar-none touch-pan-x" style={{ WebkitOverflowScrolling: 'touch' }}>
-                        {([
-                            { id: 'summary', label: <><ClipboardList className="w-4 h-4 inline mr-1" /> Summary</> },
-                            ...((isLeased || hasMultipleUnits) ? [{ id: 'units', label: <><Home className="w-4 h-4 inline mr-1" /> Units</> }] : []),
-                            { id: 'notices' as PropertyTab, label: <><Megaphone className="w-4 h-4 inline mr-1" /> <span className="hidden sm:inline">Notice </span>Board</> },
-                            ...((isLeased || hasMultipleUnits) ? [{ id: 'financials' as PropertyTab, label: <><Wallet className="w-4 h-4 inline mr-1" /> Finance</> }] : []),
-                            { id: 'relationships' as PropertyTab, label: <><Link2 className="w-4 h-4 inline mr-1" /> <span className="hidden sm:inline">Use&nbsp;</span>Relationships</> },
-                            { id: 'tracking', label: <><Radio className="w-4 h-4 inline mr-1" /> <span className="hidden sm:inline">Activity &amp; </span>Tracking</> },
-                        ] as { id: PropertyTab; label: React.ReactNode }[]).map(tab => (
-                            <button
-                                key={tab.id}
-                                onClick={() => setActiveTab(tab.id)}
-                                className={`whitespace-nowrap py-3 px-1 border-b-2 font-semibold text-sm transition-colors flex-shrink-0 ${
-                                    activeTab === tab.id
-                                        ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                                        : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200'
-                                }`}
-                            >
-                                {tab.label}
-                            </button>
-                        ))}
-                    </nav>
+                    <EntityTabBar
+                        tabs={propertyTabs}
+                        activeId={activeTab}
+                        onChange={(id) => setActiveTab(id as PropertyTab)}
+                        ariaLabel="Property sections"
+                    />
                 </div>
             </div>
+
 
             <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar overscroll-contain" style={{ WebkitOverflowScrolling: 'touch', overscrollBehaviorY: 'contain' }}>
                 <div className="max-w-7xl mx-auto p-3 sm:p-8 pb-24 md:pb-8 min-w-0" style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 6rem)' }}>

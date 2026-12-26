@@ -1,42 +1,45 @@
 /**
- * UnitsConsole — the reimagined Units tab (UNITS_PAGE_REDESIGN.md §3/§4).
- * ─────────────────────────────────────────────────────────────────────────
+ * UnitsConsole — the Units tab as a Stitch master-detail workspace
+ * (master-detail standardisation §4).
+ * ──────────────────────────────────────────────────────────────────────────
  * The orchestrator replacing the ~1,000-line inline IIFE in
- * PropertyDetailView. Three moves, per the approved design:
+ * PropertyDetailView. It now lands the user directly on the property
+ * entity workspace: ONE compact unified toolbar (search · group · the four
+ * primary attention chips · + Add Unit · ⋮ overflow) and the health-dot
+ * table rendered by the shared HealthDataTable, with inline row expansion
+ * carrying the complete UnitDetailBand.
  *
- *   1. Two axes instead of one soup — occupancy (what the unit is) and
- *      health (how the tenancy is going) are separate, tiny signals.
- *   2. Triage first — the attention bar answers "what needs me today?" in
- *      one line; rows sort attention-first by default.
- *   3. Rows, not cards, as the default canvas — equally pleasant at 4 and
- *      400 units. Cards remain as the calm secondary view.
+ * Retired from the default workspace (NOT hidden with CSS — their layout
+ * gaps went with them): the first-run instruction banner, the CONSOLE /
+ * CARDS mode switch and the large attention callout. The operational
+ * intelligence they carried is re-homed, nothing deleted:
+ *   • attention counts → the toolbar chips (same engine predicates),
+ *   • the attention bar → the legacy cards presentation (uview=cards),
+ *   • keyboard help → the existing Keyboard Shortcuts modal (⋮ → Shortcuts).
  *
  * Zero backend changes: same Convex queries, same hardened mutations
  * (updateItem / tenancyLifecycle.* / collectRent), same V1–V3 guardrails,
  * audit trails and RBAC — everything is re-homed, nothing is rewritten.
  *
- * Also carries the workspace-change obligations (owner direction):
- *   • Onboarding — a first-run intro card (dismiss once, remembered).
- *   • Settings   — the Console/Cards preference persists per user via
- *                  users.defaultViewModes.units (same pattern as matters).
- *   • Help       — the "?" button + footer hint open the shortcuts modal,
- *                  which documents the Units console keys.
- *   • Keyboard   — ↑/↓ cursor · Enter expand · Esc collapse/clear · /
- *                  search · g then c/v switch view — deliberately the same
- *                  navigation contract as the planned grid engine
- *                  (GRID_MODE_ARCHITECTURE.md §4.1) so muscle memory
- *                  transfers when Grid mode ships.
+ * Legacy handling (§4.1): `uview=cards` still renders the calm cards
+ * canvas (deep links keep working) and the ⋮ menu switches back to the
+ * table; the old per-user "default cards" preference is deliberately NOT
+ * applied — a stale Cards choice can never break the Modern Units view.
+ *
+ * Keyboard contract (§4.9): ↑/↓ cursor · Enter expand/collapse · Esc
+ * (clear search → collapse) · / search — never while typing, never inside
+ * a menu or dialog. The `g then c/v` view-switch chords were retired with
+ * the toggle they drove (no dead commands).
  */
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { Button, Card, EmptyState, Input, Select } from '../../ui';
+import { Button, Card, EmptyState, Input, Select, HealthDataTable, type HealthColumn, type HealthRow } from '../../ui';
 import { useUI } from '../../../contexts/UIContext';
-import { useAuth } from '../../../contexts/AuthContext';
 import { useDataActions, useDataState } from '../../../contexts/DataContext';
-import { Home, Plus, ChevronDown, Keyboard as KeyboardIcon } from 'lucide-react';
+import { Home, Plus, ChevronDown } from 'lucide-react';
 import { Property, Contact } from '../../../types';
 import { getUnitDisplay } from '../../../utils/propertyPayload';
-import { deriveUnitHealth, compareUnitsByAttention, unitGroupLabel, matchesAttentionCategory, buildAttentionQueue, ATTENTION_SEVERITY_ORDER, type UnitGroupKey, type UnitHealth, type AttentionCategory } from './useUnitHealth';
-import UnitRow from './UnitRow';
+import { deriveUnitHealth, compareUnitsByAttention, unitGroupLabel, matchesAttentionCategory, buildAttentionQueue, ATTENTION_SEVERITY_ORDER, type UnitGroupKey, type AttentionCategory } from './useUnitHealth';
+import { unitRowCells, unitRowTone, unitHealthLabel, UnitRowActionsMenu } from './UnitRow';
 import UnitDetailBand from './UnitDetailBand';
 import UnitsToolbar, { type UnitsViewMode, type UnitFilter } from './UnitsToolbar';
 import UnitsAttentionBar from './UnitsAttentionBar';
@@ -47,8 +50,6 @@ import type { UnitEntry, UnitsActions, UnitDisplay } from './types';
 // forcedUpgradeCap, 80% soft prompt before the wall, overage tracked.
 import SoftGateModal from '../../modals/SoftGateModal';
 import { unitCapacity, parseCapacityCode, countFirmUnitsClient, shouldShowSoftPrompt, type CapacityView } from '../../../utils/capacityGate';
-
-const INTRO_STORAGE_KEY = 'units_console_intro_v1';
 
 interface UnitsConsoleProps {
     property: Property;
@@ -98,8 +99,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     onUpdateEvictionTracker, canUseEviction,
 }) => {
     const { openModal, addToast, navigateTo } = useUI();
-    const { currentUser, updateCurrentUser } = useAuth();
-    const { updateItem, addUnit, handleUpdateUser } = useDataActions() as any;
+    const { updateItem, addUnit } = useDataActions() as any;
     // C-B — the unit ladder: firm-wide units (standalone rows + embedded),
     // projected +1 for the unit about to be added.
     const { appState: unitsAppState } = useDataState();
@@ -148,6 +148,9 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     }), [units, property, rentCollecting, tenancyStatus, ticketsByUnit]);
 
     // ── View state (session) — URL as source of truth via replaceState ──
+    // The table ('console') is the canonical desktop presentation; 'cards'
+    // is reachable only through the legacy `uview=cards` parameter or the ⋮
+    // menu (never forced by a stale per-user preference).
     const readParams = (): { view: UnitsViewMode; filters: UnitFilter[]; group: UnitGroupKey; q: string } => {
         try {
             const p = new URLSearchParams(window.location.search);
@@ -164,23 +167,17 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
     const [groupBy, setGroupBy] = useState<UnitGroupKey>(initial.group);
     const [search, setSearch] = useState(initial.q);
     const [attentionDismissed, setAttentionDismissed] = useState(false);
-    const [showIntro, setShowIntro] = useState(false);
     const [showAddUnitForm, setShowAddUnitForm] = useState(false);
     const [newUnitName, setNewUnitName] = useState('');
     const [newUnitType, setNewUnitType] = useState<'Residential' | 'Commercial'>('Residential');
     const [cursorIdx, setCursorIdx] = useState(0);
-    const [gPending, setGPending] = useState(false);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
 
-    // First-run onboarding — show once per device, remembered in localStorage.
-    useEffect(() => {
-        try { if (!localStorage.getItem(INTRO_STORAGE_KEY)) setShowIntro(true); } catch { /* private mode */ }
-    }, []);
-    const dismissIntro = () => {
-        setShowIntro(false);
-        try { localStorage.setItem(INTRO_STORAGE_KEY, 'dismissed'); } catch { /* ignore */ }
-    };
+    // LEGACY PREFERENCE (§4.1): `users.defaultViewModes.units === 'cards'` is
+    // intentionally NOT applied. The old toggle persisted a Cards default per
+    // user; honouring it would break the Modern Units view on every return
+    // visit. The table is the default; cards stays an explicit choice.
 
     // Mirror state to the URL (replaceState — no history spam).
     useEffect(() => {
@@ -194,16 +191,6 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             window.history.replaceState(null, '', `${window.location.pathname}${p.toString() ? `?${p}` : ''}${window.location.hash}`);
         } catch { /* ignore */ }
     }, [view, activeFilters, groupBy, search]);
-
-    // ── Settings: per-user view persistence (defaultViewModes.units) ──
-    const persistedView = (currentUser as any)?.defaultViewModes?.units as UnitsViewMode | undefined;
-    useEffect(() => {
-        if (persistedView && persistedView !== view && !window.location.search.includes('uview=')) {
-            setView(persistedView);
-        }
-        // Only sync on mount / user change — explicit toggles win afterwards.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [persistedView, currentUser?.id]);
 
     // ── Filters / search / grouping ──
     const counts = useMemo(() => {
@@ -304,9 +291,11 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
         return groups;
     }, [visible, groupBy]);
 
-    // ── Attention work queue (brief §8 — replaces the old action-only breakdown) ──
+    // ── Attention work queue (brief §8 — the legacy cards callout) ──
     // Affected units vs outstanding issues counted SEPARATELY, categories in
-    // severity order; built from the same healths the rows render.
+    // severity order; built from the same healths the rows render. The table
+    // workspace surfaces these through the toolbar chips; the cards canvas
+    // keeps the bar.
     const attention = useMemo(() => buildAttentionQueue(entries.map(e => e.health)), [entries]);
 
     /** The applied single-category filter, if the current state is one. */
@@ -316,11 +305,26 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
         return (ATTENTION_SEVERITY_ORDER as string[]).includes(f) ? (f as AttentionCategory) : null;
     }, [activeFilters]);
 
-    /** Chip click: focus that category (deep-link style, one filter), or
-     *  clear the focus when the same chip is re-selected. */
+    /** Attention-bar chip click: focus that category (deep-link style, one
+     *  filter), or clear the focus when the same chip is re-selected. */
     const selectAttentionCategory = useCallback((cat: AttentionCategory) => {
         setActiveFilters(prev => (prev.length === 1 && prev[0] === cat) ? [] : [cat]);
         setSearch('');
+        setCursorIdx(0);
+    }, []);
+
+    /** Toolbar chip click (§4.3): FOCUS one filter; the same chip again clears
+     *  to All. Composes with search and grouping (unlike the deep-link
+     *  arrival, a chip never discards what the user typed). */
+    const focusFilter = useCallback((f: UnitFilter) => {
+        setActiveFilters(prev => (prev.length === 1 && prev[0] === f) ? [] : [f]);
+        setCursorIdx(0);
+    }, []);
+
+    /** ⋮ overflow row: toggle a filter within the active set (the former
+     *  chip-row semantics — deliberate, consistent multi-filter model). */
+    const toggleFilter = useCallback((f: UnitFilter) => {
+        setActiveFilters(prev => prev.includes(f) ? prev.filter(x => x !== f) : [...prev, f]);
         setCursorIdx(0);
     }, []);
 
@@ -431,33 +435,31 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
         }
     };
 
-    // ── View switching (with per-user persistence) ──
-    const changeView = (v: UnitsViewMode) => {
-        setView(v);
-        if (currentUser) {
-            // Same pattern as the matters list/board toggle (App.tsx):
-            // optimistic local update + server persistence via handleUpdateUser.
-            const payload = { defaultViewModes: { ...(currentUser as any).defaultViewModes, units: v } } as any;
-            try { handleUpdateUser?.(currentUser.id, payload); } catch { /* persistence is best-effort; the toggle still works */ }
-            updateCurrentUser(payload);
-        }
-    };
+    // ── Presentation switch (⋮ menu) — session + URL only, never persisted:
+    // a Cards choice must not become a standing default (§4.1). ──
+    const switchView = (v: UnitsViewMode) => setView(v);
 
-    // ── Keyboard model (§3.8) — same contract as the planned grid engine ──
+    // ── Keyboard model (§4.9) ──
     const flatGroups = useMemo(() => grouped.flatMap(g => g.entries), [grouped]);
+    const rowDomId = (id: string) => `row-${String(id).replace(/[^a-zA-Z0-9-]/g, '_')}`;
     const moveCursor = useCallback((delta: number) => {
-        setCursorIdx(idx => {
-            const next = Math.max(0, Math.min(flatGroups.length - 1, idx + delta));
-            const el = listRef.current?.querySelector(`#unit-row-${visible[next]?.unit.id}`.replace(/[^a-zA-Z0-9-_#]/g, '')) ||
-                document.getElementById(`unit-row-${String(visible[next]?.unit.id ?? '').replace(/[^a-zA-Z0-9-]/g, '_')}`);
-            el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            return next;
-        });
-    }, [flatGroups.length, visible]);
+        // Clamped at both ends; the scroll is a side effect OUTSIDE the state
+        // updater (updaters must stay pure). scrollIntoView is optional in
+        // non-browser DOMs (test harnesses).
+        const next = Math.max(0, Math.min(flatGroups.length - 1, cursorIdx + delta));
+        setCursorIdx(next);
+        const target = (listRef.current?.querySelector(`[data-unit-id="${flatGroups[next]?.unit.id}"]`) ||
+            document.getElementById(rowDomId(flatGroups[next]?.unit.id ?? '')));
+        target?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }, [cursorIdx, flatGroups]);
 
     const toggleExpand = useCallback((entry: UnitEntry) => {
         onSelectUnit(selectedUnit?.id === entry.unit.id ? null : entry.unit);
     }, [selectedUnit, onSelectUnit]);
+
+    // Keys never fire while a menu or dialog owns the keyboard (Esc/arrows
+    // inside a Menu must close/navigate THAT menu, not move the row cursor).
+    const overlayOwnsKeyboard = () => !!document.querySelector('[role="menu"], [role="dialog"], [aria-modal="true"]');
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -466,12 +468,13 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             if (e.metaKey || e.ctrlKey || e.altKey) return;
 
             if (e.key === 'Escape') {
+                if (overlayOwnsKeyboard()) return;
                 if (typing && target instanceof HTMLElement) { (target as HTMLInputElement).blur?.(); return; }
                 if (search) { setSearch(''); return; }
                 if (selectedUnit) { onSelectUnit(null); return; }
                 return;
             }
-            if (typing) return;
+            if (typing || overlayOwnsKeyboard()) return;
 
             if (e.key === '/') {
                 // SEARCH FOCUS (2026-12-15): focus AND select — so typing replaces
@@ -488,16 +491,11 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 if (view === 'console' && flatGroups[cursorIdx]) { e.preventDefault(); toggleExpand(flatGroups[cursorIdx]); }
                 return;
             }
-            if (e.key === 'g' || e.key === 'G') { setGPending(true); setTimeout(() => setGPending(false), 1200); return; }
-            if (gPending) {
-                if (e.key === 'c' || e.key === 'C') { changeView('console'); setGPending(false); }
-                if (e.key === 'v' || e.key === 'V') { changeView('cards'); setGPending(false); }
-            }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [view, search, selectedUnit, cursorIdx, flatGroups, gPending, moveCursor, toggleExpand]);
+    }, [view, search, selectedUnit, cursorIdx, flatGroups, moveCursor, toggleExpand]);
 
     // Keep cursor valid when the visible list changes.
     useEffect(() => { setCursorIdx(idx => Math.min(idx, Math.max(0, flatGroups.length - 1))); }, [flatGroups.length]);
@@ -510,7 +508,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
         if (first && view === 'console') {
             setCursorIdx(flatGroups.indexOf(first));
             setTimeout(() => {
-                document.getElementById(`unit-row-${String(first.unit.id).replace(/[^a-zA-Z0-9-]/g, '_')}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                document.getElementById(rowDomId(first.unit.id))?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
             }, 60);
         }
     };
@@ -541,80 +539,72 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
             const byConvexId = (next.unit as any)._id && String((next.unit as any)._id) !== String(next.unit.id)
                 ? document.querySelector(`[data-unit-convex-id="${String((next.unit as any)._id)}"]`)
                 : null;
-            (byCustomId || byConvexId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            (byCustomId || byConvexId)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         }, 120);
     }, [expiredVisible, selectedUnit, onSelectUnit]);
 
-    const renderGroup = (g: { key: string; label: string; entries: UnitEntry[] }) => (
-        <div key={g.key || 'all'}>
-            {g.label && (
-                <div className="sticky top-0 z-10 flex items-center gap-2 px-3 py-1.5 bg-slate-100/95 dark:bg-zinc-800/95 backdrop-blur border-y border-slate-200 dark:border-zinc-700">
-                    <span className="text-2xs font-black uppercase tracking-widest text-slate-500 dark:text-zinc-400">{g.label}</span>
-                    <span className="text-2xs text-slate-400 dark:text-zinc-500">
-                        {g.entries.length} unit{g.entries.length > 1 ? 's' : ''}
-                        {g.entries.some(e => e.health.level === 'action') && (
-                            <span className="text-rose-500 font-bold"> · {g.entries.filter(e => e.health.level === 'action').length} action</span>
-                        )}
-                    </span>
-                </div>
-            )}
-            {g.entries.map(entry => {
-                const isExpanded = expandedId === String(entry.unit.id);
-                const globalIdx = flatGroups.indexOf(entry);
-                const highlighted = !!highlightTarget && (
-                    highlightTarget === entry.unit.id ||
-                    String(highlightTarget) === String(entry.unit.id) ||
-                    String(highlightTarget) === String((entry.unit as any)._id) ||
-                    highlightTarget === 'overdue'
-                );
-                return (
-                    <div key={entry.unit.id}>
-                        <UnitRow
-                            entry={entry}
-                            actions={actions}
-                            expanded={isExpanded}
-                            onToggleExpand={() => toggleExpand(entry)}
-                            isCursor={view === 'console' && globalIdx === cursorIdx}
-                            highlighted={highlighted}
-                        />
-                        {isExpanded && (
-                            <UnitDetailBand
-                                entry={entry}
-                                actions={actions}
-                                property={property}
-                                tenancyUnits={tenancyUnits}
-                                tenancyStatus={tenancyStatus}
-                                contacts={contacts}
-                                firmId={firmId}
-                            />
-                        )}
-                    </div>
-                );
-            })}
-        </div>
-    );
+    // ── Table model — the Stitch column grammar (§4.4) ──
+    const columns: HealthColumn[] = [
+        { key: 'unit', header: 'Unit', className: 'min-w-[11rem]' },
+        { key: 'status', header: 'Status', className: 'whitespace-nowrap' },
+        { key: 'resident', header: 'Resident', className: 'min-w-[9rem]' },
+        { key: 'lease', header: 'Lease', className: 'whitespace-nowrap' },
+        { key: 'issues', header: 'Arrears & Issues', className: 'min-w-[8rem]' },
+    ];
+
+    const groupLabelOf = (entry: UnitEntry): string | undefined => {
+        if (groupBy === 'none') return undefined;
+        // The row's group label must match the grouping map's key exactly.
+        for (const g of grouped) if (g.entries.includes(entry)) return g.label;
+        return undefined;
+    };
+
+    const rows: HealthRow[] = useMemo(() => flatGroups.map((entry, globalIdx) => {
+        const isExpanded = expandedId === String(entry.unit.id);
+        const highlighted = !!highlightTarget && (
+            highlightTarget === entry.unit.id ||
+            String(highlightTarget) === String(entry.unit.id) ||
+            String(highlightTarget) === String((entry.unit as any)._id) ||
+            highlightTarget === 'overdue'
+        );
+        return {
+            id: String(entry.unit.id),
+            tone: unitRowTone(entry.health.level),
+            healthLabel: unitHealthLabel(entry.health),
+            cells: unitRowCells(entry, actions),
+            actions: <UnitRowActionsMenu entry={entry} actions={actions} />,
+            expandedContent: (
+                <UnitDetailBand
+                    embedded
+                    entry={entry}
+                    actions={actions}
+                    property={property}
+                    tenancyUnits={tenancyUnits}
+                    tenancyStatus={tenancyStatus}
+                    contacts={contacts}
+                    firmId={firmId}
+                />
+            ),
+            expanded: isExpanded,
+            onToggle: () => toggleExpand(entry),
+            isCursor: view === 'console' && globalIdx === cursorIdx,
+            highlighted,
+            groupLabel: groupLabelOf(entry),
+            rowAttributes: { 'data-unit-id': entry.unit.id, 'data-unit-convex-id': (entry.unit as any)._id },
+        };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cells/actions depend on the entries, grouped once here
+    }), [flatGroups, expandedId, highlightTarget, actions, property, tenancyUnits, tenancyStatus, contacts, firmId, view, cursorIdx, groupBy, grouped, toggleExpand]);
 
     return (
         <div className="space-y-4 animate-fade-in" data-testid="units-console">
-            {/* First-run onboarding (once per device) */}
-            {showIntro && (
-                <div className="rounded-2xl border border-primary-200 dark:border-primary-800 bg-primary-50/60 dark:bg-primary-900/15 px-4 py-3">
-                    <div className="flex items-start gap-3">
-                        <KeyboardIcon className="w-4 h-4 text-primary-500 mt-0.5 flex-shrink-0" />
-                        <div className="min-w-0 flex-1 text-xs text-slate-600 dark:text-zinc-300 space-y-1">
-                            <p className="font-bold text-slate-800 dark:text-white text-sm">The Units tab is now a work-first console</p>
-                            <p>One quiet list, sorted by what needs you. The <span className="font-bold">health dot</span> summarizes each unit (● Action · ◐ Watch · ● OK) — hover it for the reasons. Filters, search and group-by narrow the list; your Console / Cards choice is remembered.</p>
-                            <p className="text-slate-500 dark:text-zinc-400">Keyboard: <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">↑</kbd> <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">↓</kbd> move · <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">Enter</kbd> expand · <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">/</kbd> search</p>
-                        </div>
-                        <Button size="sm" variant="ghost" onClick={dismissIntro} aria-label="Dismiss intro">Got it</Button>
-                    </div>
-                </div>
-            )}
-
+            {/* No instruction banner, no mode switch, no attention callout:
+                the user lands on the entity workspace, its tabs and this
+                one compact toolbar (§4.1). Keyboard help lives in the ⋮ menu. */}
             <UnitsToolbar
                 counts={counts}
                 activeFilters={activeFilters}
-                onToggleFilter={(f) => setActiveFilters(prev => prev.includes(f) ? prev.filter(x => x !== f) : [...prev, f])}
+                onFocusFilter={focusFilter}
+                onToggleFilter={toggleFilter}
                 onClearFilters={() => setActiveFilters([])}
                 search={search}
                 onSearchChange={setSearch}
@@ -622,11 +612,14 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 groupBy={groupBy}
                 onGroupChange={setGroupBy}
                 view={view}
-                onViewChange={changeView}
+                onViewChange={switchView}
                 onAddUnit={() => setShowAddUnitForm(v => !v)}
+                onOpenHelp={() => openModal('keyboardShortcuts')}
             />
 
-            {!attentionDismissed && attention.affectedUnits > 0 && (
+            {/* Legacy cards canvas only — the operational attention callout
+                stays with the presentation it belonged to. */}
+            {view === 'cards' && !attentionDismissed && attention.affectedUnits > 0 && (
                 <UnitsAttentionBar
                     queue={attention}
                     activeCategory={activeAttentionCategory}
@@ -669,7 +662,7 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                 </Card>
             )}
 
-            {/* The console / cards canvas */}
+            {/* The canvas: the health table (canonical) or the legacy cards */}
             {units.length === 0 ? (
                 <Card padding="md">
                     <EmptyState
@@ -679,67 +672,44 @@ const UnitsConsole: React.FC<UnitsConsoleProps> = ({
                     />
                 </Card>
             ) : view === 'console' ? (
-                <div>
-                    <div className="rounded-2xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 overflow-hidden">
-                        {/* Header row — same grid as UnitRow */}
-                        <div role="row" aria-hidden="true"
-                            className="hidden sm:grid grid-cols-[1.25rem,minmax(0,1.2fr),auto,minmax(0,1fr),minmax(0,1.1fr),minmax(0,1fr),2.25rem] items-center gap-x-3 px-3 py-2 border-b border-slate-200 dark:border-zinc-700 bg-slate-50/80 dark:bg-zinc-800/80">
-                            <span className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500 text-center">●</span>
-                            <span className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500">Unit</span>
-                            <span className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500 w-[76px]">Status</span>
-                            <span className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500">Resident</span>
-                            <span className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500">Lease</span>
-                            <span className="text-3xs font-black uppercase tracking-widest text-slate-400 dark:text-zinc-500">Arrears</span>
-                            <span />
-                        </div>
-                        <div ref={listRef} role="grid" aria-rowcount={visible.length} aria-label="Units">
-                            {visible.length === 0 ? (
-                                /* NO-MATCH STAYS INLINE (2026-12-15, owner brief):
-                                   a zero-result search/filter no longer REPLACES the
-                                   console with an empty-state card — the shell, header
-                                   and footer stay exactly where they were, so pressing
-                                   `/` and refining never "jumps to no units". */
-                                <div className="px-3 py-10 text-center" data-testid="units-no-match">
-                                    <p className="text-sm font-bold text-slate-700 dark:text-zinc-200">No units match</p>
-                                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-                                        Widen the search or clear a filter — the console stays put.
-                                    </p>
-                                    <div className="mt-3 flex items-center justify-center gap-2">
-                                        {search && (
-                                            <Button size="sm" variant="secondary" onClick={() => setSearch('')}>
-                                                Clear search
-                                            </Button>
-                                        )}
-                                        {activeFilters.length > 0 && (
-                                            <Button size="sm" variant="outline" onClick={() => setActiveFilters([])}>
-                                                Clear filters
-                                            </Button>
-                                        )}
-                                    </div>
+                <div ref={listRef}>
+                    <HealthDataTable
+                        columns={columns}
+                        rows={rows}
+                        ariaLabel="Units"
+                        sortKey="issues"
+                        sortDirection="ascending"
+                        emptyState={
+                            /* NO-MATCH STAYS INLINE (2026-12-15, owner brief):
+                               a zero-result search/filter no longer REPLACES the
+                               console with an empty-state card — the shell, toolbar
+                               and table frame stay exactly where they were, so
+                               pressing `/` and refining never "jumps to no units". */
+                            <div className="px-3 py-10" data-testid="units-no-match">
+                                <p className="font-mw-body text-title-md text-mw-fg">No units match</p>
+                                <p className="font-mw-body text-body-md text-mw-fg-muted mt-1">
+                                    Widen the search or clear a filter — the console stays put.
+                                </p>
+                                <div className="mt-3 flex items-center justify-center gap-2">
+                                    {search && (
+                                        <Button size="sm" variant="secondary" onClick={() => setSearch('')}>
+                                            Clear search
+                                        </Button>
+                                    )}
+                                    {activeFilters.length > 0 && (
+                                        <Button size="sm" variant="outline" onClick={() => setActiveFilters([])}>
+                                            Clear filters
+                                        </Button>
+                                    )}
                                 </div>
-                            ) : (
-                                grouped.map(renderGroup)
-                            )}
-                        </div>
-                        {/* Live footer — the console's fixed aggregates */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/80 dark:bg-zinc-800/80">
-                            <p className="text-2xs text-slate-400 dark:text-zinc-500">
-                                <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">↑↓</kbd> navigate ·
-                                <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">Enter</kbd> expand ·
-                                <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">Esc</kbd> collapse ·
-                                <kbd className="px-1 py-0.5 rounded bg-white dark:bg-zinc-700 border border-slate-200 dark:border-zinc-600 font-mono">/</kbd> search
-                            </p>
-                            <p className="text-2xs font-bold text-slate-500 dark:text-zinc-400">
-                                {visible.length} shown · {counts.action} need attention
-                                {search && ` · matching “${search}”`}
-                            </p>
-                        </div>
-                    </div>
+                            </div>
+                        }
+                    />
                     {showExpiredCue && expiredBelowCount > 0 && (
                         /* MORE-BELOW CUE (EXPIRED-pill jump, 2026-12-15): a clear
                            downward pointer while more expired units sit further
                            down the list; tapping it advances (wraps to the first). */
-                        <div className="flex justify-center pt-1" data-testid="units-expired-cue">
+                        <div className="flex justify-center pt-2" data-testid="units-expired-cue">
                             <Button
                                 size="sm"
                                 variant="secondary"

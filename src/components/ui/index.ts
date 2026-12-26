@@ -98,3 +98,17 @@ export { HelpLinkRow } from './HelpLinkRow';
 export { DangerZoneCard } from './DangerZoneCard';
 export { FilterChipBar } from './FilterChipBar';
 export type { FilterChipOption } from './FilterChipBar';
+
+// ── Modern Workspace master-detail kit (Stitch standardisation) ──────────
+// Shared, product-agnostic primitives. Nothing here knows Atrium's unit
+// health or Vega's matter rules: the accent family resolves through the
+// product skin's --color-primary-* ramp (Atrium jade / Vega blue) and the
+// surface ladder through the [data-mw] token layer in index.css.
+export { AppTrayLauncher } from './AppTrayLauncher';
+export type { AppTrayLauncherProps } from './AppTrayLauncher';
+export { EntityTabBar } from './EntityTabBar';
+export type { EntityTab, EntityTabBarProps } from './EntityTabBar';
+export { UnifiedFilterToolbar } from './UnifiedFilterToolbar';
+export type { FilterChipItem, FilterChipTone, UnifiedFilterToolbarProps } from './UnifiedFilterToolbar';
+export { HealthDataTable, HEALTH_ROW_TONE } from './HealthDataTable';
+export type { HealthColumn, HealthRow, HealthDataTableProps } from './HealthDataTable';

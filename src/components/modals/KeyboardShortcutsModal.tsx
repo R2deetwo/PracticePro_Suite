@@ -57,8 +57,7 @@ const KeyboardShortcutsModal: React.FC = () => {
     { keys: ["Enter"], description: "Expand / collapse the cursor unit's details" },
     { keys: ["Esc"], description: "Collapse the open unit · second press clears search" },
     { keys: ["/"], description: "Focus unit search" },
-    { keys: ["g", "c"], description: "Switch to Console view" },
-    { keys: ["g", "v"], description: "Switch to Cards view" },
+    { keys: ["Esc"], description: "Close the open menu first, then clear search / collapse" },
    ]
   }
  ];

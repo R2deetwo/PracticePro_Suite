@@ -1,21 +1,26 @@
 /**
- * UnitsToolbar — search, group-by, view toggle, Add Unit + the ⋮ overflow
- * (UNITS_TAB_DECLUTTER, 2026-12-15 owner brief).
- * ─────────────────────────────────────────────────────────────────────────
- * DECLUTTER: the old always-on filter-chip row ("All 10 · Occupied 10 ·
- * Vacant 0 · Maintenance 0 · Listed 0 · ● Action 10 · ◐ Watch 0") and the
- * stray help button are RETIRED from the header. The header now carries
- * exactly what the owner asked to keep — the search box (with the `/`
- * shortcut), Group, Console/Cards, and a prominent `+ Add Unit` — and every
- * secondary filter moved into a neat three-dots (⋮) overflow menu riding
- * the shared ui/Menu primitive (portal + collision clamp). The menu shows
- * live counts and check state per filter, plus a Clear-all row; the ⋮
- * trigger carries a small count badge while filters are active so the
- * state stays discoverable without the pill row.
+ * UnitsToolbar — the Atrium adapter over the shared UnifiedFilterToolbar
+ * (Stitch "Unified List Toolbar", master-detail standardisation §4.3).
+ * ──────────────────────────────────────────────────────────────────────────
+ * ONE compact row:
+ *   [ Search units (/) ] [ Group: None ] │ All (n) · • Action (n) · Arrears (n) · • Expiring (n)
+ *                                                              [ + Add Unit ] [ ••• ]
+ *
+ * Every count is LIVE — the same `counts` record the rows filter with, built
+ * by the console from the health engine (counts === filtered rows). The four
+ * primary chips are FOCUS filters (click = that one filter; click again =
+ * clear to All) and compose with search and grouping; the ⋮ overflow keeps
+ * the complete secondary filter vocabulary (toggle semantics), the clear-all
+ * row, the legacy Cards/Table presentation switch and the keyboard help.
+ *
+ * No business logic lives here beyond label mapping: the chip keys are the
+ * engine's categories (`action` = health.level, `arrears` = a RECORDED
+ * overdue demand, `expiring` = lease past 75% of term). Missing billing
+ * information never counts as arrears — that is the engine's rule.
  */
 import React, { useRef, useState } from 'react';
-import { Button, Input, Select, Menu, MenuItem, MenuLabel, MenuSeparator } from '../../ui';
-import { Plus, MoreHorizontal, Search, SlidersHorizontal, CheckCircle2 } from 'lucide-react';
+import { Button, Menu, MenuItem, MenuLabel, MenuSeparator, UnifiedFilterToolbar, type FilterChipItem } from '../../ui';
+import { Plus, MoreHorizontal, SlidersHorizontal, CheckCircle2, Keyboard as KeyboardIcon, Table, LayoutGrid } from 'lucide-react';
 import type { UnitGroupKey, AttentionCategory } from './useUnitHealth';
 
 export type UnitsViewMode = 'console' | 'cards';
@@ -23,9 +28,49 @@ export type UnitsViewMode = 'console' | 'cards';
 // vocabulary — the same keys the queue chips set (severity-ordered upstream).
 export type UnitFilter = 'occupied' | 'vacant' | 'maintenance' | 'listed' | 'action' | 'watch' | AttentionCategory;
 
+/** The four primary chips (Stitch). Keys are the engine's own vocabulary. */
+const PRIMARY_CHIPS: { key: UnitFilter; label: string; tone?: FilterChipItem<UnitFilter>['tone'] }[] = [
+    { key: 'action', label: 'Action', tone: 'danger' },
+    { key: 'arrears', label: 'Arrears' },
+    { key: 'expiring', label: 'Expiring', tone: 'warning' },
+];
+
+/** Overflow filter rows: label + the count that used to ride the chip. */
+const OVERFLOW_FILTERS: { key: UnitFilter; label: string; description: string }[] = [
+    { key: 'occupied', label: 'Occupied', description: 'Tenants in place' },
+    { key: 'vacant', label: 'Vacant', description: 'No tenant — ready to list' },
+    { key: 'maintenance', label: 'Maintenance', description: 'Under work' },
+    { key: 'listed', label: 'Listed', description: 'On the market' },
+    { key: 'expired', label: 'Expired leases', description: 'Tenancy end date passed' },
+    { key: 'action', label: 'Needs action', description: 'Health rubric: action' },
+    { key: 'watch', label: 'Watch', description: 'Health rubric: watch' },
+];
+
+/** The attention work-queue categories (brief §8) — also toggleable from
+ *  here, with live counts. */
+const QUEUE_FILTERS: { key: UnitFilter; label: string; description: string }[] = [
+    { key: 'eviction', label: 'In eviction', description: 'Statutory notices in flight' },
+    { key: 'arrears', label: 'Confirmed arrears', description: 'Recorded demands past due' },
+    { key: 'tickets', label: 'Maintenance open', description: 'Open tickets (incl. stale)' },
+    { key: 'expiring', label: 'Expiring soon', description: 'Lease past 75% of term' },
+    { key: 'unrecorded', label: 'Tenancy records missing', description: 'Occupied, no ledger row' },
+    { key: 'incomplete', label: 'Incomplete records', description: 'Tier-1/tier-2 missing' },
+];
+
+const GROUP_OPTIONS: { value: UnitGroupKey; label: string }[] = [
+    { value: 'none', label: 'Group: None' },
+    { value: 'floor', label: 'Group: Floor' },
+    { value: 'type', label: 'Group: Type' },
+    { value: 'occupancy', label: 'Group: Occupancy' },
+    { value: 'health', label: 'Group: Health' },
+];
+
 interface UnitsToolbarProps {
     counts: Record<'all' | UnitFilter, number>;
     activeFilters: UnitFilter[];
+    /** Primary chips: focus ONE filter (click again = All). */
+    onFocusFilter: (f: UnitFilter) => void;
+    /** Overflow rows: toggle a filter within the active set. */
     onToggleFilter: (f: UnitFilter) => void;
     onClearFilters: () => void;
     search: string;
@@ -36,178 +81,168 @@ interface UnitsToolbarProps {
     view: UnitsViewMode;
     onViewChange: (v: UnitsViewMode) => void;
     onAddUnit: () => void;
+    /** Open the existing Keyboard Shortcuts help (the footer hint's successor). */
+    onOpenHelp: () => void;
 }
 
-/** Overflow filter rows: label + the count that used to ride the chip. */
-const OVERFLOW_FILTERS: { key: UnitFilter; label: string; description: string }[] = [
-    { key: 'occupied', label: 'Occupied', description: 'Tenants in place' },
-    { key: 'vacant', label: 'Vacant', description: 'No tenant — ready to list' },
-    { key: 'maintenance', label: 'Maintenance', description: 'Under work' },
-    { key: 'listed', label: 'Listed', description: 'On the market' },
-    { key: 'expired', label: 'Expired leases', description: 'Tenancy end date passed' },
-    { key: 'action', label: '● Needs action', description: 'Health rubric: action' },
-    { key: 'watch', label: '◐ Watch', description: 'Health rubric: watch' },
-];
-
-/** The attention work-queue categories (brief §8) — the same keys the queue
- *  chips apply; also filterable from here, with live counts. */
-const QUEUE_FILTERS: { key: UnitFilter; label: string; description: string }[] = [
-    { key: 'eviction', label: 'In eviction', description: 'Statutory notices in flight' },
-    { key: 'arrears', label: 'Confirmed arrears', description: 'Billing cycles overdue' },
-    { key: 'tickets', label: 'Maintenance open', description: 'Open tickets (incl. stale)' },
-    { key: 'expiring', label: 'Expiring soon', description: 'Lease past 75% of term' },
-    { key: 'unrecorded', label: 'Tenancy records missing', description: 'Occupied, no ledger row' },
-    { key: 'incomplete', label: 'Incomplete records', description: 'Tier-1/tier-2 missing' },
-];
-
 const UnitsToolbar: React.FC<UnitsToolbarProps> = ({
-    counts, activeFilters, onToggleFilter, onClearFilters,
+    counts, activeFilters, onFocusFilter, onToggleFilter, onClearFilters,
     search, onSearchChange, searchInputRef,
     groupBy, onGroupChange,
-    view, onViewChange, onAddUnit,
+    view, onViewChange, onAddUnit, onOpenHelp,
 }) => {
     const menuRef = useRef<HTMLDivElement>(null);
     const [menuOpen, setMenuOpen] = useState(false);
     const filterCount = activeFilters.length;
+    const nothingActive = activeFilters.length === 0;
+
+    type ChipKey = 'all' | UnitFilter;
+    const chips: FilterChipItem<ChipKey>[] = [
+        { key: 'all', label: 'All', count: counts.all, selected: nothingActive },
+        ...PRIMARY_CHIPS.map((chip) => ({
+            key: chip.key,
+            label: chip.label,
+            count: counts[chip.key],
+            selected: activeFilters.length === 1 && activeFilters[0] === chip.key,
+            tone: chip.tone,
+        })),
+    ];
 
     return (
-        <div className="flex items-center gap-2 flex-wrap">
-            {/* Search — `/` focuses (and selects) this input */}
-            <div className="flex-1 min-w-[180px] sm:max-w-xs">
-                <div className="relative">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 pointer-events-none" aria-hidden="true" />
-                    <Input
-                        ref={searchInputRef as any}
-                        value={search}
-                        onChange={(e) => onSearchChange(e.target.value)}
-                        placeholder="Search units — press /"
-                        aria-label="Search units"
-                        inputClassName="text-xs py-1.5 pl-8"
-                        containerClassName="mb-0"
-                    />
-                </div>
-            </div>
-
-            {/* Group-by — a quiet secondary control */}
-            <div className="w-36 flex-shrink-0">
-                <Select
-                    value={groupBy}
-                    onChange={(e) => onGroupChange(e.target.value as UnitGroupKey)}
-                    aria-label="Group units by"
-                    selectClassName="text-xs py-1.5"
-                    containerClassName="mb-0"
-                >
-                    <option value="none">Group: None</option>
-                    <option value="floor">Group: Floor</option>
-                    <option value="type">Group: Type</option>
-                    <option value="occupancy">Group: Occupancy</option>
-                    <option value="health">Group: Health</option>
-                </Select>
-            </div>
-
-            {/* Console / Cards segmented toggle */}
-            <div className="flex items-center rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 overflow-hidden flex-shrink-0" role="group" aria-label="Units view">
-                {(['console', 'cards'] as UnitsViewMode[]).map(v => (
-                    <Button
-                        key={v}
-                        size="sm"
-                        variant="bare"
-                        aria-pressed={view === v}
-                        onClick={() => onViewChange(v)}
-                        className={`rounded-none px-3 text-2xs font-bold uppercase tracking-wide ${
-                            view === v
-                                ? 'bg-primary-600 text-white'
-                                : 'text-slate-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-zinc-700'
-                        }`}
-                    >
-                        {v === 'console' ? 'Console' : 'Cards'}
-                    </Button>
-                ))}
-            </div>
-
-            <div className="flex-1" aria-hidden="true" />
-
-            {/* + Add Unit — the one prominent primary action (owner brief) */}
-            <Button size="sm" variant="primary" icon={Plus} onClick={onAddUnit} className="flex-shrink-0">
-                Add Unit
-            </Button>
-
-            {/* ⋮ overflow — every secondary filter, out of the resting header */}
-            <div ref={menuRef} className="relative flex-shrink-0">
+        <UnifiedFilterToolbar
+            search={{
+                value: search,
+                onChange: onSearchChange,
+                placeholder: 'Search units (/',
+                ariaLabel: 'Search units',
+                inputRef: searchInputRef,
+            }}
+            group={{
+                value: groupBy,
+                onChange: (next) => onGroupChange(next as UnitGroupKey),
+                ariaLabel: 'Group units by',
+                options: GROUP_OPTIONS,
+            }}
+            chips={chips}
+            onChip={(key) => (key === 'all' ? onClearFilters() : onFocusFilter(key))}
+            chipsAriaLabel="Filter units by attention state"
+            primaryAction={
+                /* + Add Unit — the one prominent primary action (owner brief). */
                 <Button
                     size="sm"
-                    variant="outline"
-                    iconOnly
-                    icon={MoreHorizontal}
-                    onClick={() => setMenuOpen(v => !v)}
-                    aria-label={`Filters and options${filterCount ? ` (${filterCount} active)` : ''}`}
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    className="relative"
+                    variant="primary"
+                    icon={Plus}
+                    onClick={onAddUnit}
+                    className="h-8 flex-shrink-0 rounded-mw px-3 font-semibold shadow-none hover:bg-mw-accent-hover"
                 >
-                    {/* Active-filter badge — the pill row's counts, distilled
-                        to one quiet dot the user can act on. */}
-                    {filterCount > 0 && (
-                        <span
-                            aria-hidden="true"
-                            className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-primary-600 text-white text-2xs font-black flex items-center justify-center"
-                        >
-                            {filterCount}
-                        </span>
-                    )}
+                    Add Unit
                 </Button>
-                <Menu
-                    anchorRef={menuRef}
-                    open={menuOpen}
-                    onClose={() => setMenuOpen(false)}
-                    align="end"
-                    minWidth={230}
-                    maxWidth={280}
-                    ariaLabel="Units filters and options"
-                >
-                    <MenuLabel>Filter units</MenuLabel>
-                    {OVERFLOW_FILTERS.map(f => {
-                        const active = activeFilters.includes(f.key);
-                        return (
-                            <MenuItem
-                                key={f.key}
-                                icon={<SlidersHorizontal className="w-4 h-4" aria-hidden="true" />}
-                                description={`${f.description} · ${counts[f.key]}`}
-                                active={active}
-                                onClick={() => onToggleFilter(f.key)}
-                            >
-                                {f.label}
-                            </MenuItem>
-                        );
-                    })}
-                    {/* PHASE 2 (brief §8): the attention work queue also lives
-                        here — same keys the severity-ordered chips apply. */}
-                    <MenuLabel>Attention queues</MenuLabel>
-                    {QUEUE_FILTERS.map(f => {
-                        const active = activeFilters.includes(f.key);
-                        return (
-                            <MenuItem
-                                key={f.key}
-                                icon={<SlidersHorizontal className="w-4 h-4" aria-hidden="true" />}
-                                description={`${f.description} · ${counts[f.key]}`}
-                                active={active}
-                                onClick={() => onToggleFilter(f.key)}
-                            >
-                                {f.label}
-                            </MenuItem>
-                        );
-                    })}
-                    <MenuSeparator />
-                    <MenuItem
-                        icon={<CheckCircle2 className="w-4 h-4" aria-hidden="true" />}
-                        disabled={filterCount === 0}
-                        onClick={() => { onClearFilters(); setMenuOpen(false); }}
+            }
+            overflow={
+                /* ⋮ overflow — every secondary filter, the clear-all row, the
+                   legacy Cards/Table switch and the keyboard help. */
+                <div ref={menuRef} className="relative flex-shrink-0">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        iconOnly
+                        icon={MoreHorizontal}
+                        onClick={() => setMenuOpen(v => !v)}
+                        aria-label={`Filters and options${filterCount ? ` (${filterCount} active)` : ''}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        className="relative h-8 w-8 rounded-mw border-mw-line bg-mw-surface-3 text-mw-fg-muted hover:bg-mw-surface-4 hover:text-mw-fg"
                     >
-                        Clear all filters
-                    </MenuItem>
-                </Menu>
-            </div>
-        </div>
+                        {/* Active-filter badge — the pill row's counts, distilled
+                            to one quiet dot the user can act on. */}
+                        {filterCount > 0 && (
+                            <span
+                                aria-hidden="true"
+                                className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-mw-accent text-2xs font-black text-mw-on-accent flex items-center justify-center"
+                            >
+                                {filterCount}
+                            </span>
+                        )}
+                    </Button>
+                    <Menu
+                        anchorRef={menuRef}
+                        open={menuOpen}
+                        onClose={() => setMenuOpen(false)}
+                        align="end"
+                        minWidth={230}
+                        maxWidth={280}
+                        ariaLabel="Units filters and options"
+                    >
+                        <MenuLabel>Filter units</MenuLabel>
+                        {OVERFLOW_FILTERS.map(f => {
+                            const active = activeFilters.includes(f.key);
+                            return (
+                                <MenuItem
+                                    key={f.key}
+                                    icon={<SlidersHorizontal className="w-4 h-4" aria-hidden="true" />}
+                                    description={`${f.description} · ${counts[f.key]}`}
+                                    active={active}
+                                    onClick={() => onToggleFilter(f.key)}
+                                >
+                                    {f.label}
+                                </MenuItem>
+                            );
+                        })}
+                        {/* PHASE 2 (brief §8): the attention work queue also lives
+                            here — same keys the severity-ordered chips apply. */}
+                        <MenuLabel>Attention queues</MenuLabel>
+                        {QUEUE_FILTERS.map(f => {
+                            const active = activeFilters.includes(f.key);
+                            return (
+                                <MenuItem
+                                    key={f.key}
+                                    icon={<SlidersHorizontal className="w-4 h-4" aria-hidden="true" />}
+                                    description={`${f.description} · ${counts[f.key]}`}
+                                    active={active}
+                                    onClick={() => onToggleFilter(f.key)}
+                                >
+                                    {f.label}
+                                </MenuItem>
+                            );
+                        })}
+                        <MenuSeparator />
+                        <MenuItem
+                            icon={<CheckCircle2 className="w-4 h-4" aria-hidden="true" />}
+                            disabled={filterCount === 0}
+                            onClick={() => { onClearFilters(); setMenuOpen(false); }}
+                        >
+                            Clear all filters
+                        </MenuItem>
+                        <MenuSeparator />
+                        <MenuLabel>Presentation</MenuLabel>
+                        <MenuItem
+                            icon={<Table className="w-4 h-4" aria-hidden="true" />}
+                            active={view === 'console'}
+                            description="The health-dot table — the default workspace"
+                            onClick={() => { onViewChange('console'); setMenuOpen(false); }}
+                        >
+                            Table view
+                        </MenuItem>
+                        <MenuItem
+                            icon={<LayoutGrid className="w-4 h-4" aria-hidden="true" />}
+                            active={view === 'cards'}
+                            description="The calm secondary card canvas"
+                            onClick={() => { onViewChange('cards'); setMenuOpen(false); }}
+                        >
+                            Cards view
+                        </MenuItem>
+                        <MenuSeparator />
+                        <MenuItem
+                            icon={<KeyboardIcon className="w-4 h-4" aria-hidden="true" />}
+                            description="↑↓ move · Enter expand · Esc clear · / search"
+                            onClick={() => { onOpenHelp(); setMenuOpen(false); }}
+                        >
+                            Keyboard shortcuts
+                        </MenuItem>
+                    </Menu>
+                </div>
+            }
+        />
     );
 };
 
