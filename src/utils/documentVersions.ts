@@ -94,3 +94,20 @@ export function restoreFromVersion(
 export function chronologicalVersions(versions: DocumentVersion[]): DocumentVersion[] {
     return [...(versions || [])].reverse();
 }
+
+
+/**
+ * The version decision for a committed edit (Wave-2 save-integrity round,
+ * 2026-12-26): a save that changed NOTHING material must not push another
+ * snapshot of the same state — repeated saves (or a save that only re-opened
+ * and re-committed the form) previously appended a duplicate version entry
+ * every time (bounded by the 20-cap, but the history filled with noise).
+ * Any material change — title, content, file, folder, matter link — still
+ * snapshots exactly as before.
+ */
+export function shouldSnapshotVersion(
+    prior: Pick<Document, 'title' | 'content' | 'file' | 'categoryId' | 'matter'>,
+    next: Pick<Document, 'title' | 'content' | 'file' | 'categoryId' | 'matter'>,
+): boolean {
+    return summarizeChanges(prior, next) !== 'No material change';
+}

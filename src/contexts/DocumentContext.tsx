@@ -46,7 +46,7 @@ export const DocumentProvider: React.FC<{ children?: React.ReactNode }> = ({ chi
     }), [appState.documents, appState.documentFolders, appState.notePages, appState.researchNotebooks, appState.researchSources]);
 
     const documentActions: DocumentActions = useMemo(() => ({
-        updateDocument: (item) => actions.updateItem('documents', item, 'Document'),
+        updateDocument: (item, opts?: { expectedUpdatedAt?: number }) => actions.updateItem('documents', item, 'Document', opts),
         deleteDocument: (id, name) => actions.deleteItem('documents', id, name || 'Document'),
         // Round 39: custom folders for the Drive-style file manager. The
         // generic addItem path inserts into the documentFolders Convex

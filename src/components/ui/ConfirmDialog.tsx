@@ -64,11 +64,22 @@ export interface ConfirmOptions {
   danger?: boolean;
   /** Optional extra context to show in a muted box (e.g. the name of the item being deleted). */
   context?: string;
+  /**
+   * Optional THIRD action (e.g. the dirty-tab close triad's "Save & close").
+   * Rendered between cancel and confirm as a neutral-strong button; clicking
+   * it invokes `onTertiary` and resolves the promise FALSE (the caller keeps
+   * control — for the tab triad the shell vets the close, runs the save, and
+   * completes the close itself once the commit is confirmed).
+   */
+  tertiaryLabel?: string;
+  onTertiary?: () => void;
 }
 
 interface ConfirmDialogState extends ConfirmOptions {
   open: boolean;
   resolve?: (ok: boolean) => void;
+  /** Fires when the tertiary button is clicked (before the false resolve). */
+  onTertiary?: () => void;
 }
 
 const DEFAULT_STATE: ConfirmDialogState = {
@@ -128,6 +139,8 @@ export function useConfirm() {
       cancelLabel={state.cancelLabel}
       danger={state.danger}
       context={state.context}
+      tertiaryLabel={state.tertiaryLabel}
+      onTertiary={state.onTertiary}
       onConfirm={() => handleClose(true)}
       onCancel={() => handleClose(false)}
     />
@@ -149,9 +162,11 @@ export const ConfirmDialogComponent: React.FC<{
   cancelLabel?: string;
   danger?: boolean;
   context?: string;
+  tertiaryLabel?: string;
+  onTertiary?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
-}> = ({ open, title, message, confirmLabel, cancelLabel, danger, context, onConfirm, onCancel }) => {
+}> = ({ open, title, message, confirmLabel, cancelLabel, danger, context, tertiaryLabel, onTertiary, onConfirm, onCancel }) => {
   // Trap focus inside the dialog while it's open so keyboard users can't
   // Tab out into the background page (which is aria-hidden behind the
   // backdrop). On close, focus restores to the previously-focused element.
@@ -225,6 +240,15 @@ export const ConfirmDialogComponent: React.FC<{
 
         {/* Actions */}
         <div className="px-5 sm:px-6 py-4 bg-slate-50 dark:bg-zinc-950/50 border-t border-slate-200 dark:border-zinc-800 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          {tertiaryLabel && onTertiary && (
+            <button
+              onClick={() => { onTertiary(); onCancel(); }}
+              data-testid="confirm-dialog-tertiary"
+              className="px-4 py-2.5 rounded-sm text-sm font-bold text-white shadow-sm transition-colors active:scale-[0.98] bg-slate-700 hover:bg-slate-600"
+            >
+              {tertiaryLabel}
+            </button>
+          )}
           <button
             onClick={onCancel}
             className="px-4 py-2.5 rounded-sm text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 transition-colors active:scale-[0.98]"

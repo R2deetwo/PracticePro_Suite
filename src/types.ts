@@ -802,7 +802,7 @@ export interface ViewState { matters: { statusFilter: MatterStatus | 'All'; prac
 export interface ContextMenuState { isOpen: boolean; x: number; y: number; type: string | null; itemId: string | null; }
 export interface DataActionsContextType {
     addItem: (key: keyof AppState, item: any, itemName: string) => Promise<any>;
-    updateItem: (key: keyof AppState, item: any, itemName: string) => Promise<void>;
+    updateItem: (key: keyof AppState, item: any, itemName: string, opts?: { expectedUpdatedAt?: number }) => Promise<void>;
     deleteItem: (key: keyof AppState, itemId: string, itemName: string) => Promise<void>;
     handleUpdateFirmDetails: (d: FirmDetails) => void;
     createFirm: (firmName: string, address: string, plan: SubscriptionPlan, user: any) => Promise<string | null>;

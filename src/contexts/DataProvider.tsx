@@ -262,7 +262,7 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                 throw e;
             }
         },
-        updateItem: async (table: string, item: any, itemName?: string) => {
+        updateItem: async (table: string, item: any, itemName?: string, opts?: { expectedUpdatedAt?: number }) => {
             if (!currentUser?.email) {
                 addToast("Cannot save: your session is still loading. Please wait a moment and try again.", { type: 'error' });
                 throw new Error("Session not loaded: cannot perform updateItem without authenticated userEmail.");
@@ -324,7 +324,7 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             }
 
             try {
-                await updateItemMutation({ table, id: mutationId, data: item, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined) });
+                await updateItemMutation({ table, id: mutationId, data: item, userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined), ...(opts && typeof opts.expectedUpdatedAt === 'number' && Number.isFinite(opts.expectedUpdatedAt) ? { expectedUpdatedAt: opts.expectedUpdatedAt } : {}) });
             } catch (e: any) {
                 if (previousItem) {
                     setAppState(prev => ({

@@ -10,7 +10,7 @@ import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { formatBytes } from '../../utils/formatting';
 import { uploadBlobToConvex, surfaceUploadError } from '../../utils/convexUpload';
-import { buildVersionSnapshot, capVersions } from '../../utils/documentVersions';
+import { buildVersionSnapshot, shouldSnapshotVersion, capVersions } from '../../utils/documentVersions';
 import { resolvePersistedContent } from '../../utils/draftContentPersistence';
 import { DocumentsIcon, CloudArrowUpIcon, GavelIconLarge, SaveIcon, XIcon, OfficeBuildingIcon, FolderIcon, CalendarIcon, TrashIcon, InfoIcon, CheckBadgeIcon, SparklesIcon, ZapIcon, WarningIcon } from '../../constants';
 import { TemplateService } from '../../utils/TemplateService';
@@ -30,7 +30,7 @@ interface DocumentFormProps {
     documentTemplateCategories: DocumentTemplateCategory[];
     firmDetails: FirmDetails;
     onAddDocument: (newDocumentData: any) => Promise<void>;
-    onUpdateDocument?: (updatedDocument: Document) => void;
+    onUpdateDocument?: (updatedDocument: Document, opts?: { expectedUpdatedAt?: number }) => void | Promise<unknown>;
     onClose: () => void;
     onNavigate?: (view: View, targetId?: string | null, context?: any) => void;
     currentUser: User;
@@ -389,8 +389,14 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                     categoryId,
                     matter: selectedMatter ? { id: selectedMatter.id, title: selectedMatter.title } : undefined,
                 };
-                const snapshot = buildVersionSnapshot(documentToEdit, nextShape, currentUser.id, nowIso);
-                const versions = capVersions([snapshot, ...priorVersions]);
+                // Wave-2 save-integrity (2026-12-26): a save with NO material
+                // change must not push another snapshot of the same state —
+                // repeated saves polluted the version history with duplicates.
+                // Any real change still snapshots exactly as before.
+                const snapshot = shouldSnapshotVersion(documentToEdit, nextShape)
+                    ? buildVersionSnapshot(documentToEdit, nextShape, currentUser.id, nowIso)
+                    : null;
+                const versions = snapshot ? capVersions([snapshot, ...priorVersions]) : capVersions(priorVersions);
 
                 const updatedDoc: Document = {
                     ...documentToEdit,
@@ -411,7 +417,21 @@ export const DocumentForm: React.FC<DocumentFormProps> = ({
                     isOriginatingProcess,
                     litigationStatus: isCourtProcess ? litigationStatus : undefined,
                 };
-                await onUpdateDocument(updatedDoc);
+                // Wave-2 save-integrity: optimistic concurrency — the form
+                // opened from THIS row's updatedAt; if the row changed on the
+                // server in the meantime (another tab, another user), the
+                // server refuses the write (CONFLICT) instead of silently
+                // overwriting the newer version. The error surfaces in this
+                // form; the editor keeps its draft (dirty, recoverable).
+                await onUpdateDocument(updatedDoc, {
+                    // The client Document interface omits the server column —
+                    // read it defensively: DB-loaded rows carry it (the guard
+                    // engages), legacy client-shaped rows do not (the server
+                    // skips the check — fail-open, never a false conflict).
+                    expectedUpdatedAt: (documentToEdit as any).updatedAt
+                        ? Date.parse(String((documentToEdit as any).updatedAt))
+                        : undefined,
+                });
                 // V4 (V-DOC-4): resolve the reliable-commit protocol — the
                 // vault write succeeded, so (and only so) we report success.
                 committedRef.current = true;

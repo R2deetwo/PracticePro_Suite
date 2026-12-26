@@ -303,7 +303,7 @@ const HIGHLIGHTS = [
 
 import * as aiService from '../../../services/aiService';
 import { installBeforeUnloadGuard, shouldBlockNavigation, openInNewTab, buildRouteUrlWithHashContext } from '../../../utils/tabNavigation';
-import { hasWorkspaceTabHost, setWorkspaceTabDirty } from '../../../workspace/workspaceTabHost';
+import { hasWorkspaceTabHost, setWorkspaceTabDirty, notifyWorkspaceTabSaved, WORKSPACE_TAB_SAVE_REQUEST_EVENT } from '../../../workspace/workspaceTabHost';
 import { Button } from '../../ui';
 import { Menu } from '../../ui/Menu';
 
@@ -1039,7 +1039,11 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const handleTouchEnd = () => { pinchRef.current = null; };
 
     const [isHeaderDesignerOpen, setIsHeaderDesignerOpen] = useState(false);
-    const [isSaved, setIsSaved] = useState(true);
+    const [isSaved, setIsSaved] = useState(true)
+
+/** This editor's workspace tab key — the dirty flag + the triad events
+ *  address exactly this tab. */
+const DRAFTPRO_TAB_KEY = 'draftpro:root';
     // (2026-12-20) The trivial-prompt hint banner was REMOVED (owner brief:
     // "no banner, no full-width hint strip" — a blank open is a normal editor
     // state). Its dismissal state is gone with it. The upstream trivial-prompt
@@ -1073,9 +1077,21 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     // leaving the DraftPro tab goes through the same unsaved-changes flow.
     // DraftPro has ONE workspace tab (`draftpro:root`), so the flag is tab-wide.
     useEffect(() => {
-        setWorkspaceTabDirty('draftpro:root', !isSaved);
-        return () => setWorkspaceTabDirty('draftpro:root', false);
+        setWorkspaceTabDirty(DRAFTPRO_TAB_KEY, !isSaved);
+        return () => setWorkspaceTabDirty(DRAFTPRO_TAB_KEY, false);
     }, [isSaved]);
+
+    // The dirty-close triad's "Save & close": the shell asks THIS editor to
+    // open its save flow; only a mounted, live editor answers.
+    useEffect(() => {
+        const onSaveRequest = (e: Event) => {
+            const tabKey = (e as CustomEvent<{ tabKey?: string }>).detail?.tabKey;
+            if (tabKey !== DRAFTPRO_TAB_KEY) return;
+            handleManualSaveRef.current?.();
+        };
+        window.addEventListener(WORKSPACE_TAB_SAVE_REQUEST_EVENT, onSaveRequest);
+        return () => window.removeEventListener(WORKSPACE_TAB_SAVE_REQUEST_EVENT, onSaveRequest);
+    }, []);
 
     // DraftPro opened as a Modern Workspace tab: the "open in new tab"
     // affordance is redundant (the draft already lives in the tab strip).
@@ -1915,13 +1931,23 @@ ${sourceList}
     // the form then stranded the user in a false "saved" state. Now the
     // honest message is "opening the save form", and isSaved only flips
     // when the host reports the commit back through SaveControl.
+    // Latest save handler for the tab-host save request (the listener above
+    // is subscribed once; the handler identity changes with the editor).
+    const handleManualSaveRef = useRef<() => void>(() => {});
+
     const handleManualSave = useCallback(() => {
         if (editor && !editor.isDestroyed) {
             try {
                 onSave?.(safeGetHTML(editor), {
+                    // The commit callback is the SINGLE source of "saved":
+                    // it reports the tab-saved event to the workspace shell
+                    // so a deferred "Save & close" from the dirty-close
+                    // triad completes exactly here — after the vault write
+                    // actually settled, never before.
                     onCommitted: () => {
                         setIsSaved(true);
                         addToast('Document saved.', { type: 'success' });
+                        notifyWorkspaceTabSaved(DRAFTPRO_TAB_KEY);
                     },
                     onCancelled: () => {
                         setIsSaved(false);
@@ -1935,6 +1961,7 @@ ${sourceList}
             }
         }
     }, [editor, onSave, addToast]);
+    handleManualSaveRef.current = handleManualSave;
 
     // ─── Close handlers (2026-09-23 UX fix) ────────────────────────────
     // The editor previously had NO close affordance — only Save — so users

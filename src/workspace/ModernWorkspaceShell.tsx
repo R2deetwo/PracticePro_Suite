@@ -24,7 +24,7 @@
  * so the shared content node's mobile bottom padding stays pixel-exact.
  * No second shell, no duplicated views — one component, CSS-selected chrome.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState , useRef } from 'react';
 import { LayoutGrid, ChevronDown } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
 import type { View } from '../types';
@@ -37,7 +37,7 @@ import {
 import { AppLauncher } from './AppLauncher';
 import { APP_ICONS } from './appIcons';
 import { RecordSummaryPane, type RecordSummary, type CompareDocumentContent, type CompareDocumentOption, type CompareTabOption } from './SplitViewPane';
-import { registerWorkspaceTabOpener, isWorkspaceTabDirty } from './workspaceTabHost';
+import { registerWorkspaceTabOpener, isWorkspaceTabDirty, clearWorkspaceTabDirty, requestWorkspaceTabSave, WORKSPACE_TAB_SAVED_EVENT } from './workspaceTabHost';
 import { useConfirm } from '../components/ui';
 import { LAUNCHER_OPEN_EVENT } from './workspaceMode';
 import { Z_CLASS } from '../overlays/constants';
@@ -138,14 +138,46 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   // and the close promise hung. The node now renders below (mirroring
   // App.tsx's confirmDialogNode) — one dialog system, now actually reachable.
   const { confirm, ConfirmDialog: confirmDialogNode } = useConfirm();
-  const requestCloseConfirmation = useCallback(async (tab: { key: string; title: string }) =>
-    confirm({
-      title: 'Discard unsaved changes?',
-      message: `“${tab.title}” has unsaved changes. Closing this tab will discard them.`,
+
+  // ── The dirty-close TRIAD (Wave-2 document-integrity round 2026-12-26):
+  // a tab holding unsaved work now offers Save & close / Discard / Keep
+  // editing — the assignment's contract ("must offer the appropriate Save,
+  // Discard and Cancel behaviour"). "Save & close" VETS the close (the
+  // promise resolves false, so the tab and its amber dot stay), requests
+  // the save through the tab host, and the shell COMPLETES the close the
+  // moment the editor reports the real vault commit (the listener below).
+  // The decision applies to the exact tab captured at dialog-open time.
+  const pendingSaveCloseKeyRef = useRef<string | null>(null);
+  const requestCloseConfirmation = useCallback(async (tab: { key: string; title: string }) => {
+    const outcome = await confirm({
+      title: 'Unsaved changes',
+      message: `“${tab.title}” has unsaved changes. Save them, discard them, or keep editing.`,
       confirmLabel: 'Discard changes',
       cancelLabel: 'Keep editing',
+      tertiaryLabel: 'Save & close',
+      onTertiary: () => {
+        pendingSaveCloseKeyRef.current = tab.key;
+        requestWorkspaceTabSave(tab.key);
+      },
       danger: true,
-    }), [confirm]);
+    });
+    return outcome;
+  }, [confirm]);
+
+  // The commit report: clear the (now genuinely saved) dirty flag and
+  // complete the deferred close. Only a matching pending key triggers this —
+  // a manual save somewhere else must not close anything.
+  useEffect(() => {
+    const onSaved = (e: Event) => {
+      const tabKey = (e as CustomEvent<{ tabKey?: string }>).detail?.tabKey;
+      if (!tabKey || pendingSaveCloseKeyRef.current !== tabKey) return;
+      pendingSaveCloseKeyRef.current = null;
+      clearWorkspaceTabDirty(tabKey);
+      closeTabRef.current?.(tabKey);
+    };
+    window.addEventListener(WORKSPACE_TAB_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(WORKSPACE_TAB_SAVED_EVENT, onSaved);
+  }, []);
 
   // Round 5: the command palette can open the launcher.
   useEffect(() => {
@@ -157,6 +189,10 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   const {
     tabs, activeKey, closedTabs, closeTab, closeOthers, closeToRight, togglePin, moveTab, reopen,
   } = useWorkspaceTabs({ userId: currentUser?.id, currentTab, navigateToTab, requestCloseConfirmation });
+  // The saved-commit listener (above) needs the LATEST closeTab without
+  // re-subscribing on every render.
+  const closeTabRef = useRef(closeTab);
+  closeTabRef.current = closeTab;
 
   // Switching away from a dirty tab is guarded the same way closing it is.
   const activateTab = useCallback(async (tab: WorkspaceTab) => {

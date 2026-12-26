@@ -114,3 +114,32 @@ export function requestClassicDraftProLaunch(request: DraftProLaunchRequest): vo
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(DRAFTPRO_CLASSIC_LAUNCH_EVENT, { detail: request }));
 }
+
+
+// ── The dirty-tab close triad: save request / commit confirmation ────────
+// The tab-close dialog's "Save & close" choice must reach the DOCUMENT
+// EDITOR (only it holds the live TipTap content) and the commit must come
+// back to the shell (only it can complete the close). Module-scope event
+// names + two tiny dispatch helpers — the same pattern as the Classic
+// launch notice above.
+
+/** Fired BY the shell (dirty-close dialog, "Save & close") TO the editor:
+ *  "open the save flow for this tab now". detail: { tabKey: string }. */
+export const WORKSPACE_TAB_SAVE_REQUEST_EVENT = 'practicepro:workspace-tab-save-request';
+
+/** Fired BY the editor TO the shell: "the vault commit for this tab
+ *  actually succeeded" (the reliable-commit callback, not a UI state).
+ *  detail: { tabKey: string }. */
+export const WORKSPACE_TAB_SAVED_EVENT = 'practicepro:workspace-tab-saved';
+
+export function requestWorkspaceTabSave(tabKey: string): void {
+    try {
+        window.dispatchEvent(new CustomEvent(WORKSPACE_TAB_SAVE_REQUEST_EVENT, { detail: { tabKey } }));
+    } catch { /* non-DOM environment — the triad simply cannot run */ }
+}
+
+export function notifyWorkspaceTabSaved(tabKey: string): void {
+    try {
+        window.dispatchEvent(new CustomEvent(WORKSPACE_TAB_SAVED_EVENT, { detail: { tabKey } }));
+    } catch { /* non-DOM environment */ }
+}
