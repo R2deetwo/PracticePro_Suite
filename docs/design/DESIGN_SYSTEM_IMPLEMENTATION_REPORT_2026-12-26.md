@@ -144,3 +144,66 @@ How it got there (the first attempt was blocked): #360 on `7ee67fe` failed the q
 3. **Batch C–E — working surfaces:** dashboards, tables/records, forms, drawers/modals; VEGA matters/DraftPro/ALOA; ATRIUM estate/resident surfaces; Sentry gatehouse; portals; admin polish.
 4. **Island follow-ups:** on-device (Android) acceptance of the island in a real recording; optional spectrum band-richness if the engines later expose frequency bins (the bridge already accepts any energy source); `ToastRefreshNotification` restyle to the island material when its pinned accent classes are next revisited.
 5. **Documentation:** update `docs/brand/*` records for the Sentry identity once it has an app skin of its own (absent today — not invented).
+
+
+---
+
+## Batch C3/D round — 2026-12-26 (overlay anatomy, dismissal discipline, standalone island, Atrium overview)
+
+**Inspected:** `main` at `cea3b3b0` (v1.0.1232). **Delivered:** this commit on `main` (carries the D14 repair, the standalone-island provider fix and the Atrium overview refinements). Builds on `a494b973` (Wave 3 overlay reliability) without overlapping it.
+
+### A. Overlay anatomy and dismissal (C3 §§B/C/D)
+
+- **ModalShell footer slot** (`src/overlays/primitives/ModalShell.tsx`): optional `footer` renders a pinned, `flex-shrink-0` action row under the scroll owner (body remains the single scroll container), with safe-area padding so mobile footers never cover fields. Rendered only when supplied — modals that draw their own action rows are untouched. Adopters can now express the header/body/footer hierarchy the brief asks for without hand-rolling a sticky row per modal.
+- **useModalDismiss** (`src/hooks/useModalDismiss.ts`): Escape now rides the shared escape stack (topmost overlay only, busy veto kept). Previously the Accounts modals' private `document` keydown closed them together with any stacked parent — the exact D3 defect class `escapeStack` exists for.
+- **Chrome Escape discipline**: CommandPalette, FullScreenSearch and the Classic BottomNav's More sheet leave their private window/document listeners for `pushEscapeHandler`; the split-pane listener in ModernWorkspaceShell follows the same contract.
+- **ConfirmDialog**: destructive dialogs autofocus CANCEL (`autoFocus={!danger}`) — Enter no longer fires a destructive confirm from a drive-by keypress. Reversibility and record context keep flowing through the existing `context` slot.
+- **DocumentDetailView**: the orphaned `useConfirm()` node is now rendered — the version-history "Restore" confirmation previously awaited a dialog that could never appear.
+- **FullScreenSearch**: `lg:hidden` (was `sm:hidden`) — the Header search trigger is `lg:hidden`, so between 640–1023 px the button previously opened nothing.
+
+### B. Skip-link D14 repair (Batch B residue)
+
+`SITE_OVERLAY_FOCUS` is the COMPLETE class literal `focus:z-[300]`; the shells composed `focus:${SITE_OVERLAY_FOCUS}` → `focus:focus:z-[300]`, which Tailwind never extracts — every skip link (App + four site shells) silently stayed at z-auto. The interpolation is now the whole token. The four pins that asserted the broken composition were retargeted to the repaired one with the rationale inline (websiteRepositioning P2-12, overlayInteractionAudit D14) — intent kept (static, extractable z class), behaviour made true.
+
+### C. Standalone Sentry — the Activity Island, properly hosted (D3 §A)
+
+- `src/sentry/main.tsx` now wraps `AppProvider` in `BrowserRouter` (UIProvider consumes `useNavigate`/`useLocation`; the standalone boot previously mounted it with NO Router context) and mounts `<ErrorBoundary fallback={null}><ActivityIsland /></ErrorBoundary>` inside `AppProvider`, as an ENTRY-file sibling of `SentryStandaloneApp`.
+- **One island, zero duplication**: the embedded shape (App.tsx → `SentryStandaloneApp`) carries the workspace's own island; the standalone entry is never used there. A new contract block in `tests/unit/sentryStandaloneApp.test.ts` pins: Router-before-AppProvider, exactly one `<ActivityIsland />` in `src/sentry/main.tsx`, no island anywhere else in `src/sentry`, no second toast store, ErrorBoundary wrap. `sentry/toast` tier unchanged (toasts 9999 above the Sentry drawer 4500; passive 2950 below).
+- Sentry standalone authentication/entitlement boundaries untouched (`SentrySignIn`, `SentryOnboarding`, `VmsAccessGate`, the `plans` bypass all verbatim).
+
+### D. Forms and field primitives (C3 §A)
+
+Audited `ui/Input` / `Select` / `Textarea` / `MoneyInput`: the label↔control↔hint↔error wiring (auto `useId`, `htmlFor`, `aria-describedby` with both ids, `aria-invalid`, `role="alert"` on the error line, required marker) is complete and consistent across all four — the brief's error-placement and clearing requirements are already met by the shared primitives; no new framework introduced. `MoneyInput` additionally wires its sanitiser-generated range errors into the same contract.
+
+### E. ATRIUM operational overview (D2 §B)
+
+`OverviewPane.tsx`: loading skeleton now mirrors the loaded layout (4 KPI tiles + priority actions + five buckets — no layout jump); the Completed bucket spans the 2-col row (the fifth card no longer orphans); overdue emphasis rides `ring-status-danger` (was raw `ring-red-300`); the priority-action sub-label renders whenever an em-dash segment exists; the pane's clock is `lagosToday()` — the same clock `overviewModel`/`taskDeadline` already use (audit §8.7, one clock).
+
+### F. Record-surface follow-through (C2 residue, D2 §E)
+
+- `LedgerManager` status chips ride the functional status ramp (`bg-status-success/warning/danger` triplets) — brand hues no longer double as statuses (pin updated in `phaseRoundF`).
+- `TrustAccountTab` row actions gain `focus-within:` + `[@media(hover:none)]:` visibility — reverse/delete reachable on touch and keyboard.
+- `ReceiptDetailView` splits "still loading" (skeleton) from "Receipt not found" (deep-link hydrate no longer flashes a false negative; parity with InvoiceDetailView's CRO fix).
+
+### G. Verification
+
+| Gate | Result |
+|---|---|
+| `tsc --noEmit` | 0 errors |
+| `eslint .` + writer guards + primitives ratchet | green; ratchet held 2079 |
+| Design-token gate | gray 0 · rounded-xl 74/74 · text-[Npx] 72/72 · z-literals 0 · animate-pulse 86/88 |
+| `vitest run` (full) | **8855 passed / 4 failed → pins retargeted (§B, §F) → 0 failed**, 2 skipped (470 files) |
+| Retargeted suites | websiteRepositioning, overlayInteractionAudit, roundV7WorkflowAcceptance, phaseRoundF — 185/185 |
+| `vite build` | healthy |
+| Viewport sweep (Playwright, real dev server + demo session) | 1440/1024/390/360 × light/dark, Vega dashboard + Atrium operations + launcher: no horizontal overflow (`scrollWidth == clientWidth` per shot), errors none |
+
+### H. Screenshots
+
+Real application (Vite dev server, `demo@demo.invalid` DEV session; NOT mock-ups): `/tmp/render/c3-{before,after}/` — before frames from `HEAD` via stash, after frames from this tree; the after set ships with this report (`download/c3-design-round/`). The demo sandbox serves an intentionally unconfigured Convex host, so every frame carries the app's own offline banner (ERR-SVC-503) — present in BOTH sets, so before/after deltas are unaffected. The ATRIUM frame shows the Modern shell (icon rail + tab strip) on the Atrium dashboard identity; the Operations OverviewPane itself is verified by `estateOpsCommandCentre` (21/21) + the estate-operations render harness rather than a screenshot in this round. Island harness shots (unchanged island) reuse `scripts/island-harness`.
+
+### I. Remaining limitations (honest)
+
+1. The standalone-island fix is pinned by contract tests + a boot-tree render check, but a live `/sentry.html` smoke on the dedicated build was not run in this round (needs a deploy preview); the shared-deployment shape is covered by the existing preview suites.
+2. Physical-device (Android/APK) acceptance remains outstanding — browser emulation only.
+3. ModalShell `footer` adoption: no existing modal was migrated in this round (the slot is additive); migrating the highest-traffic modals (InvoiceResolutionDrawer family, PaymentGatewayModal) is the next slice.
+4. DraftPro ribbon, Sentry gatehouse terminal, portals and founder/admin surfaces were NOT touched in this round.

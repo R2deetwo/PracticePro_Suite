@@ -88,7 +88,7 @@ export const AtriumSite: React.FC = () => {
                 emerald. */}
             <a
                 href="#main-content"
-                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:rounded-lg focus:bg-atrium-emerald focus:text-white`}
+                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 ${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:rounded-lg focus:bg-atrium-emerald focus:text-white`}
             >
                 Skip to content
             </a>

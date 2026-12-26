@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { pushEscapeHandler } from '../overlays/primitives/escapeStack';
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useQuery_experimental } from 'convex/react';
@@ -101,11 +102,10 @@ const FullScreenSearch: React.FC = () => {
     // Tab to the Cancel button.
     useEffect(() => {
         if (!isMobileSearchOpen) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setMobileSearchOpen(false);
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        return pushEscapeHandler((e) => {
+            e.preventDefault();
+            setMobileSearchOpen(false);
+        });
     }, [isMobileSearchOpen, setMobileSearchOpen]);
 
     if (!isMobileSearchOpen) return null;
@@ -130,7 +130,7 @@ const FullScreenSearch: React.FC = () => {
             // pt-safe-overlay utility applies
             // max(env(safe-area-inset-top), native bridge, 16px) so the
             // header always clears it; the solid bg still covers the bar.
-            className={`fixed inset-0 ${Z_CLASS.sidePanel} bg-white dark:bg-zinc-900 flex flex-col sm:hidden animate-fade-in-up pt-safe-overlay`}
+            className={`fixed inset-0 ${Z_CLASS.sidePanel} bg-white dark:bg-zinc-900 flex flex-col lg:hidden animate-fade-in-up pt-safe-overlay`}
             role="dialog"
             aria-modal="true"
             aria-label="Search"

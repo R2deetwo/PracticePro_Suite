@@ -251,13 +251,14 @@ export const ConfirmDialogComponent: React.FC<{
           )}
           <button
             onClick={onCancel}
+            autoFocus={danger}
             className="px-4 py-2.5 rounded-sm text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 transition-colors active:scale-[0.98]"
           >
             {cancelLabel || 'Cancel'}
           </button>
           <button
             onClick={onConfirm}
-            autoFocus
+            autoFocus={!danger}
             className={`px-4 py-2.5 rounded-sm text-sm font-bold text-white shadow-sm transition-colors active:scale-[0.98] ${
               danger
                 ? 'bg-rose-600 hover:bg-rose-700'

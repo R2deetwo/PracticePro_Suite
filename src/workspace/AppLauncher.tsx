@@ -198,7 +198,7 @@ export const AppLauncher: React.FC<AppLauncherProps> = ({
                 <h3 className="mb-2 text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">All applications</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                   {rest.map((app) => (
-                    <AppCard key={app.id} app={app} pinned={false} label={labelFor(app)} onOpen={() => onOpen(app)} onTogglePin={() => onTogglePin(app.id)} />
+                    <AppCard key={app.id} app={app} pinned={pinnedIds.includes(app.id)} label={labelFor(app)} onOpen={() => onOpen(app)} onTogglePin={() => onTogglePin(app.id)} />
                   ))}
                 </div>
               </section>

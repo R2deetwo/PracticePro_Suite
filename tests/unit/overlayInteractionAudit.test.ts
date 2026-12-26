@@ -115,7 +115,13 @@ describe('Phase 1 — shared overlay behaviour', () => {
 
     it('the app skip link uses the generated focus variant (D14)', () => {
         const app = read('src/components/App.tsx');
-        expect(app).toContain('focus:${SITE_OVERLAY_FOCUS}');
+        // SITE_OVERLAY_FOCUS is the COMPLETE focus class (`focus:z-[300]`);
+        // prefixing another `focus:` rendered `focus:focus:z-[300]`, which
+        // Tailwind never generated — the skip link stayed at z-auto. The
+        // interpolation is now the whole token (same contract as the site
+        // shells' D14 pin in websiteRepositioning).
+        expect(app).toContain('${SITE_OVERLAY_FOCUS}');
+        expect(app).not.toContain('focus:${SITE_OVERLAY_FOCUS}');
         expect(app).toContain('SITE_OVERLAY_FOCUS }');
     });
 

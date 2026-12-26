@@ -99,6 +99,47 @@ describe('the independent application entry point', () => {
   });
 });
 
+describe('the standalone feedback surface (D3 island integration)', () => {
+  const sentryMainSrc = read('src/sentry/main.tsx');
+  const appSrc = read('src/components/App.tsx');
+
+  it('the entry boot supplies the Router context UIProvider requires', () => {
+    // UIProvider consumes useNavigate/useLocation; without a Router the
+    // standalone boot throws on first render. The workspace and admin
+    // boots already wrap AppProvider in BrowserRouter — Sentry now does too.
+    expect(sentryMainSrc).toContain('<BrowserRouter>');
+    expect(sentryMainSrc.indexOf('<BrowserRouter>')).toBeLessThan(sentryMainSrc.indexOf('<AppProvider>'));
+  });
+
+  it('the Activity Island is mounted exactly once, in the ENTRY file only', () => {
+    const mounts = sentryMainSrc.match(/<ActivityIsland \/>/g) || [];
+    expect(mounts.length).toBe(1);
+    // The product tree never renders its own island — App.tsx (the embedded
+    // shape) carries the workspace's island, so embedding cannot duplicate.
+    const sentryTree: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(name)) sentryTree.push(full);
+      }
+    };
+    walk(resolvePath(repoRoot, 'src/sentry'));
+    const offenders = sentryTree.filter((f) => f !== resolvePath(repoRoot, 'src/sentry/main.tsx') && /ActivityIsland/.test(readFileSync(f, 'utf8')));
+    expect(offenders).toEqual([]);
+    // The island rides an ErrorBoundary (a feedback-surface crash must not
+    // take the product down) — mirroring the workspace mount.
+    expect(sentryMainSrc).toMatch(/<ErrorBoundary fallback=\{null\}>\s*<ActivityIsland \/>/);
+  });
+
+  it('the island consumes the shared UIContext stores — no second toast store', () => {
+    const island = read('src/components/ActivityIsland.tsx');
+    expect(island).toContain('useUI()');
+    expect(sentryMainSrc).toContain("import ActivityIsland from '../components/ActivityIsland';");
+    expect(sentryMainSrc).not.toMatch(/ToastContainer|ToastStore|toast-store/i);
+  });
+});
+
 describe('the dedicated Sentry build', () => {
   it('vite.sentry.config.ts builds the product shell as the deployment root (dist/index.html)', () => {
     expect(sentryViteConfig).toContain("index: path.resolve(__dirname, 'sentry.html')");

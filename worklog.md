@@ -1,6 +1,74 @@
 
 > **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
 ---
+
+---
+Task ID: design-system-batch-c3-d (overlay anatomy + dismissal + standalone island + atrium overview)
+Agent: Super Z (main)
+Date: 2026-12-26
+
+Task: "PRACTICEPRO — BATCH C3: FORMS, DATA ENTRY, DRAWERS AND MODALS" +
+targeted D2 (Atrium operational overview) and D3 (Sentry standalone island)
+refinements. Build on Batch A foundations (tokens, island) and Wave 3
+overlay reliability (a494b973) without rebuilding either.
+
+Work Log (frontend-only — zero convex/ changes, zero business-logic changes):
+
+- OVERLAY ANATOMY: ModalShell gains an optional `footer` slot — pinned,
+  flex-shrink-0 action row under the single scroll owner, safe-area padded;
+  additive (no modal migrated yet).
+- DISMISSAL DISCIPLINE: useModalDismiss Escape → shared escape stack (busy
+  veto kept); CommandPalette / FullScreenSearch / BottomNav More-sheet /
+  ModernWorkspaceShell split-pane leave private window/document listeners
+  for pushEscapeHandler — a stacked child no longer closes its parents.
+- CONFIRMATION: ConfirmDialog autofocuses CANCEL on danger dialogs (Enter
+  can no longer fire the destructive action from a drive-by keypress).
+- ORPHANED DIALOG: DocumentDetailView renders its useConfirm node — the
+  version-history Restore confirmation previously could never appear.
+- FULLSCREEN SEARCH: overlay breakpoint sm:hidden → lg:hidden to match the
+  Header trigger (640–1023px previously opened nothing).
+- D14 SKIP-LINK REPAIR: SITE_OVERLAY_FOCUS is the complete `focus:z-[300]`
+  literal; App.tsx + 4 site shells composed `focus:${...}` → the dead class
+  `focus:focus:z-[300]` (never extracted). Interpolation is now the whole
+  token. Four pins asserting the broken composition retargeted with inline
+  rationale (intent kept: static, extractable z class).
+- SENTRY STANDALONE (D3 §A): src/sentry/main.tsx wraps AppProvider in
+  BrowserRouter (UIProvider needs a Router context — the standalone boot
+  previously had none) and mounts the shared ActivityIsland once, inside
+  AppProvider, ErrorBoundary-wrapped, ENTRY-file only — the embedded shape
+  (App.tsx → SentryStandaloneApp) keeps the workspace island, so no
+  duplication in either deployment. New contract pins in
+  sentryStandaloneApp.test.ts (router-before-provider, exactly one island
+  in the entry, none elsewhere in src/sentry, no second toast store).
+  Auth/entitlement boundaries verbatim.
+- ATRIUM OVERVIEW (D2 §B): OverviewPane loading skeleton mirrors the loaded
+  layout (no jump); Completed bucket spans the 2-col row (no orphan);
+  overdue ring rides ring-status-danger; em-dash sub-label renders whenever
+  present; pane clock unified on lagosToday().
+- RECORD SURFACES: LedgerManager status chips → status-* ramp (pin updated);
+  TrustAccountTab row actions touch/keyboard-visible; ReceiptDetailView
+  loading-vs-not-found split (deep links no longer flash a false negative).
+- FORM PRIMITIVES: audited Input/Select/Textarea/MoneyInput — the
+  label/htmlFor/aria-describedby/aria-invalid/role=alert wiring is complete
+  and uniform; no new framework introduced.
+
+Tests: full suite 8855 passed / 2 skipped / 0 failed (470 files) after four
+pin retargets (websiteRepositioning P2-12, overlayInteractionAudit D14,
+roundV7 FullScreenSearch Esc, phaseRoundF Ledger chips — each intent
+preserved, behaviour made true/stronger). tsc 0 errors; ESLint green;
+primitives ratchet held 2079; token gate green (gray 0, rounded-xl 74/74,
+textPx 72/72, z 0, pulse 86/88); vite build healthy.
+
+Evidence: scripts/c3_shots.mjs drives the real dev server + demo session at
+1440/1024/390/360 × light/dark (Vega dashboard, Atrium operations, launcher)
+— before frames from HEAD (stash), after frames from this tree; no
+horizontal overflow in any shot. Screenshots under /tmp/render/c3-*.
+
+Limitations (honest): dedicated-build /sentry.html live smoke pending a
+deploy preview; physical-device acceptance outstanding; no ModalShell footer
+adopter migrated yet; DraftPro ribbon, Sentry gatehouse terminal, portals,
+founder/admin NOT touched this round.
+
 Task ID: aria-aloa-chat-runtime-repair (master implementation prompt)
 Agent: Super Z (main)
 Date: 2026-12-22

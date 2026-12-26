@@ -19,6 +19,7 @@
  * replacing them.
  */
 import React, { useCallback, useEffect, useRef } from 'react';
+import { pushEscapeHandler } from '../overlays/primitives/escapeStack';
 
 export interface UseModalDismissOptions {
     /** Whether the overlay is currently mounted/open. */
@@ -79,17 +80,17 @@ export const useModalDismiss = ({
         };
     }, [open]);
 
-    // Escape + focus trap.
+    // Escape + focus trap. Escape rides the shared stack so only the
+    // topmost overlay closes when this modal is stacked above another.
     useEffect(() => {
         if (!open) return;
+        const unregisterEscape = pushEscapeHandler((event) => {
+            // Never dismiss while a financial mutation is in flight.
+            if (busyRef.current) { event.preventDefault(); return; }
+            event.preventDefault();
+            onCloseRef.current();
+        });
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                // Never dismiss while a financial mutation is in flight.
-                if (busyRef.current) { event.preventDefault(); return; }
-                event.preventDefault();
-                onCloseRef.current();
-                return;
-            }
             if (event.key !== 'Tab') return;
             const panel = panelRef.current;
             if (!panel) return;
@@ -107,7 +108,10 @@ export const useModalDismiss = ({
             }
         };
         document.addEventListener('keydown', onKeyDown);
-        return () => document.removeEventListener('keydown', onKeyDown);
+        return () => {
+            unregisterEscape();
+            document.removeEventListener('keydown', onKeyDown);
+        };
     }, [open]);
 
     /**

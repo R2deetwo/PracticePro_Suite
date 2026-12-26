@@ -60,6 +60,11 @@ interface ModalShellProps {
   confirmClose?: () => boolean;
   /** Optional element to render in the header's right side (next to the close button). */
   headerActions?: React.ReactNode;
+  /** C3 (overlay anatomy): optional footer action row — the PRIMARY and
+   *  SECONDARY actions live here, pinned under the scrolling body so they
+   *  stay reachable without scrolling long forms. Rendered only when
+   *  supplied; modals that draw their own action rows are untouched. */
+  footer?: React.ReactNode;
   /** UX-01: chrome overrides ported from the legacy Modal so the themed
    *  auth surfaces (AUTH_THEMES) keep their product skins through the
    *  unified render path. Defaults match the previous Modal defaults. */
@@ -87,6 +92,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   fullscreen = false,
   hideAccentBar = false,
   children,
+  footer,
   zTier,
   confirmClose,
   headerActions,
@@ -397,6 +403,18 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         >
           {children}
         </div>
+
+        {/* C3 (overlay anatomy): pinned action row. flex-shrink-0 keeps it
+            under the scroll owner; the safe-area padding keeps it reachable
+            above the home indicator on phones. */}
+        {footer && (
+          <div
+            className="flex-shrink-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-3 py-3 sm:px-6 sm:py-4 border-t border-slate-100 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80"
+            style={{ paddingBottom: 'calc(0.75rem + var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)))' }}
+          >
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

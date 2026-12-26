@@ -166,7 +166,7 @@ const DocumentDetailViewContent: React.FC = () => {
     const { matterState } = useMatterState();
     const { addToast } = useUI();
     const { isProperty } = useProduct();
-    const { confirm: confirmDialog } = useConfirm();
+    const { confirm: confirmDialog, ConfirmDialog } = useConfirm();
 
     const document = React.useMemo(() => {
         const loadedDocument = documentState.documents.find(d => d.id === selectedId);
@@ -1404,6 +1404,11 @@ const DocumentDetailViewContent: React.FC = () => {
                     </div>
                 </div>
             )}
+
+            {/* The shared confirm dialog node — without it the restore
+                confirmation can never appear (its promise would never
+                resolve). Same useConfirm contract as the rest of the app. */}
+            {ConfirmDialog}
 
             {/* ─── Full-screen immersive preview overlay ─── */}
             {showFullScreenPreview && (document.content || document.file) && (

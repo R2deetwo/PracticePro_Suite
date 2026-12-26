@@ -21,6 +21,7 @@ import { Button } from '../../ui/Button';
 import { SkeletonCard } from '../../ui/Skeleton';
 import { CARD_ELEVATED, BORDER_STANDARD } from '../../../utils/designTokens';
 import { currentPeriodStarts } from '../../../utils/operationsCadence';
+import { lagosToday } from '../../../utils/lagosDate';
 import type { EstateOption } from './useEstates';
 import {
     deriveBuckets,
@@ -29,12 +30,7 @@ import {
     type Buckets,
 } from './overviewModel';
 
-const localToday = (): string => {
-    const d = new Date();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${d.getFullYear()}-${m}-${day}`;
-};
+
 
 const BUCKET_META: { key: keyof Buckets; title: string; hint: string; tone: 'danger' | 'info' | 'warning' | 'neutral' | 'success' }[] = [
     { key: 'needsAttention', title: 'Needs Attention', hint: 'Waiting on a decision from you', tone: 'warning' },
@@ -66,7 +62,7 @@ export const OverviewPane: React.FC<{
     // client passes its OWN derived estate ids + its local clock — the
     // server never invents a second clock.
     const periodStarts = useMemo(() => currentPeriodStarts(), []);
-    const today = useMemo(() => localToday(), []);
+    const today = useMemo(() => lagosToday(), []);
     const propertyIds = useMemo(() => estates.map(e => e.id), [estates]);
 
     const overview = useQuery(
@@ -83,11 +79,29 @@ export const OverviewPane: React.FC<{
 
     const actions = useMemo(() => (buckets ? derivePriorityActions(buckets) : []), [buckets]);
 
+    // Loading parity: the skeleton mirrors the loaded layout (the KPI pulse
+    // row, the priority-actions card, the five buckets) so the pane does
+    // not jump when the aggregation lands.
     if (!overview || !buckets) {
         return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <SkeletonCard />
-                <SkeletonCard />
+            <div className="space-y-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                        <div key={i} className={`rounded-md border ${BORDER_STANDARD} bg-slate-50/60 dark:bg-zinc-800/40 px-4 py-3`}>
+                            <SkeletonCard />
+                        </div>
+                    ))}
+                </div>
+                <div className={`rounded-md ${CARD_ELEVATED} p-4`}>
+                    <SkeletonCard />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <SkeletonCard />
+                    <SkeletonCard />
+                    <SkeletonCard />
+                    <SkeletonCard />
+                    <SkeletonCard className="md:col-span-2" />
+                </div>
             </div>
         );
     }
@@ -135,7 +149,7 @@ export const OverviewPane: React.FC<{
                                 >
                                     <Badge tone={action.tone}>{action.count}</Badge>
                                     <span className="ml-2 text-sm font-medium text-slate-700 dark:text-zinc-200">{action.label.split(` — `)[0]}</span>
-                                    <span className="ml-1 text-sm text-slate-400 dark:text-zinc-500">{action.label.split(` — `)[1]}</span>
+                                    <span className="ml-1 text-sm text-slate-400 dark:text-zinc-500">{action.label.split(` — `).slice(1).join(` — `) || undefined}</span>
                                 </Button>
                             </li>
                         ))}
@@ -144,14 +158,14 @@ export const OverviewPane: React.FC<{
             )}
 
             {/* The five buckets */}
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {BUCKET_META.map(meta => {
                     const items = buckets[meta.key];
                     const total = items.reduce((s: number, i: BucketItem) => s + i.count, 0);
                     return (
                         <section
                             key={meta.key}
-                            className={`rounded-md border ${BORDER_STANDARD} bg-white dark:bg-zinc-800/60 p-4 ${meta.key === 'overdue' && total > 0 ? 'ring-1 ring-red-300/60 dark:ring-red-500/30' : ''}`}
+                            className={`rounded-md border ${BORDER_STANDARD} bg-white dark:bg-zinc-800/60 p-4 ${meta.key === 'overdue' && total > 0 ? 'ring-1 ring-status-danger/40 dark:ring-status-danger/40' : ''} ${meta.key === 'completed' ? 'md:col-span-2' : ''}`}
                             aria-label={meta.title}
                         >
                             <div className="flex items-center justify-between gap-2">

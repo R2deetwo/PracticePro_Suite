@@ -410,7 +410,7 @@ const TrustAccountTab: React.FC = () => {
                                         </div>
                                     )}
                                 </div>
-                                <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-all">
+                                <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-all">
                                     {/* V2 (V-FIN-8): the accounting-correct correction — an
                                         explicit, audited contra entry. Never an edit of history. */}
                                     {!tx.reversedAt && tx.type !== 'reversal' && (

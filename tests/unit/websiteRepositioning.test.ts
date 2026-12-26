@@ -2455,8 +2455,13 @@ describe("AUDIT REMEDIATION Round 4 — P1-10 / P2-12 / P2-14 (2026-12-18)", () 
       read("src/sites/sentry/index.tsx"),
     ]) {
       // the focus variant is interpolated from the ladder's own literal —
-      // complete token in overlays/constants.ts, extractable by Tailwind
-      expect(f).toContain("focus:${SITE_OVERLAY_FOCUS}");
+      // a COMPLETE token in overlays/constants.ts (it already carries the
+      // `focus:` prefix). Composing another `focus:` in front of it produced
+      // the dead class `focus:focus:z-[300]`, which Tailwind never extracts
+      // — the skip link never actually raised its z rung. D14 repair: the
+      // interpolation is now the whole class token, exactly as extracted.
+      expect(f).toContain("${SITE_OVERLAY_FOCUS}");
+      expect(f).not.toContain("focus:${SITE_OVERLAY_FOCUS}");
       expect(f).not.toContain("focus:${Z_CLASS.siteOverlay} ");
     }
     // FAQ trigger/panel pairs are announced

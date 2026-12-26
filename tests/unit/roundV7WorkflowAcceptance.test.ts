@@ -285,7 +285,10 @@ describe('V7 §H-12 — mobile reachability', () => {
         expect(fs).toContain('role="dialog"');
         expect(fs).toContain('aria-modal="true"');
         expect(fs).toMatch(/aria-label="Search matters, properties, contacts, documents and tasks"/);
-        expect(fs).toMatch(/e\.key === 'Escape'/);
+        // Esc rides the shared escape stack (topmost overlay only) — the
+        // private window listener could close this layer under a stacked
+        // child that also handles Escape.
+        expect(fs).toContain('pushEscapeHandler');
         expect(fs).toContain('aria-live="polite"');
     });
 });

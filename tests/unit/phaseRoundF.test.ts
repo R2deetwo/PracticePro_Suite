@@ -91,7 +91,12 @@ describe('UX-34 — the two automation surfaces are cross-linked', () => {
 describe('Round F follow-up — status chips pass contrast on light', () => {
     it('LedgerManager STATUS_STYLES are paired', () => {
         const lm = src('src/components/atrium/LedgerManager.tsx');
-        expect(lm).toContain("cleared: 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'");
+        // Chips ride the functional status ramp (TOKENS.md §6) — the
+        // surface/text/border triplet shares one token per status, and the
+        // dark pair comes from the theme remap instead of a second literal.
+        expect(lm).toContain("cleared: 'bg-status-success/10 text-status-success border-status-success/30'");
+        expect(lm).toContain("pending: 'bg-status-warning/10 text-status-warning border-status-warning/30'");
+        expect(lm).toContain("defaulted: 'bg-status-danger/10 text-status-danger border-status-danger/30'");
         expect(lm).not.toContain("'bg-emerald-900/40 text-emerald-400 border-emerald-800'");
     });
     it('AutomationCenter action chips are paired', () => {

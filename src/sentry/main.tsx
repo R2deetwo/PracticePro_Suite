@@ -44,11 +44,19 @@ import '../styles/foreground-overrides.css';
 // Dark-theme text foreground layer + .paper-surface (2026-12-26 legibility overhaul).
 import '../styles/dark-text-foreground.css';
 import { ConvexProvider, ConvexReactClient } from 'convex/react';
+import { BrowserRouter } from 'react-router-dom';
 import { AppProvider } from '../contexts/AppProvider';
 
 import GlobalErrorBoundary from '../components/GlobalErrorBoundary';
 import ConvexErrorBoundary from '../components/ConvexErrorBoundary';
 import { SentryStandaloneApp } from './SentryApp';
+// D3 (standalone experience): the shared feedback surface rides the SAME
+// ActivityIsland the workspace boots — one island, no second toast store.
+// It is mounted HERE, in the entry file, so the embedded shape (App.tsx
+// mounting SentryStandaloneApp under the workspace's own island) can never
+// render two.
+import ActivityIsland from '../components/ActivityIsland';
+import ErrorBoundary from '../components/ErrorBoundary';
 // ONE Convex URL resolver app-wide — no hardcoded fallback ever.
 import { convexUrlFromEnv } from '../utils/convexEnv';
 
@@ -75,9 +83,24 @@ root.render(
         <GlobalErrorBoundary>
             <ConvexProvider client={convex}>
                 <ConvexErrorBoundary>
-                    <AppProvider>
-                        <SentryStandaloneApp />
-                    </AppProvider>
+                    {/* UIProvider consumes useNavigate/useLocation — the
+                        standalone boot MUST supply a Router context like the
+                        workspace and admin boots do. SentryApp drives the
+                        URL itself with history.pushState; the Router here
+                        only hosts the shared context (real pathname → the
+                        same SEO/telemetry mapping the workspace gets). */}
+                    <BrowserRouter>
+                        <AppProvider>
+                            <SentryStandaloneApp />
+                            {/* The ONE island — the same component the
+                                workspace mounts, under the same UIProvider.
+                                ErrorBoundary keeps a feedback-surface crash
+                                from taking the product down. */}
+                            <ErrorBoundary fallback={null}>
+                                <ActivityIsland />
+                            </ErrorBoundary>
+                        </AppProvider>
+                    </BrowserRouter>
                 </ConvexErrorBoundary>
             </ConvexProvider>
         </GlobalErrorBoundary>

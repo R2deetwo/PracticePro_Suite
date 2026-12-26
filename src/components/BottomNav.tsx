@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { pushEscapeHandler } from '../overlays/primitives/escapeStack';
 import { View } from '../types';
 import { usePermissions } from '../hooks/usePermissions';
 import { useFeatures } from '../hooks/useFeatures';
@@ -305,19 +306,15 @@ const BottomNav: React.FC<BottomNavProps> = ({ currentView, setView }) => {
     // Close More menu on Escape key
     useEffect(() => {
         if (!isMoreMenuOpen) return;
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                setIsMoreMenuOpen(false);
-            }
-        };
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
+        return pushEscapeHandler((e) => {
+            e.preventDefault();
+            setIsMoreMenuOpen(false);
+        });
     }, [isMoreMenuOpen]);
 
     return (
         <>
-            <nav id="bottom-nav" className={`fixed bottom-0 left-0 right-0 ${Z_CLASS.bottomNav} bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-zinc-700 md:hidden pb-safe pt-1`}>
+            <nav id="bottom-nav" aria-label="Primary" className={`fixed bottom-0 left-0 right-0 ${Z_CLASS.bottomNav} bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-zinc-700 md:hidden pb-safe pt-1`}>
                 <div className="flex items-start">
                     {primaryItems.map(item => {
                         return (

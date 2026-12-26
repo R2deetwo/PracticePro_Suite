@@ -97,7 +97,7 @@ export const HubSite: React.FC = () => {
             {/* Skip to content link for accessibility. */}
             <a
                 href="#main-content"
-                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:bg-primary-600 focus:text-white focus:rounded-lg focus:text-sm focus:font-semibold`}
+                className={`sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 ${SITE_OVERLAY_FOCUS} focus:px-4 focus:py-2 focus:bg-primary-600 focus:text-white focus:rounded-lg focus:text-sm focus:font-semibold`}
             >
                 Skip to content
             </a>

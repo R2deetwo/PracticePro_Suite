@@ -11,6 +11,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { SearchIcon, DashboardIcon, MattersIcon, ContactsIcon, TasksIcon, CalendarIcon, CogIcon, PlusIcon, MoonIcon, SunIcon, ArchiveIcon, DocumentsIcon, ResearchIcon, OfficeBuildingIcon, MessagingIcon } from '../constants';
 import Fuse from 'fuse.js';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { pushEscapeHandler } from '../overlays/primitives/escapeStack';
 import { resolveContactById } from '../utils/resolveContact';
 import { useAuth } from '../contexts/AuthContext';
 import { useQuery_experimental } from 'convex/react';
@@ -291,12 +292,19 @@ const CommandPalette: React.FC = () => {
                 e.preventDefault();
                 setCommandPaletteOpen(!isCommandPaletteOpen);
             }
-            if (e.key === 'Escape' && isCommandPaletteOpen) {
-                setCommandPaletteOpen(false);
-            }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isCommandPaletteOpen, setCommandPaletteOpen]);
+
+    // Escape rides the shared stack: a menu or dialog opened above the
+    // palette keeps its own Escape instead of closing the palette with it.
+    useEffect(() => {
+        if (!isCommandPaletteOpen) return;
+        return pushEscapeHandler((e) => {
+            e.preventDefault();
+            setCommandPaletteOpen(false);
+        });
     }, [isCommandPaletteOpen, setCommandPaletteOpen]);
 
     // Reset state when opened

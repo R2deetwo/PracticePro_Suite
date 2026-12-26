@@ -9,12 +9,13 @@ import { Breadcrumbs } from '../Breadcrumbs';
 import { useUI } from '../../contexts/UIContext';
 import { useFinanceState } from '../../contexts/FinanceContext';
 import { useCoreState } from '../../contexts/CoreContext';
+import { Skeleton } from '../ui/Skeleton';
 import { useMatterState } from '../../contexts/MatterContext';
 import ErrorBoundary from '../ErrorBoundary';
 
 const ReceiptDetailViewContent: React.FC = () => {
   const { financeState } = useFinanceState();
-  const { coreState } = useCoreState();
+  const { coreState, isDataLoaded } = useCoreState();
   const { matterState } = useMatterState();
   const { navigateTo, selectedId: invoiceId } = useUI();
 
@@ -44,6 +45,20 @@ const ReceiptDetailViewContent: React.FC = () => {
   const [zoom, setZoom] = useState(0.85);
   const handleZoomIn = () => setZoom(z => Math.min(z + 0.05, 1.5));
   const handleZoomOut = () => setZoom(z => Math.max(z - 0.05, 0.5));
+
+  // CRO-AUDIT parity with InvoiceDetailView: distinguish "still loading"
+  // from "not found". A deep-linked receipt used to flash "Receipt not
+  // found" while the finance store hydrated.
+  if (!invoice && !isDataLoaded) return (
+    <div className="h-full flex flex-col items-center justify-center text-slate-400 p-8">
+      <div className="w-full max-w-2xl space-y-4">
+        <Skeleton variant="text" className="h-8 w-1/3" />
+        <Skeleton variant="text" className="h-32" />
+        <Skeleton variant="text" className="h-48" />
+      </div>
+      <p className="text-sm text-slate-400 mt-4">Loading receipt…</p>
+    </div>
+  );
 
   if (!invoice) return (
     <div className="h-full flex flex-col items-center justify-center text-slate-400 p-8 gap-3">
