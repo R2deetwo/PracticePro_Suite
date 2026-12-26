@@ -21,6 +21,69 @@
 
 > **REJECTED — NON-EXISTENT DOMAIN (2026-12-23):** `practicepro.ng` is NOT a PracticePro domain (NXDOMAIN, verified 2026-12-22; owner direction 2026-12-23). NOT A PRACTICEPRO REQUIREMENT. DO NOT PROVISION. References below are historical context for the correction only — they never represent operational configuration, an outstanding action, or a launch requirement. The operational domain is the owner's existing `woosh.dpdns.org` infrastructure.
 ---
+Task ID: aloa-island-overlay-discipline + structured-responses + packet-sequential-workflows (three-round interaction programme)
+Agent: Super Z (main)
+Date: 2026-12-26
+
+Task: three commissioned rounds — (A) ALOA × bottom Island pill × application
+overlay interaction audit & fix; (B) ALOA structured response rendering and
+Document Packet interface; (C) packet sequential legal workflows with diary
+integration, three date modes and Africa/Lagos handling.
+
+Work Log (commits bbcf6ca + 275e1af, frontend + additive schema; the only
+convex behavioural surface is the additive events.packetRef validator and
+the fee insert core extraction — zero rule changes):
+
+- ROUND A — Island suppressed while the ALOA drawer is open (context flag;
+  component returns null; feeds/counts/expanded live in the provider so the
+  pill restores intact; an out-of-ALOA dictation still renders). Island
+  scope moved from the stale URL read to ProductContext (Komplete
+  mis-mapping fixed). NEW useClickOutsideDismiss (pointer down+up
+  containment, drag/selection guards, data-overlay-portal markers, isPinned,
+  capture-phase listeners with cleanup) adopted by AloaPanel; the veil is
+  visual only. AloaPanel Escape moved onto the shared escape stack
+  (topmost-first) — the bespoke window keydown is gone. AloaProvider resets
+  stale conversation state on firm-product change; session keys
+  product-scoped; AssistantIdentity comment drift corrected.
+- ROUND B — aloaStructuredResponses strips fenced/bare JSON, arrays and
+  unterminated (half-streamed) payloads from chat rendering; INTERACTIVE_FORM
+  and legal prose are pinned survivors (no indiscriminate stripping).
+  Packet-shaped payloads are validated into real DocumentPacket cards.
+  Packet model gained matter/parties/outstanding/recommendedSequence/
+  dependsOn + document dedupe; the tool schema grew the matching fields;
+  drafts carry matterId + documentType + the ORIGINAL briefing; background
+  generation threads injectedContext into streamDraft.
+- ROUND C — src/legal/packetSchedule.ts (pure): milestones with shared/
+  individual/proposed date modes; counting via the shared court calculator
+  (first-day excluded, business-day + holiday rollover), calendar months,
+  clear days; Lagos day keys end-to-end. Service deadlines REQUIRE a
+  confirmed trigger (never the creation date); no universal notice periods
+  are hardcoded (rules carry citation/counting/territorialScope/verification;
+  below verified → counsel confirmation). Workflow ladder advances ONLY on
+  confirmed events. recalculateSchedule supersedes stale proposed dates,
+  notifies counsel and PRESERVES confirmed history. PacketScheduleSection in
+  BundleWorkflowPanel renders the ladder + recalculation banner and writes
+  CONFIRMED milestones to the diary via createItem with events.packetRef
+  traceability (schema: additive optional object).
+- INTEGRATION ROUND (275e1af, post-rebase): the concurrent 5edec02 shipped
+  closeGuard identity removal without a reset path and without updating two
+  suites whose `while (depth > 0) registerCloseGuard(null)` drains became
+  infinite loops (null is a no-op) — OOM-killing vitest workers. Fixed:
+  resetCloseGuards() helper + both suites; the legacy-LIFO pin superseded.
+  The concurrent demo seeder (demoVegaLitigation.ts) was unregistered in
+  five guard registers — registered (routed-writer/deferral dispositions),
+  and its direct fee insert now routes through the NEW fees.ts
+  insertFeeEntryCore (sole-writer chain preserved; recordFeeEntry unchanged
+  behaviour). SubscriptionSettings baseline drift (4a7560d's raw button)
+  documented; UnifiedFilterToolbar barrel cycle removed.
+- GATES: tsc 0 · vitest 482 files / 9070 tests passed (39 new) · lint 0
+  errors · all seven guard scripts green · build ✓. CI: Tests #1036 ✓,
+  CodeQL #584 ✓, APK #1717 ✓. Vercel deploy (staging #810 + production
+  #382) FAILED on the platform's own fair-use block ("Team exceeded fair
+  use limits" / 402 DEPLOYMENT_DISABLED) — an owner-side billing blocker,
+  not a code defect; the code passed every repo gate.
+
+
 Task ID: modern-workspace-master-detail-standardisation (Stitch design → Atrium Properties → Units + shared kit)
 Agent: Super Z (main)
 Date: 2026-12-26
