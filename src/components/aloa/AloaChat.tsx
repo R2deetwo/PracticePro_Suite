@@ -63,6 +63,10 @@ import { deriveBuckets, derivePriorityActions } from '../atrium/estateOps/overvi
 import { currentPeriodStarts } from '../../utils/operationsCadence';
 import { lagosToday } from '../../utils/lagosDate';
 import { DocumentPacket, PacketDraftResult, normalizePacketArgs, buildPacketDraftPrompt, packetDocDraftKey, packetDocDraftUrl, mentionsDocumentSet } from '../../utils/documentPacket';
+// STRUCTURED RESPONSE GUARD (interaction round B, 2026-12-26): raw JSON,
+// arrays, internal metadata and half-streamed payloads are parsed, validated
+// and hidden from the chat — packet-shaped payloads become real cards.
+import { stripStructuredPayloads, extractDocumentPacketPayload } from '../../utils/aloaStructuredResponses';
 import { augmentPacketWithBundle, annexForPacketDoc, detectCourtId } from '../../agent-system/bundleProduction';
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
 import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../../utils/legalPlaybookStore';
@@ -1120,6 +1124,36 @@ export const AloaChat: React.FC<{
      * one rather weakly" — no packet document is ever drafted from a bare
      * instruction.
      */
+    // ─── MATTER CONTEXT FOR PACKETS (interaction round B) ──────────────────
+    // The tool args may carry the matter; when they do not, the injected
+    // entity context (a matter deep-link: Court Mode, MatterDetailView) is
+    // the authoritative association. Never invented — absent stays absent.
+    const packetMatterContext = React.useCallback((packet: DocumentPacket, args?: any): DocumentPacket['matter'] | undefined => {
+        const fromArgsTitle = String(args?.matterTitle || '').trim();
+        const injected = injectedContext && injectedContext.entityType === 'matter' ? injectedContext : null;
+        if (packet.matter) return packet.matter;
+        if (fromArgsTitle) {
+            return {
+                title: fromArgsTitle.slice(0, 300),
+                id: String(args?.matterId || '').trim().slice(0, 80) || undefined,
+                court: String(args?.matterCourt || '').trim().slice(0, 200) || undefined,
+                matterNumber: String(args?.matterNumber || '').trim().slice(0, 80) || undefined,
+                parties: Array.isArray(args?.parties)
+                    ? (args.parties as any[]).filter((p: any) => p && typeof p.name === 'string' && p.name.trim())
+                        .slice(0, 12)
+                        .map((p: any) => ({ name: String(p.name).trim().slice(0, 200), role: String(p.role || '').trim().slice(0, 80) }))
+                    : undefined,
+            };
+        }
+        if (injected) {
+            return {
+                id: injected.entityId,
+                title: injected.entityName,
+            };
+        }
+        return undefined;
+    }, [injectedContext]);
+
     const handlePacketDraft = async (packet: DocumentPacket, docIndex: number): Promise<PacketDraftResult> => {
         const doc = packet.documents[docIndex];
         if (!doc) return { status: 'error', draftKey: '', draftUrl: '', hadContent: false, error: 'Document not found in packet.' };
@@ -1148,10 +1182,15 @@ export const AloaChat: React.FC<{
             isProperty,
             playbookContext,
             bundleContext: annexForPacketDoc(packet, docIndex),
+            matterContext: packet.matter,
+            briefingContext: conversationContext,
         });
 
         try {
             // 1. Persist the draft session FIRST (never overwrite existing work).
+            //    The matter rides WITH the draft session (requirement 8: every
+            //    packet document keeps its own identity, type AND matter
+            //    association) so DraftPro's save flow pre-selects the matter.
             let hadContent = false;
             try {
                 const stored = fid ? loadDraftSession(fid, draftKey) : null;
@@ -1161,6 +1200,8 @@ export const AloaChat: React.FC<{
                         title: doc.name,
                         content: '', // empty — DraftPro auto-drafts from the packet prompt
                         draftPrompt: prompt,
+                        matterId: packet.matter?.id ?? null,
+                        documentType: doc.name,
                         updatedAt: new Date().toISOString(),
                         savedAt: Date.now(),
                     });
@@ -1252,6 +1293,8 @@ export const AloaChat: React.FC<{
             isProperty,
             playbookContext,
             bundleContext: annexForPacketDoc(packet, docIndex),
+            matterContext: packet.matter,
+            briefingContext: conversationContext,
         });
 
         const appStateForDraft = {
@@ -1261,9 +1304,13 @@ export const AloaChat: React.FC<{
         const task = (async (): Promise<PacketDraftResult> => {
             let buffer = '';
             await recordBundleGeneration(packet, (doc as any).docKey, 'started');
+            // The matter deep-context rides the generation request too (same
+            // contract the chat path uses): the identity envelope renders the
+            // injected matter FULL_DATA, so a background draft is drafted
+            // against the same matter context as an in-panel one.
             await aiService.streamDraft(
                 [{ role: 'user', content: prompt }],
-                { appState: appStateForDraft, currentUser: currentUser!, executionLedger: draftExecutionLedger },
+                { appState: appStateForDraft, currentUser: currentUser!, executionLedger: draftExecutionLedger, injectedContext: injectedContext },
                 (chunk) => { buffer += chunk; },
             );
             // Shared deterministic pipeline — the same cleanup + [PLACEHOLDER]
@@ -1279,6 +1326,8 @@ export const AloaChat: React.FC<{
                     title: doc.name,
                     content: html,
                     draftPrompt: prompt, // kept so Redraft can re-run it
+                    matterId: packet.matter?.id ?? null,
+                    documentType: doc.name,
                     updatedAt: new Date().toISOString(),
                     savedAt: Date.now(),
                 });
@@ -2169,9 +2218,14 @@ export const AloaChat: React.FC<{
                             };
                             feedbackMessage = '';
                         } else {
-                            const { packet, bundleMeta } = augmentPacketWithBundle(rawPacket, {
+                            const { packet: bundlePacket, bundleMeta } = augmentPacketWithBundle(rawPacket, {
                                 courtId: detectCourtId(`${rawPacket.jobTitle} ${rawPacket.processSummary || ''}`),
                             });
+                            // MATTER ASSOCIATION (interaction round B): the tool args or the
+                            // injected entity context name the matter — attached to the packet
+                            // itself so the card shows it and every draft carries it.
+                            const matterRef = packetMatterContext(rawPacket, args);
+                            const packet: DocumentPacket = matterRef ? { ...bundlePacket, matter: matterRef } : bundlePacket;
                             // Register research sources into the citation
                             // registry so they travel into packet drafts.
                             if (packet.sources && packet.sources.length > 0) {
@@ -5296,10 +5350,22 @@ export const AloaChat: React.FC<{
                                         <>
 
                                     {msg.content && (() => {
+                                        // ── STRUCTURED RESPONSE GUARD (interaction round B) ──
+                                        // Model text is parsed and validated BEFORE rendering:
+                                        // fenced/bare JSON, arrays and internal metadata are
+                                        // hidden (including a HALF-STREAMED ```json block, whose
+                                        // unterminated tail is suppressed live and disappears
+                                        // entirely once the turn finalises), and a packet-shaped
+                                        // payload is lifted out into a real Document Packet card.
+                                        // Ordinary prose — even prose full of braces, statutes
+                                        // and [BRACKETED PLACEHOLDERS] — is never touched.
+                                        const safeContent = msg.role === 'model'
+                                            ? stripStructuredPayloads(String(msg.content)).text
+                                            : String(msg.content);
                                         // ── Unverified citation markers (Item 3) ──
                                         // [n] markers with no source entry get a warning sup in the rendered HTML.
                                         const { unverified } = trustForMessage(msg);
-                                        const baseHtml = parseAloaMarkdown(formatNairaInText(msg.content));
+                                        const baseHtml = parseAloaMarkdown(formatNairaInText(safeContent));
                                         const html = msg.role === 'model'
                                             ? markUnverifiedCitationsInHtml(baseHtml, unverified)
                                             : baseHtml;
@@ -5332,6 +5398,33 @@ export const AloaChat: React.FC<{
                                                 <UnverifiedCitationLegend count={unverified.length} />
                                             )}
                                             </>
+                                        );
+                                    })()}
+                                    {(() => {
+                                        /* A packet the model wrote as JSON instead of calling the
+                                           plan tool: validated through normalizePacketArgs and
+                                           rendered with the SAME drafting handlers as a
+                                           tool-produced card (per-document Draft + Draft all). */
+                                        const extracted = msg.role === 'model' && !msg.toolAction
+                                            ? extractDocumentPacketPayload(String(msg.content))
+                                            : null;
+                                        if (!extracted) return null;
+                                        return (
+                                            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-zinc-800">
+                                                <DocumentPacketCard
+                                                    packet={extracted.packet}
+                                                    onDraftDoc={handlePacketDraft}
+                                                    onPreDraftDoc={preDraftPacketDoc}
+                                                    onDraftAllComplete={handlePacketDraftAllComplete}
+                                                    initialStatuses={getPacketInitialStatuses(extracted.packet)}
+                                                    saveBundle={(matterState?.matters?.length ?? 0) > 0 ? {
+                                                        matters: (matterState.matters || []).map((m: any) => ({ id: m.id, title: m.title, status: m.status })),
+                                                        onSave: (matterId: string) => handleSaveBundleForMessage(msg, matterId),
+                                                        busy: bundleSaveBusy,
+                                                        error: bundleSaveError,
+                                                    } : undefined}
+                                                />
+                                            </div>
                                         );
                                     })()}
                                     {/* ── 2026-11-20 (owner spec): 1-tap Retry on

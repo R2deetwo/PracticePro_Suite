@@ -4,7 +4,7 @@ import { AloaMessage, AriaChatContext } from '../types';
 import { useLocalFileSystem, LocalFile } from '../hooks/useLocalFileSystem';
 import { useDataState } from './DataContext';
 import { FileText, Building2 } from 'lucide-react';
-import { saveAloaSession, loadAloaSession, loadGlobalAloaSession, deriveAloaContextKey } from '../utils/aloaSession';
+import { saveAloaSession, loadAloaSession, deriveAloaContextKey } from '../utils/aloaSession';
 import { AloaActivity, completeActivity } from '../assistant/core/activity';
 
 export type UrgencyStatus = 'none' | 'important' | 'urgent';
@@ -219,7 +219,7 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     // On mount, restore the last active conversation (if any).
     React.useEffect(() => {
         if (activeConversationId) {
-            saveAloaSession('global', {
+            saveAloaSession(`global:${firmProduct || 'unknown'}`, {
                 conversationId: activeConversationId,
                 lastMessageAt: Date.now(),
             });
@@ -232,7 +232,7 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         if (restoredRef.current) return;
         restoredRef.current = true;
         try {
-            const session = loadGlobalAloaSession();
+            const session = loadAloaSession(`global:${String(appState?.firmDetails?.product ?? '')}`);
             // Restore if the session is recent (< 24 hours old).
             // Previously was 1 hour which was too short — users lost their
             // conversation history if they navigated away for more than an hour.
@@ -302,6 +302,29 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         setIsUrgencyAcknowledged(false);
         setInjectedContext(null);
     }, []);
+
+    // ─── PRODUCT-IDENTITY GUARD (interaction round 2026-12-26) ───────────
+    // The provider is global and survives product switches; without this
+    // guard a VEGA conversation (messages, injected matter context, live
+    // activity) rehydrated under ATRIUM/ARIA — stale branding AND stale
+    // interface state. When the firm's product actually CHANGES (two defined
+    // values, not the initial async load), the assistant state resets: the
+    // identity, titles and placeholder re-resolve from the new product, and
+    // the conversation starts clean. The per-firm session key (below) keeps
+    // the previous conversation restorable per product.
+    const firmProduct = String(appState?.firmDetails?.product ?? '');
+    const lastProductRef = React.useRef<string>('');
+    React.useEffect(() => {
+        const prev = lastProductRef.current;
+        lastProductRef.current = firmProduct;
+        if (!firmProduct || !prev || prev === firmProduct) return;
+        if (messages.length > 0 || activeConversationId || injectedContext) {
+            resetChat();
+        }
+        resetActivity();
+        setIsLoading(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on a real product transition
+    }, [firmProduct]);
 
     const closeWordProcessor = React.useCallback(() => {
         setWordProcessorState(prev => ({ ...prev, isOpen: false }));

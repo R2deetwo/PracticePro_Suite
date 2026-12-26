@@ -228,9 +228,40 @@ export const tools: FunctionDeclaration[] = [
                             name: { type: Type.STRING, description: "Document title, e.g. 'Notice of Owner's Intention to Recover Possession'" },
                             purpose: { type: Type.STRING, description: "What this document does in the process and why it is needed" },
                             legalBasis: { type: Type.STRING, description: "Statute/rule/section this document rests on (or 'none — factual document')" },
-                            notes: { type: Type.STRING, description: "Optional drafting notes: parties, timing, sequencing dependencies" }
+                            notes: { type: Type.STRING, description: "Optional drafting notes: parties, timing, sequencing dependencies" },
+                            dependsOn: { type: Type.ARRAY, description: "Titles (or keys) of documents THIS one depends on — definitions it uses, exhibits it attaches, approvals it needs first. Only real dependencies inside this packet.", items: { type: Type.STRING } },
+                            requirement: { type: Type.STRING, enum: ["required", "conditional", "optional"], description: "How the job needs this document. Omit when unsure." }
                         },
                         required: ["name", "purpose"]
+                    }
+                },
+                matterTitle: { type: Type.STRING, description: "The matter this packet belongs to (title), when the conversation names one. NEVER invent a matter." },
+                matterId: { type: Type.STRING, description: "The matter's id when it is part of the conversation context (injected entity context). Omit when unknown." },
+                matterCourt: { type: Type.STRING, description: "The court/seal of the matter, when known from the conversation." },
+                matterNumber: { type: Type.STRING, description: "Suit/registration number of the matter, when known from the conversation." },
+                parties: {
+                    type: Type.ARRAY,
+                    description: "The parties of the job/matter AS SUPPLIED by the conversation — never invented.",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            name: { type: Type.STRING },
+                            role: { type: Type.STRING, description: "Claimant / Defendant / Landlord / Tenant / Applicant / Respondent …" }
+                        },
+                        required: ["name"]
+                    }
+                },
+                recommendedSequence: { type: Type.ARRAY, description: "The recommended order of USE/SERVICE/FILING of the documents when it differs from the preparation order (e.g. obtain certified copy → file process → serve). Only when the conversation or research supports it.", items: { type: Type.STRING } },
+                missingInformation: {
+                    type: Type.ARRAY,
+                    description: "Facts the packet NEEDS that the conversation has not supplied (names, dates, amounts, addresses). The card surfaces these for the lawyer — NEVER invent values for them.",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            label: { type: Type.STRING, description: "Short label, e.g. 'Tenant's full name'" },
+                            detail: { type: Type.STRING, description: "What is needed and where it will be used" }
+                        },
+                        required: ["label"]
                     }
                 },
                 citations: {
@@ -733,6 +764,21 @@ export const sendMessage = async (
     // sanitised server-side) rides AFTER the persona/protocol blocks so it
     // cannot displace the identity guardrail.
     const systemInstructionBase = systemInstruction + `\n\nUPLOADED DOCUMENT HANDLING: When a user uploads a document in the chat (via the paperclip button) and asks about it ("tell me about this document", "analyze this", "summarize this file"), the document content is ALREADY provided to you as context. Do NOT call the analyze_document tool for uploaded chat attachments — that tool only works with documents in the vault. Instead, read the provided document content and respond naturally.`
+    // ─── INJECTED MATTER CONTEXT (interaction round B) ──────────────────────
+    // A packet draft generated in the background must know whose matter it
+    // serves — the SAME deep-linked entity the chat path carries. Bounded,
+    // scalar-only dump of the entity payload (never a wholesale JSON paste).
+    const injectedMatterBlock = (() => {
+        const ic = (context as any).injectedContext as { entityType?: string; entityId?: string; entityName?: string; payload?: Record<string, any> } | null | undefined;
+        if (!ic || !ic.entityName) return '';
+        const scalar = (v: any): boolean => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+        const facts = Object.entries(ic.payload ?? {})
+            .filter(([, v]) => scalar(v))
+            .slice(0, 14)
+            .map(([k, v]) => `- ${k}: ${String(v).slice(0, 160)}`)
+            .join('\n');
+        return `\n\nINJECTED ENTITY CONTEXT (${ic.entityType || 'entity'}: ${ic.entityName}):\n${facts || '(no additional fields supplied — use [BRACKETED PLACEHOLDERS] rather than inventing facts)'}\nDrafts belong to THIS entity; carry its names, court and references into the document.`;
+    })();
     // SKILL-DRIVEN ARCHITECTURE (Phase 3) — instruction/data separation:
     // matched-skill procedures are instruction content and ride inside the
     // agent_instructions envelope; reference knowledge stays outside it as
@@ -1406,7 +1452,7 @@ You are operating in RESEARCH MODE. Apply these rules:
 
 export const streamDraft = async (
     history: { role: string, content: string }[],
-    context: { appState: AppState; currentUser: User; signerContext?: SignerContext | null; executionLedger?: ExecutionLedger | null; },
+    context: { appState: AppState; currentUser: User; signerContext?: SignerContext | null; executionLedger?: ExecutionLedger | null; /** Matter/entity deep context (interaction round B): the SAME injectedContext the chat path carries, so a background packet draft is generated against the matter it serves. */ injectedContext?: import('../types').AriaChatContext | null; },
     onChunk: (text: string) => void,
     signal?: AbortSignal,
     options?: { firstChunkStallMs?: number }

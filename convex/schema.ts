@@ -964,6 +964,28 @@ export default defineSchema({
     // PHASE 9 (demo seeding): stable seed identity for demo-authored diary
     // rows ("VEGA-LIT-08:EVENT:01") — reruns recognise and skip them.
     demoSeedKey: nullableString,
+    packetRef: v.optional(
+        v.object({
+            packetId: nullableString,
+            packetTitle: nullableString,
+            bundleId: nullableString,
+            docKey: nullableString,
+            documentTitle: nullableString,
+            milestoneId: nullableString,
+            eventKind: nullableString,
+            dateMode: nullableString,
+            legalBasis: nullableString,
+            ruleCitation: nullableString,
+            countingMethod: nullableString,
+            territorialScope: nullableString,
+            triggerDescription: nullableString,
+            triggerEventId: nullableString,
+            confirmedTriggerDate: nullableString,
+            serviceRequirement: nullableString,
+            dependsOn: v.optional(v.array(v.string())),
+            confirmationStatus: nullableString,
+        })
+    ),
   }).index("by_firm", ["firmId"]).index("by_matter", ["matterId"]).index("by_firm_demo_seed", ["firmId", "demoSeedKey"]),
 
   timeEntries: defineTable({

@@ -25,6 +25,13 @@ import { useConfirm } from '../ui/ConfirmDialog';
 // PHASE 3: scroll-lock adoption (lock-only — see the call site for the
 // designed decision around dictation).
 import { useOverlayBehavior } from '../../overlays/primitives/useOverlayBehavior';
+// OVERLAY-INTERACTION ROUND (2026-12-26): reliable outside dismissal. The
+// panel's drawers/popovers share ONE primitive — clicks inside (including
+// inside portaled ui/Menu panels) never dismiss; outside pointer down+up
+// dismisses; dragging, resizing and text selection never dismiss; the busy
+// confirm still guards every path. Escape moved onto the shared escape
+// stack so a nested modal above the panel closes first.
+import { useClickOutsideDismiss } from '../../overlays/primitives/clickOutsideDismiss';
 // ROUND 24 (§1.4 close semantics): Tab is trapped inside the panel while
 // open; focus returns to the FAB on close (useFocusTrap restores it).
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -154,20 +161,14 @@ const AloaPanel: React.FC = () => {
         handleClose();
     }, [anyBusy, confirm, handleClose]);
 
-    // Escape closes only when not busy (§1.2). Sub-menus (Vox callout, gear
-    // popover) keep their own Escape handling — this listener is on the
-    // window only while the panel is open, and the busy case routes through
-    // the same confirm as Close/backdrop.
-    React.useEffect(() => {
-        if (!isPanelOpen) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            e.stopPropagation();
-            void requestClose();
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [isPanelOpen, requestClose]);
+    // §1.2 Escape/busy discipline — VIA THE SHARED ESCAPE STACK now: the
+    // handler below is registered once per open and fires only while this
+    // panel is the TOPMOST overlay, so a nested modal (receipt drawer,
+    // confirm dialog) above the panel closes by itself and the panel's
+    // Escape is inert beneath it. Sub-menus (Vox callout, gear popover,
+    // ModelMenu) intercept Escape before this bubble-phase listener sees
+    // it, exactly as before. The busy case still routes through the same
+    // confirm as Close/backdrop — never a silent discard.
 
     // §1.1 segment switching: entering the Vox pane is a Vox launch
     // (7-day card rule); a live take locks every other segment.
@@ -257,10 +258,24 @@ const AloaPanel: React.FC = () => {
     //     which already guards every close path.
     useOverlayBehavior({
         isOpen: isPanelOpen,
-        onClose: () => { /* escape/trap deliberately owned elsewhere */ },
+        onClose: () => { void requestClose(); },
         panelRef,
-        closeOnEscape: false,
+        // Escape now rides the shared stack through THIS hook (topmost-first,
+        // stable onClose ref); trapping stays with §1.4's useFocusTrap above.
+        closeOnEscape: true,
         trapFocus: false,
+    });
+
+    // RELIABLE OUTSIDE DISMISSAL: one primitive replaces the backdrop's bare
+    // onClick. Clicks inside the panel (and inside its portaled menus) never
+    // dismiss; an outside pointer down+up does — unless a future caller pins
+    // the panel (isPinned contract). Dragging, resizing and text selection
+    // are never dismissal gestures. The busy confirm still guards the path.
+    useClickOutsideDismiss({
+        isOpen: isPanelOpen,
+        onDismiss: () => { void requestClose(); },
+        panelRef,
+        isPinned: () => false,
     });
 
     return (
@@ -271,9 +286,13 @@ const AloaPanel: React.FC = () => {
                 click routes through requestClose so a live take is never
                 silently discarded — in ANY mode, desktop included. */}
             {isPanelOpen && (
+                /* Visual veil only — dismissal (outside clicks AND Escape) is
+                    owned by useClickOutsideDismiss + the escape stack above,
+                    both of which route through the same requestClose confirm.
+                    A bare onClick here would double-fire requestClose alongside
+                    the primitive's pointer gesture. */
                 <div
                     className={`fixed inset-0 ${Z_CLASS.panelVeil} transition-opacity duration-200 ${isMobile ? 'bg-black/40' : 'bg-black/5'}`}
-                    onClick={() => void requestClose()}
                 />
             )}
 

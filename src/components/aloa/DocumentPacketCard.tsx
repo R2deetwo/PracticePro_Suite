@@ -226,6 +226,42 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                 </div>
                 <p className="text-sm font-bold text-slate-800 dark:text-zinc-100 leading-snug">{packet.jobTitle}</p>
 
+                {/* MATTER + PARTIES (interaction round B): whose matter this
+                    packet serves — shown when the conversation supplied one,
+                    never invented. */}
+                {packet.matter?.title && (
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-3xs">
+                        <span className="font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Matter:</span>
+                        <span className="font-bold text-slate-700 dark:text-zinc-200">{packet.matter.title}</span>
+                        {packet.matter.matterNumber && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 font-mono">{packet.matter.matterNumber}</span>
+                        )}
+                        {packet.matter.court && <span className="text-slate-500 dark:text-zinc-400">· {packet.matter.court}</span>}
+                        {packet.matter.parties && packet.matter.parties.length > 0 && (
+                            <span className="w-full text-slate-500 dark:text-zinc-400">
+                                Parties: {packet.matter.parties.map(p => `${p.name}${p.role ? ` (${p.role})` : ''}`).join('; ')}
+                            </span>
+                        )}
+                    </div>
+                )}
+
+                {/* OUTSTANDING INFORMATION: facts the lawyer must still supply
+                    or confirm — the packet flags them, never fills them. */}
+                {packet.outstandingInformation && packet.outstandingInformation.length > 0 && (
+                    <div className="mt-2 rounded-lg border border-amber-200 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20 px-3 py-2">
+                        <p className="text-3xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-1">
+                            Outstanding information — {packet.outstandingInformation.length} item{packet.outstandingInformation.length > 1 ? 's' : ''} to confirm
+                        </p>
+                        <ul className="space-y-0.5">
+                            {packet.outstandingInformation.map((item, i) => (
+                                <li key={i} className="text-3xs text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                                    <span className="font-bold">{item.label}</span>{item.detail ? ` — ${truncate(item.detail, 160)}` : ''}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+
                 {/* Draft-all progress bar — the at-a-glance cue that the
                     packet is being drafted and how far along it is. */}
                 {(draftAllBusy || draftingCount > 0) && (
@@ -407,6 +443,26 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                 </div>
             )}
 
+            {/* RECOMMENDED SEQUENCE (ordinary packets — interaction round B):
+                the model's order of use/service/filing when the conversation
+                or research supports it. Bundle packets keep the planner's
+                verified filingSequence instead (rendered above). */}
+            {!packet.bundle && packet.recommendedSequence && packet.recommendedSequence.length > 0 && (
+                <div className="px-4 sm:px-5 pb-3">
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-700/60">
+                        <p className="text-2xs font-black uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-1.5">Recommended sequence of use</p>
+                        <ol className="space-y-1">
+                            {packet.recommendedSequence.map((step, i) => (
+                                <li key={i} className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed flex gap-2">
+                                    <span className="flex-shrink-0 w-4 h-4 rounded-full bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 text-3xs font-black flex items-center justify-center mt-0.5">{i + 1}</span>
+                                    <span>{step}</span>
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
+                </div>
+            )}
+
             {/* Document rows */}
             <div className="px-3 sm:px-4 pb-3 space-y-2">
                 {packet.documents.map((doc, i) => {
@@ -463,6 +519,12 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                                     {doc.legalBasis && (
                                         <p className="mt-1 text-3xs text-primary-600 dark:text-primary-400/90 font-medium italic leading-snug">
                                             {truncate(doc.legalBasis, 140)}
+                                        </p>
+                                    )}
+                                    {doc.dependsOn && doc.dependsOn.length > 0 && (
+                                        <p className="mt-1 text-3xs text-slate-500 dark:text-zinc-400 leading-snug">
+                                            <span className="font-bold uppercase tracking-wide">Prepared after:</span>{' '}
+                                            {doc.dependsOn.map(d => truncate(d, 60)).join(' · ')}
                                         </p>
                                     )}
                                     {status === 'ready' && (

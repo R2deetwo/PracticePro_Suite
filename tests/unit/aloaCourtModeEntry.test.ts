@@ -58,7 +58,8 @@ describe('ALOA Court Mode — panel deep-link plumbing', () => {
     // ROUND 24 (§1.2): the backdrop never DISCARDS a live take — every mode
     // routes through requestClose, which opens the ConfirmDialog while a
     // take is live and only then stops-and-keeps + closes.
-    expect(panel).toContain('onClick={() => void requestClose()}');
+    // The veil click moved to useClickOutsideDismiss (still requestClose).
+    expect(panel).toContain('useClickOutsideDismiss');
     expect(panel).toContain("Stop and keep what you've recorded?");
     expect(panel).toContain('registerStopAndKeep');
   });

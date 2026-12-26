@@ -180,6 +180,12 @@ export const Menu: React.FC<MenuProps> = ({
     <div
       ref={panelRef}
       role="menu"
+      // PORTAL MARKER (click-outside contract): the panel renders through a
+      // portal to document.body, so it sits OUTSIDE any hosting panel's DOM
+      // subtree. useClickOutsideDismiss treats [data-overlay-portal] as
+      // "inside" — clicking a menu item never dismisses the panel that
+      // opened it.
+      data-overlay-portal="keep"
       aria-label={ariaLabel}
       className={`fixed ${skinClass} w-max rounded-lg surface-glass-elevated py-1 overflow-y-auto custom-scrollbar ${Z_CLASS.systemAlert} ${className}`}
       style={{

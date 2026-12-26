@@ -34,14 +34,23 @@
  * Stable identities: every producer reports under a stable id, so repeated
  * updates replace the existing activity instead of stacking duplicates.
  *
- * PRODUCT SCOPE: the provider resolves the active product from the URL
- * (resolveRecoveryAccent — 'vega' | 'atrium' | hub) and scopes items
- * accordingly. Platform activities are globally visible; a VEGA litigation
- * packet never appears inside ATRIUM or Komplete.
+ * PRODUCT SCOPE: the provider resolves the active product from
+ * ProductContext (data-driven — never the URL) and scopes items accordingly:
+ * vega → 'vega', atrium/property/shortlet → 'atrium', everything else
+ * (Komplete, Sentry, the hub) → platform rows only. Platform activities are
+ * globally visible; a VEGA litigation packet never appears inside ATRIUM or
+ * Komplete, and a product switch re-scopes the pill immediately.
+ *
+ * ALOA SUPPRESSION: while the ALOA drawer is open the standalone pill is
+ * suppressed entirely (context flag `suppressed`; the component returns
+ * null) so the panel and the island can never show the same activity twice.
+ * All island state (feeds, counts, expanded) is provider-owned and survives
+ * the suppression untouched.
  */
 import * as React from 'react';
 import { useUI } from './UIContext';
 import { useAloa } from './AloaProvider';
+import { useProduct } from './ProductContext';
 import { useAuth } from './AuthContext';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { useVersionCheck } from '../hooks/useVersionCheck';
@@ -69,7 +78,6 @@ import {
   resolveConflictKeepTheirs,
 } from '../hooks/useOfflineQueue';
 import { findSkillSpec } from '../agent-system/skillCatalogue';
-import { resolveRecoveryAccent } from '../components/ConvexErrorBoundary';
 import {
   buildIslandItems,
   type IslandBannerActivity,
@@ -87,6 +95,16 @@ interface ActivityIslandContextValue {
   items: IslandItem[];
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+  /**
+   * TRUE while the ALOA drawer is open: the standalone Island pill is
+   * SUPPRESSED (the component returns null) so the two surfaces can never
+   * duplicate each other — toasts, packets and the live turn stage all
+   * render inside the panel while it is open. Nothing is lost by the
+   * suppression: every feed, the counts and the expanded/collapsed choice
+   * live in THIS provider, so the pill restores intact the moment ALOA
+   * closes (or the user navigates away, which closes the panel).
+   */
+  suppressed: boolean;
 }
 
 interface ActivityIslandContextType extends ActivityIslandContextValue {}
@@ -105,6 +123,7 @@ export const useActivityIsland = (): ActivityIslandContextType => {
 export const ActivityIslandProvider: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { toasts, banners, dismissBanner, isOnline } = useUI();
   const aloa = useAloa();
+  const { product } = useProduct();
   const { currentUser } = useAuth();
   const { replayQueue } = useOfflineQueue();
   const version = useVersionCheck();
@@ -251,14 +270,31 @@ export const ActivityIslandProvider: React.FC<{ children?: React.ReactNode }> = 
       }));
   }, [banners, dismissBanner]);
 
-  // ── Active product scope (URL-resolved; hub/komplete = platform only) ────
-  // resolveRecoveryAccent reads the live URL. The provider re-renders on every
-  // route-driven context change (viewState/navigation push context updates),
-  // so a plain read inside the items memo stays correct without a location
-  // listener.
+  // ── Active product scope (PRODUCT-RESOLVED, not URL-derived) ────────────
+  // The previous read resolved the scope from the live URL inside this memo,
+  // whose deps were all CONTENT deps — a product switch that changed no feed
+  // left the island wearing the previous product's scope (stale branding and
+  // interface state, exactly the cross-product defect the interaction round
+  // targets), and the URL accent mis-mapped Komplete (?app=komplete →
+  // 'atrium'). The scope now comes from ProductContext — the same data-driven
+  // authority the branding guardrail mandates (useProductBranding: NEVER from
+  // the URL) — and the provider re-renders the moment the product resolves or
+  // switches:
+  //   vega → 'vega' · atrium/property/shortlet → 'atrium'
+  //   unified (Komplete), sentry, hub/unresolved → null (platform rows only —
+  //   the documented isolation guarantee: VEGA litigation never inside ATRIUM
+  //   or Komplete).
+  const activeScope = React.useMemo<ProductScope | null>(() => {
+    switch (product) {
+      case 'vega': return 'vega';
+      case 'atrium':
+      case 'property':
+      case 'shortlet': return 'atrium';
+      default: return null;
+    }
+  }, [product]);
+
   const items = React.useMemo(() => {
-    const accent = resolveRecoveryAccent();
-    const activeScope: ProductScope | null = accent === 'vega' ? 'vega' : accent === 'atrium' ? 'atrium' : null;
     return buildIslandItems({
       toasts,
       tasks,
@@ -272,16 +308,23 @@ export const ActivityIslandProvider: React.FC<{ children?: React.ReactNode }> = 
       banners: bannerItems,
       activeScope,
     });
-  }, [toasts, tasks, setup, dictation, completion, updates, sync, aloaItem, packets, bannerItems]);
+  }, [toasts, tasks, setup, dictation, completion, updates, sync, aloaItem, packets, bannerItems, activeScope]);
 
   // Nothing to show → collapse (no decorative chrome, no dead panel).
   React.useEffect(() => {
     if (items.length === 0 && expanded) setExpanded(false);
   }, [items.length, expanded]);
 
+  // The ALOA drawer OWNS the assistant's presentation while open (its own
+  // status rows, its toasts' inline equivalents, packet cards) — the
+  // standalone pill is suppressed for the duration so a single action can
+  // never light two surfaces (the established never-render-the-same-state-
+  // twice pattern: the offline banner yields to the sync row the same way).
+  const suppressed = aloa.isPanelOpen;
+
   const value = React.useMemo<ActivityIslandContextType>(
-    () => ({ items, expanded, setExpanded }),
-    [items, expanded],
+    () => ({ items, expanded, setExpanded, suppressed }),
+    [items, expanded, suppressed],
   );
 
   return <ActivityIslandContext.Provider value={value}>{children}</ActivityIslandContext.Provider>;

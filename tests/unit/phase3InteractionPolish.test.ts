@@ -170,11 +170,12 @@ describe('Phase 3 source contracts', () => {
         expect(src).toContain('useOverlayBehavior');
     });
 
-    it('AloaPanel: scroll lock adopted lock-only (trap and Escape keep their owners)', () => {
+    it('AloaPanel: scroll lock adopted; trap stays local; Escape moved to the SHARED STACK (interaction round 2026-12-26 — topmost-first beats the bespoke window listener)', () => {
         const src = read('src/components/aloa/AloaPanel.tsx');
         expect(src).toContain('useOverlayBehavior({');
-        expect(src).toContain('closeOnEscape: false');
-        expect(src).toContain('trapFocus: false');
+        expect(src).toContain('trapFocus: false'); // §1.4 owns trapping
+        expect(src).toContain('closeOnEscape: true'); // via the escape stack
+        expect(src).not.toContain("window.addEventListener('keydown', onKey)");
     });
 
     it('D18 superseded (2026-12-26 live-activity consolidation): the banner FLOAT is retired — the Activity Island renders connectivity banners, the queue APIs stay', () => {

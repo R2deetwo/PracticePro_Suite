@@ -25,7 +25,12 @@
  * Returns the correct assistant display name for the current product.
  * - Legal (Vega) → "ALOA"
  * - Property (Atrium) → "ARIA"
- * - Unified (Komplete) → "ARIA" (default; legal views can override)
+ * - Unified (Komplete) → "ALOA" (the code's actual rule: isProperty is
+ *   false for Komplete, so the ALOA voice is the default there and the
+ *   legal register carries over. Comment previously said "ARIA (default)" —
+ *   corrected to match the shipped behaviour during the product-identity
+ *   round; display drift like this is exactly what a product switch
+ *   surfaces, so the docs and the code must agree.)
  */
 export function getAssistantName(isProperty: boolean): string {
     return isProperty ? 'ARIA' : 'ALOA';

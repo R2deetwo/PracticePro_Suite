@@ -682,7 +682,7 @@ const renderItem = (item: IslandItem, expanded: boolean, removeToast: (id: numbe
 // ─── The island ───────────────────────────────────────────────────────
 
 const ActivityIsland: React.FC = () => {
-  const { items, expanded, setExpanded } = useActivityIsland();
+  const { items, expanded, setExpanded, suppressed } = useActivityIsland();
   const { removeToast } = useUI();
   const reducedMotion = useReducedMotion();
   // sr-only phase announcement for dictation — changes only on phase
@@ -707,8 +707,16 @@ const ActivityIsland: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dictation?.source, dictation?.phase]);
 
-  const head = selectHead(items);
-  const others = othersCount(items, head);
+  // While suppressed, ONLY an in-flight dictation still renders — a live
+  // recording outside the ALOA panel (Legal Pad, DraftPro, note fields) is a
+  // pending state the pill must never lose, and the panel does not display
+  // it. Every other row is the panel's to show.
+  const visibleItems = suppressed
+    ? items.filter((item): item is Extract<IslandItem, { kind: 'dictation' }> => item.kind === 'dictation')
+    : items;
+
+  const head = selectHead(visibleItems);
+  const others = othersCount(visibleItems, head);
 
   // The head expander appears only when expansion actually adds something:
   // more activities (the +N chip handles that) or a head with real details
@@ -729,13 +737,21 @@ const ActivityIsland: React.FC = () => {
     >
       {collapse ? (
         <>
-          {items.length} activities <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+          {visibleItems.length} activities <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
         </>
       ) : (
         <>+{others}</>
       )}
     </Button>
   );
+
+  // ALOA SUPPRESSION (interaction round 2026-12-26): while the ALOA drawer
+  // is open the panel owns the assistant's presentation — with no dictation
+  // in flight the pill returns null so the two surfaces can never duplicate
+  // each other. Everything the pill shows (feeds, counts, the expanded
+  // choice) lives in the provider and is untouched: the pill restores
+  // intact the moment ALOA closes or the user navigates away.
+  if (suppressed && visibleItems.length === 0) return null;
 
   return (
     <>
@@ -770,7 +786,7 @@ const ActivityIsland: React.FC = () => {
                       <span className="ml-auto">{countChip(true)}</span>
                     </div>
                     <div className="max-h-72 overflow-y-auto divide-y divide-slate-100/70 dark:divide-zinc-700/50 pb-1">
-                      {items.map((item) => renderItem(item, true, removeToast))}
+                      {visibleItems.map((item) => renderItem(item, true, removeToast))}
                     </div>
                   </>
                 ) : (

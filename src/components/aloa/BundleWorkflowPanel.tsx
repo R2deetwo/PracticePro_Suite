@@ -19,6 +19,12 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
+// SEQUENTIAL WORKFLOW + DIARY (legal-workflow round 2026-12-26): the pure
+// packetSchedule engine derives the milestone schedule (date modes, legal
+// basis, confirmation gating) and the traceable diary payloads; the section
+// below renders it and writes confirmed milestones into the events table.
+import { PacketScheduleSection } from './PacketScheduleSection';
+import { buildBundleSchedule, recalculateSchedule, type PacketSchedule, type RecalculationNotice } from '../../legal/packetScheduleBridge';
 import { clearPacketActivity, packetCounts, publishPacketActivity, type PacketActivityDocument } from '../../utils/packetActivityBridge';
 import { Button, Textarea } from '../ui';
 import {
@@ -157,6 +163,31 @@ export const BundleWorkflowPanel: React.FC<{
     const [excludeReason, setExcludeReason] = useState('');
     const [reviseFor, setReviseFor] = useState<PanelDoc | null>(null);
     const [reviseNote, setReviseNote] = useState('');
+    // ── Sequential workflow + diary (legal-workflow round) ─────────────────
+    const [scheduleNotices, setScheduleNotices] = useState<RecalculationNotice[]>([]);
+    const [schedule, setSchedule] = useState<PacketSchedule | null>(null);
+    const recalcSchedule = recalculateSchedule;
+    useEffect(() => {
+        if (!data) { setSchedule(null); return; }
+        setSchedule(buildBundleSchedule(
+            {
+                bundleId: data.bundle.bundleId,
+                matterId: data.bundle.matterId,
+                title: data.bundle.title,
+                filingSequence: [...data.documents]
+                    .filter((d) => d.filingPosition != null)
+                    .sort((a, b) => (a.filingPosition ?? 0) - (b.filingPosition ?? 0))
+                    .map((d) => d.docKey),
+            },
+            data.documents.map((d) => ({
+                docKey: d.docKey,
+                title: d.title,
+                requirement: d.requirement,
+                status: d.status,
+                dependsOn: d.dependsOn,
+            })),
+        ));
+    }, [data]);
 
     const run = async (key: string, fn: () => Promise<unknown>) => {
         if (busy) return;
@@ -225,6 +256,40 @@ export const BundleWorkflowPanel: React.FC<{
                     </div>
                 )}
             </div>
+
+            {/* ── Sequential workflow + diary schedule (legal-workflow round) ──
+                Derived from the bundle's own documents + filing sequence; the
+                service/notice milestones advance ONLY on confirmed events and
+                every confirmed milestone lands in the diary with its legal
+                basis, trigger and dependencies. */}
+            {schedule && (
+                <div className="mx-4 mt-3 rounded-2xl border border-slate-100 dark:border-zinc-700/60 bg-slate-50/40 dark:bg-zinc-900/40">
+                    <p className="px-3 pt-2.5 text-2xs font-black uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                        Workflow &amp; diary schedule
+                    </p>
+                    <PacketScheduleSection
+                        schedule={schedule}
+                        docs={data.documents.map((d) => ({ docKey: d.docKey, status: d.status, required: d.requirement === 'required' }))}
+                        firmId={'' /* the events writer stamps the authenticated firm */}
+                        sessionToken={sessionToken}
+                        userEmail={userEmail}
+                        matterId={bundle.matterId || null}
+                        matterTitle={bundle.title}
+                        recalculationNotices={scheduleNotices}
+                        onDiaryWritten={(milestoneId) => {
+                            // A trigger was CONFIRMED: recalculate every downstream
+                            // proposed date and surface what moved (counsel is
+                            // notified; confirmed history is preserved by the engine).
+                            setSchedule((prev: PacketSchedule | null) => {
+                                if (!prev) return prev;
+                                const result = recalcSchedule(prev, { changedTriggerMilestoneId: milestoneId });
+                                setScheduleNotices(result.notices);
+                                return result.schedule;
+                            });
+                        }}
+                    />
+                </div>
+            )}
 
             {/* ── Honest gates ───────────────────────────────────────── */}
             {completion && completion.counts.outstandingMandatory > 0 && (

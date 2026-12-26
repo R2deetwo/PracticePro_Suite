@@ -53,9 +53,15 @@ describe('ROUND 24 §1.2 — no accidental loss (busy guard)', () => {
   const panel = read('src/components/aloa/AloaPanel.tsx');
 
   it('backdrop, Close and Escape all route through the busy-guarded requestClose', () => {
-    expect(panel).toContain('onClick={() => void requestClose()}');
+    // OVERLAY-INTERACTION ROUND (2026-12-26): the veil is visual only —
+    // outside dismissal rides useClickOutsideDismiss and Escape rides the
+    // shared escape stack via useOverlayBehavior — every path still lands in
+    // the same busy-guarded requestClose.
+    expect(panel).toContain('useClickOutsideDismiss');
+    expect(panel).toContain('closeOnEscape: true');
     expect(panel).toContain('void requestClose()');
-    expect(panel).toContain("if (e.key !== 'Escape') return;");
+    expect(panel).not.toMatch(/panelVeil[^\n]*onClick/);
+    expect(panel).not.toContain("window.addEventListener('keydown', onKey)");
   });
 
   it('a live take opens the ConfirmDialog — Keep recording / Stop and close', () => {

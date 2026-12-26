@@ -33,6 +33,20 @@ export interface PacketDocument {
     requirement?: 'required' | 'conditional' | 'optional';
     /** The bundle document key this row carries (production-order identity). */
     docKey?: string;
+    /** Documents this one DEPENDS on, by docKey or title (structured-response
+     *  round 2026-12-26). Rendered as "Prepared after: …" on the card. */
+    dependsOn?: string[];
+}
+
+/** The matter a packet belongs to — carried from the tool args or the
+ *  injected entity context, so every card shows whose matter it serves and
+ *  every draft carries the same association (interaction round B). */
+export interface PacketMatterRef {
+    id?: string;
+    title: string;
+    court?: string;
+    matterNumber?: string;
+    parties?: Array<{ name: string; role: string }>;
 }
 
 export interface PacketSource {
@@ -55,6 +69,16 @@ export interface DocumentPacket {
     documents: PacketDocument[];
     /** Research sources backing the plan (optional). */
     sources?: PacketSource[];
+    /** The matter this packet serves (optional — absent when the model did
+     *  not supply one and no matter context was injected). */
+    matter?: PacketMatterRef;
+    /** Information the lawyer must still supply or confirm — the packet
+     *  NEVER invents these (placeholders instead). */
+    outstandingInformation?: Array<{ label: string; detail: string }>;
+    /** The recommended order of use/service/filing when the model supplied
+     *  one explicitly (bundle packets keep their planner-computed
+     *  filingSequence in bundle meta and need no override). */
+    recommendedSequence?: string[];
     createdAt: string;
     /** Procedural bundle meta — present when the packet was produced from (or
      *  upgraded by) the deterministic bundle planner. Drives the DraftPro
@@ -145,6 +169,15 @@ export function buildPacketDraftPrompt(
          *  from — rendered once by the bundle layer, carried by every
          *  draft. Present only for bundle-produced packets. */
         bundleContext?: string;
+        /** The matter the packet serves (interaction round B): title, court,
+         *  number and parties — threaded into EVERY packet draft so the
+         *  document lands inside its matter context, not beside it. */
+        matterContext?: PacketMatterRef;
+        /** The ORIGINAL assistant briefing for this job (the user's request
+         *  and the assistant's plan summary) — preserved through generation
+         *  so a late document in a long packet is still drafted against the
+         *  instructions that started the work. */
+        briefingContext?: string;
     } = {}
 ): string {
     const doc = packet.documents[docIndex];
@@ -155,6 +188,16 @@ export function buildPacketDraftPrompt(
 
     lines.push(`You are drafting ONE document from an approved document packet.`);
     lines.push('');
+    if (opts.matterContext?.title) {
+        const m = opts.matterContext;
+        const parties = m.parties?.length
+            ? ` PARTIES: ${m.parties.map((p) => `${p.name}${p.role ? ` (${p.role})` : ''}`).join('; ')}.`
+            : '';
+        lines.push(`THE MATTER: ${m.title}${m.matterNumber ? ` [${m.matterNumber}]` : ''}${m.court ? ` — ${m.court}` : ''}.${parties}`);
+    }
+    if (opts.briefingContext && opts.briefingContext.trim()) {
+        lines.push(`THE ORIGINAL BRIEFING (preserve its intent — do not contradict it): ${opts.briefingContext.trim().slice(0, 1200)}`);
+    }
     lines.push(`THE JOB: ${packet.jobTitle}`);
     if (packet.processSummary) {
         lines.push(`THE PROCESS: ${packet.processSummary}`);
@@ -172,6 +215,9 @@ export function buildPacketDraftPrompt(
     }
     if (doc.notes) {
         lines.push(`NOTES: ${doc.notes}`);
+    }
+    if (doc.dependsOn && doc.dependsOn.length > 0) {
+        lines.push(`PREPARED AFTER: ${doc.dependsOn.join('; ')} — respect any dependency those documents create (definitions, exhibits, references).`);
     }
     lines.push('');
     lines.push('INSTRUCTIONS:');
@@ -234,14 +280,32 @@ export function packetDocDraftUrl(draftKey: string, title: string): string {
 export function normalizePacketArgs(args: any): DocumentPacket | null {
     if (!args || typeof args !== 'object') return null;
     const rawDocs = Array.isArray(args.documents) ? args.documents : [];
-    const documents: PacketDocument[] = rawDocs
-        .filter((d: any) => d && typeof d.name === 'string' && d.name.trim())
-        .map((d: any) => ({
+    // DEDUPE (interaction round B, requirement 10): a packet never lists the
+    // same document twice — the key is the normalised name, first occurrence
+    // wins, and the survivor absorbs any extra dependsOn references.
+    const seen = new Map<string, PacketDocument>();
+    for (const d of rawDocs) {
+        if (!d || typeof d.name !== 'string' || !d.name.trim()) continue;
+        const key = String(d.name).trim().toLowerCase().replace(/\s+/g, ' ');
+        const dependsOn = Array.isArray(d.dependsOn)
+            ? (d.dependsOn as any[]).filter((x) => typeof x === 'string' && x.trim()).map((x) => String(x).trim().slice(0, 200)).slice(0, 8)
+            : undefined;
+        const existing = seen.get(key);
+        if (existing) {
+            if (dependsOn && dependsOn.length > 0) {
+                existing.dependsOn = Array.from(new Set([...(existing.dependsOn ?? []), ...dependsOn]));
+            }
+            continue;
+        }
+        seen.set(key, {
             name: String(d.name).trim().slice(0, 200),
             purpose: String(d.purpose || '').trim().slice(0, 600),
             legalBasis: String(d.legalBasis || '').trim().slice(0, 400) || undefined,
             notes: String(d.notes || '').trim().slice(0, 600) || undefined,
-        }));
+            dependsOn: dependsOn && dependsOn.length > 0 ? dependsOn : undefined,
+        });
+    }
+    const documents: PacketDocument[] = Array.from(seen.values());
     if (documents.length === 0) return null;
 
     const sources: PacketSource[] | undefined = Array.isArray(args.citations)
@@ -256,6 +320,36 @@ export function normalizePacketArgs(args: any): DocumentPacket | null {
             }))
         : undefined;
 
+    // Matter association (optional, never invented): only present when the
+    // model supplied it or the caller injected a matter context.
+    const matterTitle = String(args.matterTitle || '').trim().slice(0, 300);
+    const matter = matterTitle
+        ? {
+            id: String(args.matterId || '').trim().slice(0, 80) || undefined,
+            title: matterTitle,
+            court: String(args.matterCourt || '').trim().slice(0, 200) || undefined,
+            matterNumber: String(args.matterNumber || '').trim().slice(0, 80) || undefined,
+            parties: Array.isArray(args.parties)
+                ? (args.parties as any[])
+                    .filter((p: any) => p && typeof p.name === 'string' && p.name.trim())
+                    .slice(0, 12)
+                    .map((p: any) => ({ name: String(p.name).trim().slice(0, 200), role: String(p.role || '').trim().slice(0, 80) }))
+                    .filter((p) => p.name)
+                : undefined,
+        }
+        : undefined;
+
+    const outstandingInformation = Array.isArray(args.missingInformation)
+        ? (args.missingInformation as any[])
+            .filter((x: any) => x && typeof x.label === 'string' && x.label.trim())
+            .slice(0, 12)
+            .map((x: any) => ({ label: String(x.label).trim().slice(0, 200), detail: String(x.detail || '').trim().slice(0, 600) }))
+        : undefined;
+
+    const recommendedSequence = Array.isArray(args.recommendedSequence)
+        ? (args.recommendedSequence as any[]).filter((x) => typeof x === 'string' && x.trim()).map((x) => String(x).trim().slice(0, 200)).slice(0, 24)
+        : undefined;
+
     return {
         jobId: `pkt${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         jobTitle: String(args.jobTitle || 'Document Packet').trim().slice(0, 200) || 'Document Packet',
@@ -263,6 +357,9 @@ export function normalizePacketArgs(args: any): DocumentPacket | null {
         legalRequirements: String(args.legalRequirements || '').trim().slice(0, 2000) || undefined,
         documents,
         sources: sources && sources.length > 0 ? sources : undefined,
+        matter,
+        outstandingInformation: outstandingInformation && outstandingInformation.length > 0 ? outstandingInformation : undefined,
+        recommendedSequence: recommendedSequence && recommendedSequence.length > 0 ? recommendedSequence : undefined,
         createdAt: new Date().toISOString(),
     };
 }
