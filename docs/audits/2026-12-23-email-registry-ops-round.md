@@ -337,3 +337,29 @@ then re-run `provision_aliases`).
 - Release remains owner-side only (Woosh console with master key / platform-admin session)
   or passive at the claims TTL ≈ 02:37 UTC 2026-12-26; the post-TTL finisher (2026-12-26
   03:40 UTC) stays the armed path, skip-if-done. No env, DNS, zone or credential change.
+
+### §10 addendum — post-TTL finisher (03:40 UTC 2026-12-26): claims did NOT expire, provisioned 0/5
+
+- Scheduled post-TTL finisher fired on time (job 584468, 03:40 UTC). Probe first
+  (`51891855339`, #22, 03:41 UTC, success): identity inventory still exactly 3
+  (`sentry@`/`atrium@`/`vega@`) → **0 of 5** functional aliases present as org
+  identities, so the upgrade had NOT already happened; `provision_aliases` was
+  dispatched (`51892101422`, #23, 03:44 UTC, failure as expected).
+- Verdict: **provisioned 0/5** — all five v1 identity creates (billing@, legal@, dpo@,
+  security@, noreply@) returned the identical 409 "address is already claimed as a
+  personal/testing inbox on the platform domain"; support@ returned 409 "address
+  already exists" as before. The legacy-inbox fallback now classifies every name as
+  `claimed-elsewhere` ("exists elsewhere; read with this key failed (401)").
+  Rig: `allProvisioned: false`, `persistentEverywhere: false`.
+- **The claims did not expire at the expected TTL ≈ 02:37 UTC** — still standing
+  ~67 minutes after the window, byte-identical 409 text. No retry, per the standing
+  rule (the refusal is deterministic; a re-run would only re-confirm it).
+- Baseline fresh-verified in the same probe, zero drift: domain verified (platform
+  row), org key active (org `1a8196b23217b644eb26cc80626a07c6`, keyId
+  `cd102e671eaf3329a3c1`), `orgKeySet/orgIdSet true`, `legacyKeySet false`, Brevo
+  event feed active (`eventCount: 25`), Woosh health ok.
+- Conclusion unchanged: claim release is owner-side only (Woosh console with master
+  key / platform-admin session). The TTL-based expiry assumption from the earlier
+  round is now falsified by observation — the five claims have no self-expiry, or
+  their TTL runs longer than documented. No env, DNS, zone or credential change in
+  this round. Evidence: run ids + keyIds + addresses only.
