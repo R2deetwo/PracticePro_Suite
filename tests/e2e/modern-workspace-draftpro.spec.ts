@@ -864,6 +864,7 @@ test.describe('DraftPro document integrity — the dirty-close triad and persist
       await fab.waitFor({ state: 'visible', timeout: 20000 });
       const overlap = await page.evaluate(() => {
         const fabEl = document.querySelector('[class*="aloa-fab-dock"]');
+        if (!fabEl) return ['FAB not found'];
         const fabRect = fabEl.getBoundingClientRect();
         const hits: string[] = [];
         for (const t of Array.from(document.querySelectorAll('button, a')) as HTMLElement[]) {
