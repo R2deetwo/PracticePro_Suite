@@ -12,6 +12,7 @@ import { DOCUMENT_TYPE_CATEGORIES, hasReviewIntent, resolveDocumentTypeByAlias, 
 import { minimalBlueprint } from "../src/legal/drafting/blueprint";
 import { hydrate } from "../src/legal/drafting/hydrate";
 import { assembleBundle, buildProseFillPrompt, collectProseSlotSpecs, validateProseFill } from "../src/legal/drafting/assemble";
+import type { ProseSlotSpec } from "../src/legal/drafting/types";
 import { bundleToHtml } from "../src/legal/drafting/astToHtml";
 import type { AuthorityEntry } from "../src/legal/drafting/authorityLibrary";
 import { QUALITY_MODEL } from "./aiModels";
@@ -345,14 +346,76 @@ export const runDraftingPipeline = action({
         ].join("\n");
         const fills: Record<string, string> = {};
         const rejected: string[] = [];
+        const fabricationRejected: Array<{ spec: ProseSlotSpec; reason: string }> = [];
         for (const { spec } of specs) {
           const fill = parsed[spec.key];
           if (!fill) continue;
           const validation = validateProseFill(spec, fill, library, dictatedText);
           if (validation.ok) fills[spec.key] = validation.text;
-          else rejected.push(`${spec.key}: ${validation.reason}`);
+          else {
+            rejected.push(`${spec.key}: ${validation.reason}`);
+            if (validation.reason?.includes("unasserted service fact")) {
+              fabricationRejected.push({ spec, reason: validation.reason || "rejected" });
+            }
+          }
         }
-        if (rejected.length && Object.keys(fills).length === 0) {
+        // DEB-01 CF-14 recovery (2026-12-26): a fabrication-guard rejection
+        // must not kill the generation (found live on the enforcement
+        // affidavit: the guard rejected the only slot and the run died with
+        // an empty editor — worse than the defect it guards). The slot gets
+        // ONE correction pass with the rejection reason fed back; if the
+        // retry still fabricates, the slot stays empty and the AST renders
+        // its placeholder pill, with QC flagging the gap.
+        if (fabricationRejected.length) {
+          const retrySpecs = fabricationRejected.map((f) => f.spec);
+          const retryPrompt = buildProseFillPrompt({
+            documentType,
+            specs: retrySpecs,
+            dictated: blueprint.dictated,
+            matterNotes: hydratedAst.matter?.caseNotes ?? [],
+          });
+          const retryUser =
+            `${retryPrompt.user}\n\n${userPrompt}\n\n` +
+            `CRITICAL CORRECTION — the previous fill was rejected: ${fabricationRejected
+              .map((f) => `${f.spec.key}: ${f.reason}`)
+              .join("; ")}. Rewrite the slot keeping EVERY dictated fact but WITHOUT asserting any step the dictated content does not expressly state (service, filing, hearing, orders made, amounts paid). Leave un-dictated steps to the deterministic service block or placeholders.`;
+          try {
+            const retryResponse: any = await ctx.runAction(api.ai.generateContent, {
+              contents: [{ role: "user", parts: [{ text: retryUser }] }],
+              systemInstruction: { parts: [{ text: `${prompt.system}\n\n${systemInstruction}` }] },
+              modelName: PIPELINE_MODEL,
+              generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+              sessionToken: args.sessionToken,
+            });
+            const retryRaw = (retryResponse?.candidates?.[0]?.content?.parts || [])
+              .map((p: any) => p.text || "")
+              .join("")
+              .trim();
+            if (retryRaw) {
+              let retryParsed: Record<string, string> = {};
+              try {
+                retryParsed = JSON.parse(retryRaw);
+              } catch (_e) {
+                retryParsed = {};
+              }
+              for (const spec of retrySpecs) {
+                const fill = retryParsed[spec.key];
+                if (!fill) continue;
+                const validation = validateProseFill(spec, fill, library, dictatedText);
+                if (validation.ok) {
+                  fills[spec.key] = validation.text;
+                  const idx = rejected.findIndex((r) => r.startsWith(`${spec.key}:`));
+                  if (idx >= 0) rejected.splice(idx, 1);
+                }
+              }
+            }
+          } catch (_retryErr) {
+            // Recovery is best-effort; the placeholder path below is the
+            // honest fallback.
+          }
+        }
+        const unresolvedNonFabrication = rejected.filter((r) => !fabricationRejected.some((f) => r.startsWith(`${f.spec.key}:`)));
+        if (unresolvedNonFabrication.length && Object.keys(fills).length === 0) {
           throw new Error(`Prose fills failed validation: ${rejected.join("; ")}`);
         }
         const bundle = assembleBundle({ blueprint, ctx: hydratedAst, fills: { 0: fills } });
