@@ -150,7 +150,7 @@ How it got there (the first attempt was blocked): #360 on `7ee67fe` failed the q
 
 ## Batch C3/D round — 2026-12-26 (overlay anatomy, dismissal discipline, standalone island, Atrium overview)
 
-**Inspected:** `main` at `cea3b3b0` (v1.0.1232). **Delivered:** this commit on `main` (carries the D14 repair, the standalone-island provider fix and the Atrium overview refinements). Builds on `a494b973` (Wave 3 overlay reliability) without overlapping it.
+**Inspected:** `main` at `cea3b3b0` (v1.0.1232). **Delivered:** `615f169b` on `main` (rebased over the concurrent glass-material head `b8a9666a`; the pre-rebase local SHA was `ce94e754`). Carries the D14 repair, the standalone-island provider fix and the Atrium overview refinements; builds on `a494b973` (Wave 3 overlay reliability) without overlapping it.
 
 ### A. Overlay anatomy and dismissal (C3 §§B/C/D)
 
