@@ -165,9 +165,12 @@ describe('standalone admin extraction (/sentry/admin)', () => {
         expect(nav).toContain("from '../components/settings/GatehouseAccountsPanel'");
         expect(nav).toContain("from '../components/settings/StaffPassesPanel'");
         expect(nav).toContain("from '../components/settings/SentryReportsPanel'");
-        // the entitlement gate rides INSIDE the standalone app (SentryAdminGate)
+        // the entitlement gate rides INSIDE the standalone app — PER VIEW,
+        // with the commercial surface (Plans & billing) OUTSIDE it (the
+        // self-serve paywall is reachable to an expired trial)
         const appRoot = read('src/sentry/SentryApp.tsx');
-        expect(appRoot).toContain('SentryAdminGate');
+        expect(appRoot).toContain('VmsAccessGate');
+        expect(appRoot).toContain("active.id === 'plans'");
         // the gate is still exported for exactly this reuse
         expect(read('src/components/SecurityAccessView.tsx')).toContain('export const VmsAccessGate');
     });

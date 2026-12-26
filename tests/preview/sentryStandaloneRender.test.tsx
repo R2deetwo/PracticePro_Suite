@@ -113,6 +113,11 @@ vi.mock('convex/react', () => ({
         if (p.includes('getFirmBasicInfo')) {
             return { name: 'Blue Harbour Estates Ltd', vmsEnabled: true, productMode: 'sentry' };
         }
+        // The per-view VmsAccessGate rides getVmsAccessState — the mock must
+        // resolve it ENTITLED (2026-12-26: gating moved inside the shell).
+        if (p.includes('getVmsAccessState')) {
+            return { vmsEnabled: true, productMode: 'sentry' };
+        }
         return null;
     },
     useMutation: () => vi.fn().mockResolvedValue({}),

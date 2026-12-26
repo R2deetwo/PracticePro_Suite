@@ -72,7 +72,7 @@ const read = (p: string) => readFileSync(resolvePath(repoRoot, p), 'utf8');
 const MYFNS = 'convex/myFunctions.ts';
 const GATE = 'convex/visitorManagement.ts';
 const SECURITY_VIEW = 'src/components/SecurityAccessView.tsx';
-const ADMIN_SURFACE = 'src/components/sentry/SentryAdminSurface.tsx';
+const ADMIN_SURFACE = 'src/sentry/SentryApp.tsx';
 const PLANS_PANEL = 'src/components/sentry/SentryPlansPanel.tsx';
 const ONBOARDING = 'src/components/sentry/SentryOnboarding.tsx';
 const APP = 'src/components/App.tsx';
@@ -720,14 +720,17 @@ describe('VmsAccessGate — the standalone Sentry branch renders BEFORE the Vega
     });
 
     it('never blocks the self-serve paywall behind the gate in the workspace view either', () => {
-        // The standalone admin surface keeps Plans & billing OUTSIDE the gate.
+        // The standalone product keeps Plans & billing OUTSIDE the gate
+        // (2026-12-26 per-view gating): the commercial view mounts bare,
+        // every other view sits behind VmsAccessGate.
         const surface = read(ADMIN_SURFACE);
-        expect(surface).toContain('isCommercialSection');
-        const mainIdx = surface.indexOf('<main');
-        const commercialIdx = surface.indexOf('isCommercialSection(s.id)');
-        const gateIdx = surface.indexOf('<VmsAccessGate>', mainIdx);
-        expect(commercialIdx).toBeGreaterThan(mainIdx);
-        expect(gateIdx).toBeGreaterThan(commercialIdx);
+        expect(surface).toContain("active.id === 'plans'");
+        const gateIdx = surface.indexOf('<VmsAccessGate>');
+        const plansIdx = surface.indexOf("active.id === 'plans'");
+        expect(plansIdx).toBeGreaterThan(-1);
+        expect(gateIdx).toBeGreaterThan(-1);
+        // the ternary is the contract: plans BARE, everything else gated
+        expect(surface).toMatch(/active\.id === 'plans' \? active\.view\(\) : <VmsAccessGate>/);
     });
 
     it('renders the non-blocking trial countdown under Plans & billing', () => {

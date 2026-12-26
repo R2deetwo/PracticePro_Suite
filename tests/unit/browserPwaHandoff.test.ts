@@ -165,8 +165,14 @@ describe("browser→PWA hijack fix — the website handoff escapes the shell", (
             .toContain("openMainSiteExternal(websiteUrlForShell('/atrium'))");
         expect(read("src/components/portal/ClientPortalLogin.tsx"))
             .toContain("openMainSiteExternal(websiteUrlForShell('/vega'))");
-        expect(read("src/components/sentry/SentryPortal.tsx"))
-            .toContain("openMainSiteExternal(websiteUrlForShell('/atrium'))");
+        // SENTRY PRODUCT BOUNDARY (2026-12-26): the portal no longer escapes
+        // to any other product's shell — its signed-out destination is the
+        // product's OWN admin console (an in-product route), so the hardened
+        // escape is deliberately ABSENT here and the /atrium link is gone.
+        const portal = read("src/components/sentry/SentryPortal.tsx");
+        expect(portal).not.toContain("openMainSiteExternal");
+        expect(portal).not.toContain('href="/atrium"');
+        expect(portal).toContain('href="/sentry/admin"');
     });
 
     it("the standalone shell still opens direct-to-auth by default (never marketing)", () => {

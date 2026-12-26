@@ -37,7 +37,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useAuth } from '../contexts/AuthContext';
-import { SentryAdminGate } from '../components/ProductSurfaceGate';
+import { VmsAccessGate } from '../components/SecurityAccessView';
 import { SentrySignIn } from './SentrySignIn';
 import { SentryShell } from './SentryShell';
 import { SentryScopeProvider } from './SentryScopeProvider';
@@ -180,15 +180,23 @@ const SentryAuthenticatedApp: React.FC<{
         );
     }
 
+    // ── Entitlement gating — PER VIEW, the commercial surface OUTSIDE it
+    // (the standalone admin surface's S-ARCH contract): an expired trial
+    // must still reach Plans & billing (the self-serve paywall) — gating
+    // the WHOLE shell would lock the user out of the one view that lets
+    // them re-subscribe. Every non-commercial view sits behind the SAME
+    // VmsAccessGate the workspace and the retired admin surface used; the
+    // server re-asserts entitlement on every call regardless (the gate is
+    // UX, the backend is the boundary).
+    const view = active.id === 'plans' ? active.view() : <VmsAccessGate>{active.view()}</VmsAccessGate>;
+
     return (
         <SentryNavContext.Provider value={navApi}>
-            <SentryAdminGate>
-                <SentryScopeProvider firmId={firmId}>
-                    <SentryShell active={active}>
-                        {active.view()}
-                    </SentryShell>
-                </SentryScopeProvider>
-            </SentryAdminGate>
+            <SentryScopeProvider firmId={firmId}>
+                <SentryShell active={active}>
+                    {view}
+                </SentryShell>
+            </SentryScopeProvider>
         </SentryNavContext.Provider>
     );
 };

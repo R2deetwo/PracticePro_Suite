@@ -444,8 +444,15 @@ describe('QA §3 — build-time AI-key channel closed (vite.config)', () => {
     });
 
     it('a build with GEMINI_API_KEY in the environment FAILS loudly', () => {
-        expect(src).toContain("command === 'build' && (env.GEMINI_API_KEY || env.API_KEY)");
-        expect(src).toContain('Client bundles must not embed AI keys');
+        // 2026-12-26: the shared build plugins (incl. this guard) were
+        // extracted to vite.plugins.ts — consumed by BOTH the workspace
+        // build and the dedicated Sentry build; the contract is unchanged.
+        const plugins = read('vite.plugins.ts');
+        expect(plugins).toContain("command === 'build' && (env.GEMINI_API_KEY || env.API_KEY)");
+        expect(plugins).toContain('Client bundles must not embed AI keys');
+        // both build configs consume the guarded plugin
+        expect(src).toContain("generateVersionManifest");
+        expect(read('vite.sentry.config.ts')).toContain("generateVersionManifest");
     });
 });
 

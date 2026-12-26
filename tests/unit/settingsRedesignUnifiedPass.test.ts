@@ -166,7 +166,12 @@ describe('Unified Builder Pass — PWA direct-to-auth routing (Chunks 1-2)', () 
     it('portal + sentry auth screens open main-site links in the external browser inside app shells', () => {
         expect(read('src/components/portal/TenantPortalLogin.tsx')).toContain('openMainSiteExternal');
         expect(read('src/components/portal/ClientPortalLogin.tsx')).toContain('openMainSiteExternal');
-        expect(read('src/components/sentry/SentryPortal.tsx')).toContain('openMainSiteExternal');
+        // SENTRY PRODUCT BOUNDARY (2026-12-26): the portal's signed-out
+        // destination is the product's OWN admin console — no external
+        // handoff, never another product's shell.
+        const portal = read('src/components/sentry/SentryPortal.tsx');
+        expect(portal).not.toContain('openMainSiteExternal');
+        expect(portal).toContain('href="/sentry/admin"');
         const pwa = read('src/utils/pwaInstall.ts');
         expect(pwa).toContain('noopener,noreferrer');
     });
