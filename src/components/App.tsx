@@ -170,6 +170,11 @@ import { ModalLayer } from '../overlays/layers/ModalLayer';
 // pinned by tests) but BannerLayer was never mounted, so offline users saw
 // nothing. The `banner` rung (9990) was already reserved for exactly this.
 import { BannerLayer } from '../overlays/layers/BannerLayer';
+// LIVE-ACTIVITY CONSOLIDATION (2026-12-26): ToastRefreshNotification,
+// ApkUpdateBanner and the BannerLayer float are retired as separate
+// presentations — connectivity banners render as island activities now
+// (contexts/ActivityIslandProvider); the producer hooks keep every contract
+// and addBanner/dismissBanner stay for genuinely blocking surfaces.
 import { useWorkspaceMode } from '../workspace/WorkspaceModeContext';
 import { resolveWorkspaceApps } from '../workspace/appRegistry';
 import type { WorkspaceAppId } from '../workspace/appRegistry';
@@ -197,9 +202,6 @@ import { getCachedSplashProduct, cacheSplashProduct } from '../utils/splashProdu
 // bottom-centre SetupProgressIndicator; addToast/useToastFeedback and the
 // setupProgress stores are unchanged underneath it.
 import ActivityIsland from './ActivityIsland';
-import VersionRefreshBanner from './VersionRefreshBanner';
-import ToastRefreshNotification from './ToastRefreshNotification';
-import ApkUpdateBanner from './ApkUpdateBanner';
 import InstallPromptCard from './InstallPromptCard';
 // PRODUCT-SCOPED PWA ROUND (2026-12-22, Phases 5-6): the server-verified
 // product-surface gate for the staff workspace shell + the canonical
@@ -2899,17 +2901,13 @@ export const App: React.FC = () => {
                     <ErrorBoundary fallback={null}>
                         <ModalLayer />
                     </ErrorBoundary>
-                    {/* PHASE 3 (D18): the unified banner renderer — currently
-                        serves the global offline banner (TASK 62); the queue
-                        is open to future system banners by design. Mounted in
-                        its own boundary so a bad banner payload can't take
-                        the app down, exactly like the modal pipeline. */}
-                    <ErrorBoundary fallback={null}>
-                        <BannerLayer banners={ui.banners} onDismiss={ui.dismissBanner} />
-                    </ErrorBoundary>
-                    <ErrorBoundary fallback={null}>
-                        <ActivityIsland />
-                    </ErrorBoundary>
+                    {/* LIVE-ACTIVITY CONSOLIDATION (2026-12-26): the BannerLayer
+                        float and the in-fragment island mount are retired —
+                        connectivity banners and every other activity render
+                        through the ONE Activity Island, now mounted further
+                        down at the top level (always-on, all routes incl.
+                        landing/login/portals — the exact contract the retired
+                        ToastRefreshNotification float held). */}
                 </>
             )}
             {/* TOUR RETIREMENT (owner brief 2026-12-23): the spotlight-tour
@@ -2951,14 +2949,17 @@ export const App: React.FC = () => {
                     }}
                 />
             )}
-            {/* Toast-based refresh notification — persistent, non-intrusive.
-                Replaces the full-width VersionRefreshBanner with a glassmorphic
-                toast in the bottom-right corner. Does NOT auto-dismiss.
-                Stacks below standard system toasts (Z_CLASS.toastSub vs Z_CLASS.toast).
-                Never enters the Notification Center or messaging inbox.
-                BULLETPROOF: Always rendered (not auth-gated) so the toast
-                shows on ALL routes including landing pages, login, and portals. */}
-            <ToastRefreshNotification />
+            {/* THE ACTIVITY ISLAND — the ONE floating activity surface.
+                LIVE-ACTIVITY CONSOLIDATION (2026-12-26): the web-update prompt
+                (retired ToastRefreshNotification), the APK prompt (retired
+                ApkUpdateBanner) and connectivity banners all render here now.
+                BULLETPROOF: always mounted (not auth-gated, splash included —
+                the same contract the retired refresh toast held), so update
+                prompts show on ALL routes including landing pages, login and
+                portals. Hidden entirely when idle (returns null). */}
+            <ErrorBoundary fallback={null}>
+                <ActivityIsland />
+            </ErrorBoundary>
             {/* TRS-16 (2026-12-10 audit): the Resources page "Talk to Sales"
                 CTA opens the REAL sales-inquiry drawer (submitSalesInquiry)
                 in place — the old redirect to the product landing page
@@ -2972,10 +2973,10 @@ export const App: React.FC = () => {
                     />
                 </React.Suspense>
             )}
-            {/* APK update banner — native only. No-op on web. Shows update
-                prompt when a new APK build is available and verified healthy.
-                Auth-gated — only shown to logged-in users. */}
-            {currentUser && <ApkUpdateBanner />}
+            {/* APK update prompt: moved INTO the Activity Island
+                (LIVE-ACTIVITY CONSOLIDATION 2026-12-26). useApkVersionCheck
+                keeps its healthy-build gates; the founder-admin shell keeps
+                its own banner — the island's provider is main-app scope. */}
             {/* PWA install card (2026-12-13) — the OPPOSITE gate: web
                 browser only, never the APK. Self-gating (auth + product
                 context + installability + cooldown all live inside), but

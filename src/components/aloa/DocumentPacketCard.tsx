@@ -21,8 +21,9 @@
  *   • A progress bar and a "x of y drafted" counter run in the card
  *     header while the packet is being prepared.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DocumentPacket, PacketDraftResult } from '../../utils/documentPacket';
+import { clearPacketActivity, packetCounts, publishPacketActivity, type PacketActivityDocument } from '../../utils/packetActivityBridge';
 import { Button, Select } from '../ui';
 import { ClipboardListIcon, EditIcon, CheckIcon, ChevronDownIcon, ScalesIcon, ArrowPathIcon, ClockIcon, CheckBadgeIcon } from '../../constants';
 
@@ -105,6 +106,33 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     const [showBundle, setShowBundle] = useState(false);
     const [showMatterPicker, setShowMatterPicker] = useState(false);
     const [pickedMatterId, setPickedMatterId] = useState('');
+
+    // ─── LIVE-ACTIVITY BRIDGE (2026-12-26) ─────────────────────────────
+    // Publish this card's REAL per-document status machine to the Activity
+    // Island (utils/packetActivityBridge). The island renders it as the
+    // live window into the packet; the card stays the single owner of the
+    // drafting state. The snapshot carries only what the island may show:
+    // document titles, requirement levels, statuses, honest counts.
+    const stableId = `packet:local:${(packet.jobTitle || 'Document Packet').slice(0, 120)}`;
+    useEffect(() => {
+        const documents: PacketActivityDocument[] = packet.documents.map((doc, i) => ({
+            docKey: doc.docKey || `doc-${i}`,
+            title: doc.name,
+            requirement: doc.requirement ?? 'optional',
+            status: statuses[i] ?? 'idle',
+        }));
+        publishPacketActivity({
+            id: stableId,
+            title: packet.jobTitle || 'Document packet',
+            status: statuses.some((s) => s === 'error') ? 'failed' : 'active',
+            documents,
+            counts: packetCounts(documents),
+            savedBundleId: bundleSavedId ?? null,
+            source: 'card',
+            onOpenWorkflow,
+        });
+        return () => clearPacketActivity(stableId);
+    }, [stableId, statuses, packet, bundleSavedId, onOpenWorkflow]);
 
     const setDocStatus = (i: number, status: DocStatus) =>
         setStatuses(prev => prev.map((s, idx) => (idx === i ? status : s)));

@@ -75,13 +75,15 @@ describe('UX-02 — semantic status tokens (source contract)', () => {
 
   it('toast accents carry the token vocabulary', () => {
     // 2026-12-26: the toast row moved into the Activity Island (the one
-    // floating surface) — the accent vocabulary moved with it, unchanged.
+    // floating surface) — the accent vocabulary moved with it. The glass
+    // live-activity round moved the per-type accent from a BORDER to the
+    // status glyph chip (the material owns the edge ring); the functional
+    // tokens are unchanged: success / danger / warning / info.
     const toast = read('src/components/ActivityIsland.tsx');
-    expect(toast).toContain('border-status-success/30');
-    expect(toast).toContain('border-status-danger/30');
-    expect(toast).toContain('border-status-warning/30');
-    expect(toast).toContain('border-status-info/30');
-    // Icons carry the same functional tokens — never a brand hue for a status.
+    expect(toast).toContain('bg-status-success/10 text-status-success');
+    expect(toast).toContain('bg-status-danger/10 text-status-danger');
+    expect(toast).toContain('bg-status-warning/10 text-status-warning');
+    expect(toast).toContain('bg-status-info/10 text-status-info');
     expect(toast).toContain('text-status-success');
     expect(toast).toContain('text-status-danger');
     expect(toast).not.toMatch(/bg-emerald-500|bg-rose-500|bg-amber-500|bg-blue-500/);

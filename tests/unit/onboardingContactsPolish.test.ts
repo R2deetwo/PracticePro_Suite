@@ -156,7 +156,10 @@ describe('§4 — non-blocking background seeding', () => {
     // feedback and live dictation ride the toast tier — the model decides.
     const model = read('src', 'utils', 'activityIslandModel.ts');
     expect(model).toContain('export function isPassiveItem');
-    expect(model).toContain("item.kind === 'task' || item.kind === 'setup'");
+    // LIVE-ACTIVITY (2026-12-26): passive is now everything except transient
+    // toast feedback and live dictation — updates, sync, workflows, packets
+    // and banners all stay below the modal tier.
+    expect(model).toContain("item.kind !== 'toast' && item.kind !== 'dictation'");
     expect(ind).toContain('Z_CLASS.toast');
     // The retired competing presentations are gone from the tree.
     expect(exists('src', 'components', 'ToastContainer.tsx')).toBe(false);

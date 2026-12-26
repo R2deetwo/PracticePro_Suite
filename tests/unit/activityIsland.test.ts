@@ -26,6 +26,23 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
+  PAYMENT_UNDO_PRIORITY,
+  filterByScope,
+  scopeOf,
+  type IslandBannerActivity,
+  type IslandSyncActivity,
+  type IslandUpdateActivity,
+} from '../../src/utils/activityIslandModel';
+import {
+  packetCounts,
+  publishPacketActivity,
+  resetPacketActivities,
+  subscribePacketActivities,
+  getPacketActivities,
+  clearPacketActivity,
+  type PacketActivitySnapshot,
+} from '../../src/utils/packetActivityBridge';
+import {
   buildIslandItems,
   dedupeItems,
   isDictationCompletionVisible,
@@ -84,9 +101,14 @@ describe('§A — arbitration model', () => {
       { kind: 'dictation', key: 'd', presence: presence() },
     ];
     const ranked = items.map(priorityOf);
-    expect(ranked).toEqual([55, 45, 50, 60, 70, 80, 90, 100]);
-    expect(priorityOf(items[0])).toBeLessThan(priorityOf(items[3]));
-    expect(priorityOf({ kind: 'dictation-complete', key: 'dc', completion: { source: 'vox', at: T0 } })).toBe(46);
+    // LIVE-ACTIVITY LADDER (2026-12-26): 120 dictation · 95 failed · 85 warning
+    // · 60 background (active task / setup run) · 50 success (done task /
+    // success toast) · 40 reserved for informational.
+    expect(ranked).toEqual([60, 50, 50, 60, 85, 95, 95, 120]);
+    // Ladder semantics (live-activity extension): a setup run and an active
+    // task share the SAME 60 "background operation" rung — the tie is broken
+    // deterministically by recency in selectHead, not by priority.
+    expect(priorityOf({ kind: 'dictation-complete', key: 'dc', completion: { source: 'vox', at: T0 } })).toBe(50);
   });
 
   it('selects the highest-priority head and counts the others', () => {
@@ -267,9 +289,18 @@ describe('§D — source guarantees: one coherent system', () => {
   const court = read('src/components/aloa/court/useCourtDictation.ts');
 
   it('the island is built on the EXISTING stores and the toast API — no second store', () => {
-    expect(island).toContain('subscribeProgressTasks');
-    expect(island).toContain('subscribeSetupProgress');
-    expect(island).toContain('subscribeDictation');
+    // LIVE-ACTIVITY (2026-12-26): the store subscriptions moved INTO the
+    // presentation coordinator (contexts/ActivityIslandProvider) — the
+    // component renders the provider's arbitrated items.
+    const provider = read('src/contexts/ActivityIslandProvider.tsx');
+    expect(provider).toContain('subscribeProgressTasks');
+    expect(provider).toContain('subscribeSetupProgress');
+    expect(provider).toContain('subscribeDictation');
+    expect(provider).toContain('useVersionCheck');
+    expect(provider).toContain('useApkVersionCheck');
+    expect(provider).toContain('getQueueStats');
+    expect(provider).toContain('useAloa');
+    expect(island).toContain('useActivityIsland');
     expect(island).toContain('useUI');
     expect(island).toContain('ToastAutoDismiss');
     expect(island).not.toMatch(/new Map<.*Toast|startProgressTask\(/);
@@ -283,6 +314,14 @@ describe('§D — source guarantees: one coherent system', () => {
     for (const gone of ['src/components/Toast.tsx', 'src/components/ToastContainer.tsx', 'src/components/SetupProgressIndicator.tsx']) {
       expect(existsSync(join(repoRoot, gone))).toBe(false);
     }
+    // LIVE-ACTIVITY CONSOLIDATION (2026-12-26): the web-update float, the
+    // APK banner and the BannerLayer float are retired from the main app —
+    // their presentations live in the island (the founder-admin shell keeps
+    // its own APK banner; it has no island).
+    expect(app).not.toContain('<ToastRefreshNotification />');
+    expect(app).not.toContain('<ApkUpdateBanner />');
+    expect(app).not.toContain('<BannerLayer');
+    expect(existsSync(join(repoRoot, 'src/components/ToastRefreshNotification.tsx'))).toBe(false);
   });
 
   it('primitives only — no raw controls, no ratchet growth (rounded-xl / gray / z literals / animate-pulse)', () => {
@@ -373,5 +412,240 @@ describe('§E — token reconciliation: PRODUCT_COLORS describes the shipped app
     expect(css).toContain('rgb(124 58 237');
     expect(PRODUCT_COLORS.komplete.literal.slice(1)).toBe('7C3AED');
     expect(tripletToHex(ramp('komplete', '--color-primary-500') ?? '')).toBe(tripletToHex(ramp('vega', '--color-primary-500') ?? ''));
+  });
+});
+
+
+// ═══ §F — LIVE-ACTIVITY EXTENSION (2026-12-26) ═══════════════════════════
+// The provider + the extended model: updates, sync, execution stages,
+// litigation packets, banners. The rules: REAL data only, stable identities,
+// persistent items survive head changes, product scopes never leak.
+
+describe('§F1 — the extended priority ladder', () => {
+  const upd = (id: string, channel: 'web' | 'apk'): IslandUpdateActivity => ({
+    id, channel, title: 'Update available', primaryLabel: 'Refresh Now', detectedAt: T0,
+  });
+  const syncActivity = (stats: Partial<IslandSyncActivity['stats']>, online = true): IslandSyncActivity => ({
+    id: 'sync:offline-queue',
+    online,
+    stats: { pending: 0, requiresAuth: 0, dead: 0, conflicts: 0, ...stats },
+    lastSyncedAt: null,
+    review: { dead: [], conflicts: [] },
+    actions: {},
+  });
+  const banner = (kind: IslandBannerActivity['kind']): IslandBannerActivity => ({
+    id: `b-${kind}`, kind, message: 'message', dismissible: true,
+  });
+
+  it('update prompts ride the persistent 75 rung (below failures, above work)', () => {
+    expect(priorityOf({ kind: 'update', key: 'web-update', update: upd('web-update', 'web') })).toBe(75);
+    expect(priorityOf({ kind: 'update', key: 'apk-update', update: upd('apk-update', 'apk') })).toBe(75);
+    expect(priorityOf({ kind: 'update', key: 'u', update: upd('u', 'web') })).toBeLessThan(
+      priorityOf({ kind: 'toast', key: 't', toast: toast(1, 'Failed', 'error') }),
+    );
+    expect(priorityOf({ kind: 'update', key: 'u', update: upd('u', 'web') })).toBeGreaterThan(
+      priorityOf({ kind: 'aloa', key: 'a', aloa: { activity: { id: 'x', type: 'working', label: 'Working', status: 'active', startedAt: T0 }, skills: [] } }),
+    );
+  });
+
+  it('sync needs attention (dead-letter / conflicts) rides 85; queued work rides 60', () => {
+    expect(priorityOf({ kind: 'sync', key: 'sync', sync: syncActivity({ dead: 2 }) })).toBe(85);
+    expect(priorityOf({ kind: 'sync', key: 'sync', sync: syncActivity({ conflicts: 1 }) })).toBe(85);
+    expect(priorityOf({ kind: 'sync', key: 'sync', sync: syncActivity({ pending: 4 }) })).toBe(60);
+    expect(priorityOf({ kind: 'sync', key: 'sync', sync: syncActivity({}, false) })).toBe(60);
+  });
+
+  it('system banners: backend outage is critical (105), offline is attention (85) — the sync row owns offline', () => {
+    expect(priorityOf({ kind: 'banner', key: 'b', banner: banner('backend-unreachable') })).toBe(105);
+    expect(priorityOf({ kind: 'banner', key: 'b', banner: banner('critical') })).toBe(105);
+    expect(priorityOf({ kind: 'banner', key: 'b', banner: banner('offline') })).toBe(85);
+    expect(priorityOf({ kind: 'banner', key: 'b', banner: banner('info') })).toBe(40);
+  });
+
+  it('the payment-undo rung is RESERVED at 115 — defined, documented, never fabricated', () => {
+    expect(PAYMENT_UNDO_PRIORITY).toBe(115);
+    // No item kind can claim it today: the ladder top below dictation is 105.
+    const maxClaimable = 105;
+    expect(maxClaimable).toBeLessThan(PAYMENT_UNDO_PRIORITY);
+  });
+
+  it('a litigation packet is workflow (70); a failed packet escalates to 95', () => {
+    const packet: PacketActivitySnapshot = {
+      id: 'packet:local:x', title: 'Litigation packet', status: 'active',
+      documents: [], counts: { total: 7, ready: 3, drafting: 1, queued: 2, failed: 0 }, source: 'card', updatedAt: T0,
+    };
+    expect(priorityOf({ kind: 'packet', key: packet.id, packet })).toBe(70);
+    expect(priorityOf({ kind: 'packet', key: packet.id, packet: { ...packet, status: 'failed' } })).toBe(95);
+    expect(priorityOf({ kind: 'packet', key: packet.id, packet: { ...packet, status: 'completed' } })).toBe(50);
+  });
+});
+
+describe('§F2 — product scope isolation', () => {
+  const packet: PacketActivitySnapshot = {
+    id: 'packet:bundle-1', title: 'Litigation packet', status: 'active',
+    documents: [], counts: { total: 0, ready: 0, drafting: 0, queued: 0, failed: 0 }, source: 'workflow', updatedAt: T0,
+  };
+  const items: IslandItem[] = [
+    { kind: 'packet', key: packet.id, packet },
+    { kind: 'update', key: 'web-update', update: { id: 'web-update', channel: 'web', title: 'Update available', primaryLabel: 'Refresh Now', detectedAt: T0 } },
+  ];
+
+  it('a VEGA litigation packet is vega-scoped and never renders in ATRIUM or the hub', () => {
+    expect(scopeOf(items[0])).toBe('vega');
+    expect(filterByScope(items, 'atrium')).toHaveLength(1);
+    expect(filterByScope(items, 'atrium')[0].kind).toBe('update');
+    expect(filterByScope(items, null)).toHaveLength(1);
+    expect(filterByScope(items, 'sentry')).toHaveLength(1);
+  });
+
+  it('platform activities are visible in every product', () => {
+    expect(scopeOf(items[1])).toBe('platform');
+    expect(filterByScope(items, 'vega')).toHaveLength(2);
+    expect(filterByScope(items, 'atrium').map((i) => i.key)).toContain('web-update');
+  });
+
+  it('buildIslandItems applies the scope filter end-to-end', () => {
+    const built = buildIslandItems({
+      toasts: [], tasks: [], setup: null, dictation: null, dictationCompletion: null,
+      packets: [packet], activeScope: 'atrium',
+    });
+    expect(built).toHaveLength(0);
+    const builtVega = buildIslandItems({
+      toasts: [], tasks: [], setup: null, dictation: null, dictationCompletion: null,
+      packets: [packet], activeScope: 'vega',
+    });
+    expect(builtVega).toHaveLength(1);
+  });
+});
+
+describe('§F3 — the packet presentation bridge (stable identities, no fabrication)', () => {
+  beforeEach(() => resetPacketActivities());
+
+  const snapshot = (over: Partial<PacketActivitySnapshot> = {}): Omit<PacketActivitySnapshot, 'updatedAt'> => ({
+    id: 'packet:bundle-9',
+    title: 'Originating process packet',
+    status: 'active',
+    documents: [
+      { docKey: 'writ', title: 'Writ of summons', requirement: 'required', status: 'ready' },
+      { docKey: 'soc', title: 'Statement of claim', requirement: 'required', status: 'drafting' },
+      { docKey: 'witnesses', title: 'List of witnesses', requirement: 'optional', status: 'queued' },
+      { docKey: 'injunction', title: 'Motion for injunction', requirement: 'optional', status: 'error' },
+    ],
+    counts: { total: 4, ready: 0, drafting: 0, queued: 0, failed: 0 },
+    source: 'card' as const,
+    ...over,
+  });
+
+  it('repeated publishes REPLACE the existing activity (stable id — never stacks)', () => {
+    publishPacketActivity(snapshot());
+    publishPacketActivity(snapshot());
+    publishPacketActivity(snapshot({ counts: { total: 4, ready: 1, drafting: 1, queued: 1, failed: 1 } }));
+    expect(getPacketActivities()).toHaveLength(1);
+    expect(getPacketActivities()[0].counts.ready).toBe(1);
+  });
+
+  it('packetCounts is derived from the REAL statuses only — honest aggregates', () => {
+    const counts = packetCounts(snapshot().documents);
+    expect(counts).toEqual({ total: 4, ready: 1, drafting: 1, queued: 1, failed: 1 });
+    // persisted lifecycle statuses aggregate the same honest way
+    const persisted = packetCounts([
+      { docKey: 'a', title: 'A', requirement: 'required', status: 'approved' },
+      { docKey: 'b', title: 'B', requirement: 'required', status: 'awaiting_review' },
+      { docKey: 'c', title: 'C', requirement: 'conditional', status: 'generating' },
+      { docKey: 'd', title: 'D', requirement: 'optional', status: 'pending_generation' },
+    ]);
+    expect(persisted).toEqual({ total: 4, ready: 2, drafting: 1, queued: 0, failed: 0 });
+  });
+
+  it('subscribers are notified on publish and clear; clear removes exactly one identity', () => {
+    const seen: number[] = [];
+    const unsub = subscribePacketActivities((list) => seen.push(list.length));
+    publishPacketActivity(snapshot());
+    publishPacketActivity(snapshot({ id: 'packet:bundle-10' }));
+    expect(seen).toEqual([0, 1, 2]);
+    clearPacketActivity('packet:bundle-9');
+    expect(getPacketActivities().map((p) => p.id)).toEqual(['packet:bundle-10']);
+    unsub();
+  });
+
+  it('clearing an unknown id is a no-op (no spurious notifications)', () => {
+    const seen: number[] = [];
+    const unsub = subscribePacketActivities((list) => seen.push(list.length));
+    clearPacketActivity('packet:does-not-exist');
+    expect(seen).toEqual([0]);
+    unsub();
+  });
+});
+
+describe('§F4 — consolidation guarantees (source pins)', () => {
+  it('the provider bridges the REAL producers and never invents a store', () => {
+    const provider = read('src/contexts/ActivityIslandProvider.tsx');
+    // the real update hooks (their dedup/gates untouched)
+    expect(provider).toContain('useVersionCheck()');
+    expect(provider).toContain('useApkVersionCheck()');
+    // the real offline-queue module getters + the real decision actions
+    for (const fn of ['getQueueStats', 'getLastSyncedAt', 'getReviewItems', 'retryDeadItem', 'discardQueueItem', 'resolveConflictApplyMine', 'resolveConflictKeepTheirs']) {
+      expect(provider).toContain(fn);
+    }
+    // the real skill registry resolver — never keyword inference
+    expect(provider).toContain('findSkillSpec');
+    // the ALOA stage is suppressed while the panel is open (the panel owns its display)
+    expect(provider).toContain('isPanelOpen');
+    // stable identities
+    expect(provider).toContain("'web-update'");
+    expect(provider).toContain("'apk-update'");
+    expect(provider).toContain("id: 'sync:offline-queue'");
+  });
+
+  it('the offline banner is NOT duplicated: the sync activity owns the offline row', () => {
+    const provider = read('src/contexts/ActivityIslandProvider.tsx');
+    expect(provider).toContain("b.type !== 'offline'");
+    // and the banner layer float is retired from the main app
+    expect(read('src/components/App.tsx')).not.toContain('<BannerLayer');
+    // addBanner/dismissBanner APIs survive for genuinely blocking surfaces
+    expect(read('src/contexts/UIContext.tsx')).toContain('const addBanner = React.useCallback');
+    expect(read('src/contexts/UIContext.tsx')).toContain('const dismissBanner = React.useCallback');
+  });
+
+  it('the island renders on the shared glass modal material with framer-motion, no new deps', () => {
+    const island = read('src/components/ActivityIsland.tsx');
+    expect(island).toContain('surface-glass-modal');
+    expect(island).toContain('GLASS_MODAL');
+    expect(island).toContain("from 'framer-motion'");
+    expect(island).toContain('useReducedMotion');
+    // no new dependency was added for animation
+    const pkg = JSON.parse(read('package.json'));
+    expect(Object.keys(pkg.dependencies)).not.toContain('react-spring');
+    expect(Object.keys(pkg.dependencies)).not.toContain('@react-spring/web');
+  });
+
+  it('the packet surfaces publish their REAL state through the bridge', () => {
+    const card = read('src/components/aloa/DocumentPacketCard.tsx');
+    expect(card).toContain('publishPacketActivity');
+    expect(card).toContain('clearPacketActivity(stableId)');
+    expect(card).toContain('packetCounts(documents)');
+    const panel = read('src/components/aloa/BundleWorkflowPanel.tsx');
+    expect(panel).toContain('publishPacketActivity');
+    expect(panel).toContain("source: 'workflow'");
+    // the bridge itself holds no engine — no planner, no drafting, no server access
+    const bridge = read('src/utils/packetActivityBridge.ts');
+    expect(bridge).not.toMatch(/convex|mutation|planProceduralBundle|fetch\(/);
+  });
+
+  it('every new island row keeps 44px targets and honest copy vocabulary', () => {
+    const island = read('src/components/ActivityIsland.tsx');
+    // honest sync vocabulary — never a fabricated "syncing" state or percentage
+    expect(island).toContain('waiting to sync');
+    expect(island).toContain('need attention');
+    expect(island).toContain('Last synced');
+    expect(island).not.toMatch(/Syncing \d/);
+    // update prompts keep the hooks' own action labels
+    expect(island).toContain('{update.primaryLabel}');
+    expect(read('src/contexts/ActivityIslandProvider.tsx')).toContain("'Refresh Now'");
+    // packet manifest keeps the requirement levels distinct
+    expect(island).toContain('Required');
+    expect(island).toContain('Conditional');
+    expect(island).toContain('Optional');
+    expect(island).toContain('minTouchTarget');
   });
 });

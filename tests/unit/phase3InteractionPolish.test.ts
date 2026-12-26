@@ -177,9 +177,15 @@ describe('Phase 3 source contracts', () => {
         expect(src).toContain('trapFocus: false');
     });
 
-    it('D18 wired: BannerLayer is mounted in App next to the modal pipeline', () => {
+    it('D18 superseded (2026-12-26 live-activity consolidation): the banner FLOAT is retired — the Activity Island renders connectivity banners, the queue APIs stay', () => {
         const app = read('src/components/App.tsx');
-        expect(app).toContain('<BannerLayer banners={ui.banners} onDismiss={ui.dismissBanner} />');
+        expect(app).not.toContain('<BannerLayer');
+        // addBanner/dismissBanner remain available for genuinely blocking surfaces
+        const ui = read('src/contexts/UIContext.tsx');
+        expect(ui).toContain('const addBanner = React.useCallback');
+        expect(ui).toContain('const dismissBanner = React.useCallback');
+        // the island is the one floating surface, always mounted
+        expect(app).toContain('<ActivityIsland />');
     });
 
     it('D18 deleted: no dead OverlayProvider, no dead presentation docked path', () => {

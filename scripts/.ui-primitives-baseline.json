@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T00:47:17.351Z",
+  "generatedAt": "2026-12-26T14:58:09.066Z",
   "totals": {
-    "button": 1514,
+    "button": 1512,
     "input": 364,
     "select": 143,
     "textarea": 58
   },
-  "total": 2079,
+  "total": 2077,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -209,9 +209,6 @@
     "src/components/TimelineView.tsx": {
       "button": 1,
       "input": 1
-    },
-    "src/components/ToastRefreshNotification.tsx": {
-      "button": 2
     },
     "src/components/TrialNudgeBanner.tsx": {
       "button": 2

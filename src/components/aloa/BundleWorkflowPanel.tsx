@@ -16,9 +16,10 @@
  * It sits INSIDE the existing ALOA/DraftPro chat experience (same ui
  * primitives, same ribbon conventions) — no second drafting interface.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
+import { clearPacketActivity, packetCounts, publishPacketActivity, type PacketActivityDocument } from '../../utils/packetActivityBridge';
 import { Button, Textarea } from '../ui';
 import {
     ClipboardListIcon, CheckIcon, ChevronDownIcon, ArrowPathIcon, ScalesIcon, XIcon,
@@ -111,6 +112,37 @@ export const BundleWorkflowPanel: React.FC<{
         sessionToken && data?.bundle?.matterId
             ? ({ sessionToken, userEmail, matterId: data.bundle.matterId, limit: 20 } as any)
             : ('skip' as any));
+
+    // ─── LIVE-ACTIVITY BRIDGE (2026-12-26) ─────────────────────────────
+    // Publish the SERVER-CONFIRMED manifest to the Activity Island while
+    // this panel is mounted. The getBundle subscription is authoritative —
+    // the island's packet view (manifest, requirement levels, production
+    // vs filing positions, review state, QC staleness) mirrors exactly
+    // what the server reports, never local guesses.
+    const packetId = `packet:${bundleId}`;
+    useEffect(() => {
+        if (!data) return;
+        const documents: PacketActivityDocument[] = data.documents.map((doc) => ({
+            docKey: doc.docKey,
+            title: doc.title || doc.documentType || doc.docKey,
+            requirement: doc.requirement,
+            status: doc.status,
+            productionPosition: doc.productionPosition ?? undefined,
+            filingPosition: doc.filingPosition ?? undefined,
+        }));
+        const complete = data.bundle.completion?.complete === true;
+        publishPacketActivity({
+            id: packetId,
+            title: data.bundle.title || data.bundle.legalObjective || 'Litigation packet',
+            status: complete ? 'completed' : 'active',
+            documents,
+            counts: packetCounts(documents),
+            savedBundleId: bundleId,
+            qcStale: data.qcStaleNow,
+            source: 'workflow',
+        });
+        return () => clearPacketActivity(packetId);
+    }, [packetId, data]);
 
     const approve = useMutation((api as any).proceduralBundles.approveDocument as any);
     const exclude = useMutation((api as any).proceduralBundles.excludeDocument as any);

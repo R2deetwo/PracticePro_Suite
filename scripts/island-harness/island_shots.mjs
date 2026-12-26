@@ -64,6 +64,17 @@ const shots = [
   { name: 'm390-dictation', w: 390, h: 844, scenario: 'dictation', theme: 'light', skin: 'atrium', crop: false },
   { name: 'm390-mixed', w: 390, h: 844, scenario: 'mixed', theme: 'light', skin: 'vega', crop: false, expand: true },
   { name: 'm360-error', w: 360, h: 800, scenario: 'error', theme: 'dark', skin: 'komplete', crop: false },
+  // ─── LIVE-ACTIVITY EXTENSION (2026-12-26) ───
+  { name: 'd-web-update', w: 1440, h: 900, scenario: 'web-update', theme: 'light', skin: 'vega', crop: true },
+  { name: 'd-apk-update', w: 1440, h: 900, scenario: 'apk-update', theme: 'dark', skin: 'atrium', crop: true },
+  { name: 'd-sync-offline', w: 1440, h: 900, scenario: 'sync-offline', theme: 'dark', skin: 'vega', crop: true },
+  { name: 'd-sync-attention', w: 1440, h: 900, scenario: 'sync-attention', theme: 'light', skin: 'atrium', crop: true },
+  { name: 'd-sync-attention-expanded', w: 1440, h: 900, scenario: 'sync-attention', theme: 'light', skin: 'atrium', crop: true, expand: true },
+  { name: 'd-aloa', w: 1440, h: 900, scenario: 'aloa', theme: 'light', skin: 'vega', crop: true },
+  { name: 'd-packet', w: 1440, h: 900, scenario: 'packet', theme: 'light', skin: 'vega', crop: true },
+  { name: 'd-packet-expanded', w: 1440, h: 900, scenario: 'packet', theme: 'light', skin: 'vega', crop: true, expand: true },
+  { name: 'dk-packet', w: 1440, h: 900, scenario: 'packet', theme: 'dark', skin: 'vega', crop: true },
+  { name: 'm390-packet', w: 390, h: 844, scenario: 'packet', theme: 'dark', skin: 'vega', crop: false },
 ];
 
 // The harness is BUILT (scripts/island-harness/vite.harness.config.ts →
@@ -79,26 +90,8 @@ let browser;
 try {
   await waitForServer(BASE);
   browser = await chromium.launch();
-  // Before/after pairs at identical framing: the RETIRED pair (before.html,
-  // extracted from git HEAD) vs the island, same seeds, full 1440×900 frames.
-  const pairs = ['success', 'error', 'progress', 'failed'];
-  for (const [kind, base, sel] of [
-    ['before', BASE.replace('index.html', 'before.html'), '.fixed.bottom-0.right-0, .fixed.bottom-4'],
-    ['after', BASE, '[role="status"] > div'],
-  ]) {
-    for (const scenario of pairs) {
-      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-      const page = await ctx.newPage();
-      const errors = [];
-      page.on('pageerror', (e) => errors.push(String(e)));
-      await page.goto(`${base}?scenario=${scenario}&theme=light&skin=vega`, { waitUntil: 'networkidle' });
-      await page.locator(sel).first().waitFor({ state: 'visible', timeout: 15000 });
-      await sleep(500);
-      await page.screenshot({ path: join(OUT, `${kind}-full-${scenario}.jpg`), type: 'jpeg', quality: 60 });
-      results.push({ name: `${kind}-full-${scenario}`, box: null, scrollW: 1440, innerW: 1440, errors, ok: errors.length === 0 });
-      await ctx.close();
-    }
-  }
+  // The before/after pair loop (retired ToastContainer vs island) was retired
+  // with the LIVE-ACTIVITY consolidation — the island is the one surface.
 
   for (const s of shots) {
     const ctx = await browser.newContext({
@@ -109,14 +102,20 @@ try {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.goto(`${BASE}?scenario=${s.scenario}&theme=${s.theme}&skin=${s.skin}`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}?scenario=${s.scenario}&theme=${s.theme}&skin=${s.skin}${s.expand ? '&expand=1' : ''}`, { waitUntil: 'networkidle' });
     const island = page.locator('[role="status"] > div.rounded-full, [role="status"] > div.rounded-2xl').first();
     await island.waitFor({ state: 'visible', timeout: 20000 });
     if (s.expand) {
-      const chip = page.locator('button[aria-expanded="false"]').first();
-      await chip.waitFor({ state: 'visible', timeout: 5000 });
-      await chip.click();
-      await page.locator('div.rounded-2xl').first().waitFor({ state: 'visible', timeout: 5000 });
+      // The harness may already render expanded (expand=1 URL param) — only
+      // click the real expander when the panel is still collapsed.
+      const panel = page.locator('div.rounded-2xl').first();
+      const alreadyExpanded = await panel.isVisible().catch(() => false);
+      if (!alreadyExpanded) {
+        const chip = page.locator('button[aria-expanded="false"]').first();
+        await chip.waitFor({ state: 'visible', timeout: 5000 });
+        await chip.click();
+        await panel.waitFor({ state: 'visible', timeout: 5000 });
+      }
     }
     await sleep(450); // let the entrance transition settle
     const box = await island.boundingBox();

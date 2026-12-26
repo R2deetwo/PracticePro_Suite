@@ -1,67 +1,77 @@
 /**
  * ActivityIsland — the ONE floating interaction surface of the PracticePro
- * apps (design-system phase 2, 2026-12-26).
+ * apps (design-system phase 2, 2026-12-26; glassmorphic live-activity
+ * upgrade, 2026-12-26).
  *
  * The principle: one intelligent, unobtrusive component that changes with
  * what the application is doing. It is HIDDEN when nothing deserves
  * attention, shows the highest-priority activity, and disappears when the
- * work is done.
+ * work is done. Expanded, it exposes every current activity with its real
+ * status, honest progress and available actions — never a notification feed
+ * of duplicates.
  *
- *   dictation (Vox / Court)  live ring + elapsed + REAL analyser spectrum + Stop
- *   successful action         compact confirmation, auto-dismisses
- *   failure                   unmistakable error, Retry where supported
- *   background operation      honest progress (determinate only with a real total)
- *   several at once           the head + a "+N" affordance that expands the list
+ *   dictation (Vox / Court)   live ring + elapsed + REAL analyser spectrum + Stop
+ *   successful action          compact confirmation, auto-dismisses
+ *   failure                    unmistakable error, Retry where supported
+ *   background operation       honest progress (determinate only with a real total)
+ *   web / APK update           persistent prompt with the hooks' own actions
+ *   sync / offline             REAL queue stats — offline, queued, needs attention
+ *   ALOA execution             the live turn stage (+ real applied skills)
+ *   litigation packet          manifest, requirement levels, generation progress
+ *   several at once            the head + a "+N" affordance that expands the list
  *
- * BUILT ON EXISTING INFRASTRUCTURE — nothing is re-owned here:
- *   - toasts      UIContext.toasts — addToast / useToastFeedback keep working
- *                 for every caller (sanitisation, debounce, cap, haptics).
- *   - progress    utils/setupProgress — the onboarding slot AND the keyed
- *                 import/export/backup task registry, with Retry/Dismiss.
- *   - dictation   utils/dictationPresence — the engines' published snapshot.
- * It REPLACES the three competing presentations (bottom-right glass
- * ToastContainer, bottom-centre SetupProgressIndicator, their separate
- * visual languages). ToastRefreshNotification — the persistent update prompt
- * with its own Refresh/Dismiss contract — deliberately stays separate.
+ * MATERIAL — the shared GLASS MATERIAL SYSTEM (docs/design/TOKENS.md §8):
+ * `surface-glass-modal`, the modal strength (near-solid 0.97 tint, 24px
+ * backdrop blur + controlled saturation, hairline rim in box-shadow, lit
+ * inner edge, elevation shadow mirroring elevation-4). Fallbacks are owned
+ * by the CSS layer (@supports not backdrop-filter and
+ * prefers-reduced-transparency render a solid tinted surface — contrast
+ * survives; coarse-pointer devices get reduced blur). The material consumes
+ * only neutral variables — VEGA's blue, Atrium's emerald and Komplete's blue
+ * stay in their app-skin scopes; functional accents are the status colours.
  *
- * TIMERS: a toast's countdown starts when it is RENDERED (the head, or any
- * row in the expanded list). Queued toasts never expire unseen, and a row
- * that leaves the screen re-arms later (ToastAutoDismiss.destroy semantics).
+ * MOTION — the existing framer-motion dependency (no new animation library):
+ * spring entry (fade + short rise + scale settle, no bounce), layout morph
+ * between the capsule and the working panel, keyed rows that reorder with
+ * layout animation. prefers-reduced-motion collapses every path to instant
+ * state changes. The island is NEVER animated while idle — it is hidden.
  *
- * Z-INDEX (overlays/constants): passive activity (tasks, setup, review-ready)
- * takes the setupProgress rung — above docked chrome, BELOW the modal tier,
- * so a passive pill never covers focused modal work. Transient feedback
- * (toasts) and live dictation take the toast rung — system chrome above
- * modals, because an in-modal save's confirmation must stay visible and a
- * recording must be stoppable from anywhere.
+ * STATE (provider-owned): feeds and arbitration live in
+ * contexts/ActivityIslandProvider (a presentation coordinator over the
+ * EXISTING stores — nothing is re-owned here); this component renders the
+ * selected head + the expanded list.
+ *
+ * Z-INDEX (overlays/constants): passive activity (tasks, setup, sync,
+ * updates, workflows, packets, banners) takes the setupProgress rung — above
+ * docked chrome, BELOW the modal tier, so a passive pill never covers
+ * focused modal work. Transient feedback (toasts) and live dictation take
+ * the toast rung — system chrome above modals, because an in-modal save's
+ * confirmation must stay visible and a recording must be stoppable from
+ * anywhere.
  *
  * ACCESS: role="status" with polite/assertive live behaviour, sr-only phase
- * announcements for dictation (never the ticking timer), 44px touch
- * targets, Escape collapses the expanded list, and every motion class is
- * motion-safe (prefers-reduced-motion collapses to instant state changes).
+ * announcements for dictation (never the ticking timer), a dedicated
+ * keyboard-reachable expander with aria-expanded, Escape collapses, 44px
+ * touch targets, and dismissal never cancels an underlying operation.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, Check, Info, Loader2, Square, X, ChevronDown, RefreshCw } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AlertCircle, AlertTriangle, Check, ChevronDown, FileText, Info, Loader2, RefreshCw, Square, WifiOff, X } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
+import { useActivityIsland } from '../contexts/ActivityIslandProvider';
 import type { Toast } from '../types';
 import { ToastAutoDismiss } from '../utils/toastAutoDismiss';
 import {
   dismissProgressTask,
   retryProgressTask,
-  subscribeProgressTasks,
-  subscribeSetupProgress,
   type ProgressTask,
   type SetupProgressState,
 } from '../utils/setupProgress';
 import {
-  DICTATION_COMPLETE_VISIBLE_MS,
-  subscribeDictation,
-  subscribeDictationCompletion,
-  type DictationCompletion,
   type DictationPresence,
 } from '../utils/dictationPresence';
+import type { PacketActivitySnapshot } from '../utils/packetActivityBridge';
 import {
-  buildIslandItems,
   isPassiveItem,
   othersCount,
   selectHead,
@@ -70,23 +80,20 @@ import {
   type IslandItem,
 } from '../utils/activityIslandModel';
 import { Z_CLASS } from '../overlays/constants';
+import { GLASS_MODAL } from '../utils/designTokens';
 import { AudioSpectrum, Button } from './ui';
 
 // ─── Visual vocabulary ─────────────────────────────────────────────────
-// Restrained material: a translucent working surface, ONE hairline border,
-// neutral elevation, a brand-aware accent carried only by the status colour
-// of the icon. No gradients, no glow — the same face under every product
-// skin (the status tokens and `primary-*` utilities resolve per skin).
-const SURFACE = 'bg-white/95 dark:bg-zinc-800/95 backdrop-blur-sm border shadow-elevation-4';
-const BORDER_NEUTRAL = 'border-slate-200 dark:border-zinc-700';
+// The shared glass material (modal strength) owns tint, blur + saturation,
+// edge, inner highlight and elevation. No gradients, no glow, no coloured
+// borders — the same face under every product skin; functional accents
+// live only in the status glyph chips.
+const SURFACE = GLASS_MODAL; // 'surface-glass-modal'
+const TEXT_STRONG = 'text-slate-900 dark:text-zinc-100';
+const TEXT_MUTED = 'text-slate-500 dark:text-zinc-400';
+
 /** Functional accent — the status vocabulary, never a brand hue. */
 const TOAST_ACCENT: Record<Toast['type'], string> = {
-  success: 'border-status-success/30',
-  error: 'border-status-danger/30',
-  warning: 'border-status-warning/30',
-  info: 'border-status-info/30',
-};
-const TOAST_ICON_TONE: Record<Toast['type'], string> = {
   success: 'bg-status-success/10 text-status-success',
   error: 'bg-status-danger/10 text-status-danger',
   warning: 'bg-status-warning/10 text-status-warning',
@@ -101,19 +108,44 @@ const ICON: Record<Toast['type'], React.ElementType> = {
   warning: AlertTriangle,
   info: Info,
 };
-const ENTER = 'motion-safe:transition-all motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none';
-/** Clears the mobile bottom nav + device safe-area, like the retired toast stack. */
-const POSITION = 'fixed left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom,0px)+5rem)] sm:bottom-6 w-[calc(100vw-2rem)] sm:w-auto sm:max-w-md';
+/** Spring choreography — restrained, no bounce (owner brief §3C). */
+const SPRING = { type: 'spring' as const, stiffness: 380, damping: 30, mass: 0.9 };
+/** Clears the mobile bottom nav + device safe-area, like the retired toast stack.
+ *  Centering is flex-based (no CSS transform) so framer-motion owns the
+ *  entry/exit transforms without fighting the centring. */
+const POSITION = 'fixed left-0 right-0 bottom-[calc(env(safe-area-inset-bottom,0px)+5rem)] sm:bottom-6 flex justify-center pointer-events-none';
+const PANEL_WIDTH = 'w-[calc(100vw-2rem)] sm:w-auto sm:max-w-md';
 
 const formatElapsed = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+const formatLastSynced = (at: number | null): string => {
+  if (!at) return 'Never synced';
+  const mins = Math.floor((Date.now() - at) / 60000);
+  if (mins < 1) return 'Last synced just now';
+  if (mins === 1) return 'Last synced 1 minute ago';
+  if (mins < 60) return `Last synced ${mins} minutes ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours === 1) return 'Last synced 1 hour ago';
+  if (hours < 24) return `Last synced ${hours} hours ago`;
+  return `Last synced ${Math.floor(hours / 24)} days ago`;
+};
+
 const dictationVerb = (p: DictationPresence): string => {
   if (p.phase === 'recording') return 'Dictating';
   if (p.phase === 'transcribing') return p.source === 'vox' ? 'Refining' : 'Transcribing';
   return 'Queued';
+};
+
+/** Honest aggregate copy for a packet snapshot (real counts only). */
+const packetHeadline = (p: PacketActivitySnapshot): string => {
+  const c = p.counts;
+  if (p.status === 'completed') return `All ${c.total} documents ready for review`;
+  if (c.failed > 0) return `${c.failed} of ${c.total} documents need attention`;
+  if (c.ready > 0) return `${c.ready} of ${c.total} documents ready`;
+  return `${c.total} documents planned`;
 };
 
 // ─── Toast dismissal (hover-hold + swipe + graceful exit) ──────────────
@@ -204,16 +236,43 @@ function useToastDismiss(toast: Toast, onRemove: (id: number) => void) {
   };
 }
 
-// ─── Rows ─────────────────────────────────────────────────────────────
+// ─── Shared row scaffolding ────────────────────────────────────────────
 
 const StatusGlyph: React.FC<{ type: Toast['type']; className?: string }> = ({ type, className = '' }) => {
   const Icon = ICON[type] || Info;
   return (
-    <span className={`flex-shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm ${TOAST_ICON_TONE[type] || TOAST_ICON_TONE.info} ${className}`}>
+    <span className={`flex-shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm ${TOAST_ACCENT[type] || TOAST_ACCENT.info} ${className}`}>
       <Icon className="w-3.5 h-3.5" strokeWidth={2.25} aria-hidden="true" />
     </span>
   );
 };
+
+/** Requirement chip for the packet manifest — the planner's three levels.
+ *  A lawyer-proposed addition keeps its own level; the island NEVER upgrades
+ *  a proposal into a system requirement. */
+const REQUIREMENT_CHIP: Record<string, { label: string; cls: string }> = {
+  required: { label: 'Required', cls: 'bg-status-danger/10 text-status-danger' },
+  conditional: { label: 'Conditional', cls: 'bg-status-warning/10 text-status-warning' },
+  optional: { label: 'Optional', cls: 'bg-slate-100 dark:bg-zinc-700/60 text-slate-600 dark:text-zinc-300' },
+};
+
+const DOCUMENT_STATUS_LABEL: Record<string, string> = {
+  idle: 'Not started', opening: 'Opening', queued: 'Queued', drafting: 'Drafting',
+  ready: 'Ready', opened: 'Opened', error: 'Failed',
+  pending_generation: 'Pending', generating: 'Generating', generated: 'Generated',
+  awaiting_review: 'Awaiting review', approved: 'Approved', excluded: 'Excluded',
+  needs_revision: 'Needs revision', not_started: 'Not started', in_progress: 'Generating', failed: 'Failed',
+};
+
+interface RowFrameProps { children: React.ReactNode; className?: string; expanded: boolean; }
+
+const RowFrame: React.FC<RowFrameProps> = ({ children, className = '', expanded }) => (
+  <div className={`flex items-center gap-2.5 min-w-0 ${expanded ? 'px-3 py-2.5' : 'pl-3.5 pr-1.5 py-1.5'} ${className}`}>
+    {children}
+  </div>
+);
+
+// ─── Rows ─────────────────────────────────────────────────────────────
 
 interface ToastRowProps {
   toast: Toast;
@@ -234,11 +293,11 @@ const ToastRow: React.FC<ToastRowProps> = ({ toast, onRemove, expanded }) => {
     <div
       {...handlers}
       style={style}
-      className={`pointer-events-auto flex items-center gap-2.5 min-w-0 ${expanded ? 'px-3 py-2.5' : 'pl-3.5 pr-1.5 py-1.5'} ${ENTER} ${exiting ? 'translate-y-1' : 'translate-y-0'}`}
+      className={`pointer-events-auto flex items-center gap-2.5 min-w-0 ${expanded ? 'px-3 py-2.5' : 'pl-3.5 pr-1.5 py-1.5'} ${exiting ? 'translate-y-1' : 'translate-y-0'}`}
     >
       <StatusGlyph type={toast.type} />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-slate-900 dark:text-zinc-100 leading-snug break-words">{toast.message}</p>
+        <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug break-words`}>{toast.message}</p>
         {toast.link && (
           <Button
             variant="ghost"
@@ -267,9 +326,7 @@ const ToastRow: React.FC<ToastRowProps> = ({ toast, onRemove, expanded }) => {
 const DictationRow: React.FC<{ presence: DictationPresence; expanded: boolean }> = ({ presence, expanded }) => {
   const recording = presence.phase === 'recording';
   return (
-    <div
-      className={`pointer-events-auto flex items-center gap-2.5 min-w-0 ${expanded ? 'px-3 py-2.5' : 'pl-3.5 pr-1.5 py-1.5'}`}
-    >
+    <RowFrame expanded={expanded} className="pointer-events-auto">
       <span className="relative flex items-center justify-center flex-shrink-0 w-6 h-6" aria-hidden="true">
         {recording ? (
           <>
@@ -280,15 +337,15 @@ const DictationRow: React.FC<{ presence: DictationPresence; expanded: boolean }>
           <Loader2 className="w-4 h-4 text-primary-600 dark:text-primary-400 motion-safe:animate-spin" />
         )}
       </span>
-      <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap">{dictationVerb(presence)}</p>
+      <p className={`text-sm font-semibold ${TEXT_STRONG} whitespace-nowrap`}>{dictationVerb(presence)}</p>
       {presence.phase !== 'queued' && (
-        <span className="text-sm tabular-nums font-medium text-slate-500 dark:text-zinc-400" aria-hidden="true">
+        <span className={`text-sm tabular-nums font-medium ${TEXT_MUTED}`} aria-hidden="true">
           {formatElapsed(presence.elapsedMs)}
         </span>
       )}
       {recording && <AudioSpectrum energy={presence.energy} />}
       {expanded && (
-        <span className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+        <span className={`text-xs ${TEXT_MUTED} truncate`}>
           {presence.phase === 'queued'
             ? presence.queuedReason === 'offline' ? 'Saved on this device; will transcribe when you are back online' : 'Transcribing in the background'
             : presence.label}
@@ -306,22 +363,22 @@ const DictationRow: React.FC<{ presence: DictationPresence; expanded: boolean }>
           className="ml-auto flex-shrink-0 !rounded-full"
         />
       )}
-    </div>
+    </RowFrame>
   );
 };
 
 const DictationCompleteRow: React.FC<{ expanded: boolean }> = ({ expanded }) => (
-  <div className={`flex items-center gap-2.5 min-w-0 ${expanded ? 'px-3 py-2.5' : 'pl-3.5 pr-4 py-1.5'}`}>
+  <RowFrame expanded={expanded} className="pointer-events-auto">
     <StatusGlyph type="success" />
-    <p className="text-sm font-medium text-slate-900 dark:text-zinc-100">Dictation ready to review</p>
-  </div>
+    <p className={`text-sm font-medium ${TEXT_STRONG}`}>Dictation ready to review</p>
+  </RowFrame>
 );
 
 const TaskRow: React.FC<{ task: ProgressTask; expanded: boolean }> = ({ task, expanded }) => {
   const progress = taskProgress(task);
   const pct = progress !== null && task.total >= 20 ? `${Math.round(progress * 100)}%` : null;
   return (
-    <div className={`flex items-center gap-2.5 min-w-0 ${expanded ? 'px-3 py-2.5' : 'pl-3.5 pr-4 py-1.5'} ${task.status === 'failed' ? 'pr-1.5' : ''}`}>
+    <RowFrame expanded={expanded} className={`pointer-events-auto ${task.status === 'failed' ? 'pr-1.5' : ''}`}>
       {task.status === 'active' ? (
         <Loader2 className="w-4 h-4 flex-shrink-0 text-primary-600 dark:text-primary-400 motion-safe:animate-spin" aria-hidden="true" />
       ) : (
@@ -338,7 +395,7 @@ const TaskRow: React.FC<{ task: ProgressTask; expanded: boolean }> = ({ task, ex
           )}
         </span>
       )}
-      <p className="text-sm font-medium text-slate-900 dark:text-zinc-100 leading-snug break-words min-w-0">
+      <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug break-words min-w-0`}>
         {taskLabel(task)}
       </p>
       {progress !== null && (
@@ -349,7 +406,7 @@ const TaskRow: React.FC<{ task: ProgressTask; expanded: boolean }> = ({ task, ex
               style={{ width: `${progress * 100}%` }}
             />
           </span>
-          {pct && <span className="text-xs tabular-nums text-slate-500 dark:text-zinc-400">{pct}</span>}
+          {pct && <span className={`text-xs tabular-nums ${TEXT_MUTED}`}>{pct}</span>}
         </span>
       )}
       {task.status === 'failed' && (
@@ -362,89 +419,257 @@ const TaskRow: React.FC<{ task: ProgressTask; expanded: boolean }> = ({ task, ex
           </Button>
         </span>
       )}
+    </RowFrame>
+  );
+};
+
+const SetupRow: React.FC<{ progress: SetupProgressState; expanded: boolean }> = ({ progress, expanded }) => {
+  const copy = progress.active ? (
+    <>
+      Setting up your office
+      {progress.total > 0 && (
+        <span className={`${TEXT_MUTED} font-medium`}>
+          {' '}— {progress.label || 'working'} ({progress.done}/{progress.total})
+        </span>
+      )}
+      <span className={TEXT_MUTED}> · you can keep working</span>
+    </>
+  ) : progress.failed ? (
+    <>Workspace setup will finish shortly — you can re-run it anytime from Settings → Firm Configuration.</>
+  ) : (
+    <>Your office is ready</>
+  );
+  return (
+    <RowFrame expanded={expanded} className="pointer-events-auto">
+      {progress.active ? (
+        <Loader2 className="w-4 h-4 flex-shrink-0 text-primary-600 dark:text-primary-400 motion-safe:animate-spin" aria-hidden="true" />
+      ) : (
+        <span
+          className={`flex-shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full ${
+            progress.failed ? 'bg-status-warning text-white' : 'bg-status-success text-white'
+          }`}
+          aria-hidden="true"
+        >
+          <Check className="w-3 h-3" strokeWidth={3} />
+        </span>
+      )}
+      <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug break-words`}>{copy}</p>
+    </RowFrame>
+  );
+};
+
+const UpdateRow: React.FC<{ item: Extract<IslandItem, { kind: 'update' }>; expanded: boolean }> = ({ item: { update }, expanded }) => (
+  <RowFrame expanded={expanded} className="pointer-events-auto">
+    <span className="flex-shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm bg-status-info/10 text-status-info" aria-hidden="true">
+      <RefreshCw className="w-3.5 h-3.5" strokeWidth={2.25} />
+    </span>
+    <div className="flex-1 min-w-0">
+      <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug`}>{update.title}</p>
+      {expanded && update.summary && <p className={`text-xs ${TEXT_MUTED} leading-snug break-words mt-0.5`}>{update.summary}</p>}
+    </div>
+    <span className="pointer-events-auto flex items-center gap-1.5 flex-shrink-0 ml-auto">
+      {update.onPrimary && (
+        <Button size="sm" variant="secondary" icon={RefreshCw} minTouchTarget onClick={update.onPrimary}>
+          {update.primaryLabel}
+        </Button>
+      )}
+      {update.onDismiss && (
+        <Button size="sm" variant="ghost" minTouchTarget onClick={update.onDismiss} aria-label="Dismiss the update prompt">
+          Dismiss
+        </Button>
+      )}
+    </span>
+  </RowFrame>
+);
+
+const SyncRow: React.FC<{ item: Extract<IslandItem, { kind: 'sync' }>; expanded: boolean }> = ({ item: { sync }, expanded }) => {
+  const { stats, online } = sync;
+  const attention = stats.dead + stats.conflicts;
+  const headline = !online
+    ? stats.pending > 0 ? `Offline · ${stats.pending} change${stats.pending === 1 ? '' : 's'} queued` : 'Offline — changes will sync when you reconnect'
+    : attention > 0
+      ? `${attention} item${attention === 1 ? '' : 's'} need attention`
+      : stats.pending > 0
+        ? `${stats.pending} change${stats.pending === 1 ? '' : 's'} waiting to sync`
+        : 'All changes synced';
+  const subline = expanded ? (
+    <>
+      {stats.requiresAuth > 0 && <span>{stats.requiresAuth} awaiting sign-in · </span>}
+      <span>{formatLastSynced(sync.lastSyncedAt)}</span>
+      {!online && <span> · changes are kept safely on this device</span>}
+    </>
+  ) : null;
+  return (
+    <div className="pointer-events-auto">
+      <RowFrame expanded={expanded}>
+        <span
+          className={`flex-shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm ${
+            attention > 0 ? 'bg-status-warning/10 text-status-warning' : !online ? 'bg-slate-100 dark:bg-zinc-700/60 text-slate-500 dark:text-zinc-400' : 'bg-status-success/10 text-status-success'
+          }`}
+          aria-hidden="true"
+        >
+          <WifiOff className="w-3.5 h-3.5" strokeWidth={2.25} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug`}>{headline}</p>
+          {subline && <p className={`text-xs ${TEXT_MUTED} leading-snug mt-0.5`}>{subline}</p>}
+        </div>
+        {sync.actions.syncNow && online && stats.pending > 0 && (
+          <span className="pointer-events-auto flex-shrink-0 ml-auto">
+            <Button size="sm" variant="secondary" minTouchTarget onClick={sync.actions.syncNow}>Sync Now</Button>
+          </span>
+        )}
+      </RowFrame>
+      {expanded && attention > 0 && (
+        <div className="px-3 pb-2.5 space-y-1.5">
+          {sync.review.conflicts.map((c) => (
+            <div key={`conflict-${c.id}`} className="rounded-sm bg-slate-100/80 dark:bg-zinc-700/40 px-2.5 py-1.5">
+              <p className={`text-xs font-medium ${TEXT_STRONG} truncate`}>{c.label || 'Conflicting change'}</p>
+              <div className="flex items-center gap-1.5 mt-1">
+                {sync.actions.applyMine && <Button size="sm" variant="secondary" className="!text-xs" minTouchTarget onClick={() => sync.actions.applyMine?.(c.id)}>Apply mine</Button>}
+                {sync.actions.keepTheirs && <Button size="sm" variant="ghost" className="!text-xs" minTouchTarget onClick={() => sync.actions.keepTheirs?.(c.id)}>Keep theirs</Button>}
+              </div>
+            </div>
+          ))}
+          {sync.review.dead.map((d) => (
+            <div key={`dead-${d.id}`} className="rounded-sm bg-slate-100/80 dark:bg-zinc-700/40 px-2.5 py-1.5">
+              <p className={`text-xs font-medium ${TEXT_STRONG} truncate`}>{d.label || 'Failed change'}</p>
+              {d.lastError && <p className={`text-2xs ${TEXT_MUTED} truncate mt-0.5`}>{d.lastError}</p>}
+              <div className="flex items-center gap-1.5 mt-1">
+                {sync.actions.retryDead && <Button size="sm" variant="secondary" className="!text-xs" icon={RefreshCw} minTouchTarget onClick={() => sync.actions.retryDead?.(d.id)}>Retry</Button>}
+                {sync.actions.discard && <Button size="sm" variant="ghost" className="!text-xs" minTouchTarget onClick={() => sync.actions.discard?.(d.id)}>Discard</Button>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
 
-const setupCopy = (progress: SetupProgressState): React.ReactNode => {
-  if (progress.active) {
-    return (
-      <>
-        Setting up your office
-        {progress.total > 0 && (
-          <span className="text-slate-500 dark:text-zinc-400 font-medium">
-            {' '}— {progress.label || 'working'} ({progress.done}/{progress.total})
+const AloaRow: React.FC<{ item: Extract<IslandItem, { kind: 'aloa' }>; expanded: boolean }> = ({ item: { aloa }, expanded }) => (
+  <RowFrame expanded={expanded} className="pointer-events-auto">
+    <Loader2 className="w-4 h-4 flex-shrink-0 text-primary-600 dark:text-primary-400 motion-safe:animate-spin" aria-hidden="true" />
+    <div className="flex-1 min-w-0">
+      <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug break-words`}>{aloa.activity.label}</p>
+      {expanded && (
+        <>
+          {aloa.activity.detail && <p className={`text-xs ${TEXT_MUTED} leading-snug break-words mt-0.5`}>{aloa.activity.detail}</p>}
+          {aloa.skills.length > 0 && (
+            <p className={`text-xs ${TEXT_MUTED} leading-snug mt-0.5`}>
+              {aloa.skills.length} skill{aloa.skills.length === 1 ? '' : 's'} applied{expanded && aloa.skills.length > 0 ? ` — ${aloa.skills.map((s) => s.name).join(', ')}` : ''}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  </RowFrame>
+);
+
+const PacketRow: React.FC<{ item: Extract<IslandItem, { kind: 'packet' }>; expanded: boolean }> = ({ item: { packet }, expanded }) => {
+  const headline = packetHeadline(packet);
+  const statusLabel = packet.status === 'completed' ? 'Ready for review' : packet.status === 'failed' ? 'Needs attention' : 'In progress';
+  return (
+    <div className="pointer-events-auto">
+      <RowFrame expanded={expanded}>
+        <span className={`flex-shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm ${
+          packet.status === 'completed' ? 'bg-status-success/10 text-status-success' : packet.status === 'failed' ? 'bg-status-danger/10 text-status-danger' : 'bg-primary-500/10 text-primary-600 dark:text-primary-400'
+        }`} aria-hidden="true">
+          <FileText className="w-3.5 h-3.5" strokeWidth={2.25} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className={`text-sm font-semibold ${TEXT_STRONG} leading-snug break-words`}>{packet.title}</p>
+          <p className={`text-xs ${TEXT_MUTED} mt-0.5`}>
+            {statusLabel} · {headline}
+            {packet.counts.drafting + packet.counts.queued > 0 && (
+              <span> · {packet.counts.drafting > 0 ? `${packet.counts.drafting} drafting` : ''}{packet.counts.drafting > 0 && packet.counts.queued > 0 ? ', ' : ''}{packet.counts.queued > 0 ? `${packet.counts.queued} queued` : ''}</span>
+            )}
+          </p>
+          {expanded && packet.skills && packet.skills.length > 0 && (
+            <p className={`text-xs ${TEXT_MUTED} mt-0.5`}>
+              {packet.skills.length} skill{packet.skills.length === 1 ? '' : 's'} applied — {packet.skills.map((s) => s.name).join(', ')}
+            </p>
+          )}
+          {expanded && packet.qcStale && (
+            <p className="text-xs text-status-warning mt-0.5">Bundle review pending re-run — a document changed after the last review.</p>
+          )}
+        </div>
+        {expanded && packet.onOpenWorkflow && (
+          <span className="pointer-events-auto flex-shrink-0 ml-auto">
+            <Button size="sm" variant="secondary" minTouchTarget onClick={packet.onOpenWorkflow}>Open workflow</Button>
           </span>
         )}
-        <span className="text-slate-500 dark:text-zinc-400"> · you can keep working</span>
-      </>
-    );
-  }
-  if (progress.failed) {
-    return <>Workspace setup will finish shortly — you can re-run it anytime from Settings → Firm Configuration.</>;
-  }
-  return <>Your office is ready</>;
+      </RowFrame>
+      {expanded && packet.documents.length > 0 && (
+        <div className="px-3 pb-2.5">
+          <p className={`font-mono text-2xs font-bold uppercase tracking-widest ${TEXT_MUTED} px-0.5 pb-1`}>Document manifest</p>
+          <div className="rounded-sm bg-slate-100/70 dark:bg-zinc-700/40 divide-y divide-slate-200/60 dark:divide-zinc-600/40">
+            {packet.documents.map((doc) => {
+              const chip = REQUIREMENT_CHIP[doc.requirement] ?? REQUIREMENT_CHIP.optional;
+              return (
+                <div key={doc.docKey} className="flex items-center gap-2 px-2.5 py-1.5 min-w-0">
+                  <p className={`text-xs font-medium ${TEXT_STRONG} truncate flex-1 min-w-0`}>{doc.title}</p>
+                  <span className={`flex-shrink-0 text-2xs font-semibold px-1.5 py-0.5 rounded-full ${chip.cls}`}>{chip.label}</span>
+                  <span className={`flex-shrink-0 text-2xs ${TEXT_MUTED} w-20 text-right`}>{DOCUMENT_STATUS_LABEL[doc.status] ?? doc.status}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
-const SetupRow: React.FC<{ progress: SetupProgressState; expanded: boolean }> = ({ progress, expanded }) => (
-  <div className={`flex items-center gap-2.5 min-w-0 ${expanded ? 'px-3 py-2.5' : 'px-4 py-1.5'}`}>
-    {progress.active ? (
-      <Loader2 className="w-4 h-4 flex-shrink-0 text-primary-600 dark:text-primary-400 motion-safe:animate-spin" aria-hidden="true" />
-    ) : (
-      <span
-        className={`flex-shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full ${
-          progress.failed ? 'bg-status-warning text-white' : 'bg-status-success text-white'
-        }`}
-        aria-hidden="true"
-      >
-        <Check className="w-3 h-3" strokeWidth={3} />
-      </span>
+const BannerRow: React.FC<{ item: Extract<IslandItem, { kind: 'banner' }>; expanded: boolean }> = ({ item: { banner }, expanded }) => (
+  <RowFrame expanded={expanded} className="pointer-events-auto">
+    <StatusGlyph type={banner.kind === 'offline' || banner.kind === 'info' ? 'info' : banner.kind === 'critical' ? 'error' : 'warning'} />
+    <div className="flex-1 min-w-0">
+      <p className={`text-sm font-medium ${TEXT_STRONG} leading-snug break-words`}>{banner.message}</p>
+    </div>
+    {banner.dismissible && banner.onDismiss && (
+      <Button
+        variant="ghost"
+        size="sm"
+        iconOnly
+        icon={X}
+        aria-label="Dismiss"
+        minTouchTarget
+        onClick={banner.onDismiss}
+        className="-mr-2 text-slate-400 hover:text-slate-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+      />
     )}
-    <p className="text-sm font-medium text-slate-900 dark:text-zinc-100 leading-snug break-words">{setupCopy(progress)}</p>
-  </div>
+  </RowFrame>
 );
 
 const renderItem = (item: IslandItem, expanded: boolean, removeToast: (id: number) => void): React.ReactNode => {
   switch (item.kind) {
-    case 'dictation':
-      return <DictationRow key={item.key} presence={item.presence} expanded={expanded} />;
-    case 'dictation-complete':
-      return <DictationCompleteRow key={item.key} expanded={expanded} />;
-    case 'toast':
-      return <ToastRow key={item.key} toast={item.toast} onRemove={removeToast} expanded={expanded} />;
-    case 'task':
-      return <TaskRow key={item.key} task={item.task} expanded={expanded} />;
-    case 'setup':
-      return <SetupRow key={item.key} progress={item.progress} expanded={expanded} />;
+    case 'dictation': return <DictationRow key={item.key} presence={item.presence} expanded={expanded} />;
+    case 'dictation-complete': return <DictationCompleteRow key={item.key} expanded={expanded} />;
+    case 'toast': return <ToastRow key={item.key} toast={item.toast} onRemove={removeToast} expanded={expanded} />;
+    case 'task': return <TaskRow key={item.key} task={item.task} expanded={expanded} />;
+    case 'setup': return <SetupRow key={item.key} progress={item.progress} expanded={expanded} />;
+    case 'update': return <UpdateRow key={item.key} item={item} expanded={expanded} />;
+    case 'sync': return <SyncRow key={item.key} item={item} expanded={expanded} />;
+    case 'aloa': return <AloaRow key={item.key} item={item} expanded={expanded} />;
+    case 'packet': return <PacketRow key={item.key} item={item} expanded={expanded} />;
+    case 'banner': return <BannerRow key={item.key} item={item} expanded={expanded} />;
   }
 };
 
 // ─── The island ───────────────────────────────────────────────────────
 
 const ActivityIsland: React.FC = () => {
-  const { toasts, removeToast } = useUI();
-  const [tasks, setTasks] = useState<ProgressTask[]>([]);
-  const [setup, setSetup] = useState<SetupProgressState | null>(null);
-  const [dictation, setDictation] = useState<DictationPresence | null>(null);
-  const [completion, setCompletion] = useState<DictationCompletion | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const { items, expanded, setExpanded } = useActivityIsland();
+  const { removeToast } = useUI();
+  const reducedMotion = useReducedMotion();
   // sr-only phase announcement for dictation — changes only on phase
   // transitions, never with the ticking timer or the live bars.
   const [announcement, setAnnouncement] = useState('');
-
-  useEffect(() => subscribeProgressTasks(setTasks), []);
-  useEffect(() => subscribeSetupProgress(setSetup), []);
-  useEffect(() => subscribeDictation(setDictation), []);
-  useEffect(() => subscribeDictationCompletion(setCompletion), []);
-
-  // The review-ready note is time-boxed (the registry has no timer of its own).
-  useEffect(() => {
-    if (!completion) return;
-    const remaining = Math.max(0, DICTATION_COMPLETE_VISIBLE_MS - (Date.now() - completion.at));
-    const t = window.setTimeout(() => setCompletion(null), remaining);
-    return () => window.clearTimeout(t);
-  }, [completion]);
+  const dictation = useMemo(
+    () => items.find((item): item is Extract<IslandItem, { kind: 'dictation' }> => item.kind === 'dictation')?.presence ?? null,
+    [items],
+  );
 
   useEffect(() => {
     if (!dictation) return;
@@ -460,28 +685,15 @@ const ActivityIsland: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dictation?.source, dictation?.phase]);
 
-  useEffect(() => {
-    const r = window.requestAnimationFrame(() => setMounted(true));
-    return () => window.cancelAnimationFrame(r);
-  }, []);
-
-  const items = useMemo(
-    () => buildIslandItems({ toasts, tasks, setup, dictation, dictationCompletion: completion }),
-    [toasts, tasks, setup, dictation, completion],
-  );
   const head = selectHead(items);
   const others = othersCount(items, head);
 
-  // Nothing to show → nothing on screen (no decorative chrome).
-  useEffect(() => {
-    if (!head && expanded) setExpanded(false);
-  }, [head, expanded]);
-
-  if (!head) return null;
-
-  const passive = isPassiveItem(head);
-  const tier = passive ? Z_CLASS.setupProgress : Z_CLASS.toast;
-  const isAssertive = head.kind === 'toast' && head.toast.type === 'error';
+  // The head expander appears only when expansion actually adds something:
+  // more activities (the +N chip handles that) or a head with real details
+  // (sync review, update info, workflow stage, packet manifest). A single
+  // transient toast has nothing to expand — no decorative chevron.
+  const headHasDetail = head !== null && (head.kind === 'sync' || head.kind === 'update' || head.kind === 'packet' || head.kind === 'aloa');
+  const motionTransition = reducedMotion ? { duration: 0 } : SPRING;
 
   const countChip = (collapse: boolean) => (
     <Button
@@ -506,36 +718,65 @@ const ActivityIsland: React.FC = () => {
   return (
     <>
       <span className="sr-only" role="status">{announcement}</span>
-      <div
-        role="status"
-        aria-live={head.kind === 'dictation' ? 'off' : isAssertive ? 'assertive' : 'polite'}
-        aria-atomic="true"
-        onKeyDown={(e) => { if (e.key === 'Escape' && expanded) setExpanded(false); }}
-        className={`${POSITION} ${tier} pointer-events-none flex justify-center ${ENTER} ${mounted ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'}`}
-      >
-        <div
-          className={`relative w-full sm:w-auto sm:min-w-[16rem] sm:max-w-md ${SURFACE} ${
-            head.kind === 'toast' && !expanded ? TOAST_ACCENT[head.toast.type] : BORDER_NEUTRAL
-          } ${expanded ? 'rounded-2xl' : 'rounded-full'} overflow-hidden`}
-        >
-          {expanded ? (
-            <>
-              <div className="flex items-center gap-2 pl-4 pr-1.5 pt-1.5 pb-1">
-                <span className="font-mono text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">Activity</span>
-                <span className="ml-auto">{countChip(true)}</span>
-              </div>
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-700 pb-1">
-                {items.map((item) => renderItem(item, true, removeToast))}
-              </div>
-            </>
-          ) : (
-            <div className="flex items-center gap-2">
-              {others > 0 && <div className="ml-1">{countChip(false)}</div>}
-              <div className="flex-1 min-w-0">{renderItem(head, false, removeToast)}</div>
-            </div>
-          )}
-        </div>
-      </div>
+      <AnimatePresence>
+        {head && (() => {
+          const passive = isPassiveItem(head);
+          const tier = passive ? Z_CLASS.setupProgress : Z_CLASS.toast;
+          const isAssertive = head.kind === 'toast' && head.toast.type === 'error';
+          return (
+            <motion.div
+              key="island-shell"
+              role="status"
+              aria-live={head.kind === 'dictation' ? 'off' : isAssertive ? 'assertive' : 'polite'}
+              aria-atomic="true"
+              onKeyDown={(e) => { if (e.key === 'Escape' && expanded) setExpanded(false); }}
+              className={`${POSITION} ${tier}`}
+              initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.98 }}
+              transition={motionTransition}
+            >
+              <motion.div
+                layout={reducedMotion ? false : true}
+                transition={motionTransition}
+                className={`relative pointer-events-auto ${PANEL_WIDTH} ${SURFACE} ${expanded ? 'rounded-2xl' : 'rounded-full'} overflow-hidden`}
+              >
+                {expanded ? (
+                  <>
+                    <div className="flex items-center gap-2 pl-4 pr-1.5 pt-1.5 pb-1">
+                      <span className={`font-mono text-2xs font-bold uppercase tracking-widest ${TEXT_MUTED}`}>Activity</span>
+                      <span className="ml-auto">{countChip(true)}</span>
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100/70 dark:divide-zinc-700/50 pb-1">
+                      {items.map((item) => renderItem(item, true, removeToast))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    {others > 0 && <div className="ml-1">{countChip(false)}</div>}
+                    <div className="flex-1 min-w-0">{renderItem(head, false, removeToast)}</div>
+                    {headHasDetail && (
+                      <div className="pr-1.5 flex-shrink-0">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          icon={ChevronDown}
+                          minTouchTarget
+                          aria-expanded={false}
+                          aria-label="Show activity details"
+                          onClick={() => setExpanded(true)}
+                          className="!rounded-full text-slate-400 hover:text-slate-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
     </>
   );
 };

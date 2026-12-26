@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 
 /**
@@ -19,12 +19,16 @@ import { join } from 'path';
  *   5. The in-app dynamic chat form focus ring follows the primary ramp.
  */
 const read = (...parts: string[]) => readFileSync(join(process.cwd(), ...parts), 'utf8');
+const repoRoot = process.cwd();
 
 const heroVideo = read('src', 'components', 'HeroVideo.tsx');
 const vegaHero = read('src', 'sites', 'vega', 'sections', 'VegaHero.tsx');
 const indexCss = read('src', 'index.css');
 const aloaFab = read('src', 'sites', 'shared', 'AloaAssistantFab.tsx');
-const refreshToast = read('src', 'components', 'ToastRefreshNotification.tsx');
+// LIVE-ACTIVITY CONSOLIDATION (2026-12-26): ToastRefreshNotification is
+// retired — the update prompt lives in the Activity Island. The accent
+// contract is replaced: island rows wear the skin-scoped primary ramp and
+// status tokens (no hardcoded hex product colours anywhere in the island).
 const dynamicForm = read('src', 'components', 'aloa', 'DynamicChatForm.tsx');
 
 describe('Task 97 — the /vega hero band is flush under the fixed header', () => {
@@ -90,13 +94,20 @@ describe('Task 97 — the landing assistant: drawer collapsed + product parity',
     });
 });
 
-describe('Task 97 — the update toast wears the product accent', () => {
-    it('the accent resolves from the URL like the error boundary', () => {
-        expect(refreshToast).toContain("resolveRecoveryAccent()");
-        expect(refreshToast).toContain("button: 'bg-[#1E3A8A] hover:bg-[#1E40AF]'");
-        expect(refreshToast).toContain("button: 'bg-emerald-600 hover:bg-emerald-500'");
-        // The hub register keeps the primary ramp (skin-scoped in-app).
-        expect(refreshToast).toContain("button: 'bg-primary-600 hover:bg-primary-500'");
+describe('Task 97 — the update prompt lives in the Activity Island, accent-neutral', () => {
+    it('the retired float is gone and the provider owns the update prompt', () => {
+        expect(existsSync(join(repoRoot, 'src/components/ToastRefreshNotification.tsx'))).toBe(false);
+        const provider = read('src', 'contexts', 'ActivityIslandProvider.tsx');
+        expect(provider).toContain('useVersionCheck');
+        expect(provider).toContain("id: 'web-update'");
+        expect(provider).toContain("id: 'apk-update'");
+        const app = read('src', 'components', 'App.tsx');
+        expect(app).not.toContain('<ToastRefreshNotification />');
+    });
+    it('the island carries NO hardcoded product hex accents — skins own colour', () => {
+        const island = read('src', 'components', 'ActivityIsland.tsx');
+        expect(island).not.toMatch(/bg-\[#1E3A8A\]|bg-\[#1E40AF\]/);
+        expect(island).not.toMatch(/emerald-600 hover:emerald-500|bg-emerald-600/);
     });
 });
 

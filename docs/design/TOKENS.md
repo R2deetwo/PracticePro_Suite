@@ -295,7 +295,7 @@ GLASS_ELEVATED / GLASS_MODAL` (+ `GLASS_NAV`, `GLASS_FLOATING` aliases) in
 | `.surface-glass-subtle` | Restrained tint | Secondary floating surfaces (floating toolbars, status chips over content) | — (available) |
 | `.surface-glass-standard` | THE default for navigation + floating app chrome | Icon rail, mobile bottom app bar, sticky page headers | ModernWorkspaceShell rail + app bar (via `GlassSurface`), legacy `.glass` headers |
 | `.surface-glass-elevated` | Stronger separation | Drawers, popovers, dropdown panels, command surfaces | shared `Menu` panel, AppLauncher shell, WorkspaceSwitcher menu |
-| `.surface-glass-modal` | Near-solid modal treatment | Modal shells where focused work must never fight the background | — (available for the Activity Island upgrade) |
+| `.surface-glass-modal` | Near-solid modal treatment | Modal shells where focused work must never fight the background | the Activity Island (live-activity upgrade, 2026-12-26 — compact capsule + expanded panel, framer-motion springs, passive tier unchanged) |
 
 ### 8c. Fallbacks and performance (owned by the CSS layer)
 

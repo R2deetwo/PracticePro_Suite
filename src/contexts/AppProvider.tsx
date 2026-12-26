@@ -15,6 +15,7 @@ import { DocumentProvider } from './DocumentContext';
 // context provider is retired COMPLETELY — no dormant auto-start, no CSS
 // hiding. The stale tour storage keys are scrubbed one-shot in App.tsx.
 import { AloaProvider } from './AloaProvider';
+import { ActivityIslandProvider } from './ActivityIslandProvider';
 import { WorkspaceModeProvider } from '../workspace/WorkspaceModeContext';
 import { ProviderComposer } from '../utils/providerUtils';
 
@@ -37,6 +38,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         <ExecutionProvider />,
         <DocumentProvider />,
         <AloaProvider />,
+        // The island's presentation coordinator — after UI + Aloa, the two
+        // producers it bridges (toasts/banners + execution stage/skills).
+        <ActivityIslandProvider />,
         <WorkspaceModeProvider />
       ]}
     >

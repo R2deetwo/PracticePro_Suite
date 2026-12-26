@@ -1,6 +1,7 @@
 /**
  * activityIslandModel — the pure decision layer behind the PracticePro
- * Activity Island (design-system phase 2, 2026-12-26).
+ * Activity Island (design-system phase 2, 2026-12-26; live-activity
+ * extension 2026-12-26).
  *
  * The island shows ONE thing at a time: the highest-priority activity,
  * with a count of the others. This module owns that arbitration so the
@@ -10,23 +11,39 @@
  *   - toasts        UIContext.toasts (addToast / useToastFeedback, unchanged)
  *   - progress      setupProgress keyed tasks + the onboarding slot
  *   - dictation     dictationPresence (the engines' published snapshot)
+ *   - updates       useVersionCheck / useApkVersionCheck (web + APK prompts)
+ *   - sync          offline queue module getters (stats, review items)
+ *   - execution     AloaProvider activity (the ALOA turn's live stage)
+ *   - packet        packetActivityBridge (DocumentPacketCard / BundleWorkflowPanel)
+ *   - banners       UIContext.banners (offline / backend-unreachable move here)
  *
- * Priority (higher wins; ties go to the most recent item):
- *   100 live dictation        — a recording has a Stop control; it outranks all
- *    90 task failed            — needs Retry/Dismiss; persists until answered
- *    80 toast error            — 8s by default; must be read
- *    70 toast warning          — 6s by default
- *    60 task active            — persistent while the operation runs
- *    55 setup active           — "Setting up your office…"
- *    50 toast success / info   — glanceable confirmations
- *    46 dictation complete     — "Dictation ready to review"
- *    45 task done              — brief completion
- *    40 setup complete         — "Your office is ready"
+ * PRIORITY LADDER (live-activity extension; higher wins; ties go to the most
+ * recent item). Deterministic and unit-tested:
+ *   120 live dictation              — a recording has a Stop control; it outranks all
+ *   115 payment undo (RESERVED)     — no producer exists in the codebase yet;
+ *                                     the rung is defined so a real server-
+ *                                     controlled countdown can claim it safely
+ *   105 critical system banner      — security / service-outage surfaces that
+ *                                     demand attention
+ *    95 failed operation            — task failed / error toast; persists
+ *                                     until answered
+ *    85 needs attention             — sync dead-letter/conflicts, warning
+ *                                     toast, attention banners
+ *    75 persistent update prompt    — web refresh / APK download, until handled
+ *    70 active workflow             — ALOA execution stage / litigation packet
+ *    60 background operation        — task active, setup run, queued sync
+ *    50 success confirmation        — completed work, brief confirmation
+ *    40 informational               — info toast, setup complete
  *
  * Channel de-duplication: when a tracked task and a success toast report
  * the same operation (e.g. the exporter both completes its task and fires
  * "Export complete"), the toast carries the confirmation and the done-task
  * row is dropped — one confirmation, never two.
+ *
+ * PRODUCT SCOPE: every island item may carry a product scope ('vega' |
+ * 'atrium' | 'sentry' | 'platform'). Platform activities are visible
+ * everywhere; product-scoped activities only render inside their product
+ * (a VEGA litigation packet must not appear in ATRIUM or Komplete).
  */
 
 import type { Toast } from '../types';
@@ -40,48 +57,139 @@ import {
   type DictationCompletion,
   type DictationPresence,
 } from './dictationPresence';
+import type { AloaActivity } from '../assistant/core/activity';
+import type { PacketActivitySnapshot } from './packetActivityBridge';
+
+// ─── Producer shapes (presentation snapshots from the owner systems) ────────
+
+/** A web/APK update prompt — published by ActivityIslandProvider from the
+ *  existing version-check hooks (their logic is untouched). */
+export interface IslandUpdateActivity {
+  id: string; // 'web-update' | 'apk-update'
+  channel: 'web' | 'apk';
+  title: string;
+  summary?: string;
+  /** The hook's own action — Refresh Now / Download Update. */
+  onPrimary?: () => void;
+  primaryLabel: string;
+  /** The hook's own dismissal (session-scoped for web, until next poll for APK). */
+  onDismiss?: () => void;
+  detectedAt: number;
+}
+
+/** The offline queue / connectivity presentation. Built from the REAL
+ *  module getters (getQueueStats / getLastSyncedAt / getReviewItems) —
+ *  no fabricated percentages, no invented sync state. */
+export interface IslandSyncActivity {
+  id: 'sync:offline-queue';
+  online: boolean;
+  stats: { pending: number; requiresAuth: number; dead: number; conflicts: number };
+  lastSyncedAt: number | null;
+  /** Bounded detail for the expanded panel (≤5 each, newest first). */
+  review: {
+    dead: Array<{ id: string; label: string; lastError?: string | null }>;
+    conflicts: Array<{ id: string; label: string }>;
+  };
+  actions: {
+    syncNow?: () => void;
+    retryDead?: (id: string) => void;
+    discard?: (id: string) => void;
+    applyMine?: (id: string) => void;
+    keepTheirs?: (id: string) => void;
+  };
+}
+
+/** An ALOA execution stage + the REAL matched skills of the current turn. */
+export interface IslandAloaActivity {
+  activity: AloaActivity;
+  /** Resolved catalogue names — only turns that actually recorded skill
+   *  context (aloaMessages.metadata.skills) carry these. */
+  skills: Array<{ key: string; name: string; version: number }>;
+}
+
+/** A connectivity/system banner from the unified banner queue (offline,
+ *  backend-unreachable). Blocking acceptance gates NEVER come through here. */
+export interface IslandBannerActivity {
+  id: string;
+  kind: 'offline' | 'backend-unreachable' | 'critical' | 'info';
+  message: string;
+  dismissible: boolean;
+  onDismiss?: () => void;
+}
 
 export type IslandItem =
   | { kind: 'dictation'; key: string; presence: DictationPresence }
   | { kind: 'dictation-complete'; key: string; completion: DictationCompletion }
   | { kind: 'toast'; key: string; toast: Toast }
   | { kind: 'task'; key: string; task: ProgressTask }
-  | { kind: 'setup'; key: string; progress: SetupProgressState };
+  | { kind: 'setup'; key: string; progress: SetupProgressState }
+  | { kind: 'update'; key: string; update: IslandUpdateActivity }
+  | { kind: 'sync'; key: string; sync: IslandSyncActivity }
+  | { kind: 'aloa'; key: string; aloa: IslandAloaActivity }
+  | { kind: 'packet'; key: string; packet: PacketActivitySnapshot }
+  | { kind: 'banner'; key: string; banner: IslandBannerActivity };
 
 export type IslandKind = IslandItem['kind'];
 
+export type ProductScope = 'vega' | 'atrium' | 'sentry' | 'platform';
+
 export const ISLAND_PRIORITY: Record<IslandKind, number> = {
-  'dictation': 100,
-  'toast': 50, // success/info baseline; error/warning raised in priorityOf()
-  'task': 45, // done baseline; active/failed raised in priorityOf()
-  'setup': 40,
-  'dictation-complete': 46,
+  'dictation': 120,
+  'banner': 105, // critical banners; offline/info downgraded in priorityOf()
+  'toast': 50, // success baseline; error 95 / warning 85 / info 40 in priorityOf()
+  'task': 50, // done baseline; failed 95 / active 60 in priorityOf()
+  'setup': 40, // complete baseline; active 60 in priorityOf()
+  'dictation-complete': 50,
+  'update': 75,
+  'sync': 60, // queued/in-flight baseline; dead/conflicts 85 in priorityOf()
+  'aloa': 70,
+  'packet': 70,
 };
+
+/** The reserved payment-undo rung (115): no producer exists in the codebase
+ *  yet — the rung is defined + documented so a real server-controlled
+ *  countdown can claim it without renegotiating the ladder. */
+export const PAYMENT_UNDO_PRIORITY = 115;
 
 export function priorityOf(item: IslandItem): number {
   switch (item.kind) {
     case 'dictation':
       return ISLAND_PRIORITY.dictation;
+    case 'banner':
+      if (item.banner.kind === 'critical' || item.banner.kind === 'backend-unreachable') return 105;
+      if (item.banner.kind === 'offline') return 85;
+      return 40;
     case 'toast':
-      if (item.toast.type === 'error') return 80;
-      if (item.toast.type === 'warning') return 70;
+      if (item.toast.type === 'error') return 95;
+      if (item.toast.type === 'warning') return 85;
+      if (item.toast.type === 'info') return 40;
       return ISLAND_PRIORITY.toast;
     case 'task':
-      if (item.task.status === 'failed') return 90;
+      if (item.task.status === 'failed') return 95;
       if (item.task.status === 'active') return 60;
       return ISLAND_PRIORITY.task;
     case 'setup':
-      return item.progress.active ? 55 : ISLAND_PRIORITY.setup;
+      return item.progress.active ? 60 : ISLAND_PRIORITY.setup;
     case 'dictation-complete':
       return ISLAND_PRIORITY['dictation-complete'];
+    case 'update':
+      return ISLAND_PRIORITY.update;
+    case 'sync':
+      return item.sync.stats.dead > 0 || item.sync.stats.conflicts > 0 ? 85 : ISLAND_PRIORITY.sync;
+    case 'aloa':
+      return ISLAND_PRIORITY.aloa;
+    case 'packet':
+      return item.packet.status === 'failed' ? 95 : item.packet.status === 'completed' ? 50 : ISLAND_PRIORITY.packet;
   }
 }
 
 /** Passive activity rides the setupProgress tier (below modals); transient
  *  feedback and live dictation ride the toast tier (system chrome, above
- *  modals — an in-modal save's confirmation must stay visible). */
+ *  modals — an in-modal save's confirmation must stay visible). Every NEW
+ *  activity kind is passive: an update prompt, a sync note, a workflow
+ *  stage or a packet must never obstruct focused modal work. */
 export function isPassiveItem(item: IslandItem): boolean {
-  return item.kind === 'task' || item.kind === 'setup' || item.kind === 'dictation-complete';
+  return item.kind !== 'toast' && item.kind !== 'dictation';
 }
 
 /** Highest priority wins; equal priority goes to the most recent (latest
@@ -161,6 +269,35 @@ export function dedupeItems(items: IslandItem[]): IslandItem[] {
   );
 }
 
+// ─── Product scope ─────────────────────────────────────────────────────────
+
+/** An item's product scope, for the cross-product isolation guarantee:
+ *  platform activities are globally visible; VEGA litigation packets must
+ *  never appear inside ATRIUM or Komplete. */
+export function scopeOf(item: IslandItem): ProductScope {
+  switch (item.kind) {
+    case 'packet':
+      return 'vega'; // litigation packets are VEGA legal work
+    case 'update':
+    case 'sync':
+    case 'banner':
+      return 'platform';
+    case 'aloa':
+      return 'platform'; // the assistant serves every product
+    default:
+      return 'platform';
+  }
+}
+
+/** Filter items to the active product's scope. `activeScope` is the resolved
+ *  product of the current URL (null/'platform' = the hub/shared surface). */
+export function filterByScope(items: IslandItem[], activeScope: ProductScope | null): IslandItem[] {
+  return items.filter((item) => {
+    const scope = scopeOf(item);
+    return scope === 'platform' || scope === activeScope;
+  });
+}
+
 /** Build the island's item list from the existing stores' snapshots. */
 export function buildIslandItems(input: {
   toasts: Toast[];
@@ -168,6 +305,12 @@ export function buildIslandItems(input: {
   setup: SetupProgressState | null;
   dictation: DictationPresence | null;
   dictationCompletion: DictationCompletion | null;
+  updates?: IslandUpdateActivity[];
+  sync?: IslandSyncActivity | null;
+  aloa?: IslandAloaActivity | null;
+  packets?: PacketActivitySnapshot[];
+  banners?: IslandBannerActivity[];
+  activeScope?: ProductScope | null;
   now?: number;
 }): IslandItem[] {
   const now = input.now ?? Date.now();
@@ -181,5 +324,10 @@ export function buildIslandItems(input: {
   if (input.dictationCompletion && isDictationCompletionVisible(input.dictationCompletion, now)) {
     items.push({ kind: 'dictation-complete', key: 'dictation-complete', completion: input.dictationCompletion });
   }
-  return dedupeItems(items);
+  for (const update of input.updates ?? []) items.push({ kind: 'update', key: update.id, update });
+  if (input.sync) items.push({ kind: 'sync', key: input.sync.id, sync: input.sync });
+  if (input.aloa) items.push({ kind: 'aloa', key: `aloa:${input.aloa.activity.id}`, aloa: input.aloa });
+  for (const packet of input.packets ?? []) items.push({ kind: 'packet', key: packet.id, packet });
+  for (const banner of input.banners ?? []) items.push({ kind: 'banner', key: `banner:${banner.id}`, banner });
+  return dedupeItems(filterByScope(items, input.activeScope ?? 'platform'));
 }
