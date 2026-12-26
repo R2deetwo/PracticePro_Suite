@@ -506,8 +506,13 @@ describe('ProductSurfaceGate — the workspace mounts only behind the verdict', 
         // Sentry APPLICATION (src/sentry/SentryApp) — the entitlement gate
         // rides INSIDE it (SentryAdminGate wraps the product shell there).
         expect(appSrc).toContain('<SentryStandaloneApp />');
+        // 2026-12-26: the gate rides INSIDE the standalone app, PER VIEW —
+        // every operational view behind VmsAccessGate, the commercial
+        // surface (Plans & billing) outside it (the self-serve paywall is
+        // reachable to an expired trial).
         const appRoot = readFileSync(resolvePath(repoRoot, 'src/sentry/SentryApp.tsx'), 'utf8');
-        expect(appRoot).toContain('<SentryAdminGate>');
+        expect(appRoot).toContain('<VmsAccessGate>');
+        expect(appRoot).toMatch(/active\.id === 'plans' \? active\.view\(\) : <VmsAccessGate>/);
     });
 
     it('the mismatch screen never mounts the workspace and offers the safe actions', () => {
