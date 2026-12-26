@@ -5,6 +5,18 @@ obeys it. If a change violates a rule here, the change is wrong — not the
 rule. (Established R37, "The Daylight Chambers"; rebuilt R38, "The Reading
 Room", 2026-10-28.)
 
+> **Scope clarification (2026-12-26, token reconciliation — no direction
+> change).** This file governs the PUBLIC MARKETING SURFACES: the hub (`/`),
+> the product pages (`/vega`, `/atrium`), auth and their registers in §1.
+> The **app skins** of the products are a different register, defined in
+> `src/index.css` under `.app-skin-*` and documented in
+> `docs/design/TOKENS.md` §6: VEGA's app accent is the light-enterprise blue
+> (`--primary-500` #1E4ED8), ATRIUM's is emerald, and the `status-*` functional
+> vocabulary is shared by all. §3's "no purple/blue-indigo" rule therefore
+> applies to the marketing pages, not to the Vega app skin (which was
+> shipped before this file and is owner-approved). The three registers share
+> typography, spacing, elevation and motion discipline.
+
 ## 0. The one-line law
 
 Warm paper, espresso ink, one accent per surface, an editorial serif doing

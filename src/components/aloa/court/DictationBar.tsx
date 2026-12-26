@@ -10,7 +10,7 @@
  */
 import React from "react";
 import { Check, Mic, Square } from "lucide-react";
-import { Button } from "../../ui";
+import { Button, AudioSpectrum } from "../../ui";
 import type { QuickCapturePhase } from "../../../hooks/useQuickCapture";
 import { formatElapsed } from "./format";
 
@@ -21,6 +21,10 @@ export interface DictationBarProps {
   error: string | null;
   supported: boolean;
   canUseVox: boolean;
+  /** Live analyser energy (0–100) from the capture — drives the shared
+   *  real-energy spectrum while recording (no energy → flat cluster, never
+   *  a fabricated animation). */
+  energy?: number;
   onStart: () => void;
   onStop: () => void;
   onDiscardAndLeave: () => void;
@@ -36,6 +40,7 @@ export const DictationBar: React.FC<DictationBarProps> = ({
   error,
   supported,
   canUseVox,
+  energy = 0,
   onStart,
   onStop,
   onDiscardAndLeave,
@@ -48,12 +53,16 @@ export const DictationBar: React.FC<DictationBarProps> = ({
   return (
     <div aria-live="polite" className="space-y-2">
       {phase === "recording" ? (
-        <div className="flex min-h-11 items-center gap-2 rounded-sm bg-status-danger/10 px-3 text-status-danger">
-          <span
-            className="h-2.5 w-2.5 flex-shrink-0 rounded-full bg-status-danger motion-safe:animate-pulse"
-            aria-hidden="true"
-          />
+        <div className="flex min-h-11 items-center gap-2.5 rounded-sm bg-status-danger/10 px-3 text-status-danger">
+          <span className="relative flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center" aria-hidden="true">
+            <span className="absolute inset-0 rounded-full bg-status-danger/25 motion-safe:animate-ping" />
+            <span className="relative h-2 w-2 rounded-full bg-status-danger" />
+          </span>
           <span className="min-w-0 flex-1 text-sm font-bold">Recording · {formatElapsed(elapsedMs)}</span>
+          {/* The ONE shared real-energy spectrum (ui/AudioSpectrum) — the
+              same component the inline VoxTrigger and the Activity Island
+              render, so every dictation status reads as one system. */}
+          <AudioSpectrum energy={energy} tone="danger" />
           <Button variant="danger" size="sm" type="button" icon={Square} onClick={onStop}>
             Stop
           </Button>

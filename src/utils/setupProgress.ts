@@ -11,7 +11,7 @@
  * the wizard can unmount the moment the user enters the workspace while
  * the async task keeps running against the DataContext closures it was
  * given. Progress is published through a tiny subscribe/emit store that
- * <SetupProgressIndicator/> (mounted in App) renders as a compact,
+ * <ActivityIsland/> (mounted in App) renders as a compact,
  * non-intrusive bottom status pill:
  *
  *   "Setting up your office…  Contact types (3/9)"  →  "Your office is ready"

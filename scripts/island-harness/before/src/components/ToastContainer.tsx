@@ -18,12 +18,17 @@
  * - Standard toasts: Z_TIERS.toast
  * - Refresh toast (ToastRefreshNotification): Z_TIERS.toastSub (below standard toasts)
  * - Critical modals/dialogs: Z_TIERS.refreshBanner+ (above all toasts)
+ *
+ * BEFORE SNAPSHOT (design-system phase 2 round): this file is the retired
+ * component EXACTLY as it shipped, kept only so scripts/island-harness can render
+ * real BEFORE screenshots. Imports repointed to the live tree; never imported
+ * by the app.
  */
 import React from 'react';
-import { useUI } from '../contexts/UIContext';
+import { useUI } from '../../../../../src/contexts/UIContext';
 import Toast from './Toast';
 
-import { Z_CLASS } from '../overlays/constants';
+import { Z_CLASS } from '../../../../../src/overlays/constants';
 const ToastContainer: React.FC = () => {
     const { toasts, removeToast } = useUI();
 

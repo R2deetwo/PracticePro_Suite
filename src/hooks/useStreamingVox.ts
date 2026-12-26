@@ -41,6 +41,9 @@ import { requestMicrophonePermission, getMicrophoneErrorMessage } from '../utils
 import { markUserActivity } from './useIdleTimer';
 import { stampVoxUsedAt } from '../utils/voxUsageTracking';
 import { formatVox } from '../services/vox/voxFormatService';
+// Activity Island (2026-12-26): the presentation bridge — publishes this
+// engine's own status/energy/Stop snapshot; holds no audio or transcript.
+import { publishDictation, clearDictation } from '../utils/dictationPresence';
 import type {
   VoxSurface,
   VoxMode,
@@ -743,6 +746,47 @@ export function useStreamingVox({
     },
     []
   );
+
+  // ── ACTIVITY ISLAND PRESENCE (2026-12-26) ────────────────────────────
+  // Publish a small status snapshot for the shared Activity Island. This is
+  // a presentation bridge only: no stream, transcript or transcription
+  // lives here — the island mirrors THIS engine's status, its real
+  // analyser energy and the same `stop` the inline VoxTrigger offers.
+  // A finished take (stop → formatting → idle) reports 'completed' so the
+  // island can show "Dictation ready to review"; a cancelled take reports
+  // nothing — no text is ever discarded by this bridge.
+  const islandStopRef = useRef(stop);
+  islandStopRef.current = stop;
+  const islandPrevStatusRef = useRef<StreamingVoxStatus>('idle');
+  useEffect(() => {
+    const prev = islandPrevStatusRef.current;
+    if (status === 'listening') {
+      publishDictation({
+        source: 'vox',
+        phase: 'recording',
+        label: 'Vox dictation',
+        elapsedMs: elapsedSeconds * 1000,
+        energy: voiceEnergy,
+        stop: () => islandStopRef.current(),
+        queuedReason: null,
+      });
+    } else if (status === 'formatting') {
+      publishDictation({
+        source: 'vox',
+        phase: 'transcribing',
+        label: 'Vox dictation',
+        elapsedMs: elapsedSeconds * 1000,
+        energy: 0,
+        stop: null,
+        queuedReason: null,
+      });
+    } else if (prev !== 'idle') {
+      clearDictation('vox', prev === 'formatting' ? 'completed' : undefined);
+    }
+    islandPrevStatusRef.current = status;
+  }, [status, elapsedSeconds, voiceEnergy]);
+  // Never leave a stale live entry behind an unmounted engine.
+  useEffect(() => () => { clearDictation('vox'); }, []);
 
   return {
     status,

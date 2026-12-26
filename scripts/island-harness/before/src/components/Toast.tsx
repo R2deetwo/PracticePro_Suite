@@ -26,10 +26,15 @@
  *   gracefully (same fade/slide as the [X] button) — never a hard cut.
  * - Hover logic is mouse-only (matchMedia '(hover: hover)') so mobile
  *   tap-emulated mouse events never fight the swipe-to-dismiss gesture.
+ *
+ * BEFORE SNAPSHOT (design-system phase 2 round): this file is the retired
+ * component EXACTLY as it shipped, kept only so scripts/island-harness can render
+ * real BEFORE screenshots. Imports repointed to the live tree; never imported
+ * by the app.
  */
 import React, { useState, useRef, useEffect } from 'react';
-import { Toast as ToastType } from '../types';
-import { ToastAutoDismiss } from '../utils/toastAutoDismiss';
+import { Toast as ToastType } from '../../../../../src/types';
+import { ToastAutoDismiss } from '../../../../../src/utils/toastAutoDismiss';
 
 interface ToastProps {
   toast: ToastType;

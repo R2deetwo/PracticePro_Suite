@@ -18,6 +18,11 @@
  * chrome so it stays visible while browsing, BELOW the modal tier (3000):
  * a passive status pill must never cover focused modal work (same rule as
  * the What's-New pill, R89).
+ *
+ * BEFORE SNAPSHOT (design-system phase 2 round): this file is the retired
+ * component EXACTLY as it shipped, kept only so scripts/island-harness can render
+ * real BEFORE screenshots. Imports repointed to the live tree; never imported
+ * by the app.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -28,10 +33,10 @@ import {
   retryProgressTask,
   type SetupProgressState,
   type ProgressTask,
-} from '../utils/setupProgress';
-import { CheckIcon } from '../constants';
-import { Z_CLASS } from '../overlays/constants';
-import { Button } from './ui';
+} from '../../../../../src/utils/setupProgress';
+import { CheckIcon } from '../../../../../src/constants';
+import { Z_CLASS } from '../../../../../src/overlays/constants';
+import { Button } from '../../../../../src/components/ui';
 
 const TaskPill: React.FC<{ task: ProgressTask }> = ({ task }) => {
     const label = task.status === 'active'

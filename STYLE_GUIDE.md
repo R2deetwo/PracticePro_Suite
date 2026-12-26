@@ -101,6 +101,15 @@ Or with Tailwind:
 
 ## 5. Typography
 
+> **SUPERSEDED (2026-12-26).** This section never described the shipped faces.
+> The current type roles are `docs/design/brand.md` §4.2 (Space Grotesk
+> display / **Figtree** body — Inter was replaced brand-wide / IBM Plex Mono
+> the ledger / Times New Roman for document exhibits only), the compiled
+> 8/10/12/14/16/18/20/24/30 scale in `tailwind.config.ts`, and the role
+> constants in `src/utils/designTokens.ts` (`PAGE_TITLE`, `SECTION_LABEL`,
+> `BODY_TEXT`, `STAT_VALUE_*`). `docs/design/TOKENS.md` §6.4 is the current
+> contract. The lines below are kept for the record.
+
 - **Primary Font:** Inter (sans-serif) — for UI, navigation, and body text
 - **Document Font:** Times New Roman (serif) — for DraftPro/editor content
 - **Monospace:** For code blocks and data tables
@@ -111,6 +120,13 @@ Or with Tailwind:
 ---
 
 ## 6. Component Patterns
+
+> **SUPERSEDED (2026-12-26).** New code uses the `src/components/ui/` primitives
+> (`Button`, `Input`, `Select`, `Card`, … — ADR-0004; the raw-element count is
+> a CI ratchet) and the class constants in `src/utils/designTokens.ts`
+> (`BTN_PRIMARY` = `rounded-sm` 6px interactive per brand.md §4.3 — not the
+> `rounded-md` below; `CARD_BASE` 12px; `INPUT_BASE`). The patterns below are
+> historical and must not be copy-pasted into new work.
 
 ### Buttons
 - Primary: `bg-primary-600 text-white rounded-md px-4 py-2 text-sm font-bold hover:bg-primary-700 transition-colors shadow-sm`

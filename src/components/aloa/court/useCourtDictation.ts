@@ -23,7 +23,10 @@ import { useEffect, useRef, useState } from "react";
 import { Matter } from "../../../types";
 import { useUI } from "../../../contexts/UIContext";
 import { useFeatures } from "../../../hooks/useFeatures";
-import { useQuickCapture } from "../../../hooks/useQuickCapture";
+import { useQuickCapture, type QuickCapturePhase } from "../../../hooks/useQuickCapture";
+// Activity Island (2026-12-26): the presentation bridge — publishes this
+// capture's own phase/energy/Stop; holds no audio or transcript.
+import { publishDictation, clearDictation } from "../../../utils/dictationPresence";
 import { stampVoxUsedAt } from "../../../utils/voxUsageTracking";
 import { mergeLiveTranscriptDraft, stripDictationFiller } from "../courtModeUtils";
 import { StoredCourtDraft } from "./courtDrafts";
@@ -233,6 +236,49 @@ export function useCourtDictation({ matter, drafts, setDraft }: UseCourtDictatio
     manualEditsRef.current = false; autoCleanedForRef.current = null; setCleanupPhase("idle");
     setDictatedMatterId(null); setCaptureError(null);
   };
+
+  // ── ACTIVITY ISLAND PRESENCE (2026-12-26) ────────────────────────────
+  // Mirror THIS capture on the shared Activity Island: its real phase,
+  // the recorder's real analyser energy and the same stop path the inline
+  // DictationBar uses. Only a landed take (processing/queued → triage)
+  // reports 'completed'; a failed or reset capture reports nothing — the
+  // composer's own error/leave-guard copy keeps owning those paths.
+  const islandStopRef = useRef(stopDictation);
+  islandStopRef.current = stopDictation;
+  const islandPrevPhaseRef = useRef<QuickCapturePhase>("idle");
+  useEffect(() => {
+    const prev = islandPrevPhaseRef.current;
+    const phase = capture.phase;
+    if (phase === "recording") {
+      publishDictation({
+        source: "court",
+        phase: "recording",
+        label: "Court dictation",
+        elapsedMs: capture.elapsedMs,
+        energy: capture.energy,
+        stop: () => { void islandStopRef.current(); },
+        queuedReason: null,
+      });
+    } else if (phase === "processing") {
+      publishDictation({
+        source: "court", phase: "transcribing", label: "Court dictation",
+        elapsedMs: capture.elapsedMs, energy: 0, stop: null, queuedReason: null,
+      });
+    } else if (phase === "queued") {
+      publishDictation({
+        source: "court", phase: "queued", label: "Court dictation",
+        elapsedMs: capture.elapsedMs, energy: 0, stop: null,
+        queuedReason: capture.queuedReason ?? "offline",
+      });
+    } else if (prev === "processing" || prev === "queued") {
+      clearDictation("court", phase === "triage" ? "completed" : undefined);
+    } else if (prev === "recording") {
+      clearDictation("court");
+    }
+    islandPrevPhaseRef.current = phase;
+  }, [capture.phase, capture.elapsedMs, capture.energy, capture.queuedReason]);
+  // Never leave a stale live entry behind an unmounted composer.
+  useEffect(() => () => { clearDictation("court"); }, []);
 
   return {
     capture,

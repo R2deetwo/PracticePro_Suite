@@ -17,19 +17,19 @@
  *      live On-Duty/Closed computation, contact-vs-account separation,
  *      and the schema fields that carry the new data.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { resolveCategoryPicker, resolveActiveCategory, getKycFields, isOperationalContactCategory, isOnDuty, formatDutyHours, minutesToTimeLabel, sanitizeDutySchedule, DEFAULT_DUTY_SCHEDULE, getLagosNowParts } from '../../src/utils/contactCategories';
 import { Z_CLASS, Z_TIERS } from '../../src/overlays/constants';
 import type { ContactCategory } from '../../src/types';
 
 const read = (...p: string[]) => readFileSync(`${__dirname}/../../${p.join('/')}`, 'utf8');
+const exists = (...p: string[]) => existsSync(`${__dirname}/../../${p.join('/')}`);
 
 const wizard = () => read('src', 'components', 'modals', 'OnboardingWizard.tsx');
 const contactForm = () => read('src', 'components', 'forms', 'ContactForm.tsx');
 const schema = () => read('convex', 'schema.ts');
 const setupProgress = () => read('src', 'utils', 'setupProgress.ts');
-const indicator = () => read('src', 'components', 'SetupProgressIndicator.tsx');
 const app = () => read('src', 'components', 'App.tsx');
 const constants = () => read('src', 'overlays', 'constants.ts');
 
@@ -133,9 +133,16 @@ describe('§4 — non-blocking background seeding', () => {
     expect(s).toContain('if (state.active)');
   });
 
-  it('the indicator pill is mounted in App and is non-intrusive (named z tier, pointer-events-none)', () => {
-    expect(app()).toContain('<SetupProgressIndicator />');
-    const ind = indicator();
+  it('the progress indicator is mounted in App and is non-intrusive (named z tier, pointer-events-none)', () => {
+    // 2026-12-26 (design-system phase 2): the pill became the Activity Island —
+    // ONE floating surface for toasts, tracked tasks, setup progress and live
+    // dictation. The guarantees moved with it, none weakened: mounted in App,
+    // pointer-events-none on the fixed layer, the PASSIVE tier stays 2950
+    // (above docked chrome, below the modal tier), and the same progress
+    // stores feed it (no second progress store).
+    expect(app()).toContain('<ActivityIsland />');
+    expect(app()).not.toContain('<SetupProgressIndicator />');
+    const ind = read('src', 'components', 'ActivityIsland.tsx');
     expect(ind).toContain('pointer-events-none');
     expect(ind).toContain('Z_CLASS.setupProgress');
     // The pill takes a NAMED tier (UX-18): Z_CLASS ≡ Z_TIERS, sitting above
@@ -145,6 +152,15 @@ describe('§4 — non-blocking background seeding', () => {
     expect(Z_CLASS.setupProgress).toBe(`z-[${Z_TIERS.setupProgress}]`);
     expect(Z_TIERS.setupProgress).toBeLessThan(Z_TIERS.modal);
     expect(Z_TIERS.setupProgress).toBeGreaterThan(Z_TIERS.docked);
+    // Passive activity (tasks/setup/review-ready) rides that tier; transient
+    // feedback and live dictation ride the toast tier — the model decides.
+    const model = read('src', 'utils', 'activityIslandModel.ts');
+    expect(model).toContain('export function isPassiveItem');
+    expect(model).toContain("item.kind === 'task' || item.kind === 'setup'");
+    expect(ind).toContain('Z_CLASS.toast');
+    // The retired competing presentations are gone from the tree.
+    expect(exists('src', 'components', 'ToastContainer.tsx')).toBe(false);
+    expect(exists('src', 'components', 'SetupProgressIndicator.tsx')).toBe(false);
   });
 });
 

@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Activity Island VISUAL HARNESS (design-system phase 2, 2026-12-26)
+  Serves the REAL <ActivityIsland/> with the REAL compiled stylesheet, fed
+  through the real UIContext + setupProgress + dictationPresence stores.
+  Nothing here is a mock-up: the screenshots taken from this page show the
+  shipped component's output for the given store inputs.
+
+  URL params:
+    scenario  success | error | warning | progress | indeterminate | failed |
+              setup | dictation | dictation-low | refining | mixed | complete
+    theme     light | dark
+    skin      none | vega | atrium | komplete   (the real .app-skin-* classes)
+  Only used by scripts/island_shots.mjs (Playwright). Excluded from the tsc gate.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Activity Island — visual harness</title>
+    <style>
+      html, body { margin: 0; min-height: 100%; }
+      .canvas { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+                font: 600 15px/1.4 ui-sans-serif, system-ui, sans-serif; }
+      .canvas.light { background: #f8fafc; color: #94a3b8; }
+      .canvas.dark { background: #18181b; color: #52525b; }
+      .app-root { position: fixed; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./island-harness.tsx"></script>
+  </body>
+</html>

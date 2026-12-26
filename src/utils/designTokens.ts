@@ -111,8 +111,63 @@ export const BG_CARD = 'bg-white dark:bg-zinc-800';
 export const DIVIDER_HANDLE = 'bg-slate-300 dark:bg-zinc-700';
 
 // ─── Product Brand Colors (single source of truth) ───────────────
+// TOKEN RECONCILIATION (2026-12-26, design-system phase 1): this map
+// describes the SHIPPED APP-SKIN accents — the `--color-primary-*` ramps
+// under `.app-skin-*` in src/index.css — for product swatches (admin
+// analytics, product pickers). It previously described Vega as amber
+// #D97706, which was never the app skin: the amber/gold register belongs
+// to ATRIUM's installation identity (docs/design/brand.md §4.1, F-009)
+// and Vega's shipped app accent is the light-enterprise blue. Fixed from
+// the LIVE CSS triplets, not from the comments: `.app-skin-vega`
+// --color-primary-500 is `30 78 216` = #1E4ED8 (its inline comment reads
+// "#1D4ED8", Tailwind blue-700 — a 1/255 delta in red; the triplet wins)
+// and --color-primary-700 is `30 58 138` = #1E3A8A. Pinned by
+// tests/unit/activityIsland.test.ts §E.
+//
+// SCOPE: swatches only. App UI never hardcodes a product hue — it uses the
+// `primary-*` utilities so the active skin decides. Functional status
+// colour is ALWAYS the `status-*` vocabulary and is never redefined by a
+// brand accent. Marketing-site identities (/vega "Reading Room" claret,
+// /atrium emerald) live in DESIGN.md + docs/brand/* and are separate from
+// the app skin. Sentry has no app skin of its own yet (it rides the
+// corporate register) — deliberately absent rather than invented.
+//
+// Per entry, the source of the swatch:
+//   vega     — app skin   `.app-skin-vega`   (blue, the legal app)
+//   atrium   — app skin   `.app-skin-atrium` (emerald)
+//   komplete — HUB IDENTITY violet (rgb 124 58 237) — the recognisable
+//              Komplete mark on the hub/product pages. Its legacy app skin
+//              `.app-skin-komplete` is deliberately the SAME blue as Vega
+//              (the private/legacy unified build), so a "skin" swatch
+//              would make Komplete indistinguishable from Vega.
 export const PRODUCT_COLORS = {
-    vega: { primary: 'amber', literal: '#D97706', tailwind: 'bg-amber-500', text: 'text-amber-500' },
-    atrium: { primary: 'emerald', literal: '#059669', tailwind: 'bg-emerald-500', text: 'text-emerald-500' },
+    vega: { primary: 'blue', literal: '#1E4ED8', tailwind: 'bg-blue-700', text: 'text-blue-700' },
+    atrium: { primary: 'emerald', literal: '#059669', tailwind: 'bg-emerald-600', text: 'text-emerald-600' },
     komplete: { primary: 'violet', literal: '#7C3AED', tailwind: 'bg-violet-500', text: 'text-violet-500' },
 } as const;
+
+// ─── Surface & elevation roles (2026-12-26) ──────────────────────
+// The layering model every surface shares (docs/design/TOKENS.md §6):
+//   canvas  = the page (BG_PAGE)
+//   S1      = primary working areas (BG_CARD + BORDER_STANDARD)
+//   S2      = inset / nested working areas (surface-2)
+//   S3      = raised cards, floating panels, the Activity Island
+//   overlay = drawers, modals, popovers (overlay primitives own these)
+// Elevation is neutral and dark-only (brand.md §4.4): borders + tonal
+// difference + one of the four shadow-elevation levels, never colour.
+export const SURFACE_INSET = 'bg-surface-2 dark:bg-zinc-800/60';
+export const SURFACE_RAISED = 'bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 shadow-elevation-3';
+export const SURFACE_FLOATING = 'bg-white/95 dark:bg-zinc-800/95 backdrop-blur-sm border border-slate-200 dark:border-zinc-700 shadow-elevation-4';
+/** Hairline divider inside a working surface (never a heavy rule). */
+export const DIVIDER_HAIRLINE = 'border-t border-slate-200 dark:border-zinc-700';
+
+// ─── Motion roles (2026-12-26) ───────────────────────────────────
+// One purposeful system (STYLE_GUIDE §4 + --duration-* in index.css).
+// Every animated class ships as a motion-safe: variant so
+// prefers-reduced-motion collapses it to an instant state change.
+//   MOTION_ENTER   entry of a transient surface (toast/island row)
+//   MOTION_EXIT    graceful dismissal
+//   MOTION_FEEDBACK hover/press feedback on controls
+export const MOTION_ENTER = 'motion-safe:transition-all motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none';
+export const MOTION_EXIT = 'motion-safe:transition-all motion-safe:duration-200 motion-safe:ease-in motion-reduce:transition-none';
+export const MOTION_FEEDBACK = 'motion-safe:transition-colors motion-safe:duration-150 motion-reduce:transition-none';

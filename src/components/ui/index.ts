@@ -42,6 +42,11 @@ export type { PaginationProps } from './Pagination';
 export { Badge } from './Badge';
 export type { BadgeProps, BadgeTone } from './Badge';
 
+// Design-system phase 2 (2026-12-26): the one real-energy audio spectrum —
+// shared by VoxTrigger, the Court DictationBar and the Activity Island.
+export { AudioSpectrum } from './AudioSpectrum';
+export type { AudioSpectrumProps, AudioSpectrumTone } from './AudioSpectrum';
+
 export { useToastFeedback } from './useToastFeedback';
 export type { ToastFeedback, ToastFeedbackOptions } from './useToastFeedback';
 

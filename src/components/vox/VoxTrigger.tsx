@@ -21,7 +21,7 @@
 
 import React from 'react';
 import { useProduct } from '../../contexts/ProductContext';
-import { Button } from '../ui';
+import { Button, AudioSpectrum } from '../ui';
 import { MicrophoneIcon, StopIcon, SparklesIcon, ArrowPathIcon } from '../../constants';
 import type { StreamingVox } from '../../hooks/useStreamingVox';
 
@@ -37,27 +37,9 @@ export interface VoxTriggerProps {
     className?: string;
 }
 
-/** 4 reactive equalizer bars — the live audio-activity cue. */
-const EqualizerBars: React.FC<{ energy: number }> = ({ energy }) => {
-    // Four staggered bars: each scales between 25% and 100% of a 14px tall
-    // bar, driven by the shared analyser energy with per-bar offsets so the
-    // cluster always looks alive even at flat input.
-    const levels = [0.9, 0.55, 1.0, 0.7];
-    return (
-        <span className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
-            {levels.map((level, i) => {
-                const h = Math.max(3, Math.round((3 + (energy / 100) * 11) * level));
-                return (
-                    <span
-                        key={i}
-                        className="w-[3px] rounded-full bg-red-500 dark:bg-red-400"
-                        style={{ height: `${Math.min(14, h)}px`, transition: 'height 90ms linear' }}
-                    />
-                );
-            })}
-        </span>
-    );
-};
+// The 4-bar live equalizer is the shared <AudioSpectrum/> (ui/) — the same
+// real-energy visualisation the Court DictationBar and the Activity Island
+// render, so every dictation status reads as one system (2026-12-26).
 
 const formatElapsed = (s: number) =>
     s >= 60
@@ -92,7 +74,7 @@ export const VoxTrigger: React.FC<VoxTriggerProps> = ({
                     <span className="text-xs font-bold tabular-nums text-red-600 dark:text-red-400 whitespace-nowrap">
                         {formatElapsed(vox.elapsedSeconds)}
                     </span>
-                    <EqualizerBars energy={vox.voiceEnergy} />
+                    <AudioSpectrum energy={vox.voiceEnergy} />
                     <span className="text-2xs font-bold uppercase tracking-wide text-red-500/80 dark:text-red-400/80 whitespace-nowrap">
                         {vox.engine === 'native' ? 'live' : 'vox'}
                     </span>

@@ -74,10 +74,16 @@ describe('UX-02 — semantic status tokens (source contract)', () => {
   });
 
   it('toast accents carry the token vocabulary', () => {
-    const toast = read('src/components/Toast.tsx');
+    // 2026-12-26: the toast row moved into the Activity Island (the one
+    // floating surface) — the accent vocabulary moved with it, unchanged.
+    const toast = read('src/components/ActivityIsland.tsx');
     expect(toast).toContain('border-status-success/30');
     expect(toast).toContain('border-status-danger/30');
     expect(toast).toContain('border-status-warning/30');
     expect(toast).toContain('border-status-info/30');
+    // Icons carry the same functional tokens — never a brand hue for a status.
+    expect(toast).toContain('text-status-success');
+    expect(toast).toContain('text-status-danger');
+    expect(toast).not.toMatch(/bg-emerald-500|bg-rose-500|bg-amber-500|bg-blue-500/);
   });
 });

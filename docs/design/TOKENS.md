@@ -1,7 +1,7 @@
 # Design Tokens — Inventory, Semantic Layer & Migration Plan
 
-**Status:** Token set defined ✅ · Batch 1 (Task components) ✅ · Batch 2 (gray scale eliminated → `dim` + slate convergence) ✅ · Batches 3–N planned
-**Source of truth:** `src/index.css` (variables) · `tailwind.config.ts` (utility mapping)
+**Status:** Token set defined ✅ · Batch 1 (Task components) ✅ · Batch 2 (gray scale eliminated → `dim` + slate convergence) ✅ · **§6 token reconciliation shipped 2026-12-26 ✅** (the current architecture; §§1–5 below are the dated inventory and migration history that led to it) · Batches 3–N planned
+**Source of truth:** `src/index.css` (variables) · `tailwind.config.ts` (utility mapping) · `src/utils/designTokens.ts` (shared class constants)
 **Migration rule:** a component migrates from a scale class to a role token **only when the token aliases the exact same CSS variable** — the refactor is zero-visual-change *by construction* (same variable, same value, under every theme).
 
 ---
@@ -181,3 +181,47 @@ variable split, every overridden shape, the import order (overrides must come
 after index.css), the light-accent pairing rule, and WCAG math on the real
 token values; `scripts/check_fg_surface_css.py` verifies the built CSS
 cascade (the LAST rule of every shape reads the dedicated variable).
+
+---
+
+## 6. Token reconciliation — the architecture as SHIPPED (2026-12-26)
+
+Design-system phase 1 read every token source (index.css, tailwind.config.ts,
+designTokens.ts, this file, brand.md, DESIGN.md, STYLE_GUIDE.md, the brand
+records) against the **live CSS** and reconciled the disagreements. This
+section is the current contract; earlier sections are the dated history.
+
+### 6.1 Four kinds of colour, kept separate
+
+| Kind | Where | Rule |
+|---|---|---|
+| **Brand primitives** | `:root` corporate green (`--color-primary-500` 22 163 74 = #16A34A); app skins `.app-skin-vega` (blue, `--color-primary-500` 30 78 216 = #1E4ED8, `--primary-700` #1E3A8A), `.app-skin-atrium` (emerald #059669), `.app-skin-komplete` (the legacy unified build, deliberately Vega's blue); hub/product-page identities (`--color-amber` #D97706 = Atrium installation identity; Komplete violet `rgb(124 58 237)`; the /vega Reading-Room claret in DESIGN.md) | Identify a product. Never used to mean a status. |
+| **Surface roles** | `--bg-main`, `--bg-card`, `--bg-surface` (slate-50), `--bg-surface-2` (slate-100), `.dark` zinc aliases | Canvas → S1 primary → S2 inset/nested → S3 raised → overlay (drawers, modals, popovers). |
+| **Content roles** | `--text-strong` (slate-900), `--text-body` (700), `--text-muted` (500), `--text-subtle` (400); `.dark` zinc aliases; `--color-fg-white` / `--color-fg-black` foreground faces (§5) | Text hierarchy only. |
+| **Functional status** | `--status-success` 5 150 105, `--status-warning` 217 119 6, `--status-danger` 225 29 72, `--status-info` 37 99 235 → `status-*` utilities | Success / warning / danger / info mean the same thing in VEGA, ATRIUM, Sentry and the portals. **A brand accent never redefines a status** — a received payment is `status-success` in every product. Pending / active / completed / disabled are state combinations of these plus neutral surfaces, not new hues. |
+
+### 6.2 Conflicts resolved (from the live CSS, not from prose)
+
+| Conflict | Resolution | Pin |
+|---|---|---|
+| `PRODUCT_COLORS.vega` in `designTokens.ts` described Vega as **amber #D97706** (Atrium's installation identity) while the shipped `.app-skin-vega` is blue | `vega → blue #1E4ED8` (the live triplet `30 78 216`; the inline CSS comment says "#1D4ED8", Tailwind blue-700 — one unit of red apart; the triplet wins). Atrium emerald and Komplete violet kept; Komplete's entry is its HUB IDENTITY (its app skin is the legacy blue) and is documented as such | `tests/unit/activityIsland.test.ts` §E |
+| `brand.md` §6 said product-page accents were "(amber / emerald)" for /vega and /atrium | Corrected: /vega is the R38 Reading-Room claret; the Vega APP skin is blue; amber belongs to Atrium's installation identity | `brand.md` §4.1 F-009 note (unchanged) |
+| `STYLE_GUIDE.md` §5 named Inter as the primary font; §6 drew buttons at `rounded-md` | Marked superseded: brand.md §4.2 (Figtree, Space Grotesk, IBM Plex Mono) and brand.md §4.3 / `designTokens.ts` (`rounded-sm` 6px interactive, 12px containers, 20px stage) describe the shipped faces and radii | STYLE_GUIDE banners |
+
+### 6.3 Elevation — four neutral levels (enforced)
+
+`shadow-elevation-1` buttons at rest · `-2` cards / list items · `-3` modals, dropdowns, popovers · `-4` floating layers. Depth = hairline border + tonal surface difference + ONE of these shadows; never a coloured shadow and never a shadow as the only separator (brand.md §4.4). Shared role strings: `SURFACE_INSET` (S2), `SURFACE_RAISED` (S3), `SURFACE_FLOATING` (S3 translucent, `backdrop-blur-sm` — restraint, not glassmorphism), `DIVIDER_HAIRLINE`.
+
+### 6.4 Typography, spacing and shape roles
+
+- **Type roles** (compiled scale, `tailwind.config.ts`): display / page title (`PAGE_TITLE`), section label & title (`SECTION_LABEL`, `SECTION_TITLE`, mono register), body (`BODY_TEXT`), compact body / metadata (`BODY_MUTED`, `text-2xs`), stat & financial numerals (`STAT_VALUE_*`, `tabular-nums`), identifiers (`font-mono`). Arbitrary `text-[Npx]` is ratcheted to zero growth.
+- **Spacing** uses the Tailwind 4px grid: 4 / 8 / 12 / 16 / 24 / 32 (`p-1`…`p-8`) with per-context density (dense tables 8–12, forms 12–16, dashboard sections 16–24, dialogs 24).
+- **Shape**: 6px interactive · 12px working cards & panels · 20px large cards/stage (24px hero only) · `rounded-full` for true pills (the Activity Island in compact mode, status pills, CTAs). Not every container is a pill; `rounded-xl` is a deprecated alias (ratchet 74, may only shrink).
+
+### 6.5 Motion
+
+`--duration-fast` 150ms (feedback) · 200–300ms enter/exit of transient surfaces (`ease-out` in, `ease-in` out) · `--duration-base` 400ms reveals · progress bars `linear`. Every animated class ships as a `motion-safe:` variant with a `motion-reduce:` collapse (`MOTION_ENTER`, `MOTION_EXIT`, `MOTION_FEEDBACK` in `designTokens.ts`). No ambient animation on static screens; `animate-pulse` stays reserved for semantic attention (ratchet 88) — the island uses the established `animate-ping` live ring and never a fabricated progress.
+
+### 6.6 Gates that hold all of the above (CI, `.github/workflows/tests.yml`)
+
+gray-* zero-tolerance · rounded-xl / text-[Npx] / animate-pulse ratchets · `z-[N]` literals only in `overlays/constants.ts` (Z_CLASS ≡ Z_TIERS) · UI-primitives ratchet (raw `<button>/<input>` may only shrink — 2081 → 2079 in this round) · foreground/surface split pins · `status-*` vocabulary pins.

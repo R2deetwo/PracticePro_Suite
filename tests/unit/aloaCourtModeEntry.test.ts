@@ -213,7 +213,12 @@ describe('ALOA Court Mode — guards, privacy and hygiene', () => {
       // ALOA OVERHAUL (2026-12-21): useCourtDictation rises to 270 — the
       // save-time resetDictation (no stale "Transcript ready" banner after
       // the sitting saved) lands beside the pinned merge/leave-guard rules.
-      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 500 : rel.includes('/OutcomeComposer.tsx') ? 580 : rel.includes('/DiaryView.tsx') ? 320 : rel.includes('/useCourtDictation.ts') ? 270 : 250;
+      // DESIGN-SYSTEM PHASE 2 (2026-12-26): useCourtDictation rises to 310 —
+      // the Activity Island presence bridge lands on it: the capture publishes
+      // its OWN phase/energy/Stop to the shared floating surface (no second
+      // engine, no second stream; the pinned merge/leave-guard rules are
+      // byte-unchanged above the addition).
+      const cap = rel.includes('/MiniCalendar.tsx') ? 350 : rel.includes('/MatterBriefing.tsx') ? 500 : rel.includes('/OutcomeComposer.tsx') ? 580 : rel.includes('/DiaryView.tsx') ? 320 : rel.includes('/useCourtDictation.ts') ? 310 : 250;
       expect(lines, `${rel} has ${lines} lines`).toBeLessThan(cap);
     }
   });

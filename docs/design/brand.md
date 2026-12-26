@@ -123,8 +123,13 @@ motion respects `prefers-reduced-motion`. Durations live on the existing `--dura
 
 1. **Hub landing** — the company's handshake: ink stage, ramp promise, mono kickers, neutral
    elevation. The engineering-credibility surface.
-2. **Product pages (/vega, /atrium)** — product identity accents (amber / emerald) live here
-   and only here, inside the same structural system.
+2. **Product pages (/vega, /atrium)** — product identity accents live here and
+   only here, inside the same structural system: /vega is the R38 Reading-Room
+   claret (DESIGN.md §2), /atrium is emerald `#059669`. (Corrected
+   2026-12-26 — this line previously named "amber" for /vega; the amber/gold
+   register belongs to Atrium's installation identity, §4.1. The Vega APP
+   skin — `--primary-*` under `.app-skin-vega` — is the light-enterprise
+   blue `#1E4ED8`, not the marketing claret; see docs/design/TOKENS.md §6.)
 3. **Auth** — the first moment of trust: calm, minimal, the system already feels built.
 4. **App surfaces (Vega / Atrium UI)** — carried first by the token layer (fonts, semantic
    colours, elevation), then refined surface-by-surface in later passes.

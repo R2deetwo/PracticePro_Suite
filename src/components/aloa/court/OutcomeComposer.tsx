@@ -43,6 +43,8 @@ export interface DictationBarState {
   transcriptSoFar: string;
   error: string | null;
   supported: boolean;
+  /** Live analyser energy (0–100) — the capture's real signal for the shared spectrum. */
+  energy?: number;
 }
 
 interface OutcomeComposerProps {
@@ -242,6 +244,7 @@ export const OutcomeComposer: React.FC<OutcomeComposerProps> = ({
           <DictationBar
             phase={dictation.phase}
             elapsedMs={dictation.elapsedMs}
+            energy={dictation.energy}
             transcriptSoFar={dictation.transcriptSoFar}
             error={dictation.error ?? captureError}
             supported={dictation.supported}

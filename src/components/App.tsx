@@ -191,9 +191,12 @@ import { normalizeSplashProduct } from './splashEndCard';
 // product finale) instead of settling on the generic company card while
 // auth resolves.
 import { getCachedSplashProduct, cacheSplashProduct } from '../utils/splashProductCache';
-import ToastContainer from './ToastContainer';
-// Non-blocking background-setup pill (owner brief §4, 2026-12-16).
-import SetupProgressIndicator from './SetupProgressIndicator';
+// The PracticePro Activity Island (design-system phase 2, 2026-12-26) — the
+// ONE floating surface for toasts, tracked background tasks, setup progress
+// and live dictation. Replaces the bottom-right ToastContainer and the
+// bottom-centre SetupProgressIndicator; addToast/useToastFeedback and the
+// setupProgress stores are unchanged underneath it.
+import ActivityIsland from './ActivityIsland';
 import VersionRefreshBanner from './VersionRefreshBanner';
 import ToastRefreshNotification from './ToastRefreshNotification';
 import ApkUpdateBanner from './ApkUpdateBanner';
@@ -2905,14 +2908,7 @@ export const App: React.FC = () => {
                         <BannerLayer banners={ui.banners} onDismiss={ui.dismissBanner} />
                     </ErrorBoundary>
                     <ErrorBoundary fallback={null}>
-                        <ToastContainer />
-                    </ErrorBoundary>
-                    {/* Non-blocking background-setup pill (owner brief §4
-                        2026-12-16): shows "Setting up your office… → ready"
-                        while the onboarding blueprint seeds in the background
-                        after the wizard hands the user into the workspace. */}
-                    <ErrorBoundary fallback={null}>
-                        <SetupProgressIndicator />
+                        <ActivityIsland />
                     </ErrorBoundary>
                 </>
             )}
