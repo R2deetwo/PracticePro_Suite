@@ -18,7 +18,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const h = React.createElement;
@@ -235,11 +235,14 @@ describe('Modern Workspace — Properties → Units visual harness', () => {
     it('writes renderable dark + light HTML for the Units workspace next to the built CSS', () => {
         const outDir = '/tmp/render';
         mkdirSync(outDir, { recursive: true });
-        // The built stylesheet from `npm run build` (one asset, cache-busted name).
+        // The built stylesheets from `npm run build` (Vite may split CSS across
+        // chunk files — the design-system round split the app sheet from the
+        // shell's small `main-*.css`). Concatenate every dist CSS asset so the
+        // preview paints exactly what production ships.
         const cssDir = join(process.cwd(), 'dist', 'assets');
-        const cssFile = existsSync(cssDir) ? readdirSync(cssDir).find((f) => /^main-.*\.css$/.test(f)) : null;
-        expect(cssFile, 'run `npm run build` first').toBeTruthy();
-        copyFileSync(join(cssDir, cssFile!), join(outDir, 'modern-preview.css'));
+        const cssFiles = existsSync(cssDir) ? readdirSync(cssDir).filter((f) => f.endsWith('.css')) : [];
+        expect(cssFiles.length, 'run `npm run build` first').toBeGreaterThan(0);
+        writeFileSync(join(outDir, 'modern-preview.css'), cssFiles.map((f) => readFileSync(join(cssDir, f), 'utf8')).join('\n'), 'utf8');
 
         // CoreContext is consulted during render through the mock above; the
         // master list needs the property rows, so re-mock its return for the

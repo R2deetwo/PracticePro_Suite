@@ -339,12 +339,15 @@ describe('GLASS MATERIAL SYSTEM — adoption (the migrated surfaces)', () => {
     expect(menu).not.toContain('shadow-xl');
   });
 
-  it('the Modern icon rail is GlassSurface standard chrome', () => {
+  it('the Modern phone app bar is standard glass chrome — the icon rail it shared the material with is RETIRED', () => {
+    // MASTER-DETAIL STANDARDISATION (Stitch, 2026-12-26): the 56px icon rail was
+    // removed (switcher + launcher moved into the horizontal top bar), so the
+    // phone app bar is the shell's remaining adopter of the shared material.
     const shell = read('src/workspace/ModernWorkspaceShell.tsx');
-    expect(shell).toContain("import { GlassSurface } from '../components/ui/GlassSurface';");
-    expect(shell).toContain('strength="standard"');
-    expect(shell).toContain('surface-glass-standard');
-    // The retired hand-rolled recipes are gone.
+    expect(shell).not.toContain('w-14 shrink-0');           // the rail is gone outright
+    expect(shell).not.toContain('GlassSurface');             // its host was the rail
+    expect(shell).toContain('surface-glass-standard');       // the bar keeps the material
+    // The retired hand-rolled recipes are still gone.
     expect(shell).not.toContain('bg-white/80 dark:bg-zinc-950/60');
     expect(shell).not.toContain('backdrop-blur-sm');
     expect(shell).not.toContain('bg-white/95 dark:bg-zinc-900/95 backdrop-blur-lg');
