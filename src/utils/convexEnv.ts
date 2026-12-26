@@ -65,7 +65,15 @@ export function resolveConvexUrl(raw?: string | null): string {
 export function convexUrlFromEnv(): string {
     let raw: string | null = null;
     try {
-        raw = (import.meta as any)?.env?.VITE_CONVEX_URL ?? null;
+        // THE EXACT MEMBER EXPRESSION, not an optional chain: Vite's define
+        // block replaces `import.meta.env.VITE_CONVEX_URL` verbatim — the
+        // optional-chain spelling never matched, so DEV servers could not
+        // resolve the deployment URL at all (boot failed with
+        // "VITE_CONVEX_URL is not configured" even with .env.local present;
+        // found 2026-12-26 by the DraftPro browser-acceptance round). The
+        // try/catch still guards node/test contexts where import.meta.env
+        // does not exist (they take the TEST-MODE path below).
+        raw = import.meta.env.VITE_CONVEX_URL ?? null;
     } catch {
         raw = null;
     }

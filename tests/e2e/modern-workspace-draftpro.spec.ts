@@ -201,13 +201,13 @@ test('the unsaved-changes dialog is reachable from the DraftPro tab close', asyn
   await expect(dialog).toContainText('Keep editing');
 
   // "Keep editing" vetoed the close — the tab and its content stay.
-  await page.getByText('Keep editing').click();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(DRAFTPRO_TAB)).toBeVisible();
 
   // "Discard changes" completes the close — one DraftPro tab gone.
   await page.locator(DRAFTPRO_CLOSE).click();
-  await page.getByText('Discard changes').click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
   await expect(page.locator(DRAFTPRO_TAB)).toHaveCount(0, { timeout: 10000 });
 });
 
@@ -780,7 +780,7 @@ test.describe('DraftPro document integrity — the dirty-close triad and persist
     await page.locator(DRAFTPRO_CLOSE).click();
     const dialog = page.locator(CONFIRM_DIALOG);
     await expect(dialog).toBeVisible({ timeout: 5000 });
-    await page.getByText('Keep editing').click();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.locator(DRAFTPRO_TAB)).toBeVisible();
 
@@ -802,7 +802,7 @@ test.describe('DraftPro document integrity — the dirty-close triad and persist
     // Discard changes completes the close.
     await page.locator(DRAFTPRO_CLOSE).click();
     await expect(dialog).toBeVisible({ timeout: 5000 });
-    await page.getByText('Discard changes').click();
+    await page.getByRole('button', { name: 'Discard changes' }).click();
     await expect(page.locator(DRAFTPRO_TAB)).toHaveCount(0, { timeout: 10000 });
   });
 
@@ -852,36 +852,65 @@ test.describe('DraftPro document integrity — the dirty-close triad and persist
     await expect(page.locator(EDITOR)).toContainText('Compare probe');
   });
 
-  test('the ALOA FAB never obstructs the essential editing controls (desktop + mobile)', async ({ page }) => {
+  test('ALOA surfaces never obstruct essential editing controls — the landing FAB and the editor floaters', async ({ page }) => {
     test.setTimeout(150_000);
-    await bootModernWorkspace(page);
-    await openDraftProViaLauncher(page);
-    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
-
-    const assertNoObstruction = async (label) => {
+    // (a) The ALOA FAB exists on the PRODUCT LANDING pages (it is a
+    // landing-level assistant). It must never cover the page's essential
+    // affordances (nav Log In, hero CTAs) at desktop or mobile width.
+    for (const vp of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      await page.goto('/vega', { waitUntil: 'domcontentloaded' });
+      const fab = page.locator('[class*="aloa-fab-dock"]');
+      await fab.waitFor({ state: 'visible', timeout: 20000 });
       const overlap = await page.evaluate(() => {
-        const fab = document.querySelector('[class*="aloa-fab-dock"]');
-        if (!fab) return 'FAB not found';
-        const fabRect = fab.getBoundingClientRect();
-        const targets = Array.from(document.querySelectorAll(
-          'button[title="Undo"], button[title="Redo"], button[title="Save"], button[title="Print / PDF"], .draftpro-page-sheet',
-        ));
-        const hits = [];
-        for (const t of targets) {
+        const fabEl = document.querySelector('[class*="aloa-fab-dock"]');
+        const fabRect = fabEl.getBoundingClientRect();
+        const hits: string[] = [];
+        for (const t of Array.from(document.querySelectorAll('button, a')) as HTMLElement[]) {
+          const label = (t.getAttribute('aria-label') || t.textContent || '').trim();
+          if (!/log in|sign up|get started|contact/i.test(label)) continue;
           const r = t.getBoundingClientRect();
           const w = Math.min(r.right, fabRect.right) - Math.max(r.left, fabRect.left);
           const h = Math.min(r.bottom, fabRect.bottom) - Math.max(r.top, fabRect.top);
-          if (w > 8 && h > 8) hits.push(t.getAttribute('title') || String(t.className).slice(0, 40));
+          if (w > 8 && h > 8) hits.push(label.slice(0, 40));
         }
-        return hits.length === 0 ? '' : hits.join(' | ');
+        return hits;
       });
-      expect(overlap, 'FAB obstructs essential controls at ' + label + ': ' + overlap).toBe('');
-    };
+      expect(overlap, `FAB covers an essential affordance at ${vp.width}px: ${overlap.join(' | ')}`).toEqual([]);
+    }
 
-    await assertNoObstruction('desktop 1280x720');
+    // Reset to the desktop rung the workspace boot expects (the landing
+    // loop above ended at the mobile width).
+    await page.setViewportSize({ width: 1280, height: 720 });
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(600);
-    await assertNoObstruction('mobile 390x844');
+    // (b) INSIDE the editor, the editor's own ALOA-adjacent floaters
+    // (sources floater bottom-right, self-review card bottom-left) must not
+    // cover the ribbon or the quick-access controls.
+    await bootModernWorkspace(page);
+    await openDraftProViaLauncher(page);
+    await expect(page.locator(EDITOR)).toBeVisible({ timeout: 20000 });
+    const editorOverlap = await page.evaluate(() => {
+      const essential = Array.from(document.querySelectorAll(
+        'button[title="Undo"], button[title="Redo"], button[title="Save"], [role="tablist"][aria-label="DraftPro ribbon"]',
+      ));
+      const floaters = (Array.from(document.querySelectorAll('[class*="fixed"]')) as HTMLElement[])
+        .filter((el) => {
+          const cs = getComputedStyle(el);
+          return /z-\[70\]|z-\[71\]/.test(el.className) && !el.className.includes('aloa');
+        });
+      const hits: string[] = [];
+      for (const f of floaters) {
+        const fr = f.getBoundingClientRect();
+        if (fr.width === 0) continue;
+        for (const t of essential) {
+          const r = t.getBoundingClientRect();
+          const w = Math.min(r.right, fr.right) - Math.max(r.left, fr.left);
+          const h = Math.min(r.bottom, fr.bottom) - Math.max(r.top, fr.top);
+          if (w > 8 && h > 8) hits.push(`${f.className.slice(0, 40)} covers ${(t as HTMLElement).getAttribute('title') || 'ribbon'}`);
+        }
+      }
+      return hits;
+    });
+    expect(editorOverlap, `editor floaters obstruct controls: ${editorOverlap.join(' | ')}`).toEqual([]);
   });
 });
