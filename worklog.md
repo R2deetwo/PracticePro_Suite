@@ -28606,3 +28606,70 @@ a crashed tab (30-min staleness, completed outputs preserved).
 removal, no rewriting of correct document wording, no auto-stripping of
 empty paragraphs from SAVED documents on load (that would eat intentional
 legal formatting; the layout math was the true defect).
+
+## 2026-12-28 — PRODUCTION INCIDENT: frontend shipped against a stale backend bundle (RESOLVED)
+
+**Symptom.** Every newly-created account opened straight into the crash
+boundary: `[CONVEX Q(invoiceFollowUps:listFollowUps)] Server Error`
+(request id, no detail). Signup and email verification still worked.
+
+**Root cause chain (verified empirically, not inferred).**
+1. The Vercel marketplace build has been silently pushing the Convex
+   functions bundle to the OLD project: `grand-starfish-982` contains
+   HEAD's functions (its `invoiceFollowUps:listFollowUps` exists and
+   answers `Unauthenticated` to anonymous callers) while `curious-warthog-757`
+   — the deployment `VITE_CONVEX_URL` actually serves — was weeks stale
+   (1203 functions / 152 modules, missing 64 modules including
+   `invoiceFollowUps`, `callerAuth`, `financialConfig`, `planCatalog`,
+   `http`, `packetJobs`).
+2. Production deployments MASK uncaught backend errors: the masked
+   "Could not find public function" surfaced to the client as a bare
+   `Server Error` (deployment logs show the real, detailed errors).
+3. The production verifier only checked served sha + backend URL wiring +
+   `myFunctions:ping` — ping exists in EVERY bundle version, so a stale
+   backend passed verification.
+
+**Immediate remediation (2026-12-27 18:32–19:05 UTC).**
+- Pushed the HEAD bundle + schema to `curious-warthog-757` via the deploy
+  key (additive: 49 indexes, no destructive changes; `demo_otp_handoffs.by_firm`
+  dropped as the only removal).
+- `analytics:trackEvent` validator now accepts the anonymous `page_view`
+  funnel (the landing bare-fetch was rejected by ArgumentValidationError
+  before the handler's anonymous-funnel branch could run).
+- Removed (guarded internal janitorial, fail-closed on every field) the
+  abandoned unverified `users` row under the platform founder address that
+  blocked `founderMetrics.createFounderAccount` bootstrap — founder signup
+  on the new backend is open again (0 founders exist there).
+- E2E proof on the live site: fresh signup → email verification → 6-step
+  onboarding → workspace creation → dashboard, all green, zero server
+  errors in the deployment logs.
+
+**Prevention (this commit).**
+- BUNDLE FRESHNESS MARKER: `scripts/generate-bundle-sha.cjs` bakes the
+  deployed commit into `convex/bundle_sha.ts`; the public
+  `bundleMeta:getDeployedBundle` query reads it back; production-deploy.yml
+  now FAILS when the backend bundle is not the gated commit. The exact
+  incident can no longer pass verification.
+- SECOND WRITER: `backend-sync` job pushes the backend to
+  `curious-warthog-757` from CI on every gated main commit as soon as the
+  owner adds the `CONVEX_PINK_KITE_DEPLOY_KEY` secret (self-skips with
+  exact restore steps until then).
+- APK workflows: the stale `grand-starfish-982` VITE_CONVEX_URL fallback
+  replaced with the production backend everywhere (missing secret no
+  longer ships the old backend to phones).
+- `vercel.json` buildCommand bakes the marker before the marketplace push.
+
+**Owner actions still open (one-time, ~5 minutes total).**
+1. Add repo secret `CONVEX_PINK_KITE_DEPLOY_KEY` (Convex dashboard →
+   convex-pink-kite → Settings → Deploy keys → Deploy to production) so
+   the CI writer arms itself. Until then the freshness verify will fail
+   LOUDLY on deploys whose gated commit has not been pushed by hand —
+   that is the designed alarm, not a regression.
+2. Rebind the Vercel-Convex marketplace integration to convex-pink-kite
+   (currently writing the old project), or accept the CI writer as the
+   canonical backend path.
+3. Founders-app data migration (pink-kite-path-b.yml) additionally needs
+   the OLD deployment's deploy key as `CONVEX_CONTINUATION_DEPLOY_KEY`;
+   note warthog is no longer empty (live signups + demo seeds), so the
+   workflow's import step needs review before it runs against the
+   populated deployment.
