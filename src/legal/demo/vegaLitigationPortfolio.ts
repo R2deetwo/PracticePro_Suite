@@ -942,7 +942,7 @@ export const VEGA_LITIGATION_PORTFOLIO: DemoLitigationMatterSpec[] = [
           "Ordered: the Claimant's final written address to be filed and served within 30 days of 18 December 2026; the Defendant's address to follow within the period allowed by the rules; adoption on 9 March 2027.",
         madeOn: "2026-12-18",
         linkedSittingSeedKey: "VEGA-LIT-10:ENDORSEMENT:05",
-        deadline: { date: "2027-01-17", source: "verbatim", windowDays: 30, counting: "days" },
+        deadline: { date: "2027-01-18", source: "verbatim", windowDays: 30, counting: "days" },
       },
     ],
     notes: [
@@ -1781,7 +1781,7 @@ export const VEGA_LITIGATION_PORTFOLIO: DemoLitigationMatterSpec[] = [
           "Ordered: the applicant's brief to be filed and served within 30 days of 12 November 2026; the Commission's brief within 30 days of service; hearing on 3 February 2027.",
         madeOn: "2026-11-12",
         linkedSittingSeedKey: "VEGA-LIT-13:ENDORSEMENT:04",
-        deadline: { date: "2026-12-12", source: "verbatim", windowDays: 30, counting: "days" },
+        deadline: { date: "2026-12-14", source: "verbatim", windowDays: 30, counting: "days" },
         compliedOn: "2026-12-08",
       },
     ],
