@@ -215,9 +215,9 @@ jobs:
           python3 /tmp/names_only.py /tmp/tgt_env.txt | sed 's/^/  /' || echo "  (none)"
           rm -f /tmp/src_env.txt /tmp/tgt_env.txt
           echo "=== error-event counts (source):"
-          CONVEX_DEPLOY_KEY="$SOURCE_KEY" npx convex run internal.observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
+          CONVEX_DEPLOY_KEY="$SOURCE_KEY" npx convex run observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
           echo "=== error-event counts (target):"
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
 
       - name: ENV — carry the full env set to pink-kite production
         if: ${{ inputs.stage == 'env' }}
@@ -377,12 +377,12 @@ jobs:
           chmod 600 /tmp/inbox_token
           echo "inbox ready: $ADDR (token withheld)"
           echo "2) Probe the E2E module on pink-kite…"
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.emailE2ETest.resolveE2EFirm '{}' 2>&1 | head -4
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run emailE2ETest:resolveE2EFirm '{}' 2>&1 | head -4
           echo "3) Provider-path live send (sendLiveTestEmail — exercises PracticePro_Vega_Mailer = the NEW Brevo account)…"
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.emailE2ETest.sendLiveTestEmail "{\"to\":\"$ADDR\",\"eventPollSeconds\":60}" 2>&1 | tee e2e-provider.log
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run emailE2ETest:sendLiveTestEmail "{\"to\":\"$ADDR\",\"eventPollSeconds\":60}" 2>&1 | tee e2e-provider.log
           echo "4) The REAL signup verification template (purpose=signup — the user-reported failure path)…"
           CODE=$(python3 -c "import random; print('%06d' % random.randint(100000, 999999))")
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.myFunctions.sendVerificationEmail "{\"email\":\"$ADDR\",\"code\":\"$CODE\",\"purpose\":\"signup\"}" 2>&1 | tee e2e-signup.log
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run myFunctions:sendVerificationEmail "{\"email\":\"$ADDR\",\"code\":\"$CODE\",\"purpose\":\"signup\"}" 2>&1 | tee e2e-signup.log
           echo "5) Inbox arrival poll (up to ~120s)…"
           GOT=""
           for i in 1 2 3 4 5 6 7 8; do
