@@ -37,7 +37,7 @@ interface SignupProps {
 }
 
 const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
- const { signup, verifyEmail } = useAuth();
+ const { signup, verifyEmail, resendConfirmation } = useAuth();
  const { closeModal, addToast, navigateTo, modalContext } = useUI();
 
  // R27: themed to the page that opened the funnel (owner: "the modals
@@ -63,6 +63,9 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
  // ref preserves the product that was set when the modal opened.
  const productRef = React.useRef<InternalProduct | null>(null);
  const [isLoading, setIsLoading] = React.useState(false);
+ // RESEND affordance (2026-12-27 signup-email outage round): busy state of
+ // the "Resend code" action on the verify step.
+ const [resendLoading, setResendLoading] = React.useState(false);
 
  const [fullName, setFullName] = React.useState('');
  const [email, setEmail] = React.useState('');
@@ -433,7 +436,7 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
     </div>
     <h3 className="text-2xl font-bold text-slate-900 mb-2">Check your email</h3>
     <p className="text-slate-600 mb-6 max-w-sm mx-auto text-sm">
-     We've sent a 6-digit code to <strong>{email}</strong>.
+     A 6-digit code was issued for <strong>{email}</strong>. It usually arrives within a minute — if it doesn't, use <strong>Resend code</strong> below.
     </p>
 
     {/* 15 — Signatures Removed for DEV bypass */}
@@ -465,6 +468,39 @@ const Signup: React.FC<SignupProps> = ({ onSwitchToLogin }) => {
     <p className="mt-4 text-xs text-slate-400">
      If no code arrives, please check your spam folder.
     </p>
+
+    {/* RESEND (2026-12-27 signup-email outage round): the verify step had NO
+        way to request another code — a user whose email failed (provider
+        misconfiguration, spam loss, typo) was stuck with only "Back to
+        Signup". resendConfirmation re-runs the signup action for the SAME
+        email: the server patches a fresh code (old code dead, failed-attempt
+        counter reset), re-schedules the email and re-applies the existing
+        rate limit (5/min/email). Result is surfaced honestly — including the
+        rate-limit failure. */}
+    <Button
+     type="button"
+     variant="ghost"
+     size="sm"
+     disabled={resendLoading}
+     onClick={async () => {
+      setResendLoading(true);
+      try {
+       const result = await resendConfirmation(email);
+       if (result.success) {
+        addToast?.("A new code was issued — check your email for the LATEST message.", { type: 'info' });
+       } else {
+        addToast?.(result.message || "Could not resend the code. Please try again in a minute.", { type: 'warning' });
+       }
+      } catch {
+       addToast?.("Could not resend the code. Please try again in a minute.", { type: 'warning' });
+      } finally {
+       setResendLoading(false);
+      }
+     }}
+     className="!mt-3 !px-0 !py-0 !h-auto !font-semibold !text-primary-600 hover:!text-primary-700 hover:!bg-transparent"
+    >
+     {resendLoading ? "Resending…" : "Resend code"}
+    </Button>
 
     <button
      onClick={() => setStep('form')}

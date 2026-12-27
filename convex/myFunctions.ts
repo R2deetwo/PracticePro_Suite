@@ -2366,6 +2366,22 @@ async function startSignupLogic(ctx: any, args: any): Promise<{
       await ctx.scheduler.runAfter(0, (internal as any).myFunctions.sendVerificationEmail, { email: args.email, code: code, product: selectedProduct });
     } catch (e) {
       console.error("Failed to schedule email", e);
+      // SCHEDULING-FAILURE VISIBILITY (2026-12-27 signup-email outage round):
+      // a scheduling failure previously lived only in the server log (this
+      // console.error) — invisible to the founder panel and to any queryable
+      // record, so a deployment where the scheduler refuses the task looked
+      // exactly like a successful signup. Record it in error_events (the
+      // observability table the founder panel reads). Fail-open semantics
+      // are preserved: signup still succeeds, the code stays safely
+      // persisted, and the user can request another code via resend.
+      try {
+        await logError(ctx, {
+          scope: "auth",
+          name: "verificationEmail:scheduleFailed",
+          error: e instanceof Error ? e : new Error(String(e)),
+          severity: "warning",
+        });
+      } catch { /* the record must never break the signup response */ }
     }
     return { success: true };
 }
@@ -9031,12 +9047,35 @@ export const sendVerificationEmail = internalAction({
       ? (brand.name ? `PracticePro ${brand.name} — Your Sign-In Code` : `PracticePro — Your Sign-In Code`)
       : (brand.name ? `PracticePro ${brand.name} — Your Verification Code` : `PracticePro — Your Verification Code`);
 
-    await sendBrevoEmail(ctx, {
+    // OBSERVABILITY FIX (2026-12-27 signup-email outage round): the send
+    // result was previously DISCARDED here — a provider failure (missing
+    // Brevo key on the deployment, API rejection, exhausted retries) surfaced
+    // only inside the email_deliveries row written by sendEmailCore, while
+    // THIS action completed "successfully" from the scheduler's point of
+    // view. A deployment without its email configuration therefore looked
+    // healthy end-to-end while signup emails silently never went out.
+    // The result is now consumed: provider failures are raised into
+    // error_events (the founder-visible observability table) with NO code,
+    // NO secret and NO message body — the delivery record already carries
+    // recipient/subject/error correlation. Verification codes remain safely
+    // persisted and the user can request another code; the send outcome
+    // never changes the signup response (the code was persisted before
+    // scheduling).
+    const sendResult = await sendBrevoEmail(ctx, {
       to: args.email,
       subject,
       html,
       productName: brand.name,
     });
+    if (!sendResult.success) {
+      await logError(ctx, {
+        scope: "auth",
+        name: "verificationEmail:sendFailed",
+        error: new Error(sendResult.error || "verification email send failed"),
+        severity: "warning",
+        context: { purpose: args.purpose || "signup" },
+      });
+    }
   }
 });
 
