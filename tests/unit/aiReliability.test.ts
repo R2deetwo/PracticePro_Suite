@@ -118,7 +118,7 @@ describe('letterhead — insert/replace/remove building blocks', () => {
         expect(html).toContain(LETTERHEAD_BLOCK_MARKER);
         expect(html).toContain('Wanton &amp; Co. Legal'); // escaped
         expect(letterheadBlockHtml(null)).toBe('');
-        expect(letterheadBlockHtml({ firmName: { text: '  ', fontSize: 24, fontWeight: 'bold', color: '#000', alignment: 'left' }, showOnAllPages: false })).toBe('');
+        expect(letterheadBlockHtml({ firmName: { text: '  ', fontSize: 24, fontWeight: 'bold', color: '#000', alignment: 'left' }, address: { text: '  ', fontSize: 12, alignment: 'left' }, showOnAllPages: false })).toBe('');
     });
 
     it('resolves the firm letterhead from EXISTING data only — nothing invented', () => {
