@@ -84,10 +84,15 @@ registerServiceWorker();
 // ─── Global unhandled promise rejection handler ─────────────────────────
 // Safari/iOS shows "Application Error" and resets the app when a promise
 // rejection is unhandled. This catches ALL unhandled rejections and logs
-// them silently instead of crashing the app.
+// them. preventDefault is scoped to DEV ONLY (recovery round, 2026-12-27):
+// in dev, Vite's overlay treats every unhandled rejection as a crash wall;
+// in production there is no such overlay, and blanket-preventing the default
+// swallowed the browser's "Uncaught (in promise)" console signal that ops
+// (and Sentry's default instrumentation) rely on for diagnosis. All other
+// listeners (telemetry) receive the event either way.
 window.addEventListener('unhandledrejection', (event) => {
     console.error('[Unhandled Promise Rejection]', event.reason);
-    event.preventDefault(); // Prevents the "Application Error" crash
+    if (import.meta.env.DEV) event.preventDefault(); // dev overlay only
 });
 
 // --- DATABASE CONNECTION CONFIGURATION ---

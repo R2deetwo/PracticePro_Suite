@@ -45,6 +45,16 @@ import type { SurfaceId } from '../config/productSurfaces';
  *  shows the safe retry state (transient pending never grants access). */
 export const VERDICT_PENDING_GRACE_MS = 8000;
 
+/** How long an OFFLINE boot with NO cached verdict and NO cached user may
+ *  hold the gate before it escalates to the retry screen (recovery round,
+ *  2026-12-27). Previously the offline pending state had NO timeout: a cold
+ *  offline boot without any cache rendered "Verifying your workspace…"
+ *  forever — the splash/hold dead-end the founder reported — with no retry
+ *  affordance until connectivity returned. The escalation is honest: it
+ *  never grants access, it offers "Try again" (reload) and the verdict
+ *  resolves itself the moment the connection is back. */
+export const OFFLINE_PENDING_GRACE_MS = 12_000;
+
 const VERDICT_CACHE_BASE_KEY = 'practicepro_surface_verdict';
 
 /** The offline-continuity cache is SURFACE-SCOPED (the semantics the cache
@@ -152,6 +162,26 @@ export function useProductSurfaceAccess(surface: SurfaceId | 'practicepro'): Pro
     // the R17 boot gate retires bearer-less sessions before the workspace.
     const { bearerToken } = useAuth();
     const [pendingTooLong, setPendingTooLong] = useState(false);
+    const [offlinePendingTooLong, setOfflinePendingTooLong] = useState(false);
+
+    // Reactive connectivity (recovery round, 2026-12-27): the offline branch
+    // used to read navigator.onLine once per render, so a reconnect while the
+    // gate was held was invisible until an unrelated re-render. Mirroring the
+    // browser's online/offline events makes the hook re-evaluate the moment
+    // connectivity changes.
+    const [online, setOnline] = useState(
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+    );
+    useEffect(() => {
+        const up = () => setOnline(true);
+        const down = () => setOnline(false);
+        window.addEventListener('online', up);
+        window.addEventListener('offline', down);
+        return () => {
+            window.removeEventListener('online', up);
+            window.removeEventListener('offline', down);
+        };
+    }, []);
 
     const shouldResolve = !!bearerToken;
     const access = useQuery(
@@ -171,6 +201,32 @@ export function useProductSurfaceAccess(surface: SurfaceId | 'practicepro'): Pro
         const timer = setTimeout(() => setPendingTooLong(true), VERDICT_PENDING_GRACE_MS);
         return () => clearTimeout(timer);
     }, [access, shouldResolve, bearerToken]);
+
+    // Escalate a stuck OFFLINE pending that has nothing to serve from cache
+    // (recovery round, 2026-12-27). The cache paths below are synchronous —
+    // mirror their check here so the timer only runs when the render path
+    // would otherwise hold forever.
+    useEffect(() => {
+        if (access !== undefined || !shouldResolve || online) {
+            setOfflinePendingTooLong(false);
+            return;
+        }
+        const cached = readCachedVerdict(bearerToken, surface);
+        if (cached) {
+            setOfflinePendingTooLong(false);
+            return;
+        }
+        try {
+            const raw = window.localStorage.getItem(scopedAuthKey('practicepro_cached_user'));
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (parsed && normalizeFirmProduct(parsed?.user?.product ?? null)) {
+                setOfflinePendingTooLong(false);
+                return;
+            }
+        } catch { /* fall through — nothing resolvable offline */ }
+        const timer = setTimeout(() => setOfflinePendingTooLong(true), OFFLINE_PENDING_GRACE_MS);
+        return () => clearTimeout(timer);
+    }, [access, shouldResolve, online, bearerToken, surface]);
 
     // Persist every LIVE verdict for offline continuity.
     useEffect(() => {
@@ -199,8 +255,7 @@ export function useProductSurfaceAccess(surface: SurfaceId | 'practicepro'): Pro
         writeCachedVerdict(bearerToken, surface, kind, product);
     }, [access, bearerToken, surface]);
 
-    const offline =
-        typeof navigator !== 'undefined' && navigator.onLine === false;
+    const offline = !online;
 
     // Offline continuity: a live-resolved verdict survives disconnects via
     // Convex's reactive cache; the localStorage cache covers cold offline
@@ -260,6 +315,12 @@ export function useProductSurfaceAccess(surface: SurfaceId | 'practicepro'): Pro
                 };
             }
         } catch { /* fall through to pending */ }
+        // Recovery round (2026-12-27): a cold offline boot with no cached
+        // verdict and no cached user must not hold the gate forever. After
+        // the grace period it escalates to 'unavailable' — the gate renders
+        // its "Try again" screen, and the reactive query resolves the
+        // verdict on its own the moment connectivity returns.
+        if (offlinePendingTooLong) return { state: 'unavailable' };
         return { state: 'pending', offline: true };
     }
 

@@ -127,10 +127,6 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     const [showBundle, setShowBundle] = useState(false);
     const [showMatterPicker, setShowMatterPicker] = useState(false);
     const [pickedMatterId, setPickedMatterId] = useState('');
-    // Mirror of `statuses` for async closures (draftAll's opening step) so the
-    // ready-index list reflects the FINAL state without stale-closure reads.
-    const statusesRef = useRef<DocStatus[]>(statuses);
-    useEffect(() => { statusesRef.current = statuses; }, [statuses]);
 
     // ─── LIVE-ACTIVITY BRIDGE (2026-12-26) ─────────────────────────────
     // Publish this card's REAL per-document status machine to the Activity
@@ -162,20 +158,25 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     const setDocStatus = (i: number, status: DocStatus) =>
         setStatuses(prev => prev.map((s, idx) => (idx === i ? status : s)));
 
-    const draftOne = async (i: number) => {
-        if (statuses[i] === 'opening' || statuses[i] === 'drafting' || statuses[i] === 'queued') return;
+    const draftOne = async (i: number): Promise<DocStatus> => {
+        if (statuses[i] === 'opening' || statuses[i] === 'drafting' || statuses[i] === 'queued') {
+            return statuses[i];
+        }
         setDocStatus(i, 'opening');
         try {
             const result = await onDraftDoc(packet, i);
             // FIX (2026-12-27): a 'blocked'/'notice' result previously mapped
             // to 'ready' — the row claimed "Drafted — ready to open" when
             // NOTHING had been drafted. Blocked is its own honest state.
-            setDocStatus(i, result.status === 'error' ? 'error'
+            const finalStatus: DocStatus = result.status === 'error' ? 'error'
                 : result.status === 'blocked' ? 'blocked'
                 : result.status === 'opened' ? 'opened'
-                : 'ready');
+                : 'ready';
+            setDocStatus(i, finalStatus);
+            return finalStatus;
         } catch {
             setDocStatus(i, 'error');
+            return 'error';
         }
     };
 
@@ -214,7 +215,7 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
             //    the click on "Draft all" is the user gesture window.open
             //    needs; wasting it on background work would get the tab
             //    popup-blocked.
-            await draftOne(0);
+            const firstStatus = await draftOne(0);
 
             // 2. Everything else is FULLY drafted in the background by the
             //    chat (2026-09-24 fix — previously these were merely
@@ -227,8 +228,19 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
             for (let i = 1; i < n; i++) rest.push(i);
             for (const i of rest) setDocStatus(i, 'queued');
 
+            // FIX (2026-12-27, multi-tab round): the worker's FINAL status is
+            // recorded HERE, synchronously with the work, instead of being
+            // read back from `statusesRef` after `await Promise.all(...)`. A
+            // ref mirror updated in a useEffect only commits AFTER React
+            // flushes — the last completions of a 5-document run could land
+            // outside the snapshot, so the freshest document(s) silently
+            // missed the "open every ready document as its own VEGA tab"
+            // step. The outcome map below is the source of truth for what
+            // opens; statusesRef stays only a render-side fallback.
+            const outcomeByIndex = new Map<number, DocStatus>([[0, firstStatus]]);
+
             let cursor = 0;
-            const worker = async () => {
+            const worker = async (): Promise<void> => {
                 while (cursor < rest.length) {
                     if (cancelRequestedRef.current) {
                         // Cancellation: queued-not-yet-started docs stop here;
@@ -240,13 +252,26 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                         return;
                     }
                     const i = rest[cursor++];
-                    if (cancelRequestedRef.current) continue;
+                    if (cancelRequestedRef.current) {
+                        // FIX (2026-12-27): this doc was already dequeued when
+                        // the cancel landed — it used to be skipped WITHOUT a
+                        // status write and stayed "queued" in the UI forever.
+                        setStatuses(prev => prev.map((s, si) => (si === i && (s === 'queued' || s === 'drafting')) ? 'idle' : s));
+                        continue;
+                    }
                     setDocStatus(i, 'drafting');
                     try {
                         const result = await onPreDraftDoc(packet, i);
-                        setDocStatus(i, result.status === 'error' ? 'error' : result.status === 'blocked' ? 'blocked' : 'ready');
+                        const finalStatus: DocStatus = result.status === 'error' ? 'error' : result.status === 'blocked' ? 'blocked' : 'ready';
+                        outcomeByIndex.set(i, finalStatus);
+                        setDocStatus(i, finalStatus);
                     } catch (err: any) {
-                        setDocStatus(i, err?.name === 'PacketJobCancelledError' ? 'idle' : 'error');
+                        if (err?.name === 'PacketJobCancelledError') {
+                            setStatuses(prev => prev.map((s, si) => (si === i && (s === 'queued' || s === 'drafting')) ? 'idle' : s));
+                        } else {
+                            outcomeByIndex.set(i, 'error');
+                            setDocStatus(i, 'error');
+                        }
                     }
                 }
             };
@@ -260,9 +285,10 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
             //    no user-gesture constraint, duplicate-safe by draftKey).
             //    Error rows NEVER become tabs (no empty tabs for failures).
             if (onOpenReadyDocs) {
-                const readyIndexes = statusesRef.current
-                    .map((s, i) => (s === 'ready' ? i : -1))
-                    .filter(i => i >= 0);
+                const readyIndexes = [...outcomeByIndex.entries()]
+                    .filter(([, s]) => s === 'ready')
+                    .map(([i]) => i)
+                    .sort((a, b) => a - b);
                 if (readyIndexes.length > 0) {
                     try { await onOpenReadyDocs(packet, readyIndexes); } catch { /* opening is never a drafting failure */ }
                 }
