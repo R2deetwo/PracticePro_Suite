@@ -420,7 +420,20 @@ export const WordProcessor: React.FC = () => {
 
             {/* ── Editor (takes all remaining height) ── */}
             <div className="flex-1 overflow-hidden">
+                {/* MULTI-TAB WORKSPACE (2026-12-27): the editor instance is
+                    keyed PER DRAFT SESSION. Switching workspace tabs remounts
+                    a fresh editor for that document — independent content,
+                    undo history, review state and view preferences per tab,
+                    no cross-document bleed from the shared-instance sync
+                    heuristics (the old single instance could refuse to load a
+                    shorter document over a longer one). Content, cursor,
+                    scroll and save status travel per tab: content persists
+                    continuously to the draft session, the view state via
+                    utils/draftTabUiState, and the amber dot survives the
+                    switch (the dirty flag is keyed per tab and no longer
+                    cleared on instance unmount). */}
                 <DraftProEditor
+                    key={sessionKey || 'editor-root'}
                     initialContent={initialContent}
                     draftPrompt={draftPrompt}
                     autoStartDrafting={!disableAutoDraft}

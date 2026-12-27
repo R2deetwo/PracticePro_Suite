@@ -58,6 +58,7 @@ import { safeGetHTML, isEditorLive } from '../../../utils/editorHtml';
 import GenerationOverlay from './GenerationOverlay';
 import { LegalPartiesGroup } from './extensions/LegalPartiesGroup';
 import { PageBreak } from './extensions/PageBreak';
+import LetterheadBlock from '../draftpro/extensions/LetterheadBlock';
 import Citation from './extensions/Citation';
 import { CitationRegistry } from '../../../utils/citationRegistry';
 import { FontSize } from './extensions/FontSize';
@@ -81,7 +82,7 @@ import { newChangeAttrs } from '../draftpro/review/tracking/engine';
 import { footnotesBlockHtml, footnotesFromHtml } from '../../../utils/docxFootnotes';
 import { DocumentReviewPanel, type ReviewView } from '../draftpro/components/DocumentReviewPanel';
 import { reviewDocument } from '../draftpro/review/prefinalisation';
-import { letterheadToStaticHtml } from '../../../utils/letterhead';
+import { letterheadToStaticHtml, letterheadBlockHtml, documentHasLetterhead, resolveFirmLetterheadConfig } from '../../../utils/letterhead';
 import { uploadBlobToConvex } from '../../../utils/convexUpload';
 import { useProduct, useSignerContext } from '../../../contexts/ProductContext';
 import { useUI } from '../../../contexts/UIContext';
@@ -111,6 +112,7 @@ import {
     deserializeIssues,
     type ReviewIssue,
     type IssueSeverity,
+    type IssueFindingInput,
 } from '../../../agent-system/issueLifecycle';
 // ── VOICE → DRAFTPRO PIPELINE (owner spec 2026-11-19, §7 Phase 4) ──────────
 import type { DraftBundle } from '../../../legal/drafting/types';
@@ -318,7 +320,9 @@ const HIGHLIGHTS = [
 
 import * as aiService from '../../../services/aiService';
 import { installBeforeUnloadGuard, shouldBlockNavigation, openInNewTab, buildRouteUrlWithHashContext } from '../../../utils/tabNavigation';
-import { hasWorkspaceTabHost, setWorkspaceTabDirty, notifyWorkspaceTabSaved, WORKSPACE_TAB_SAVE_REQUEST_EVENT } from '../../../workspace/workspaceTabHost';
+import { hasWorkspaceTabHost, setWorkspaceTabDirty, isWorkspaceTabDirty, notifyWorkspaceTabSaved, WORKSPACE_TAB_SAVE_REQUEST_EVENT } from '../../../workspace/workspaceTabHost';
+import { loadDraftTabUiState, saveDraftTabUiState } from '../../../utils/draftTabUiState';
+import { toggleEditorFullscreen, useEditorFullscreen } from '../../../workspace/editorFullscreen';
 import { Button, Textarea } from '../../ui';
 import { Menu } from '../../ui/Menu';
 
@@ -861,8 +865,18 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     // States
     // Number of explicit pageBreak nodes currently in the document
     const [pageBreakCount, setPageBreakCount] = useState(0);
-    const [zoom, setZoom] = useState(1);
-    const [focusMode, setFocusMode] = useState(false);
+    // ─── MULTI-TAB UI STATE (2026-12-27) ─────────────────────────────
+    // Each document tab owns its view preferences. A keyed editor instance
+    // remounts on tab switch, so zoom/focus/outline are seeded from the
+    // per-tab store, and the scroll/cursor state is restored after the
+    // content lays out (effect below). Content itself persists per draftKey
+    // in the draft-session store — switching tabs never loses edits.
+    const tabUiKey = draftSessionKey ? `draftpro:${draftSessionKey}` : 'draftpro:root';
+    const savedTabUi = useMemo(() => loadDraftTabUiState(tabUiKey), [tabUiKey]);
+    // FULL-SCREEN (reactive): the shell hides the outer chrome when true.
+    const editorFullscreenActive = useEditorFullscreen();
+    const [zoom, setZoom] = useState(savedTabUi?.zoom ?? 1);
+    const [focusMode, setFocusMode] = useState(savedTabUi?.focusMode ?? false);
     // ─── Rebuilt workspace UI (rebuild Phase 2) ──────────────────────────
     // The tabbed ribbon + outline are the NEW DraftPro workspace; the old
     // single-strip toolbar stays one toggle away as "Classic Toolbar" for
@@ -873,7 +887,7 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
             return localStorage.getItem('draftpro:workspace') === 'classic' ? 'classic' : 'new';
         } catch { return 'new'; }
     });
-    const [outlineOpen, setOutlineOpen] = useState(false);
+    const [outlineOpen, setOutlineOpen] = useState(savedTabUi?.outlineOpen ?? false);
     // ─── Review workspace (rebuild Phase 5/6) ─────────────────────────────
     // Tracked changes, comments, pre-finalisation review, find & compare
     // live in one right-hand panel; the gate mode is set when the panel is
@@ -960,10 +974,12 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     useEffect(() => { isDraftingRef.current = isDrafting; }, [isDrafting]);
     const reEvalDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const reEvalTriggerRef = useRef<(() => void) | null>(null);
-    // The persisted issue set is keyed by the document's identity (title,
-    // plus the linked matter when present) so resolution history survives a
-    // reload — the same discipline the draft session store applies.
-    const reviewIssuesStorageKey = `${(title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}${linkedMatterId ? `:${linkedMatterId.slice(0, 12)}` : ''}`;
+    // The persisted issue set is keyed by the document's STABLE identity:
+    // the draft session key when one exists (`draft:<matter>:<type>` /
+    // `draft:doc:<id>` / packet keys) — a document RENAME or a retitle no
+    // longer orphans its resolution history. The title-slug key remains the
+    // fallback for bare editor opens without a session.
+    const reviewIssuesStorageKey = (draftSessionKey || `${(title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`).replace(/[^a-zA-Z0-9:_-]/g, '-').slice(0, 90) + (linkedMatterId && !draftSessionKey ? `:${linkedMatterId.slice(0, 12)}` : '');
     useEffect(() => {
         try {
             setReviewIssues(deserializeIssues(globalThis.localStorage?.getItem(`draftpro-review-issues:v1:${reviewIssuesStorageKey}`) || null));
@@ -1127,7 +1143,6 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const handleTouchEnd = () => { pinchRef.current = null; };
 
     const [isHeaderDesignerOpen, setIsHeaderDesignerOpen] = useState(false);
-    const [isSaved, setIsSaved] = useState(true)
 
 /** This editor's workspace tab key — the dirty flag + the triad events
  *  address exactly this tab.
@@ -1138,6 +1153,11 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
 const DRAFTPRO_TAB_KEY = draftSessionKey
     ? `draftpro:${draftSessionKey}`
     : 'draftpro:root';
+    // MULTI-TAB SAVE STATUS (2026-12-27): a keyed editor instance remounts
+    // when the user switches document tabs — a fresh instance must not claim
+    // "saved" while its tab still holds unsaved work. Seed from the tab
+    // host's live dirty flag (which survives the switch).
+    const [isSaved, setIsSaved] = useState(() => !isWorkspaceTabDirty(DRAFTPRO_TAB_KEY));
     // (2026-12-20) The trivial-prompt hint banner was REMOVED (owner brief:
     // "no banner, no full-width hint strip" — a blank open is a normal editor
     // state). Its dismissal state is gone with it. The upstream trivial-prompt
@@ -1171,10 +1191,83 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
     // leaving the DraftPro tab goes through the same unsaved-changes flow.
     // VEGA MULTI-DOCUMENT TABS (2026-12-27): the key is PER DRAFT now — the
     // deps include it so switching documents remaps the flag to the right tab.
+    // MULTI-TAB FIX: the unmount cleanup no longer CLEARS the flag. Each
+    // document has its own editor instance; switching tabs unmounts this one
+    // while its tab keeps unsaved work (the unmount flush persists content to
+    // the draft session, but the vault save has NOT happened) — clearing here
+    // erased the amber dot on every switch and the tab could then close with
+    // no confirmation. The flag is cleared by the paths that genuinely settle
+    // it: a committed vault save (notifyWorkspaceTabSaved) and the shell's
+    // close path (closeTab).
     useEffect(() => {
         setWorkspaceTabDirty(DRAFTPRO_TAB_KEY, !isSaved);
-        return () => setWorkspaceTabDirty(DRAFTPRO_TAB_KEY, false);
+        // MULTI-TAB (2026-12-27): deliberately NO clear on unmount — see the
+        // comment above. Switching tabs must keep the amber dot.
     }, [isSaved, DRAFTPRO_TAB_KEY]);
+
+    // ─── MULTI-TAB UI STATE: SAVE ON LEAVE, RESTORE ON RETURN ─────────────
+    // Requirement: each document tab keeps its own scroll position and
+    // editing state. Switching tabs remounts this instance (WordProcessor
+    // keys the editor by session), so the CURRENT view state is written to
+    // the per-tab store on unmount (or tab-key change) and re-applied after
+    // the content lays out on the next mount. Unsaved content itself is
+    // never stored here — it persists continuously to the draft session.
+    const saveTabUiState = () => {
+        saveDraftTabUiState(tabUiKey, {
+            scrollTop: scrollAreaRef.current?.scrollTop,
+            zoom,
+            selection: (() => {
+                try { if (!editor || editor.isDestroyed) return undefined; const sel = editor.state.selection; return { anchor: sel.anchor, head: sel.head }; } catch { return undefined; }
+            })(),
+            focusMode,
+            outlineOpen,
+        });
+    };
+    // Save whenever the instance goes away (tab switch = remount) and when
+    // the view state changes, so an unexpected teardown still restores.
+    useEffect(() => {
+        saveTabUiState();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [zoom, focusMode, outlineOpen, tabUiKey]);
+    // The unmount save must capture the LATEST view state, not the mount
+    // snapshot — keep the ref current and call through it.
+    const saveTabUiStateRef = useRef(saveTabUiState);
+    saveTabUiStateRef.current = saveTabUiState;
+    useEffect(() => () => { saveTabUiStateRef.current(); }, []);
+
+    // RESTORE (after mount): scroll + cursor once the content has laid out.
+    // Deferred twice (rAF + timeout) so the pagination pass has measured the
+    // sheets and the scroll area has its real height.
+    useEffect(() => {
+        if (!savedTabUi) return;
+        let cancelled = false;
+        const restore = () => {
+            if (cancelled) return;
+            try {
+                const el = scrollAreaRef.current;
+                if (el && typeof savedTabUi.scrollTop === 'number') {
+                    // A saved offset captured at a different zoom scales with
+                    // the zoom change (the canvas is one transformed column).
+                    const zPrev = typeof savedTabUi.zoom === 'number' && savedTabUi.zoom > 0 ? savedTabUi.zoom : zoom;
+                    el.scrollTop = zPrev === zoom ? savedTabUi.scrollTop : savedTabUi.scrollTop * (zoom / zPrev);
+                }
+                if (editor && !editor.isDestroyed && savedTabUi.selection) {
+                    const { anchor, head } = savedTabUi.selection;
+                    const size = editor.state.doc.content.size;
+                    if (anchor >= 0 && anchor <= size && head >= 0 && head <= size) {
+                        // Cursor position is restored "where practical" — an
+                        // offset past the (possibly shorter) doc is skipped.
+                        editor.commands.setTextSelection(anchor === head ? anchor : ({ from: Math.min(anchor, head), to: Math.max(anchor, head) } as any));
+                    }
+                }
+            } catch { /* a stale offset/selection is never fatal */ }
+        };
+        const raf = requestAnimationFrame(() => setTimeout(restore, 220));
+        return () => { cancelled = true; cancelAnimationFrame(raf); };
+        // Runs ONCE per mounted instance (per tab) — savedTabUi is captured
+        // at mount by design.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tabUiKey]);
 
     // The dirty-close triad's "Save & close": the shell asks THIS editor to
     // open its save flow; only a mounted, live editor answers.
@@ -1268,6 +1361,9 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
     
     // Dynamic height tracking to automatically expand the page background
     const [contentHeight, setContentHeight] = useState(PAGE_HEIGHT_PX);
+    // LETTERHEAD DEDUPE: true while the document content itself carries a
+    // letterhead block (inserted or generated) — see onUpdate above.
+    const [docHasLetterheadBlock, setDocHasLetterheadBlock] = useState(false);
 
     // Global placeholder fill modal trigger
     useEffect(() => {
@@ -1320,6 +1416,7 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
             LegalPartiesGroup,
             PartyRow,
             PageBreak,
+            LetterheadBlock,
             Citation,
             AutoPagination,
             TrackInsert,
@@ -1472,12 +1569,18 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
             // Count pageBreak nodes for pagination (structural, not scroll-based)
             let breaks = 0;
             let placeholders = 0;
+            let letterheads = 0;
             e.state.doc.descendants(node => {
                 if (node.type.name === 'pageBreak') breaks++;
                 if (node.type.name === 'legalPlaceholder') placeholders++;
+                if (node.type.name === 'letterheadBlock') letterheads++;
             });
             setPageBreakCount(breaks);
             setPlaceholderCount(placeholders);
+            // LETTERHEAD DEDUPE (2026-12-27): the canvas band and the print
+            // injection hide themselves when the document already carries an
+            // in-content letterhead — one letterhead per document, never two.
+            setDocHasLetterheadBlock(letterheads > 0);
         },
     });
 
@@ -1512,9 +1615,14 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
                     const html = safeGetHTML(editor);
                     if (!html || html.trim().length < 40) return;
                     const result = reviewDraftDeterministic(html, verifiedSet.length > 0 ? verifiedSet : undefined);
+                    // DEPENDENT CHECK: the QC gate re-runs on the UPDATED
+                    // document too, so a structural issue it raised resolves
+                    // the moment the structure is fixed — and stays active
+                    // while it is not (an unrelated edit resolves nothing).
+                    const qcFindings = await runQcGateFindings(html);
                     const outcome = reconcileIssues(
                         reviewIssuesRef.current,
-                        result.findings,
+                        [...result.findings, ...qcFindings],
                         { actor: 're-evaluation', at: Date.now() },
                         'deterministic_only'
                     );
@@ -1558,22 +1666,62 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
         setReviewIssues(prev => prev.map(i => (i.id === issue.id ? updated : i)));
     };
 
-    /** Full re-review (deterministic + model) — the only path that settles
-     *  model-layer issues; deterministic issues reconcile by fingerprint. */
+    // ─── ISSUE LIFECYCLE × QC GATE (2026-12-27) ───────────────────────────
+    // The pipeline's deterministic quality gate (evaluateDraft against the
+    // category's QC profile) previously surfaced ONLY as a toast — its
+    // findings never joined the self-review issue set, so blockers it found
+    // (missing signature block, split-date placeholders…) could sit outside
+    // the lifecycle. Now: "Re-run dependent checks where necessary" — the QC
+    // gate is a DEPENDENT CHECK that re-runs with every edit-time re-eval and
+    // every full re-review, so its issues reconcile exactly like the rest:
+    // genuinely addressed → out of the active list; reintroduced → reopened.
+    const runQcGateFindings = async (html: string): Promise<IssueFindingInput[]> => {
+        try {
+            const [{ evaluateDraft }, { resolveDocumentTypeByAlias, DOCUMENT_TYPE_CATEGORIES }] = await Promise.all([
+                import('../../../agent-system/qualityReview'),
+                import('../../../legal/drafting/documentTypes'),
+            ]);
+            const spoken = `${title || ''} ${activeDraftPrompt || draftPrompt || ''}`;
+            const docType = resolveDocumentTypeByAlias(spoken);
+            const category = (docType && (DOCUMENT_TYPE_CATEGORIES as any)[docType]) || 'general';
+            const evaluation = evaluateDraft(html, category as any);
+            return evaluation.findings
+                .filter((f: any) => f.status === 'failed')
+                .map((f: any) => ({
+                    severity: f.severity === 'critical' ? 'error' : f.severity === 'major' ? 'warning' : 'info',
+                    check: `Quality gate — ${f.label}`,
+                    message: f.message,
+                    layer: 'deterministic' as const,
+                    exactSeverity: f.severity === 'critical' ? 'legal_procedural_blocker' : f.severity === 'major' ? 'drafting_defect' : 'stylistic_suggestion',
+                }));
+        } catch (e) {
+            console.warn('[DraftPro] QC gate re-check skipped (non-fatal):', e);
+            return [];
+        }
+    };
+
+    /** Full re-review (deterministic + model + the QC gate) — the only path
+     *  that settles model-layer issues; deterministic issues reconcile by
+     *  fingerprint. The finding set is the UNION of every dependent check so
+     *  an issue only settles when ITS check now passes. */
     const runFullReReview = async () => {
         if (draftReviewRunning || !editor || editor.isDestroyed) return;
         setDraftReviewRunning(true);
         try {
             const { reviewDraft } = await import('../../../services/geminiService');
             const verifiedSet = (citationRegistry.getAll() || []).map((c: any) => String(c.text || c.rawText || '')).filter(Boolean);
-            const result = await reviewDraft(safeGetHTML(editor), {
-                documentTitle: title || 'Untitled Draft',
-                verifiedCitations: verifiedSet.length > 0 ? verifiedSet : undefined,
-                isProperty: (appState.firmDetails as any)?.product === 'property' || (appState.firmDetails as any)?.product === 'atrium',
-            });
+            const html = safeGetHTML(editor);
+            const [result, qcFindings] = await Promise.all([
+                reviewDraft(html, {
+                    documentTitle: title || 'Untitled Draft',
+                    verifiedCitations: verifiedSet.length > 0 ? verifiedSet : undefined,
+                    isProperty: (appState.firmDetails as any)?.product === 'property' || (appState.firmDetails as any)?.product === 'atrium',
+                }),
+                runQcGateFindings(html),
+            ]);
             setDraftReview(result);
             setReviewIssues(prev =>
-                reconcileIssues(prev, result.findings, { actor: currentUser?.name || 'counsel', at: Date.now() }, 'full_review').issues
+                reconcileIssues(prev, [...result.findings, ...qcFindings], { actor: currentUser?.name || 'counsel', at: Date.now() }, 'full_review').issues
             );
         } catch (e) {
             console.warn('[DraftPro] Full re-review failed (non-fatal):', e);
@@ -1677,19 +1825,74 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onContentChange]);
 
+    // ─── LETTERHEAD GEOMETRY SYNC (2026-12-27, document-gaps round) ──────
+    // The AutoPagination engine derives its page geometry from THIS editor's
+    // real canvas: with no letterhead band rendering, the content column
+    // starts at the bare 25mm margin (94px); with one, below the 80px header
+    // band. The old engine hardcoded 174px — every letterhead-less document
+    // paginated against a band that did not exist (80px-early pushes +
+    // continuation lines landing 80px low). Sync the storage + force a
+    // re-pass on change. An IN-CONTENT letterhead (docHasLetterheadBlock)
+    // suppresses the canvas band, so it also frees the 80px reserve.
+    const canvasHasLetterheadBand = hasLetterheadContent(appState.firmDetails?.settings?.headerConfig) && !docHasLetterheadBlock;
+    useEffect(() => {
+        if (!editor) return;
+        const top = PAGE_MARGIN_PX + (canvasHasLetterheadBand ? HEADER_HEIGHT_PX : 0);
+        try {
+            const storage = (editor.storage as any)?.autoPagination;
+            if (storage && typeof storage.firstContentTop === 'number' && storage.firstContentTop !== top) {
+                storage.firstContentTop = top;
+                editor.view.dispatch(editor.state.tr.setMeta('forcePagination', true));
+            }
+        } catch { /* editor torn down mid-sync */ }
+    }, [editor, canvasHasLetterheadBand]);
+
     // Observe Editor height
+    // ─── REAL CONTENT BOTTOM (2026-12-27, document-gaps round) ───────────
+    // The page count used to derive from the padded overlay's scrollHeight,
+    // which double-counts the column's own tail paddings (the 134px
+    // bottom-margin reserve PLUS the editor's 120px typing tail). A document
+    // whose last line ended anywhere in the bottom 120px band of its final
+    // page then computed one page MORE than it needed — a fully blank
+    // phantom sheet after the document (the "unexpectedly large vertical
+    // gap"). We now measure the rendered bottom of the LAST visible top-level
+    // block in sheet space: exactly where content stops, nothing else.
     useEffect(() => {
         if (!editorWrapRef.current) return;
-        const target = editorWrapRef.current.firstChild as Element;
+        const host = editorWrapRef.current;
+        const target = host.firstChild as Element;
         if (!target) return;
-        
-        const resizeObserver = new ResizeObserver(entries => {
-            for (let entry of entries) {
-                // Keep the background at least as tall as the content
-                setContentHeight(entry.target.scrollHeight);
+
+        /** Sheet-space y of the last RENDERED content pixel. offsetTop/offsetHeight
+         *  are relative to the shared positioned ancestor (the scale wrapper,
+         *  whose top IS sheet 1's top) and are zoom-independent (transform does
+         *  not affect layout). Invisible trailing nodes (the hidden comments
+         *  store) are skipped so they cannot zero the measurement. */
+        const measureContentBottom = (): number => {
+            const pm = host.querySelector('.draftpro-editor-content') as HTMLElement | null;
+            const kids = pm?.children;
+            if (pm && kids && kids.length > 0) {
+                for (let i = kids.length - 1; i >= 0; i--) {
+                    const el = kids[i] as HTMLElement;
+                    if (!el || el.offsetHeight <= 0) continue; // hidden (e.g. comments store)
+                    return el.offsetTop + el.offsetHeight;
+                }
             }
+            // Fallback (editor not mounted / exotic layout): the old behaviour,
+            // minus the two tail paddings we know are never content.
+            const fallback = target.scrollHeight
+                - (PAGE_MARGIN_PX + FOOTER_HEIGHT_PX)
+                - 120; // .draftpro-editor-content typing tail
+            return Math.max(fallback, PAGE_HEIGHT_PX);
+        };
+
+        const resizeObserver = new ResizeObserver(() => {
+            // Keep the background at least as tall as the content
+            setContentHeight(measureContentBottom());
         });
         resizeObserver.observe(target);
+        // Measure once on mount (the observer only fires on RESIZE).
+        setContentHeight(measureContentBottom());
         return () => resizeObserver.disconnect();
     }, [editor]);
 
@@ -1893,6 +2096,19 @@ ${sourceList}
                         addToast(describePipelineResult(result), { type: 'success' });
                         // Phase 5: failed checks are NEVER silently discarded —
                         // requiresRevision surfaces with the concrete findings.
+                        // ISSUE LIFECYCLE (2026-12-27): the SAME failed QC checks
+                        // are mapped into the self-review issue set (union below)
+                        // — a blocker the pipeline found can no longer sit outside
+                        // the lifecycle with an accurate active count.
+                        const pipelineQcFindings: IssueFindingInput[] = (result.evaluation?.findings ?? [])
+                            .filter((f: any) => f.passed === false)
+                            .map((f: any) => ({
+                                severity: f.severity === 'critical' ? 'error' : f.severity === 'major' ? 'warning' : 'info',
+                                check: `Quality gate — ${f.label || f.checkId}`,
+                                message: String(f.message || ''),
+                                layer: 'deterministic' as const,
+                                exactSeverity: (f.severity === 'critical' ? 'legal_procedural_blocker' : f.severity === 'major' ? 'drafting_defect' : 'stylistic_suggestion') as any,
+                            }));
                         if (result.requiresRevision && result.evaluation?.findings?.length) {
                             const failedFindings = result.evaluation.findings
                                 .filter((f: any) => f.passed === false)
@@ -1934,10 +2150,15 @@ ${sourceList}
                                     // keep their issue identity (dedupe by
                                     // fingerprint); resolved issues whose check
                                     // fails again are REOPENED as reintroduced.
+                                    // UNION (2026-12-27): the pipeline's QC gate
+                                    // findings for THIS run reconcile in the SAME
+                                    // pass — one complete check set, no second
+                                    // reconcile that would wrongly settle the
+                                    // other layer's issues.
                                     setReviewIssues(prev =>
                                         reconcileIssues(
                                             prev,
-                                            review.findings,
+                                            [...review.findings, ...pipelineQcFindings],
                                             { actor: currentUser?.name || 'ALOA self-review', at: Date.now() },
                                             'full_review'
                                         ).issues
@@ -1945,6 +2166,15 @@ ${sourceList}
                                 }
                             } catch (revErr) {
                                 console.warn('[DraftPro] Self-review pass failed (non-fatal):', revErr);
+                                // FALLBACK (2026-12-27): the pipeline's QC findings
+                                // still join the lifecycle even when the model
+                                // re-read is unavailable — the deterministic gate
+                                // never silently disappears.
+                                if (!isCancelled && pipelineQcFindings.length) {
+                                    setReviewIssues(prev =>
+                                        reconcileIssues(prev, pipelineQcFindings, { actor: currentUser?.name || 'ALOA quality gate', at: Date.now() }, 'full_review').issues
+                                    );
+                                }
                             } finally {
                                 if (!isCancelled) setDraftReviewRunning(false);
                             }
@@ -2444,7 +2674,13 @@ ${allCites.map((c: any) => {
 
             // V4 (V-DOC-12): print the firm's REAL letterhead (logo/name/
             // address) instead of the pre-V4 empty placeholder div.
-            const letterheadHtml = letterheadToStaticHtml(appState.firmDetails?.settings?.headerConfig);
+            // DEDUPE (2026-12-27): when the document CONTENT already carries
+            // a letterhead block (Insert Letterhead / AST-generated), the
+            // injection is skipped — one letterhead per document, and the
+            // printed page shows exactly what the preview shows.
+            const letterheadHtml = documentHasLetterhead(html)
+                ? ''
+                : letterheadToStaticHtml(appState.firmDetails?.settings?.headerConfig);
 
             const printDoc = `<!DOCTYPE html>
 <html>
@@ -2717,6 +2953,122 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         setActiveDraftPrompt(newPrompt);
         addToast('Redrafting your document...', { type: 'info' });
     }, [redraftContext, activeDraftPrompt, draftPrompt, title, addToast]);
+
+    // ─── INSERT LETTERHEAD (2026-12-27, letterhead round) ─────────────────
+    // The letterhead becomes REAL DOCUMENT CONTENT (the letterheadBlock
+    // node): it exports, prints, reopens and redrafts with the document —
+    // not an editor-only overlay. Three honesty rules:
+    //   • EXISTING DATA ONLY — built from the firm's configured header
+    //     (Letterhead Designer) or the firm's own name/address fields. No
+    //     logo, phone number or address line is ever invented; with nothing
+    //     on record the action opens the designer instead.
+    //   • ONE PER DOCUMENT — an existing letterhead block (inserted or
+    //     AST-generated) is REPLACED in place, never duplicated.
+    //   • NO COLLATERAL DAMAGE — replacement deletes exactly the marked
+    //     block; every other paragraph, its numbering and the pagination
+    //     are untouched (AutoPagination re-flows automatically).
+    const escapeLetterheadText = (t: string): string =>
+        t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    const buildLetterheadInsertHtml = useCallback((): string | null => {
+        const firm: any = appState.firmDetails;
+        const config = resolveFirmLetterheadConfig(firm?.settings?.headerConfig, firm);
+        if (!config) return null;
+        // Schema-native markup: the image is a block node, sizing/alignment
+        // ride the TextStyle/FontSize/Color/TextAlign marks, and the rule is
+        // a horizontalRule — so the block survives getHTML/setContent and
+        // every export path sees the real letterhead.
+        const parts: string[] = [];
+        if (config.logo?.url) {
+            const h = Math.round(Number(config.logo.height) || 80);
+            parts.push(`<p><img src="${config.logo.url}" alt="Firm logo" style="height:${h}px;width:auto;object-fit:contain;" /></p>`);
+        }
+        const name = (config.firmName?.text || '').trim();
+        if (name) {
+            const align = config.firmName?.alignment === 'center' ? 'center' : config.firmName?.alignment === 'right' ? 'right' : 'left';
+            parts.push(
+                `<p style="text-align:${align};"><strong><span style="font-size:${Math.round(Number(config.firmName?.fontSize) || 24)}px;color:${config.firmName?.color || '#000000'};">${escapeLetterheadText(name)}</span></strong></p>`
+            );
+        }
+        const address = (config.address?.text || '').trim();
+        if (address) {
+            const align = config.address?.alignment === 'center' ? 'center' : config.address?.alignment === 'right' ? 'right' : 'left';
+            parts.push(
+                `<p style="text-align:${align};"><span style="font-size:${Math.round(Number(config.address?.fontSize) || 12)}px;color:#666666;">${escapeLetterheadText(address).replace(/\n/g, '<br>')}</span></p>`
+            );
+        }
+        parts.push('<hr />');
+        return `<div class="letterhead" data-letterhead="firm">${parts.join('')}</div>`;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [appState.firmDetails]);
+
+    /** Delete every letterhead block in the doc (one transaction). Returns
+     *  the number removed. A letter stays fully usable without one. */
+    const removeLetterheadBlocks = useCallback((): number => {
+        if (!editor || editor.isDestroyed) return 0;
+        let removed = 0;
+        const tr = editor.state.tr;
+        // Collect first, delete after — positions shift on each delete.
+        const targets: Array<{ from: number; to: number }> = [];
+        editor.state.doc.descendants((node: any, pos: number) => {
+            if (node.type.name === 'letterheadBlock') {
+                targets.push({ from: pos, to: pos + node.nodeSize });
+                return false;
+            }
+            return true;
+        });
+        for (const t of targets) {
+            tr.delete(t.from, t.to);
+            removed += 1;
+        }
+        if (removed > 0) editor.view.dispatch(tr);
+        return removed;
+    }, [editor]);
+
+    const handleInsertLetterhead = useCallback(() => {
+        if (!editor || editor.isDestroyed) return;
+        const html = buildLetterheadInsertHtml();
+        if (!html) {
+            // Nothing is invented: with no firm name/address or designer
+            // header on record, the honest answer is the designer, not a
+            // made-up letterhead.
+            addToast('No firm letterhead is configured yet. Design one from the firm\u2019s own details in the Letterhead Designer first.', { type: 'warning' });
+            setIsHeaderDesignerOpen(true);
+            return;
+        }
+        // REPLACE, never duplicate: drop any existing letterhead block(s)
+        // first (in place), then insert the fresh one at the top.
+        const had = removeLetterheadBlocks();
+        editor.chain().focus().insertContentAt(1, html).run();
+        setIsSaved(false);
+        addToast(had > 0
+            ? `Letterhead replaced (${had} duplicate${had > 1 ? 's' : ''} removed).`
+            : 'Letterhead inserted at the top of the document.', { type: 'success' });
+    }, [editor, buildLetterheadInsertHtml, removeLetterheadBlocks, addToast]);
+
+    const handleRemoveLetterhead = useCallback(() => {
+        const removed = removeLetterheadBlocks();
+        if (removed > 0) {
+            setIsSaved(false);
+            addToast('Letterhead removed — the document content is unchanged.', { type: 'success' });
+        } else {
+            addToast('This document has no letterhead block.', { type: 'info' });
+        }
+    }, [removeLetterheadBlocks, addToast]);
+
+    // Initial letterhead count (programmatic setContent does not fire
+    // onUpdate, so a saved/generated letterhead must be counted on load —
+    // otherwise the canvas band would double it after a reload).
+    useEffect(() => {
+        if (!editor) return;
+        try {
+            let letterheads = 0;
+            editor.state.doc.descendants((node: any) => {
+                if (node.type.name === 'letterheadBlock') letterheads++;
+            });
+            setDocHasLetterheadBlock(letterheads > 0);
+        } catch { /* editor torn down */ }
+    }, [editor, initialContent]);
 
     // Page count derived from structural pageBreak nodes OR dynamic content
     // height. 2026-09-24 fix: the old formula (`ceil(contentHeight /
@@ -3284,6 +3636,8 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         openReview: (view) => { setReviewGateMode(false); setReviewView(view); },
                         newComment: () => setReviewView('comments'),
                         insertFootnote: () => { editor?.chain().focus().setFootnote('').run(); setFocusFootnotePos(0); setReviewView('notes'); },
+                        insertLetterhead: handleInsertLetterhead,
+                        removeLetterhead: handleRemoveLetterhead,
                         aloaOnSelection: (mode) => { void runAloaOnSelection(mode); },
                         newDoc: handleNewDocument,
                         save: handleManualSave,
@@ -3822,8 +4176,13 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                         boxShadow: '0 1px 3px rgba(15,23,42,0.12), 0 10px 28px rgba(15,23,42,0.14)',
                                     }}
                                 >
-                                    {/* ── Letterhead / Header ── */}
-                                    {hasLetterheadContent(appState.firmDetails?.settings?.headerConfig) && (i === 0 || appState.firmDetails.settings?.headerConfig?.showOnAllPages) && (
+                                    {/* ── Letterhead / Header ──
+                                        DEDUPE (2026-12-27): the band hides
+                                        itself when the document content already
+                                        carries an in-content letterhead block
+                                        (Insert Letterhead / AST-generated) — one
+                                        letterhead per document, never two. */}
+                                    {canvasHasLetterheadBand && (i === 0 || appState.firmDetails.settings?.headerConfig?.showOnAllPages) && (
                                         <div
                                             className="absolute left-0 right-0 top-0 z-10 pointer-events-none"
                                             style={{ height: `${PAGE_MARGIN_PX + HEADER_HEIGHT_PX}px` }}
@@ -3923,7 +4282,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                     // but only the real 1-inch print margin when no
                                     // letterhead is configured (R80: no fake empty
                                     // header band; the typing starts higher).
-                                    paddingTop: `${PAGE_MARGIN_PX + (hasLetterheadContent(appState.firmDetails?.settings?.headerConfig) ? HEADER_HEIGHT_PX : 0)}px`,
+                                    paddingTop: `${PAGE_MARGIN_PX + (canvasHasLetterheadBand ? HEADER_HEIGHT_PX : 0)}px`,
                                     // Bottom padding so last page has room
                                     paddingBottom: `${PAGE_MARGIN_PX + FOOTER_HEIGHT_PX}px`,
                                 }}
@@ -4041,6 +4400,20 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     >
                         {focusMode ? "Exit Focus" : "Focus"}
                     </button>
+                    {/* ── FULL-SCREEN (2026-12-27) ── hides the outer app chrome
+                        (header + mobile nav) while keeping the editing surface,
+                        the workspace tabs and the save status. Escape exits; the
+                        tab strip shows the obvious Exit control while active. */}
+                    <span className="text-slate-300 dark:text-zinc-700">·</span>
+                    <Button
+                        variant="bare"
+                        onClick={() => toggleEditorFullscreen()}
+                        className={`text-xs font-medium px-0 ${editorFullscreenActive ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300'}`}
+                        title={editorFullscreenActive ? "Exit Full Screen (Esc)" : "Full Screen — hide the app chrome (Esc exits)"}
+                        aria-pressed={editorFullscreenActive}
+                    >
+                        {editorFullscreenActive ? "Exit Full Screen" : "Full Screen"}
+                    </Button>
                 </div>
             </div>
 
@@ -4056,7 +4429,17 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     catch { return '<p style="color:#ef4444;text-align:center;padding:24px;"><i>Preview unavailable — document has an internal error.</i></p>'; }
                 })()}
                 title={title || 'Untitled Document'}
-                letterheadHtml={undefined}
+                // V-DOC-12 completion (2026-12-27): the preview now shows the
+                // SAME letterhead the print pipeline injects — and the SAME
+                // dedupe gate (skipped when the content already carries one),
+                // so preview = print exactly.
+                letterheadHtml={(() => {
+                    let previewHtml = '';
+                    try { previewHtml = safeGetHTML(editor); } catch { /* fallback above */ }
+                    if (documentHasLetterhead(previewHtml)) return undefined;
+                    const lh = letterheadToStaticHtml(appState.firmDetails?.settings?.headerConfig);
+                    return lh || undefined;
+                })()}
                 authorName={currentUser?.name}
                 firmName={appState?.firmDetails?.name}
                 onPrint={handlePrint}
@@ -5081,6 +5464,13 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
           pointer-events: none;
           height: 0;
         }
+        /* ── In-content letterhead block (Insert Letterhead, 2026-12-27) ──
+           The block is REAL document content (letterheadBlock node); these
+           rules only paint it — the sizing/alignment rides the schema marks. */
+        .draftpro-editor-content .letterhead { margin-bottom: 16pt; }
+        .draftpro-editor-content .letterhead p { margin: 0 0 4px; }
+        .draftpro-editor-content .letterhead hr { border: none; border-top: 1px solid #d4d4d4; margin-top: 10px; }
+        .draftpro-editor-content .letterhead img { margin: 0; border-radius: 0; }
         /* Custom scrollbar for toolbar */
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -5120,14 +5510,25 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
           h1, h2, h3, h4 { break-after: avoid !important; page-break-after: avoid !important; break-inside: avoid !important; }
           /* Keep heading + first paragraph together */
           h1 + p, h2 + p, h3 + p, h4 + p { break-before: avoid !important; page-break-before: avoid !important; }
-          /* Prevent large gaps: avoid breaking inside paragraphs */
-          p { break-inside: avoid !important; page-break-inside: avoid !important; orphans: 2; widows: 2; }
-          /* Keep tables together */
-          table { break-inside: avoid !important; page-break-inside: avoid !important; }
+          /* ── PRINT/PREVIEW PARITY (2026-12-27, document-gaps round) ──
+             The blanket p/table/ul break-inside: avoid rule forced WHOLE
+             paragraphs and WHOLE tables to the next page. A paragraph or
+             long table near a page bottom left a huge blank band on the
+             printed page — and print DISAGREED with the on-screen A4
+             preview, which splits paragraphs across pages (the continuation
+             engine). Print now breaks exactly where the screen breaks:
+             orphans/widows keep lines honest, rows never split mid-row, and
+             table headers repeat on continuation pages. */
+          p { orphans: 2; widows: 2; }
+          /* Table rows never split mid-row; the table itself may continue
+             onto the next page (headers repeat — matches Word's behaviour). */
           tr { break-inside: avoid !important; page-break-inside: avoid !important; }
-          /* Keep list items together */
+          thead { display: table-header-group; }
+          tfoot { display: table-footer-group; }
+          /* Keep list ITEMS whole — lists may break BETWEEN items. */
           li { break-inside: avoid !important; page-break-inside: avoid !important; }
-          ul, ol { break-inside: avoid !important; page-break-inside: avoid !important; }
+          /* Atomic blocks: images and placeholder pills never split. */
+          img, [data-type="legal-placeholder"] { break-inside: avoid !important; page-break-inside: avoid !important; }
         }
       `}</style>
         {ConfirmDialogEl}

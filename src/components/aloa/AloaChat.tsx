@@ -1194,7 +1194,13 @@ export const AloaChat: React.FC<{
         let serverTimedOut = false;
         try {
             // ROUND QA (§3): the web-research proxy is session-gated now.
-            const res: any = await convex.action(api.webFetch.searchWeb, { query, sessionToken: (bearerToken ?? undefined) || undefined });
+            // RELIABILITY FIX (2026-12-27): bounded at 20 s — the server
+            // search previously had NO timeout, so a stalled backend held the
+            // turn open forever before the client fallback could run.
+            const res: any = await Promise.race([
+                convex.action(api.webFetch.searchWeb, { query, sessionToken: (bearerToken ?? undefined) || undefined }),
+                new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Web search timed out (20s).')), 20_000)),
+            ]);
             if (res?.success && Array.isArray(res.results) && res.results.length > 0) {
                 return { success: true, results: res.results, query, state: 'results' };
             }
@@ -1252,21 +1258,43 @@ export const AloaChat: React.FC<{
      */
     const searchLegalCorpus = async (query: string): Promise<{ text: string; hitCount: number; unavailable?: boolean; timedOut?: boolean }> => {
         if (!query || !query.trim()) return { text: '', hitCount: 0 };
+        // RELIABILITY FIX (2026-12-27, "stuck at Checking rules & forms"):
+        // every await below used to be UNBOUNDED — a dead Convex WebSocket or
+        // a stalled backend pinned the turn (and this status label) forever.
+        // Each stage is now raced against a hard budget; a timeout degrades to
+        // the honest 'unavailable' disclosure and the turn continues.
+        const CORPUS_STAGE_TIMEOUT_MS = 20_000;
+        const withCorpusTimeout = async <T,>(p: Promise<T>, what: string): Promise<T> => {
+            let timer: ReturnType<typeof setTimeout> | null = null;
+            try {
+                return await Promise.race([
+                    p,
+                    new Promise<never>((_, reject) => {
+                        timer = setTimeout(
+                            () => reject(new Error(`Rules & forms ${what} timed out (${CORPUS_STAGE_TIMEOUT_MS / 1000}s).`)),
+                            CORPUS_STAGE_TIMEOUT_MS,
+                        );
+                    }),
+                ]);
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        };
         try {
             setAloaStatus('Checking rules & forms…');
             const { generateEmbedding } = await import('../../utils/aiUtils');
-            const queryEmbedding = await generateEmbedding(query);
+            const queryEmbedding = await withCorpusTimeout(generateEmbedding(query), 'embedding');
             // V5 (jurisdiction correctness): retrieval is jurisdiction-scoped —
             // a Delta or Kano procedural query must not surface Lagos HC 2019 /
             // Lagos Tenancy Law provisions as "authoritative" anchors.
             const firmState = (coreState.firmDetails as any)?.defaultStateOfPractice;
-            const results: any[] = await convex.action(api.legalKnowledge.searchKnowledge, {
+            const results: any[] = await withCorpusTimeout(convex.action(api.legalKnowledge.searchKnowledge, {
                 queryEmbedding,
                 sessionToken: (bearerToken ?? undefined) || undefined,
                 userEmail: currentUser?.email,
                 limit: 6,
                 ...(firmState ? { jurisdictionKey: firmState } : {}),
-            });
+            }), 'search');
             if (!results || results.length === 0) {
                 // V5 (corpus honesty): an empty corpus result is DISCLOSED to
                 // the model instead of silently returning "".
@@ -3275,6 +3303,15 @@ export const AloaChat: React.FC<{
             // the exact remaining Getting Started steps, and can offer to
             // complete them with its tools.
             accountContext: buildAccountContext(),
+            // RELIABILITY FIX (2026-12-27, "stuck at Checking rules & forms"):
+            // geminiService builds its retrieval context (firm records, rules
+            // & forms) INSIDE the model call. The retrieval closures set their
+            // stage labels, but nothing restored "Writing…" once retrieval
+            // ENDED — so the entire (sometimes 30-60 s, occasionally hung)
+            // model call displayed under a stale retrieval label, which read
+            // as "stuck at checking rules and forms". onStage lets the service
+            // report accurate stage transitions back to the activity bar.
+            onStage: (label: string) => setAloaStatus(label),
         };
 
         // The execute function runs inside the queue — it receives an
@@ -4317,6 +4354,13 @@ export const AloaChat: React.FC<{
                 setPendingQueueCount(prev => Math.max(0, prev - 1));
                 setIsLoading(false);
                 finishActivity('failed');
+                // RELIABILITY FIX (2026-12-27): the queue's abort race can
+                // settle while `execute` is still hung (a Convex action that
+                // ignores the abort). `execute`'s own finally never runs in
+                // that case, so isGeneratingRef stayed true forever — history
+                // loads were suppressed and later UI state degraded. Reset it
+                // here, on the boundary that ALWAYS runs.
+                isGeneratingRef.current = false;
 
                 let errorMessage = "I encountered an issue processing your request.";
                 let isAuthError = false;
@@ -4331,6 +4375,19 @@ export const AloaChat: React.FC<{
                     else if (error.name === 'AbortError' || error.message.includes('timed out')) {
                         errorMessage = "Request Timed Out";
                         helpText = "The AI took too long to respond. This is common on slow mobile connections. Please try again.";
+                    }
+                    else if (/firm('s)? (gemini|ai) key/i.test(error.message)
+                        || /firm['’]?s? AI key/i.test(error.message)
+                        || /workspace AI key/i.test(error.message)
+                        || (/api key not valid/i.test(error.message) && /firm/i.test(error.message))) {
+                        // RELIABILITY FIX (2026-12-27, "reliable AI" round): the
+                        // FIRM's stored key was rejected by Google. This is an
+                        // admin fix, not a personal-key fix — and it used to fall
+                        // into the generic card, hiding the real problem behind
+                        // "contact support". Surface it exactly.
+                        errorMessage = "The firm's Gemini API key was rejected by Google.";
+                        isAuthError = true;
+                        helpText = "The workspace AI key stored in **Settings → AI Settings → Firm-Wide API Keys** is invalid, revoked or mis-typed (Google keys start with `AIza`). An admin must re-enter it. Until then, AI answers fall back to the platform key where one is configured — or will keep failing with this message.";
                     }
                     else if (error.message.toLowerCase().includes('location is not supported')
                         || error.message.toLowerCase().includes('user location')

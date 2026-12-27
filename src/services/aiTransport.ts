@@ -90,16 +90,26 @@ export const serverProxyGenerate = async (
     const client = new ConvexHttpClient(CONVEX_URL);
     try {
         const payload = body as { contents?: unknown; systemInstruction?: unknown; tools?: unknown; generationConfig?: unknown };
-        const data = await client.action(api.ai.generateContent, {
-            modelName: modelTag,
-            contents: payload.contents,
-            systemInstruction: payload.systemInstruction,
-            tools: payload.tools,
-            generationConfig: payload.generationConfig,
-            // NOTE: no apiKey of any kind — the action resolves the firm key
-            // (server-side) or the platform env key after session auth.
-            sessionToken: readSessionBearer(),
-        });
+        // RELIABILITY FIX (2026-12-27): this await used to be UNBOUNDED — a
+        // dead WebSocket left the model ladder hanging forever. 110 s stays
+        // inside the chat queue's 120 s turn budget while tolerating long
+        // generations.
+        const data = await Promise.race([
+            client.action(api.ai.generateContent, {
+                modelName: modelTag,
+                contents: payload.contents,
+                systemInstruction: payload.systemInstruction,
+                tools: payload.tools,
+                generationConfig: payload.generationConfig,
+                // NOTE: no apiKey of any kind — the action resolves the firm key
+                // (server-side) or the platform env key after session auth.
+                sessionToken: readSessionBearer(),
+            }),
+            new Promise<never>((_, reject) => setTimeout(
+                () => reject(new Error('AI proxy request timed out (110s).')),
+                110_000,
+            )),
+        ]);
         return new Response(JSON.stringify(data), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },

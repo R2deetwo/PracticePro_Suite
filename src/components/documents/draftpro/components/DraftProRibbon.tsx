@@ -40,10 +40,11 @@ import {
     AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered, Indent, Outdent, Eraser, ChevronDown, FilePlus, PanelLeft, Maximize2,
     ZoomIn, ZoomOut, Landmark, ScrollText, PenLine, Minus, Plus, Keyboard,
     Check, X, MessageSquarePlus, GitCompare, Search, ShieldCheck,
-    ClipboardPaste, Copy, Replace, TextSelect,
+    ClipboardPaste, Copy, Replace, TextSelect, Expand,
 } from 'lucide-react';
 import { Menu } from '../../../ui/Menu';
 import { Button } from '../../../ui/Button';
+import { toggleEditorFullscreen, useEditorFullscreen } from '../../../../workspace/editorFullscreen';
 import { Select } from '../../../ui/Select';
 import { Input } from '../../../ui/Input';
 import { ToolbarBtn, ToolbarGroup } from './ToolbarPrimitives';
@@ -82,6 +83,11 @@ export interface DraftProRibbonActions {
     newComment: () => void;
     /** Insert a footnote at the cursor and open the Notes editor. */
     insertFootnote: () => void;
+    /** Insert (or replace) the firm's letterhead as real document content
+     *  (2026-12-27). Uses existing firm data only; never invents. */
+    insertLetterhead: () => void;
+    /** Remove the in-content letterhead block — content otherwise untouched. */
+    removeLetterhead: () => void;
     /** Contextual ALOA editing on the selected passage (controlled application). */
     aloaOnSelection: (mode: 'improve' | 'expand' | 'summarise' | 'explain') => void;
     /** Toast channel (clipboard fallbacks and similar honest notices). */
@@ -141,6 +147,8 @@ export const DraftProRibbon: React.FC<{
 
     const ch = () => (editor ? editor.chain().focus() : null) as any;
     const insert = (html: string) => ch()?.insertContent(html).run();
+    // FULL-SCREEN (reactive) — the View tab toggle + active state.
+    const editorFullscreenActive = useEditorFullscreen();
     const fitWidth = () => {
         const scrollArea = document.getElementById('draftpro-scroll-area');
         // −48px reserves a balanced ≥24px gutter on EACH side at fit (Word's
@@ -415,6 +423,13 @@ export const DraftProRibbon: React.FC<{
                         <ToolbarGroup label="Pages" grow>
                             <ToolbarBtn icon={Minus} label="Page Break" onClick={() => ch()?.setPageBreak().run()} size="lg" disabled={!editor} />
                         </ToolbarGroup>
+                        <ToolbarGroup label="Letterhead" grow>
+                            {/* Insert/replace the firm's own letterhead as real
+                                document content (one per document — an existing
+                                block is replaced, never duplicated). */}
+                            <ToolbarBtn icon={ImageIcon} label="Letterhead" onClick={actions.insertLetterhead} size="lg" className="text-indigo-600" disabled={!editor} />
+                            <ToolbarBtn icon={Scissors} label="Remove" onClick={actions.removeLetterhead} size="lg" disabled={!editor} />
+                        </ToolbarGroup>
                         <ToolbarGroup label={isProperty ? 'Signature & Schedule' : 'Legal Structure'} grow>
                             {!isProperty && (
                                 <>
@@ -604,6 +619,10 @@ export const DraftProRibbon: React.FC<{
                     <>
                         <ToolbarGroup label="Document Views" grow>
                             <ToolbarBtn icon={Maximize2} label="Focus" onClick={() => setFocusMode((f) => !f)} size="lg" active={false} />
+                            {/* FULL-SCREEN (2026-12-27): hides the outer app chrome
+                                (header + mobile nav); Escape exits; the workspace
+                                tab strip stays for multi-document navigation. */}
+                            <ToolbarBtn icon={Expand} label={editorFullscreenActive ? 'Exit Full Screen' : 'Full Screen'} onClick={() => toggleEditorFullscreen()} size="lg" active={editorFullscreenActive} />
                             <ToolbarBtn icon={PanelLeft} label="Classic Toolbar" onClick={onClassicMode} size="lg" />
                         </ToolbarGroup>
                         <ToolbarGroup label="Show" grow>

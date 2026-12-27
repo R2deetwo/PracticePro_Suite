@@ -98,10 +98,19 @@ export const PAGE_CSS_PRINT = `
   h5 { font-size: 11pt; font-weight: bold; font-style: italic; margin: 10pt 0 4pt; break-after: avoid; break-inside: avoid; }
   h6 { font-size: 10pt; font-weight: bold; font-style: italic; margin: 10pt 0 4pt; break-after: avoid; break-inside: avoid; }
   h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p { break-before: avoid; }
-  p { margin: 0 0 8pt; text-align: justify; orphans: 2; widows: 2; page-break-inside: avoid; }
+  /* PRINT/PREVIEW PARITY (2026-12-27): paragraphs BREAK across pages (the
+     on-screen A4 preview splits them too — the continuation engine), held
+     honest by orphans/widows. A whole-paragraph break-inside rule used to
+     leave large blank bands at page bottoms. Table rows stay atomic and
+     headers repeat when a table continues onto the next page. */
+  p { margin: 0 0 8pt; text-align: justify; orphans: 2; widows: 2; }
   ul, ol { margin: 0 0 8pt; padding-left: 20pt; }
-  li { margin-bottom: 4pt; }
-  table { width: 100%; border-collapse: collapse; margin: 8pt 0; break-inside: avoid; }
+  li { margin-bottom: 4pt; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; margin: 8pt 0; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+  img { break-inside: avoid; page-break-inside: avoid; }
   td, th { border: 1px solid #ccc; padding: 4pt 8pt; text-align: left; }
   th { background: #f5f5f5; font-weight: bold; }
   strong { font-weight: bold; }

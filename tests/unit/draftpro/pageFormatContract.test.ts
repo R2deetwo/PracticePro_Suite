@@ -69,6 +69,17 @@ describe('pageFormat — the single A4 layout contract', () => {
         expect(PAGE_CSS_PRINT).toContain('break-inside: avoid');
     });
 
+    it('print breaks paragraphs like the on-screen preview (parity, 2026-12-27)', () => {
+        // Whole-paragraph/table break avoidance left large blank bands at
+        // printed page bottoms and disagreed with the preview, which splits
+        // paragraphs (the continuation engine). Rows and list items stay
+        // atomic; table headers repeat; paragraphs flow with orphans/widows.
+        expect(PAGE_CSS_PRINT).not.toMatch(/p\s*\{[^}]*page-break-inside:\s*avoid/);
+        expect(PAGE_CSS_PRINT).not.toMatch(/table\s*\{[^}]*break-inside:\s*avoid/);
+        expect(PAGE_CSS_PRINT).toMatch(/tr\s*\{[^}]*break-inside:\s*avoid/);
+        expect(PAGE_CSS_PRINT).toContain('thead { display: table-header-group; }');
+    });
+
     it('sheet CSS (preview panes) shares the same geometry and typography', () => {
         expect(PAGE_CSS_SHEET).toContain('width: 210mm');
         expect(PAGE_CSS_SHEET).toContain('padding: 25mm');

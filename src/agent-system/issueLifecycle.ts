@@ -117,6 +117,13 @@ export interface IssueFindingInput {
     message: string;
     /** Layer that produced the finding. Default 'deterministic'. */
     layer?: IssueLayer;
+    /** PRE-CLASSIFIED severity (2026-12-27): the deterministic QC gate knows
+     *  its own six-class severity (critical structural checks ARE legal/
+     *  procedural blockers, major ones are drafting defects, minor ones are
+     *  stylistic). When present it is honoured verbatim — the keyword
+     *  classifier below stays the fallback for findings that carry only the
+     *  coarse error/warning/info triad. */
+    exactSeverity?: IssueSeverity;
 }
 
 export interface LifecycleActor {
@@ -164,6 +171,9 @@ export function severityLabel(severity: IssueSeverity): string {
  * deterministic and pinned by tests.
  */
 export function classifySeverity(finding: IssueFindingInput): IssueSeverity {
+    // The producer already knows the class (e.g. the QC gate's critical/
+    // major/minor structural checks) — never re-derive what is stated.
+    if (finding.exactSeverity) return finding.exactSeverity;
     const check = String(finding.check || '').toLowerCase();
     const message = String(finding.message || '').toLowerCase();
     const layer = finding.layer || 'deterministic';

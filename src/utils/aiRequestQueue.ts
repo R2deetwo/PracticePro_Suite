@@ -30,7 +30,9 @@ export interface QueuedTask<T> {
 
 interface InternalTask<T> extends QueuedTask<T> {
     controller: AbortController;
-    timeoutId: ReturnType<typeof setTimeout>;
+    /** Set in processNext when the task ACTUALLY starts executing — see the
+     *  timer-at-execution fix below. */
+    timeoutId?: ReturnType<typeof setTimeout>;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -73,18 +75,21 @@ export class AIRequestQueue {
     /**
      * Enqueue a task for sequential processing.
      * Returns a promise that resolves/rejects when the task completes.
+     *
+     * RELIABILITY FIX (2026-12-27): the 120 s deadline used to start at
+     * ENQUEUE time — a turn queued behind another turn inherited elapsed
+     * time and could be aborted BEFORE it ever ran (user-visible as
+     * "Request timed out" for a request that never executed). The deadline
+     * now starts in processNext, when the task actually begins executing,
+     * so every turn gets its full budget of real execution time.
      */
     enqueue<T>(task: QueuedTask<T>): Promise<T> {
         return new Promise<T>((resolve, reject) => {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => {
-                controller.abort();
-            }, this.timeoutMs);
 
             const internalTask: InternalTask<T> = {
                 ...task,
                 controller,
-                timeoutId,
                 onSuccess: (result: T) => {
                     task.onSuccess(result);
                     resolve(result);
@@ -122,7 +127,7 @@ export class AIRequestQueue {
         // until its own finally shifts it — see processNext).
         if (this.queue.length > 0) {
             const current = this.queue[0];
-            clearTimeout(current.timeoutId);
+            if (current.timeoutId) clearTimeout(current.timeoutId);
             this.cancelledCurrent = true;
             current.controller.abort();
         }
@@ -130,7 +135,7 @@ export class AIRequestQueue {
         // run and their enqueue promises settle (no leaks).
         while (this.queue.length > 1) {
             const task = this.queue.pop()!;
-            clearTimeout(task.timeoutId);
+            if (task.timeoutId) clearTimeout(task.timeoutId);
             task.onError(new Error('Request cancelled.'));
         }
     }
@@ -141,6 +146,13 @@ export class AIRequestQueue {
 
         this.processing = true;
         const task = this.queue[0];
+
+        // RELIABILITY FIX (2026-12-27): the deadline arms HERE — at execution
+        // start — not at enqueue. clearTimeout(undefined) in cancelAll is a
+        // safe no-op for tasks that never started.
+        task.timeoutId = setTimeout(() => {
+            task.controller.abort();
+        }, this.timeoutMs);
 
         // TASK 63 FIX: the timeout used to only abort the signal — if
         // execute() ignored it (Convex mutations do), the `await` below
@@ -160,10 +172,10 @@ export class AIRequestQueue {
 
         try {
             const result = await Promise.race([execPromise, settleRace]);
-            clearTimeout(task.timeoutId);
+            if (task.timeoutId) clearTimeout(task.timeoutId);
             task.onSuccess(result);
         } catch (err: any) {
-            clearTimeout(task.timeoutId);
+            if (task.timeoutId) clearTimeout(task.timeoutId);
             // If aborted by timeout, give a clearer message
             // PHASE R: the copy states the REAL deadline (templated from the
             // queue's configured timeout), not a hardcoded — and wrong — 15 s.

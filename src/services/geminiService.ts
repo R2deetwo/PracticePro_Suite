@@ -692,6 +692,12 @@ export const sendMessage = async (
         // Phase 3 — the always-present tiny skill catalogue block (rendered
         // by renderSkillCatalogueBlock in AloaChat; instruction content).
         skillCatalogue?: string | null;
+        // RELIABILITY FIX (2026-12-27): optional stage reporter so the chat's
+        // activity bar reflects REAL stage transitions. Retrieval stages set
+        // their own labels via the closures; the service calls onStage('Writing…')
+        // once context building ends and the model call begins — the model call
+        // must never display under a stale retrieval label.
+        onStage?: (label: string) => void;
     },
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
     signal?: AbortSignal
@@ -979,6 +985,9 @@ IMPORTANT:
     if (!providerCfg?.viaServerProxy && clientKey && providerCfg) {
         for (const modelName of modelsToTry) {
             try {
+                // RELIABILITY FIX (2026-12-27): context building has ENDED — the
+                // model call must never display under a stale retrieval label.
+                context.onStage?.('Writing…');
                 const directResponse = await providerGenerateContent(providerCfg, modelName, {
                         contents,
                         systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
@@ -1046,6 +1055,8 @@ IMPORTANT:
     //     firm's key server-side. ────────────────────────────────────────
     for (const modelName of isGeminiProvider(providerCfg) ? modelsToTry : []) {
         try {
+            // RELIABILITY FIX (2026-12-27): accurate stage before the proxy call.
+            context.onStage?.('Writing…');
             const response = await convex.action(api.ai.generateContent, {
                 modelName,
                 contents,
@@ -1149,6 +1160,8 @@ export const streamMessage = async (
         skillContext?: ChatSkillContext | null;
         // Phase 3 — the always-present tiny skill catalogue block.
         skillCatalogue?: string | null;
+        // RELIABILITY FIX (2026-12-27): stage reporter — see sendMessage.
+        onStage?: (label: string) => void;
     },
     onChunk: (text: string) => void,
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
@@ -1340,6 +1353,11 @@ You are operating in RESEARCH MODE. Apply these rules:
     const streamModel = providerCfg.provider === 'openai-compatible'
         ? (resolveModelLadder(providerCfg, 'chat', preferredModelName)[0] || preferredModelName)
         : preferredModelName;
+    // RELIABILITY FIX (2026-12-27): context building has ENDED — the model
+    // call must never display under a stale retrieval label (this used to be
+    // the "stuck at Checking rules & forms" experience: the whole generation
+    // ran while the bar showed the last retrieval stage).
+    context.onStage?.('Writing…');
     const response = await providerStreamGenerateContent(providerCfg, streamModel, {
         contents,
         systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },

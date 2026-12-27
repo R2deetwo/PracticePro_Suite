@@ -55,6 +55,7 @@ import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { useWorkspaceTabs } from './useWorkspaceTabs';
 import { buildTabDescriptor, WorkspaceTab } from './tabMapping';
 import { useLauncherOpen } from './launcherState';
+import { isEditorFullscreen, setEditorFullscreen, useEditorFullscreen } from './editorFullscreen';
 import { WorkspaceChromeContext } from './WorkspaceChromeContext';
 import {
   loadPinnedApps,
@@ -109,6 +110,31 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   // Hidden apps never reach the rail, the tab strip or the launcher.
   const visibleApps = useMemo(() => apps.filter((app) => !app.hidden), [apps]);
   const activeApp = appForView(currentView);
+
+  // ── DraftPro FULL-SCREEN (2026-12-27) ────────────────────────────────
+  // A genuine full-screen mode for document work: the outer application
+  // chrome (app header + mobile app bar) hides while the editing surface,
+  // the workspace tab strip (useful with several packet documents open),
+  // the save status and an obvious exit control remain. Nothing unmounts —
+  // unsaved changes, cursor, selection and scroll all survive, and exiting
+  // restores the previous application context exactly. Escape exits through
+  // the SHARED escape stack: any active modal/dialog sits above this
+  // handler and closes first, so Escape never fights a native dialog.
+  const editorFullscreen = useEditorFullscreen();
+  useEffect(() => {
+    if (!editorFullscreen) return;
+    const exit = (e: KeyboardEvent) => {
+      e.preventDefault();
+      setEditorFullscreen(false);
+    };
+    return pushEscapeHandler(exit);
+  }, [editorFullscreen]);
+  // Defensive restore: full-screen is EDITOR-scoped — navigating to any
+  // other view (or unmounting the shell) returns the application chrome.
+  useEffect(() => () => { setEditorFullscreen(false); }, []);
+  useEffect(() => {
+    if (editorFullscreen && currentView !== 'editor') setEditorFullscreen(false);
+  }, [editorFullscreen, currentView]);
 
   const labelOverrides = useMemo<Partial<Record<WorkspaceAppId, string>>>(() => ({ contacts: contactsLabel }), [contactsLabel]);
 
@@ -486,8 +512,11 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
 
       {/* ── Content column ───────────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">
+        {/* FULL-SCREEN (2026-12-27): the app header hides while the
+            document editing surface, the tab strip and the exit control
+            remain. Exiting restores the header — nothing remounts. */}
         <WorkspaceChromeContext.Provider value={chromeValue}>
-          {header}
+          {!editorFullscreen && header}
         </WorkspaceChromeContext.Provider>
         <WorkspaceTabBar
           tabs={tabs}
@@ -501,6 +530,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           onReopen={reopen}
           splitOpen={splitOpen}
           onToggleSplit={() => setSplitOpen((open) => !open)}
+          fullscreen={editorFullscreen}
         />
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <main id="main-content" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -540,6 +570,9 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           per-surface tint/blur/border utilities that lived on this nav
           are retired — the material class owns tint, blur, edge and
           elevation from the shared tokens. */}
+      {/* FULL-SCREEN: outer navigation chrome — hidden while the editor
+          owns the viewport; the obvious Exit control sits in the tab bar. */}
+      {!editorFullscreen && (
       <nav
         aria-label="Workspace app bar"
         className={`fixed bottom-0 left-0 right-0 md:hidden flex items-stretch ${Z_CLASS.bottomNav} surface-glass-standard pb-safe pt-1`}
@@ -585,6 +618,7 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
           );
         })}
       </nav>
+      )}
 
       <AppLauncher
         isOpen={launcherOpen}

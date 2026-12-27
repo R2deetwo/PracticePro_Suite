@@ -85,12 +85,47 @@ function spacerDom(push: number): HTMLElement {
 export const AutoPagination = Extension.create({
     name: 'autoPagination',
 
+    /** LETTERHEAD-AWARE GEOMETRY (2026-12-27, document-gaps round).
+     *
+     *  The engine previously hardcoded FIRST_CONTENT_TOP = margin + header
+     *  reserve (174px) and USABLE_CONTENT_HEIGHT = 815px — correct only when
+     *  a letterhead band actually renders. The canvas is honest (R80): with
+     *  no letterhead configured, content starts at the bare 94px margin and
+     *  the usable column is 895px. The mismatch pushed every page-1 block up
+     *  to 80px early and landed continuation lines 80px BELOW the real top
+     *  of continuation sheets — the irregular page-top rhythm/gaps the owner
+     *  reported.
+     *
+     *  The editor now keeps `firstContentTop` in this storage in sync with
+     *  the REAL rendered geometry (94 with no letterhead, 174 with one) and
+     *  forces a re-pagination pass when it changes. Every number below is
+     *  derived from it per pass — no stale snapshot. */
+    addStorage() {
+        return {
+            /** Sheet-space y of the content column top: PAGE_MARGIN + (letterhead
+             *  band ? HEADER_RESERVE : 0). The editor owns the truth. */
+            firstContentTop: FIRST_CONTENT_TOP as number,
+        };
+    },
+
     addProseMirrorPlugins() {
         const pluginKey = new PluginKey('autoPagination');
 
-        const pageContentTop = (page: number) => page * PAGE_STRIDE + FIRST_CONTENT_TOP;
+        /** Live geometry — read per pass so a letterhead insert/remove on the
+         *  firm settings reflows the document immediately. */
+        const firstContentTop = (): number => {
+            const stored = (this as any)?.storage?.firstContentTop;
+            return typeof stored === 'number' && stored >= PAGE_MARGIN_PX && stored <= PAGE_HEIGHT_PX
+                ? stored
+                : FIRST_CONTENT_TOP;
+        };
+        const usableContentHeight = (): number =>
+            // usable = sheet − bottom margin − content top − footer reserve
+            PAGE_HEIGHT_PX - PAGE_MARGIN_PX - firstContentTop() - FOOTER_HEIGHT_PX;
+
+        const pageContentTop = (page: number) => page * PAGE_STRIDE + firstContentTop();
         const pageUsableBottom = (page: number) =>
-            page * PAGE_STRIDE + FIRST_CONTENT_TOP + USABLE_CONTENT_HEIGHT;
+            page * PAGE_STRIDE + firstContentTop() + usableContentHeight();
 
         /** Current margin jumps + continuation widgets keyed by position. */
         const readState = (state: any) => {
@@ -183,8 +218,8 @@ export const AutoPagination = Extension.create({
 
             const assignments = assignPages(nodes, {
                 pageStride: PAGE_STRIDE,
-                firstContentTop: FIRST_CONTENT_TOP,
-                usableHeight: USABLE_CONTENT_HEIGHT,
+                firstContentTop: firstContentTop(),
+                usableHeight: usableContentHeight(),
             });
 
             const decos: Decoration[] = [];
@@ -224,7 +259,7 @@ export const AutoPagination = Extension.create({
                     const shift = effectiveTop - naturalTop;
                     const insertions = computeContinuations(
                         lines.map((l) => ({ ...l, top: l.top + shift })),
-                        { pageStride: PAGE_STRIDE, firstContentTop: FIRST_CONTENT_TOP, usableHeight: USABLE_CONTENT_HEIGHT },
+                        { pageStride: PAGE_STRIDE, firstContentTop: firstContentTop(), usableHeight: usableContentHeight() },
                     );
                     for (const ins of insertions) {
                         if (widgets.has(ins.pos)) continue;

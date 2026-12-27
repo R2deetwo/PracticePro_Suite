@@ -345,17 +345,71 @@ const handleAiStream = httpAction(async (ctx, request) => {
             { category: "HARM_CATEGORY_CIVIC_INTEGRITY", threshold: "BLOCK_NONE" },
           ];
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify(body)
-    });
+    // RELIABILITY FIX (2026-12-27, "reliable AI" round):
+    //   1. The Google fetch is BOUNDED (90 s to first response) — the bare
+    //      fetch used to hang the route, and the browser turn with it.
+    //   2. A REJECTED key now fails over down the chain (firm key rejected →
+    //      platform env key) instead of failing the turn.
+    //   3. The upstream error BODY is preserved (truncated) — the old handler
+    //      returned only `AI Stream Error: Bad Request`, which discarded
+    //      Google's actual reason ("API key not valid") and made every key
+    //      failure look like an anonymous 400.
+    const corsHeaders = { "Access-Control-Allow-Origin": "*" };
+    const attemptStream = (key: string) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(90_000),
+      });
 
+    const envKey = (process.env.GEMINI_API_KEY || process.env.GEMINI_DEMO_KEY || "").trim();
+    const failBody = (status: number, statusText: string, upstream: string) => {
+      const keyRejected =
+        status === 401 ||
+        status === 403 ||
+        /api key not valid|api_key_invalid|permission_denied/i.test(upstream) ||
+        (/api key/i.test(upstream) && /invalid|expired|revoked/i.test(upstream));
+      return new Response(
+        JSON.stringify({
+          error: `AI Stream Error: ${statusText}`,
+          ...(upstream ? { upstream: upstream.slice(0, 300) } : {}),
+          // Actionable attribution for key-class failures.
+          ...(keyRejected
+            ? { message: "The workspace AI key was rejected by Google — an admin must update it in Settings → AI Settings. Valid Google keys start with 'AIza'." }
+            : {}),
+        }),
+        { status, headers: { "Content-Type": "application/json", ...corsHeaders } },
+      );
+    };
+
+    let response = await attemptStream(apiKey!);
     if (!response.ok) {
-        return new Response(`AI Stream Error: ${response.statusText}`, { 
-          status: response.status,
-          headers: { "Access-Control-Allow-Origin": "*" }
-        });
+      const status = response.status;
+      const statusText = response.statusText;
+      const errText = (await response.text().catch(() => "")).slice(0, 500);
+      let errMsg = "";
+      try { errMsg = String(JSON.parse(errText)?.error?.message || ""); } catch { errMsg = errText; }
+      const keyRejected =
+        status === 401 ||
+        status === 403 ||
+        /api key not valid|api_key_invalid|permission_denied/i.test(errMsg) ||
+        (/api key/i.test(errMsg) && /invalid|expired|revoked/i.test(errMsg));
+      if (keyRejected && envKey && envKey !== apiKey) {
+        console.warn(`[/ai/stream] stored key rejected by Google (status ${status}) — failing over to the platform env key.`);
+        response = await attemptStream(envKey);
+        if (!response.ok) {
+          const status2 = response.status;
+          const statusText2 = response.statusText;
+          const errText2 = (await response.text().catch(() => "")).slice(0, 500);
+          let errMsg2 = "";
+          try { errMsg2 = String(JSON.parse(errText2)?.error?.message || ""); } catch { errMsg2 = errText2; }
+          return failBody(status2, statusText2, errMsg2);
+        }
+      } else {
+        // Preserve Google's reason in a JSON body the client reader can show.
+        return failBody(status, statusText, errMsg);
+      }
     }
 
     return new Response(response.body, {

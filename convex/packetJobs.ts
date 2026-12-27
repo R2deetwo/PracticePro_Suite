@@ -29,7 +29,7 @@
  *     or write it.
  */
 
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireFirmContext } from "./agentSystemShared";
 
@@ -268,4 +268,58 @@ export const listRecentPacketJobs = query({
             .collect();
         return rows.sort((a: any, b: any) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).slice(0, Math.min(args.limit ?? 20, 50));
     },
+});
+
+/**
+ * RELIABILITY SWEEPER (2026-12-27, "reliable AI" round).
+ *
+ * A packet run lives in the BROWSER (the drafting engine is client-side),
+ * so a crashed tab, a killed phone app or a dead laptop leaves rows stuck
+ * at `queued`/`processing` forever — the job then reads as "still running"
+ * to every recovery read. This internal sweeper reaps non-terminal rows of
+ * jobs whose `updatedAt` has gone quiet past the staleness budget (30 min —
+ * well beyond the client engine's 180 s per-document race × the 12-document
+ * cap ÷ 2 workers), marks them FAILED with an honest reason, and recomputes
+ * the job status. Completed outputs are never touched.
+ *
+ * Runs from convex/crons.ts every 15 minutes.
+ */
+export const sweepStuckPacketJobs = internalMutation({
+  args: { staleMs: v.optional(v.number()), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const staleMs = Math.max(args.staleMs ?? 30 * 60 * 1000, 5 * 60 * 1000);
+    const limit = Math.min(args.limit ?? 200, 500);
+    const cutoff = Date.now() - staleMs;
+    const jobs = await ctx.db.query("packetJobs").take(limit);
+    let sweptJobs = 0;
+    let sweptDocs = 0;
+    for (const job of jobs) {
+      if ((job.updatedAt ?? 0) >= cutoff) continue;
+      if (job.status === "cancelled") continue;
+      const rows: DocRow[] = Array.isArray(job.documents) ? [...job.documents] : [];
+      const hasNonTerminal = rows.some(
+        (r) => r.status === DOC_STATUS_QUEUED || r.status === DOC_STATUS_PROCESSING,
+      );
+      if (!hasNonTerminal) continue;
+      for (const r of rows) {
+        if (r.status === DOC_STATUS_QUEUED || r.status === DOC_STATUS_PROCESSING) {
+          r.status = DOC_STATUS_FAILED;
+          r.error = "Generation did not complete — the run went quiet (browser closed or network lost) and was reaped by the reliability sweeper. Retry re-drafts this document.";
+          sweptDocs += 1;
+        }
+      }
+      const ready = rows.filter((d) => d.status === DOC_STATUS_READY).length;
+      const failed = rows.filter((d) => d.status === DOC_STATUS_FAILED).length;
+      await ctx.db.patch(job._id, {
+        documents: rows,
+        completedDocs: ready,
+        failedDocs: failed,
+        status: jobStatusFromDocs(rows, false),
+        updatedAt: Date.now(),
+        completedAt: Date.now(),
+      });
+      sweptJobs += 1;
+    }
+    return { sweptJobs, sweptDocs, checked: jobs.length };
+  },
 });

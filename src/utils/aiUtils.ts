@@ -612,18 +612,35 @@ export const generateEmbedding = async (text: string): Promise<number[]> => {
     }
 };
 
-/** Server-side embedding via the authenticated `ai.embedContent` action (S2/R1). */
+/** Server-side embedding via the authenticated `ai.embedContent` action (S2/R1).
+ *
+ * RELIABILITY FIX (2026-12-27, "stuck at Checking rules & forms" round):
+ * this await used to be UNBOUNDED — `ConvexHttpClient.action` returns a
+ * promise that never settles when the WebSocket session is dead or
+ * reconnecting (exactly what a deployment migration or a stale cached
+ * bundle produces). Every retrieval that called it then froze mid-turn
+ * with the status label stuck on the retrieval stage. The call is now
+ * raced against a hard 20 s budget — embeddings are tiny and must fail
+ * fast (the caller discloses 'unavailable' and the turn continues). */
+const EMBEDDING_SERVER_TIMEOUT_MS = 20_000;
+
 const generateEmbeddingViaServer = async (text: string): Promise<number[]> => {
     const { ConvexHttpClient } = await import('convex/browser');
     const { api } = await import('../../convex/_generated/api');
     const { readSessionBearer } = await import('../services/aiTransport');
     const CONVEX_URL = convexUrlFromEnv();
     const client = new ConvexHttpClient(CONVEX_URL);
-    const result: any = await client.action(api.ai.embedContent, {
-        text,
-        model: AI_CONFIG.embeddingModel,
-        sessionToken: readSessionBearer(),
-    });
+    const result: any = await Promise.race([
+        client.action(api.ai.embedContent, {
+            text,
+            model: AI_CONFIG.embeddingModel,
+            sessionToken: readSessionBearer(),
+        }),
+        new Promise<never>((_, reject) => setTimeout(
+            () => reject(new Error(`Embedding request timed out (${EMBEDDING_SERVER_TIMEOUT_MS / 1000}s) — the AI backend did not respond.`)),
+            EMBEDDING_SERVER_TIMEOUT_MS,
+        )),
+    ]);
     if (!result?.embedding?.length) {
         throw new Error('Embedding returned no vector.');
     }

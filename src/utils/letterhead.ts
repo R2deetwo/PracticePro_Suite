@@ -74,3 +74,79 @@ export function letterheadToStaticHtml(config?: HeaderConfiguration | null): str
 export function hasLetterhead(config?: HeaderConfiguration | null): boolean {
     return letterheadToStaticHtml(config) !== '';
 }
+
+// ─── IN-CONTENT LETTERHEAD BLOCKS (2026-12-27) ──────────────────────────────
+// The letterhead used to exist ONLY as editor chrome (the canvas band) and
+// print-time injection. DraftPro now supports Insert Letterhead as a real
+// document action: the firm's letterhead becomes document content — it
+// exports, prints, reopens and redrafts with the document. Three rules:
+//   1. EXISTING DATA ONLY — the block is built from the firm's configured
+//      header (or the firm's own name/address fields). Nothing is invented:
+//      no logo, no address line, no phone number that the firm has not set.
+//   2. ONE LETTERHEAD PER DOCUMENT — the block carries `data-letterhead="firm"`;
+//      insert REPLACES an existing block, the canvas band hides itself when
+//      the content already carries one, and print skips its injection.
+//   3. REMOVABLE — removal deletes exactly the marked block (and its
+//      children); every other paragraph, its numbering and its pagination
+//      are untouched. A letter remains fully usable without a letterhead.
+
+/** The marker every in-content letterhead block carries. */
+export const LETTERHEAD_BLOCK_MARKER = 'data-letterhead="firm"';
+
+/**
+ * Build an in-content letterhead block from an existing HeaderConfiguration.
+ * Same hierarchy as letterheadToStaticHtml (logo → name → address → rule) but
+ * wrapped in the removable, dedupe-able block marker. Returns '' when there
+ * is nothing configured (never an empty block).
+ */
+export function letterheadBlockHtml(config?: HeaderConfiguration | null): string {
+    const inner = letterheadToStaticHtml(config);
+    if (!inner) return '';
+    // letterheadToStaticHtml returns `<div class="letterhead" ...>…</div>`;
+    // graft the marker onto that root so the block is one element.
+    return inner.replace('<div class="letterhead"', `<div class="letterhead" ${LETTERHEAD_BLOCK_MARKER}`);
+}
+
+/**
+ * True when document HTML already carries an in-content letterhead block.
+ * Accepts both the explicit marker and the plain `.letterhead` root the AST
+ * drafting engine emits (src/legal/drafting/astToHtml.ts), so generated
+ * letters and inserted blocks both suppress a second letterhead.
+ */
+export function documentHasLetterhead(html?: string | null): boolean {
+    if (!html) return false;
+    return /data-letterhead="firm"/i.test(html) || /class="[^"]*\bletterhead\b[^"]*"/i.test(html);
+}
+
+/**
+ * Derive a HeaderConfiguration from data the firm HAS ALREADY SET — the
+ * designer's headerConfig when meaningful, otherwise the firm's own name and
+ * address fields. Never invents content: with no name/address on record the
+ * result is unusable ('' from the builders) rather than a made-up letterhead.
+ */
+export function resolveFirmLetterheadConfig(
+    headerConfig?: HeaderConfiguration | null,
+    firm?: { name?: string | null; address?: string | null } | null,
+): HeaderConfiguration | null {
+    if (hasLetterhead(headerConfig)) return headerConfig!;
+    const name = (firm?.name || '').trim();
+    const address = (firm?.address || '').trim();
+    if (!name && !address) return null;
+    return {
+        firmName: {
+            text: name,
+            fontSize: 24,
+            fontWeight: 'bold',
+            color: '#000000',
+            alignment: 'left',
+        },
+        ...(address ? {
+            address: {
+                text: address,
+                fontSize: 12,
+                alignment: 'left',
+            },
+        } : {}),
+        showOnAllPages: false,
+    } as HeaderConfiguration;
+}

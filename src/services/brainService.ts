@@ -52,6 +52,33 @@ interface SearchArgs {
     sessionToken?: string | null;
 }
 
+/**
+ * RELIABILITY FIX (2026-12-27): the search awaits are raced against a hard
+ * budget (20 s per stage). They used to be UNBOUNDED — a dead Convex
+ * WebSocket (deployment migration, stale cached bundle) froze the whole
+ * chat turn with the status label pinned on "Searching records…". The
+ * function still never throws: a timeout degrades to the honest
+ * "unavailable" context string and the turn continues.
+ */
+const BRAIN_STAGE_TIMEOUT_MS = 20_000;
+
+const withStageTimeout = async <T>(p: Promise<T>, what: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+        return await Promise.race([
+            p,
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error(`Firm records ${what} timed out (${BRAIN_STAGE_TIMEOUT_MS / 1000}s).`)),
+                    BRAIN_STAGE_TIMEOUT_MS,
+                );
+            }),
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+};
+
 export const brain = {
     /**
      * Chunk a document/note and embed each chunk using the user's API key.
@@ -85,8 +112,8 @@ export const brain = {
      */
     async search({ query, firmId, scope, convexQuery, limit = 8, userId, userEmail, sessionToken }: SearchArgs): Promise<string> {
         try {
-            const queryEmbedding = await generateEmbedding(query);
-            const results: any[] = await convexQuery(api.embeddings.searchMemories, {
+            const queryEmbedding = await withStageTimeout(generateEmbedding(query), 'embedding');
+            const results: any[] = await withStageTimeout(convexQuery(api.embeddings.searchMemories, {
                 queryEmbedding,
                 firmId,
                 scope,
@@ -94,7 +121,7 @@ export const brain = {
                 userId,
                 userEmail,
                 sessionToken: sessionToken ?? undefined,
-            });
+            }), 'search');
 
             if (!results || results.length === 0) {
                 return 'No relevant firm memories found for this query.';

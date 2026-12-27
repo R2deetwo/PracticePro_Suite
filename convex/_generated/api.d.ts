@@ -111,6 +111,7 @@ import type * as ngPhone from "../ngPhone.js";
 import type * as noteDictation from "../noteDictation.js";
 import type * as notificationCounters from "../notificationCounters.js";
 import type * as observability from "../observability.js";
+import type * as packetJobs from "../packetJobs.js";
 import type * as payments from "../payments.js";
 import type * as paystack from "../paystack.js";
 import type * as planCatalog from "../planCatalog.js";
@@ -321,6 +322,7 @@ declare const fullApi: ApiFromModules<{
   noteDictation: typeof noteDictation;
   notificationCounters: typeof notificationCounters;
   observability: typeof observability;
+  packetJobs: typeof packetJobs;
   payments: typeof payments;
   paystack: typeof paystack;
   planCatalog: typeof planCatalog;

@@ -28490,3 +28490,97 @@ Execution evidence for the policy round (audit doc §4 has the table):
 - Messages: the New Message pill is vertically centered with balanced padding (px-4 py-2.5, asymmetric min-h removed).
 - Help Center: the repeated "Find answers, master workflows…" intro under the page header is gone — the header's "Find answers and master workflows." now says it exactly once.
 - Verification: as Stage 2A+2B (same gate run) plus tests/unit/stage2DocumentAndHeaderFixes.test.ts pinning all four stages' fixes.
+
+## 2026-12-27 — Document gaps + letterhead + DraftPro multi-tab + full-screen + issue lifecycle + packet/AI reliability
+
+**Round type:** bugfix root-cause + feature completion (owner briefs: document gaps, letterhead, multi-tab workspace, full-screen, self-review lifecycle, "reliable AI" packet generator).
+
+**Root causes found and fixed**
+
+1. *Phantom blank trailing sheet in generated documents* — the page count
+   derived from the padded overlay's `scrollHeight`, which double-counted the
+   column's tail paddings (134px bottom-margin reserve + the 120px editor
+   typing tail). Any document whose last line ended in the bottom ~120px band
+   of its final page painted one fully blank extra sheet. Now the canvas
+   measures the rendered bottom of the LAST visible top-level block in sheet
+   space (hidden commentsStore skipped) — exactly where content stops.
+   `DraftProEditor.tsx` (ResizeObserver + measureContentBottom).
+2. *Letterhead-less documents paginated against a band that did not exist* —
+   AutoPagination hardcoded `FIRST_CONTENT_TOP = 174` (margin + header
+   reserve) while the canvas honestly starts content at 94px with no
+   letterhead (R80). Blocks pushed up to 80px early; continuation lines
+   landed 80px low. AutoPagination now reads `firstContentTop` from extension
+   storage, kept in sync by the editor (94/174 incl. the in-content
+   letterhead state) and re-forces pagination on change.
+3. *Print disagreed with the preview* — blanket `p/table/ul break-inside:
+   avoid !important` forced whole paragraphs/tables to the next page (huge
+   blank bands). Print now breaks like the screen: orphans/widows hold
+   paragraphs, `tr` stays atomic, `thead` repeats, `li` atomic, images/
+   placeholder pills atomic. Pinned in `pageFormatContract.test.ts`.
+4. *"Stuck at Checking rules & forms"* — two compounding defects:
+   (a) the retrieval labels never restored `Writing…` after retrieval ended,
+   so the whole model call displayed under the last retrieval label;
+   (b) six client awaits + three server `fetch`es were UNBOUNDED (dead
+   WebSocket / stalled upstream froze the turn). Fixes: `context.onStage`
+   stage reporting in geminiService (test-pinned), 20s budgets on embedding/
+   corpus/brain/web-search stages, 90s Google fetch budget server-side,
+   110s proxy generate budget, queue deadline arms at EXECUTION start (was
+   enqueue), `isGeneratingRef` reset on the always-run error boundary.
+5. *Invalid firm Gemini key failed every AI call with an unattributed error*
+   — the proxy rewrote firm-key rejections as "the platform's AI key needs to
+   be rotated", the chat card matched no branch (generic "contact support"),
+   and nothing validated the firm key at save time. Fixes: key failover down
+   the chain (firm rejected → env key) in `ai.generateContent` /
+   `ai.embedContent` / `/ai/stream`, accurate per-source error copy, a
+   dedicated chat error card for firm-key rejections, upstream error body
+   preserved in `/ai/stream`, and the Settings firm-key field now PROBES
+   Google before persisting (a rejected key is never saved).
+
+**Features landed**
+
+- *Insert Letterhead* — `letterheadBlock` schema node (content `block+`, so
+  exports/print/reopen carry real markup); Insert/Replace/Remove in the
+  ribbon Insert tab. Existing firm data only (designer header → firm
+  name/address fallback; nothing invented — with nothing on record the
+  action opens the Letterhead Designer). One letterhead per document: insert
+  replaces, the canvas band hides itself when the content carries a
+  letterhead, and print/preview skip their injection (V-DOC-12 preview half
+  fixed at the same time). Removal deletes exactly the marked block.
+- *DraftPro multi-tab workspace* — the editor instance is now keyed per
+  draft session (independent content/undo/review state per tab); per-tab
+  view state (scroll, zoom, cursor, focus/outline) persists via
+  `utils/draftTabUiState` and restores after the content lays out; the amber
+  dirty dot SURVIVES tab switches (the unmount clear that erased it is gone —
+  the flag now settles only on real vault saves and closes); fresh instances
+  seed "Unsaved" from the live dirty flag; tab strip gains an overflow menu
+  (every open tab, activatable + closable) when the strip overflows. The
+  existing triad (Save & close / Discard / Keep editing), duplicate-open
+  dedupe and background tab opening were verified against the brief and are
+  pinned by `draftproSaveIntegrity` / `useWorkspaceTabs` tests.
+- *Full-screen mode* — `workspace/editorFullscreen` store; the shell hides
+  the app header + mobile app bar while keeping the editing surface, the
+  workspace tab strip (useful with packet documents), the save status and an
+  obvious "Exit full screen · Esc" control. Escape exits via the shared
+  escape stack (modals sit above it); nothing unmounts, so unsaved work,
+  cursor, selection and scroll survive; full-screen is editor-scoped (other
+  views restore the chrome automatically).
+- *Issue lifecycle × QC gate* — the pipeline's deterministic quality gate
+  previously surfaced only as a toast. Its failed checks now join the SAME
+  issue set (union reconcile on full review; re-run as a dependent check on
+  every edit-time re-eval), with pre-classified severities honoured verbatim
+  (`exactSeverity` in `issueLifecycle`). Issue persistence is keyed by the
+  STABLE draft session key (renames no longer orphan history).
+
+**Packet/AI reliability (server)** — `packetJobs.sweepStuckPacketJobs`
+internal mutation + 15-min cron reaps ledger rows left queued/processing by
+a crashed tab (30-min staleness, completed outputs preserved).
+
+**Verification** — `npx tsc --noEmit` 0 errors; `npx tsc -p convex` clean;
+`npx vitest run` 9,353 passing (2 new suites: `aiReliability` 11 tests,
+`geminiStageReporting` 2 tests); eslint 0 errors; UI-primitives ratchet held
+(2073 baseline); design-token gate green; production build green.
+
+**Deliberately NOT done** — no negative margins, no global paragraph-spacing
+removal, no rewriting of correct document wording, no auto-stripping of
+empty paragraphs from SAVED documents on load (that would eat intentional
+legal formatting; the layout math was the true defect).

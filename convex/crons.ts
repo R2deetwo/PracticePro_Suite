@@ -623,4 +623,15 @@ crons.interval(
   {}
 );
 
+// ─── PACKET JOB RELIABILITY SWEEPER (2026-12-27) ───────────────────────────
+// The packet drafting engine runs client-side; a crashed tab leaves ledger
+// rows stuck at queued/processing forever. Every 15 minutes: reap
+// non-terminal rows of jobs whose updatedAt has been quiet for 30+ minutes.
+crons.interval(
+  "sweepStuckPacketJobs",
+  { minutes: 15 },
+  internal.packetJobs.sweepStuckPacketJobs,
+  {}
+);
+
 export default crons;

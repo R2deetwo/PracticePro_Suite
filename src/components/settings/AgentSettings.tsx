@@ -6,7 +6,7 @@ import { api } from '../../../convex/_generated/api';
 import { ShieldCheckIcon, DocumentIcon, ZapIcon, LockClosedIcon, TrashIcon, EyeIcon, EyeOffIcon, BrainIcon, SearchIcon, ScalesIcon } from '../../constants';
 import { useUI } from '../../contexts/UIContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { setCustomApiKey, getCustomApiKey, setInMemoryApiKey, apiKeyHealthLabel, type ApiKeyHealth } from '../../utils/aiUtils';
+import { setCustomApiKey, getCustomApiKey, setInMemoryApiKey, apiKeyHealthLabel, checkGeminiKeyHealth, type ApiKeyHealth } from '../../utils/aiUtils';
 import { Button, Input } from '../../components/ui';
 import { resolveProvider, checkProviderKeyHealth } from '../../services/aiProvider';
 import { getAssistantName } from '../../utils/assistantIdentity';
@@ -388,6 +388,11 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
     // known (device or server copy) and after every save.
     const [keyHealth, setKeyHealth] = useState<ApiKeyHealth | null>(null);
     const [keyHealthChecking, setKeyHealthChecking] = useState(false);
+    // RELIABILITY GATE (2026-12-27): the FIRM key save now probes Google
+    // BEFORE persisting — a mis-typed key (e.g. a pasted value starting
+    // 'AlzaSy' instead of 'AIza') used to save silently and then fail every
+    // AI call in the workspace with an unattributed error.
+    const [firmKeyChecking, setFirmKeyChecking] = useState(false);
 
     const runKeyHealthCheck = async (opts: { force?: boolean; toast?: boolean } = {}) => {
         const savedKey = getCustomApiKey() || (typeof serverKey === 'string' && serverKey.length > 0 ? serverKey : undefined);
@@ -729,13 +734,14 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
                             <div className="flex items-center gap-2">
                                 <input autoComplete="off" data-lpignore="true"
                                     type="password"
+                                    disabled={firmKeyChecking}
                                     placeholder={firmDetails.aiSettings?.aiProvider === 'openai-compatible'
                                         ? 'sk-or-... / gsk_... (Firm Fallback)'
                                         : (firmDetails.aiSettings?.firmGeminiKeySet
                                             ? 'A firm key is configured (stored server-side) — enter a new key to replace it'
                                             : 'AIzaSy... (stored server-side, never shown again)')}
                                     defaultValue={firmDetails.aiSettings?.aiProvider === 'openai-compatible' ? (firmDetails.aiSettings?.firmGeminiApiKey || '') : ''}
-                                    onBlur={(e) => {
+                                    onBlur={async (e) => {
                                         const val = e.target.value.trim();
                                         if (firmDetails.aiSettings?.aiProvider === 'openai-compatible') {
                                             // OpenAI-compatible keys are needed client-side by design
@@ -756,18 +762,39 @@ const AgentSettings: React.FC<AgentSettingsProps> = ({ firmDetails, onUpdateFirm
                                         }
                                         // Gemini: empty = preserve the server-stored key.
                                         if (!val) return;
-                                        onUpdateFirmDetails({
-                                            ...firmDetails,
-                                            aiSettings: {
-                                                ...firmDetails.aiSettings,
-                                                enableAllAiFeatures: firmDetails.aiSettings?.enableAllAiFeatures ?? true,
-                                                enableJurisdictionalAnalysis: firmDetails.aiSettings?.enableJurisdictionalAnalysis ?? false,
-                                                firmGeminiApiKey: val,
-                                                firmGeminiKeySet: true,
+                                        // RELIABILITY GATE (2026-12-27): probe the key against
+                                        // Google BEFORE persisting. An invalid key used to save
+                                        // silently and then break EVERY AI call in the workspace
+                                        // (chat, packet drafting, embeddings) with an error that
+                                        // blamed the platform. A rejected key is never saved.
+                                        setFirmKeyChecking(true);
+                                        try {
+                                            const h = await checkGeminiKeyHealth(val, { force: true });
+                                            if (h.status === 'invalid') {
+                                                addToast(`Firm Gemini key NOT saved — ${h.note || 'Google rejected this key.'} Valid Google keys start with 'AIza'. Fix the value and blur again.`, { type: 'error' });
+                                                return; // keep the value in the field for correction
                                             }
-                                        });
-                                        addToast('Firm Gemini Key updated — stored server-side. AI calls now route through the platform proxy.');
-                                        e.target.value = '';
+                                            if (h.status === 'quota') {
+                                                addToast('Firm Gemini key saved — note: its quota is currently exhausted; calls will fail until it resets.', { type: 'warning' });
+                                            } else if (h.status === 'network' || h.status === 'region') {
+                                                addToast('Firm Gemini key saved (could not fully verify against Google from this network — the first AI call will confirm).', { type: 'warning' });
+                                            } else {
+                                                addToast('Firm Gemini Key verified with Google and saved — stored server-side. AI calls now route through the platform proxy.', { type: 'success' });
+                                            }
+                                            onUpdateFirmDetails({
+                                                ...firmDetails,
+                                                aiSettings: {
+                                                    ...firmDetails.aiSettings,
+                                                    enableAllAiFeatures: firmDetails.aiSettings?.enableAllAiFeatures ?? true,
+                                                    enableJurisdictionalAnalysis: firmDetails.aiSettings?.enableJurisdictionalAnalysis ?? false,
+                                                    firmGeminiApiKey: val,
+                                                    firmGeminiKeySet: true,
+                                                }
+                                            });
+                                            e.target.value = '';
+                                        } finally {
+                                            setFirmKeyChecking(false);
+                                        }
                                     }}
                                     className="w-full p-2.5 bg-slate-50 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 rounded-lg text-sm focus:ring-primary-500 focus:border-primary-500"
                                 />

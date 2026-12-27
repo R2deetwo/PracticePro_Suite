@@ -21,9 +21,21 @@
  * carrying an accent-container wash, the accent text colour and a fine
  * bottom accent border. Accent = the product skin (Atrium jade / Vega blue)
  * through the --mw-accent* tokens — never a hardcoded colour.
+ *
+ * TAB OVERFLOW (2026-12-27, DraftPro multi-tab round): when the strip
+ * overflows horizontally (more tabs than fit), a chevron menu appears
+ * listing EVERY open tab — activate from the list, close from the list —
+ * so a 12-document packet is fully navigable no matter how narrow the
+ * window. Measured with the same ResizeObserver-style check the strip
+ * already uses for scrolling.
+ *
+ * FULL-SCREEN (2026-12-27): while DraftPro full-screen hides the outer
+ * application chrome, the strip REMAINS (tabs are useful when several
+ * packet documents are open) and carries the obvious exit control
+ * ("Exit full screen · Esc").
  */
-import React, { useRef, useState, useSyncExternalStore } from 'react';
-import { Pin, PinOff, X, History, PanelRight } from 'lucide-react';
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Pin, PinOff, X, History, PanelRight, ChevronsUpDown, Minimize2 } from 'lucide-react';
 import { Menu, MenuItem, MenuSeparator } from '../components/ui';
 import type { ClosedTab, WorkspaceTab } from './tabMapping';
 import type { WorkspaceAppId } from './appRegistry';
@@ -32,6 +44,7 @@ import {
   isWorkspaceTabDirty,
   subscribeWorkspaceTabDirty,
 } from './workspaceTabHost';
+import { setEditorFullscreen } from './editorFullscreen';
 
 interface WorkspaceTabBarProps {
   tabs: WorkspaceTab[];
@@ -46,15 +59,41 @@ interface WorkspaceTabBarProps {
   /** Round 4: the compare-pane toggle. */
   splitOpen?: boolean;
   onToggleSplit?: () => void;
+  /** DraftPro full-screen mode — the strip carries the exit control. */
+  fullscreen?: boolean;
 }
 
 export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
-  tabs, activeKey, closedTabs, labelOverrides = {}, onActivate, onClose, onTogglePin, onMove, onReopen, splitOpen = false, onToggleSplit,
+  tabs, activeKey, closedTabs, labelOverrides = {}, onActivate, onClose, onTogglePin, onMove, onReopen, splitOpen = false, onToggleSplit, fullscreen = false,
 }) => {
   const dragIndex = useRef<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [isReopenOpen, setIsReopenOpen] = useState(false);
   const reopenAnchorRef = useRef<HTMLButtonElement>(null);
+  // ── Tab overflow ──
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const [overflows, setOverflows] = useState(false);
+  const [isOverflowOpen, setIsOverflowOpen] = useState(false);
+  const overflowAnchorRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const measure = () => setOverflows(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    // Re-measure when the tab set or the window changes. ResizeObserver is
+    // guarded — node/jsdom test environments do not provide it.
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(measure);
+      ro.observe(el);
+      for (const child of Array.from(el.children)) ro!.observe(child as Element);
+    }
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [tabs]);
   // Unsaved-work indicator: the tab host publishes dirty flags (DraftPro
   // publishes on every edit); the snapshot subscription re-renders the strip
   // the moment a tab becomes dirty or clean. Previously the only visible
@@ -79,6 +118,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
           and reopen controls live OUTSIDE it so they never scroll away and
           assistive tech sees a clean tab list. */}
       <div
+        ref={stripRef}
         role="tablist"
         aria-label="Open applications"
         className="flex min-w-0 flex-1 items-stretch overflow-x-auto px-2 custom-scrollbar"
@@ -156,6 +196,66 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
       </div>
 
       <div className="ml-auto flex items-center gap-1 pr-1">
+        {/* ── Tab overflow: every open tab, activatable + closable ── */}
+        {(overflows || isOverflowOpen) && (
+          <>
+            <button
+              ref={overflowAnchorRef}
+              type="button"
+              onClick={() => setIsOverflowOpen((open) => !open)}
+              aria-label={`All open tabs (${tabs.length})`}
+              aria-haspopup="menu"
+              aria-expanded={isOverflowOpen}
+              title="All open tabs"
+              className="flex h-7 w-7 items-center justify-center rounded-mw text-mw-fg-muted transition-colors hover:bg-mw-surface-3 hover:text-mw-fg"
+            >
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+            </button>
+            <Menu
+              anchorRef={overflowAnchorRef}
+              open={isOverflowOpen}
+              onClose={() => setIsOverflowOpen(false)}
+              align="end"
+              minWidth={220}
+              maxWidth={320}
+              ariaLabel="All open tabs"
+            >
+              <p className="px-3 py-2 text-2xs font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">
+                All open tabs ({tabs.length})
+              </p>
+              {tabs.map((tab) => (
+                <MenuItem
+                  key={tab.key}
+                  onClick={() => { setIsOverflowOpen(false); onActivate(tab); }}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tab.key === activeKey ? 'bg-mw-accent' : 'bg-transparent'}`} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{labelFor(tab)}</span>
+                    {isWorkspaceTabDirty(tab.key) && (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-mw-warning" title="Unsaved changes" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setIsOverflowOpen(false); onClose(tab.key); }}
+                      aria-label={`Close ${labelFor(tab)}`}
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-mw text-mw-fg-subtle hover:bg-mw-surface-3 hover:text-mw-fg"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                </MenuItem>
+              ))}
+              {closedTabs.length > 0 && (
+                <>
+                  <MenuSeparator />
+                  <p className="px-3 pb-2 text-2xs text-slate-400 dark:text-zinc-500">
+                    Tip: the History control reopens recently closed tabs.
+                  </p>
+                </>
+              )}
+            </Menu>
+          </>
+        )}
         {onToggleSplit && (
           <button
             type="button"
@@ -209,6 +309,20 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
               Most recent first · older entries clear automatically
             </p>
           </Menu>
+        )}
+        {/* ── Full-screen exit — the obvious control while chrome is hidden ── */}
+        {fullscreen && (
+          <button
+            type="button"
+            onClick={() => setEditorFullscreen(false)}
+            aria-label="Exit full screen"
+            title="Exit full screen (Esc)"
+            className="flex h-7 items-center gap-1 rounded-mw px-2 font-mw-body text-label-md text-mw-accent-text transition-colors hover:bg-mw-accent-container"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Exit full screen</span>
+            <kbd className="hidden md:inline text-2xs text-mw-fg-subtle">Esc</kbd>
+          </button>
         )}
       </div>
     </div>
