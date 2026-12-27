@@ -81,7 +81,7 @@ CI pipeline was rebuilt around it as the VERIFIER.
 | Risk | Control | Status |
 |---|---|---|
 | Vercel suspends the CURRENT project too (same fair-use pattern) | Mirror keeps serving; REQUIRES APPROVAL: upgrade the Vercel team to Pro or formally accept mirror-only production | REQUIRES APPROVAL (owner) |
-| Mirror bakes the retired backend URL (`grand-starfish-982`) while prod binds `curious-warthog-757` | Fix `production-deploy.yml` `VITE_CONVEX_URL` for the mirror job in the same round as the next production deploy | NOT STARTED → included in this branch |
+| Mirror bakes the retired backend URL (`grand-starfish-982`) while prod binds `curious-warthog-757` | **FIXED in this round** — `production-deploy.yml` env + mirror build now bake `curious-warthog-757.eu-west-1.convex.cloud`; the retired target is referenced nowhere | COMPLETED (this branch) |
 | No alert on a 402/DEPLOYMENT_DISABLED response | Add a daily probe of both production URLs asserting HTTP 200 + expected backend header | NOT STARTED (recommend in RUNBOOK §0) |
 
 ## 5. What would make it happen again — and why it now can't
