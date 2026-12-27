@@ -181,11 +181,13 @@ jobs:
           set -euo pipefail
           : "${TARGET_KEY:?target key resolution failed}"
           case "$CONVEX_CONTINUATION_DEPLOY_KEY" in
-            "prod:${SOURCE_DEPLOYMENT}|"*|"prod:${SOURCE_DEPLOYMENT}#"*) echo "source key binds prod:${SOURCE_DEPLOYMENT} OK";;
+            # grand-starfish-982 is a dev deployment USED as production — its
+            # owner-minted key may carry either the dev: or prod: prefix
+            "prod:${SOURCE_DEPLOYMENT}|"*|"prod:${SOURCE_DEPLOYMENT}#"*|"dev:${SOURCE_DEPLOYMENT}|"*|"dev:${SOURCE_DEPLOYMENT}#"*) echo "source key binds ${SOURCE_DEPLOYMENT} OK";;
             *) echo "::error::source deploy key does NOT bind prod:${SOURCE_DEPLOYMENT} — refusing to proceed."; exit 1;;
           esac
           case "$TARGET_KEY" in
-            "prod:${TARGET_DEPLOYMENT}|"*|"prod:${TARGET_DEPLOYMENT}#"*) echo "target key binds prod:${TARGET_DEPLOYMENT} OK";;
+            "prod:${TARGET_DEPLOYMENT}|"*|"prod:${TARGET_DEPLOYMENT}#"*|"dev:${TARGET_DEPLOYMENT}|"*|"dev:${TARGET_DEPLOYMENT}#"*) echo "target key binds ${TARGET_DEPLOYMENT} OK";;
             *) echo "::error::resolved target key does NOT bind prod:${TARGET_DEPLOYMENT} — refusing to proceed."; exit 1;;
           esac
           echo "SOURCE_KEY=$CONVEX_CONTINUATION_DEPLOY_KEY" >> "$GITHUB_ENV"
