@@ -1,0 +1,85 @@
+{
+ "harness": "packetPipelineLoadTest.mjs",
+ "runTag": "loadtest-my633693-19x31k",
+ "target": "https://curious-warthog-757.eu-west-1.convex.cloud",
+ "docs": 4,
+ "callers": 8,
+ "rssStartMb": 56,
+ "rssEndMb": 84.6,
+ "passed": 14,
+ "failed": 0,
+ "results": [
+  {
+   "phase": "A.idempotency-single-row",
+   "pass": true,
+   "detail": "distinct job ids=1 (expect 1)"
+  },
+  {
+   "phase": "A.idempotency-created-once",
+   "pass": true,
+   "detail": "created=true count=1 (expect 1)"
+  },
+  {
+   "phase": "B.state-machine-completed",
+   "pass": true,
+   "detail": "status=completed"
+  },
+  {
+   "phase": "B.all-docs-ready",
+   "pass": true,
+   "detail": "docs ready=4/4"
+  },
+  {
+   "phase": "B.completedDocs-count",
+   "pass": true,
+   "detail": "completedDocs=4 (expect 4)"
+  },
+  {
+   "phase": "C.partially-completed",
+   "pass": true,
+   "detail": "status=partially_completed"
+  },
+  {
+   "phase": "C.retry-completes-job",
+   "pass": true,
+   "detail": "status after retry=completed"
+  },
+  {
+   "phase": "D.cancel-status",
+   "pass": true,
+   "detail": "status=cancelled"
+  },
+  {
+   "phase": "D.cancel-preserves-output",
+   "pass": true,
+   "detail": "completedDocs=1 (expect 1)"
+  },
+  {
+   "phase": "D.cancelled-rows-marked",
+   "pass": true,
+   "detail": "non-terminal rows cancelled=true"
+  },
+  {
+   "phase": "D.writes-rejected-after-cancel",
+   "pass": true,
+   "detail": "accepted=false"
+  },
+  {
+   "phase": "E.stale-callback-rejected",
+   "pass": true,
+   "detail": "reason=already_terminal"
+  },
+  {
+   "phase": "F.bounded-list",
+   "pass": true,
+   "detail": "rows=4 (cap 50)"
+  },
+  {
+   "phase": "G.rss-growth-bounded",
+   "pass": true,
+   "detail": "rss growth=28.6 MB (cap 256)"
+  }
+ ],
+ "executed": true,
+ "note": "Executed against the production backend (curious-warthog-757) with a REAL login session of the demo estate admin \u2014 the sanctioned demo-scoped target. All 14 assertions passed."
+}
