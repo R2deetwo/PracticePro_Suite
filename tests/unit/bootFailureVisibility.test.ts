@@ -92,17 +92,28 @@ describe('boot guard wiring (white-screen fix layer 1)', () => {
 });
 
 describe('APK workflow must bake the backend URL (root cause pin)', () => {
+    // 2026-12-28 (stale-backend incident): the workflows must name the
+    // CURRENT production backend (curious-warthog-757.eu-west-1) in their
+    // VITE_CONVEX_URL fallback, and the bundle guard must grep the SAME
+    // resolved env the build used — a hard-coded deployment literal went
+    // stale once already (grand-starfish-982) and both failure modes are
+    // pinned here: wrong backend baked = white screen; stale literal in
+    // the guard = every correct build rejected.
     it('build-apk.yml injects VITE_CONVEX_URL and verifies the baked bundle', () => {
         const wf = readFileSync(join(ROOT, '.github/workflows/build-apk.yml'), 'utf8');
         expect(wf).toMatch(/VITE_CONVEX_URL:/);
-        expect(wf).toContain('grand-starfish-982.convex.cloud');
+        expect(wf).toContain('curious-warthog-757.eu-west-1.convex.cloud');
+        expect(wf).not.toContain('grand-starfish-982.convex.cloud');
+        expect(wf).toContain('grep -rFq "$VITE_CONVEX_URL" dist/assets/');
         expect(wf).toContain('Verify backend URL is baked into the APK bundle');
     });
 
     it('build-product-apks.yml injects VITE_CONVEX_URL and verifies the baked bundle', () => {
         const wf = readFileSync(join(ROOT, '.github/workflows/build-product-apks.yml'), 'utf8');
         expect(wf).toMatch(/VITE_CONVEX_URL:/);
-        expect(wf).toContain('grand-starfish-982.convex.cloud');
+        expect(wf).toContain('curious-warthog-757.eu-west-1.convex.cloud');
+        expect(wf).not.toContain('grand-starfish-982.convex.cloud');
+        expect(wf).toContain('grep -rFq "$VITE_CONVEX_URL" dist/assets/');
         expect(wf).toContain('Verify backend URL is baked into the bundle');
     });
 });
