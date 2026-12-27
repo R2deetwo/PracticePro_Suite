@@ -235,13 +235,16 @@ jobs:
                 echo "verified=true" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
-              # RACE TOLERANCE (2026-12-27): the APK bot's [skip ci] version
-              # bumps redeploy immediately after a gated push, so production
-              # may already serve a NEWER main commit that CONTAINS the gated
-              # one. Accept an exact descendant — content is at least the
-              # gated state; anything else keeps polling until timeout.
-              git fetch --quiet origin "$SHA_FULL" 2>/dev/null || true
-              if git merge-base --quiet --is-ancestor "$PROMOTED_SHA" "$SHA_FULL" 2>/dev/null; then
+              # RACE TOLERANCE (2026-12-27): the APK bot's skip-directive
+              # version bumps redeploy immediately after a gated push, so
+              # production may already serve a NEWER main commit that
+              # CONTAINS the gated one. Accept an exact descendant — content
+              # is at least the gated state; anything else keeps polling
+              # until timeout. (Deepen the shallow checkout first: a
+              # fetch-by-sha alone leaves the objects disconnected and
+              # merge-base cannot prove ancestry.)
+              git fetch --quiet --deepen=80 origin main 2>/dev/null || git fetch --quiet origin "$SHA_FULL" 2>/dev/null || true
+              if git cat-file -e "$SHA_FULL^{commit}" 2>/dev/null && git merge-base --quiet --is-ancestor "$PROMOTED_SHA" "$SHA_FULL" 2>/dev/null; then
                 NOTE="served sha $SHA is a descendant of the gated ${PROMOTED_SHA:0:8} (raced by a later main commit — version bump), content contains the gated state"
                 echo "✅ Marketplace production is healthy — $NOTE"
                 echo "verified=true" >> "$GITHUB_OUTPUT"
