@@ -263,13 +263,18 @@ jobs:
         # every bundle — it must not be grepped. The sharp invariant is:
         # the production URL must be baked, and specifically into the
         # convexEnv resolver chunk (the place the boot-time read happens).
+        # 2026-12-28: the guard greps the SAME resolved VITE_CONVEX_URL the
+        # build used (was: a hard-coded deployment literal that silently
+        # went stale when the production backend moved).
+        env:
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://curious-warthog-757.eu-west-1.convex.cloud' }}
         run: |
-          if ! grep -rq "grand-starfish-982.convex.cloud" dist/assets/; then
+          if ! grep -rFq "$VITE_CONVEX_URL" dist/assets/; then
             echo "::error::The APK bundle does NOT contain the production backend URL — VITE_CONVEX_URL did not reach the build. Refusing to ship an app that white-screens on launch."
             exit 1
           fi
           if ls dist/assets/convexEnv-*.js >/dev/null 2>&1; then
-            if ! grep -q "grand-starfish-982.convex.cloud" dist/assets/convexEnv-*.js; then
+            if ! grep -Fq "$VITE_CONVEX_URL" dist/assets/convexEnv-*.js; then
               echo "::error::The convexEnv resolver chunk does NOT carry the baked backend URL — the boot-time read will throw. Refusing to ship."
               exit 1
             fi
