@@ -154,19 +154,19 @@ jobs:
             printf '{"orgId":"%s","projectId":"%s"}' "$ORG_ID" "$PROJECT_ID" > .vercel/project.json
             npx vercel@latest env pull /tmp/.env.pinkkite --environment=production --yes --token="$VERCEL_TOKEN"
             cat > /tmp/extract_key.py <<'PY'
-            import os, re, sys
-            txt = open("/tmp/.env.pinkkite", encoding="utf-8").read()
-            m = re.search(r'^CONVEX_DEPLOY_KEY="?([^"\n]+)"?', txt, re.M)
-            if not m:
-                print("::error::CONVEX_DEPLOY_KEY not present in the pulled production env — the Marketplace integration may store it as an integration-scoped secret. Owner action: mint a deploy key on convex-pink-kite and add secret CONVEX_PINK_KITE_DEPLOY_KEY.")
-                sys.exit(1)
-            key = m.group(1).strip()
-            os.remove("/tmp/.env.pinkkite")
-            gh = open(os.environ["GITHUB_ENV"], "a")
-            gh.write(f"TARGET_KEY={key}\n")
-            gh.close()
-            print("CONVEX_DEPLOY_KEY recovered from Vercel production env (value withheld)")
-            PY
+          import os, re, sys
+          txt = open("/tmp/.env.pinkkite", encoding="utf-8").read()
+          m = re.search(r'^CONVEX_DEPLOY_KEY="?([^"\n]+)"?', txt, re.M)
+          if not m:
+              print("::error::CONVEX_DEPLOY_KEY not present in the pulled production env — the Marketplace integration may store it as an integration-scoped secret. Owner action: mint a deploy key on convex-pink-kite and add secret CONVEX_PINK_KITE_DEPLOY_KEY.")
+              sys.exit(1)
+          key = m.group(1).strip()
+          os.remove("/tmp/.env.pinkkite")
+          gh = open(os.environ["GITHUB_ENV"], "a")
+          gh.write(f"TARGET_KEY={key}\n")
+          gh.close()
+          print("CONVEX_DEPLOY_KEY recovered from Vercel production env (value withheld)")
+          PY
             python3 /tmp/extract_key.py
             echo "resolved from: Vercel Marketplace production credential"
             rm -f /tmp/.env.pinkkite /tmp/vproj.json /tmp/vteams.json
@@ -223,24 +223,24 @@ jobs:
           import json, os, re, subprocess, sys
           VAR_START = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.M)
           def env_list(key):
-              r = subprocess.run(["npx", "convex", "env", "list"], capture_output=True, text=True,
-                                 timeout=240, env={**os.environ, "CONVEX_DEPLOY_KEY": key})
-              if r.returncode != 0:
-                  print(f"env list FAILED rc={r.returncode}: {(r.stderr or '')[:400]}"); sys.exit(1)
-              return r.stdout
+            r = subprocess.run(["npx", "convex", "env", "list"], capture_output=True, text=True,
+                               timeout=240, env={**os.environ, "CONVEX_DEPLOY_KEY": key})
+            if r.returncode != 0:
+                print(f"env list FAILED rc={r.returncode}: {(r.stderr or '')[:400]}"); sys.exit(1)
+            return r.stdout
           def parse_pairs(text):
-              matches = list(VAR_START.finditer(text))
-              pairs = {}
-              for i, m in enumerate(matches):
-                  name, val = m.group(1), m.group(2)
-                  start = m.end()
-                  end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-                  tail = text[start:end]
-                  if tail.startswith("\n"): tail = tail[1:]
-                  elif tail.startswith("\r\n"): tail = tail[2:]
-                  full = val + ("\n" + tail if tail.strip() else "")
-                  pairs[name] = full.rstrip("\n")
-              return pairs
+            matches = list(VAR_START.finditer(text))
+            pairs = {}
+            for i, m in enumerate(matches):
+                name, val = m.group(1), m.group(2)
+                start = m.end()
+                end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+                tail = text[start:end]
+                if tail.startswith("\n"): tail = tail[1:]
+                elif tail.startswith("\r\n"): tail = tail[2:]
+                full = val + ("\n" + tail if tail.strip() else "")
+                pairs[name] = full.rstrip("\n")
+            return pairs
           src_key, tgt_key = os.environ["SOURCE_KEY"], os.environ["TARGET_KEY"]
           pairs = parse_pairs(env_list(src_key))
           names = sorted(pairs)
@@ -248,27 +248,27 @@ jobs:
           SKIP = {"CHAKRA_ACCESS_TOKEN1", "CHAKRA_ACCESS_TOKEN2"}  # dead migration artifacts — no code references
           overrides = {"SITE_URL": os.environ["NEW_SITE_URL"]}
           if os.environ.get("BREVO_API_KEY_NEW"):
-              overrides["PracticePro_Vega_Mailer"] = os.environ["BREVO_API_KEY_NEW"]
+            overrides["PracticePro_Vega_Mailer"] = os.environ["BREVO_API_KEY_NEW"]
           applied, overridden, skipped, failed = [], [], [], []
           for name in names:
-              if name in SKIP:
-                  skipped.append(name); continue
-              value = overrides.get(name, pairs[name])
-              tag = " (OVERRIDE)" if name in overrides else ""
-              r = subprocess.run(["npx", "convex", "env", "set", name, value], capture_output=True,
-                                 text=True, timeout=240, env={**os.environ, "CONVEX_DEPLOY_KEY": tgt_key})
-              if r.returncode != 0:
-                  failed.append(name); print(f"  FAIL {name}: {(r.stderr or r.stdout)[:200]}")
-              else:
-                  (overridden if name in overrides else applied).append(name)
-                  print(f"  set {name}{tag}")
+            if name in SKIP:
+                skipped.append(name); continue
+            value = overrides.get(name, pairs[name])
+            tag = " (OVERRIDE)" if name in overrides else ""
+            r = subprocess.run(["npx", "convex", "env", "set", name, value], capture_output=True,
+                               text=True, timeout=240, env={**os.environ, "CONVEX_DEPLOY_KEY": tgt_key})
+            if r.returncode != 0:
+                failed.append(name); print(f"  FAIL {name}: {(r.stderr or r.stdout)[:200]}")
+            else:
+                (overridden if name in overrides else applied).append(name)
+                print(f"  set {name}{tag}")
           tgt_names = sorted(parse_pairs(env_list(tgt_key)).keys())
           expected = [n for n in names if n not in SKIP]
           missing = [n for n in expected if n not in tgt_names]
           extra = [n for n in tgt_names if n not in expected]
           print("verify: expected", len(expected), "| missing", missing, "| extra-on-target", extra)
           print(json.dumps({"applied": len(applied), "overridden": overridden, "skipped": skipped,
-                            "failed": failed, "missing": missing, "extra": extra}, indent=1))
+                          "failed": failed, "missing": missing, "extra": extra}, indent=1))
           sys.exit(1 if (failed or missing) else 0)
           PY
           BREVO_API_KEY_NEW="${{ secrets.BREVO_API_KEY_NEW }}" \
@@ -288,11 +288,11 @@ jobs:
           z = zipfile.ZipFile(sys.argv[1])
           counts = {}
           for n in z.namelist():
-              if n.endswith("/documents.jsonl"):
-                  table = n.split("/")[-2]
-                  if table == "_storage":
-                      continue
-                  counts[table] = sum(1 for line in z.read(n).splitlines() if line.strip())
+            if n.endswith("/documents.jsonl"):
+                table = n.split("/")[-2]
+                if table == "_storage":
+                    continue
+                counts[table] = sum(1 for line in z.read(n).splitlines() if line.strip())
           json.dump(counts, open(sys.argv[2], "w"), indent=1, sort_keys=True)
           print(f"tables: {len(counts)}, documents: {sum(counts.values())} → {sys.argv[2]}")
           PY
@@ -318,20 +318,20 @@ jobs:
           mismatch = []
           rows = []
           for t in tables:
-              exp = src.get(t, 0) + pre.get(t, 0)
-              got = post.get(t, 0)
-              rows.append((t, src.get(t, 0), pre.get(t, 0), exp, got))
-              if got != exp:
-                  mismatch.append((t, exp, got))
+            exp = src.get(t, 0) + pre.get(t, 0)
+            got = post.get(t, 0)
+            rows.append((t, src.get(t, 0), pre.get(t, 0), exp, got))
+            if got != exp:
+                mismatch.append((t, exp, got))
           print("| table | source | target-pre | expected | target-post |")
           print("|---|---|---|---|---|")
           for t, s, p, e, g in sorted(rows, key=lambda r: -r[4])[:30]:
-              mark = "" if g == e else "  ← MISMATCH"
-              print(f"| {t} | {s} | {p} | {e} | {g}{mark} |")
+            mark = "" if g == e else "  ← MISMATCH"
+            print(f"| {t} | {s} | {p} | {e} | {g}{mark} |")
           print(f"tables compared: {len(rows)}; mismatches: {len(mismatch)}")
           if mismatch:
-              print("::error::per-table count mismatch after import — inspect above")
-              sys.exit(1)
+            print("::error::per-table count mismatch after import — inspect above")
+            sys.exit(1)
           PY
           python3 /tmp/compare_counts.py
 
