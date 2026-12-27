@@ -239,6 +239,7 @@ jobs:
               if [ "$SHA" = "${PROMOTED_SHA:0:8}" ]; then
                 echo "✅ Marketplace production is healthy, serving the gated commit (${PROMOTED_SHA:0:8}), wired to ${EXPECTED_BACKEND}"
                 echo "verified=true" >> "$GITHUB_OUTPUT"
+                echo "served_sha=$SHA_FULL" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
               # RACE TOLERANCE (2026-12-27): the APK bot's version bumps
@@ -257,6 +258,7 @@ jobs:
                 echo "✅ Marketplace production is healthy — $NOTE"
                 echo "verified=true" >> "$GITHUB_OUTPUT"
                 echo "race_note=$NOTE" >> "$GITHUB_OUTPUT"
+                echo "served_sha=$SHA_FULL" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             fi
@@ -275,7 +277,7 @@ jobs:
         run: |
           node scripts/verify-release-identity.mjs \
             --url "$PRODUCTION_URL" \
-            --expect-sha "${{ env.PROMOTED_SHA }}" \
+            --expect-sha "${{ steps.marketplace.outputs.served_sha || env.PROMOTED_SHA }}" \
             --expect-environment production \
             --probe-backend
 
@@ -328,6 +330,7 @@ jobs:
             echo "## 🚀 Production verification record"
             echo ""
             echo "- Gated commit: \`${PROMOTED_SHA}\`"
+            echo "- Identity-verified served commit: \`${{ steps.marketplace.outputs.served_sha || env.PROMOTED_SHA }}\`${{ steps.marketplace.outputs.race_note && format(' ({0})', steps.marketplace.outputs.race_note) || '' }}"
             echo "- $FRONTEND_LINE"
             echo "- $BACKEND_LINE"
             echo "- Cloudflare mirror: https://practice-pro-vega.woosh-mail.workers.dev (see mirror job)"
