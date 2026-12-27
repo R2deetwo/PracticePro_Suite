@@ -136,6 +136,16 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Bake bundle freshness marker (BUNDLE_SHA = the gated commit)
+        # BUNDLE FRESHNESS (2026-12-28 incident): the backend bundle must be
+        # traceable to the commit the pipeline gated. The marker is read back
+        # after deploy by the public bundleMeta:getDeployedBundle query and
+        # compared against the gated sha — a backend that never received this
+        # commit's code can no longer pass verification (that is exactly the
+        # stale-bundle incident that shipped a frontend against a weeks-old
+        # backend on 2026-12-28).
+        run: node scripts/generate-bundle-sha.cjs --sha "${{ steps.resolve.outputs.sha }}"
+
       - name: Typecheck Convex backend (deploy gate — must be 0 errors)
         run: |
           if npx tsc -p convex --noEmit; then
@@ -169,6 +179,97 @@ jobs:
       - name: Run unit test suite
         run: npx vitest run
 
+  backend-sync:
+    name: Push Convex backend to the production deployment (secret-gated)
+    # SECOND WRITER (2026-12-28): the Vercel marketplace build was trusted to
+    # push the backend, but it was silently writing the OLD project while the
+    # frontend pointed at convex-pink-kite — the stale-bundle incident. This
+    # job is a DIRECT writer for the production deployment: whenever the
+    # CONVEX_PINK_KITE_DEPLOY_KEY secret exists, every gated main commit is
+    # pushed to curious-warthog-757 from CI itself, so the backend can never
+    # silently fall behind the frontend again. Until the owner adds the
+    # secret the job self-skips with exact restore instructions (same
+    # best-effort pattern as the Cloudflare mirror).
+    needs: [quality-gate]
+    if: always() && needs.quality-gate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CONVEX_PINK_KITE_DEPLOY_KEY: ${{ secrets.CONVEX_PINK_KITE_DEPLOY_KEY }}
+      PROMOTED_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
+      BACKEND_NAME: curious-warthog-757
+    steps:
+      - name: Check the writer secret
+        id: key
+        run: |
+          if [ -z "$CONVEX_PINK_KITE_DEPLOY_KEY" ]; then
+            {
+              echo "## Backend CI writer skipped — CONVEX_PINK_KITE_DEPLOY_KEY not set"
+              echo ""
+              echo "The production backend (${BACKEND_NAME}) currently receives code ONLY from the"
+              echo "Vercel marketplace build. That path was silently writing the wrong project on"
+              echo "2026-12-28 and shipped a stale backend. To arm this independent writer:"
+              echo ""
+              echo "1. Convex dashboard → team practicepro-systems-nigeria-limited → project"
+              echo "   convex-pink-kite → Settings → Deploy keys → **Deploy to production**."
+              echo "2. GitHub → Settings → Secrets and variables → Actions → new repository"
+              echo "   secret \`CONVEX_PINK_KITE_DEPLOY_KEY\` = the minted key."
+              echo "3. Re-run this workflow (or just push the next commit to main)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Backend CI writer skipped — CONVEX_PINK_KITE_DEPLOY_KEY secret not set (restore steps in the run summary)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "CONVEX_PINK_KITE_DEPLOY_KEY is set"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the gated commit
+        if: steps.key.outputs.configured == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.quality-gate.outputs.resolved_sha }}
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        if: steps.key.outputs.configured == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.key.outputs.configured == 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Bake bundle freshness marker (BUNDLE_SHA = the gated commit)
+        if: steps.key.outputs.configured == 'true'
+        run: node scripts/generate-bundle-sha.cjs --sha "$PROMOTED_SHA"
+
+      - name: Push functions + schema to the production deployment
+        if: steps.key.outputs.configured == 'true'
+        run: |
+          npx convex deploy 2>&1 | tee /tmp/convex-push.log
+          echo "---"
+          if grep -q "Deployed Convex functions" /tmp/convex-push.log; then
+            echo "✅ Backend bundle pushed to ${BACKEND_NAME} (sha ${PROMOTED_SHA:0:12})"
+          else
+            echo "::error::Convex push did not report success — inspect /tmp/convex-push.log output above."
+            exit 1
+          fi
+
+      - name: Verify the pushed bundle from outside (freshness marker)
+        if: steps.key.outputs.configured == 'true'
+        run: |
+          MARKER=$(curl -s --max-time 20 -X POST "https://${BACKEND_NAME}.eu-west-1.convex.cloud/api/query" \
+            -H "Content-Type: application/json" \
+            -d '{"path":"bundleMeta:getDeployedBundle","args":{},"format":"json"}')
+          MARKER_SHA=$(echo "$MARKER" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('value',{}).get('sha','unknown') if d.get('status')=='success' else 'unknown')" 2>/dev/null || echo "unknown")
+          if [ "$MARKER_SHA" != "$PROMOTED_SHA" ]; then
+            echo "::error::Freshness marker mismatch after push (got ${MARKER_SHA:0:12}, expected ${PROMOTED_SHA:0:12}) — the backend did not accept this commit's bundle."
+            exit 1
+          fi
+          echo "✅ ${BACKEND_NAME} serves commit ${MARKER_SHA:0:12} (verified from outside the push)"
+
   deploy-production:
     name: Verify production (marketplace deploy) and probe live
     # 2026-12-27 MARKETPLACE CUTOVER: the Vercel Git integration is the
@@ -182,7 +283,10 @@ jobs:
     # Rollback semantics (CHANGED): dispatch-with-older-sha no longer
     # redeploys (the marketplace builds main HEAD). Rollback = revert commit
     # on main — the marketplace deploys the revert with this same gate.
-    needs: quality-gate
+    # needs backend-sync so the CI writer's push lands BEFORE the freshness
+    # verification runs (a skipped backend-sync is a success and does not
+    # block this job).
+    needs: [quality-gate, backend-sync]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -302,6 +406,44 @@ jobs:
             exit 1
           fi
           echo "✅ Production backend answered a live query"
+
+      - name: Verify backend bundle freshness (bundleMeta = gated commit)
+        # BUNDLE FRESHNESS GATE (2026-12-28): ping alone proves liveness, not
+        # freshness — it exists in EVERY bundle version, so a backend that
+        # silently stopped receiving code pushes (the 2026-12-28 incident:
+        # the marketplace integration wrote the old project while the
+        # frontend pointed at the new one) used to pass this whole job. The
+        # public bundleMeta:getDeployedBundle query returns the commit sha
+        # baked into the pushed bundle; anything other than the gated sha
+        # (or its exact raced descendant, same tolerance as the frontend
+        # wait) fails the deployment LOUDLY.
+        run: |
+          MARKER=$(curl -s --max-time 20 -X POST "$BACKEND_HOST/api/query" \
+            -H "Content-Type: application/json" \
+            -d '{"path":"bundleMeta:getDeployedBundle","args":{},"format":"json"}')
+          echo "bundleMeta response (truncated): $(echo "$MARKER" | head -c 400)"
+          STATUS=$(echo "$MARKER" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status',''))" 2>/dev/null || echo "parse-error")
+          MARKER_SHA=$(echo "$MARKER" | python3 -c "import json,sys; print(json.load(sys.stdin).get('value',{}).get('sha','unknown'))" 2>/dev/null || echo "unknown")
+          if [ "$STATUS" != "success" ]; then
+            echo "::error::Backend bundle freshness probe FAILED (status=$STATUS) — ${EXPECTED_BACKEND} is not running a bundle that contains bundleMeta:getDeployedBundle. The backend stopped receiving code pushes (the 2026-12-28 stale-bundle incident shape). Check the Convex writer for ${EXPECTED_BACKEND} (marketplace integration binding) and re-deploy."
+            exit 1
+          fi
+          if [ "$MARKER_SHA" = "unknown" ]; then
+            echo "::error::Backend bundle was pushed WITHOUT a freshness marker (sha=unknown) — an unbaked or manual push cannot be verified. Re-run the deployment through the pipeline so scripts/generate-bundle-sha.cjs runs before the push."
+            exit 1
+          fi
+          EXPECTED_SHAS=("$PROMOTED_SHA")
+          SERVED_SHA="${{ steps.marketplace.outputs.served_sha || '' }}"
+          if [ -n "$SERVED_SHA" ] && [ "$SERVED_SHA" != "$PROMOTED_SHA" ]; then EXPECTED_SHAS+=("$SERVED_SHA"); fi
+          MATCH=0
+          for CAND in "${EXPECTED_SHAS[@]}"; do
+            if [ "$MARKER_SHA" = "$CAND" ]; then MATCH=1; break; fi
+          done
+          if [ "$MATCH" != "1" ]; then
+            echo "::error::BACKEND IS STALE — bundle sha on ${EXPECTED_BACKEND} is ${MARKER_SHA:0:12} but the gated commit is ${PROMOTED_SHA:0:12} (served frontend: ${SERVED_SHA:0:12}). The Convex writer for ${EXPECTED_BACKEND} did not receive this commit's code. Frontend ships new calls, backend answers with missing-function errors — exactly the 2026-12-28 incident. FIX: rebind the Vercel-Convex marketplace integration to the ${EXPECTED_BACKEND} project, or set the CONVEX_PINK_KITE_DEPLOY_KEY secret so CI pushes the backend directly, then re-run."
+            exit 1
+          fi
+          echo "✅ Backend bundle freshness verified — ${EXPECTED_BACKEND} is running the gated commit (${MARKER_SHA:0:12})"
 
       # PROBE-3: prove the landing assistant is a REAL AI on the live site,
       # not the canned catalogue ("source":"ai" is emitted only by the live

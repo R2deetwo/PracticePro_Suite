@@ -80,6 +80,7 @@ import type * as invoiceFence from "../invoiceFence.js";
 import type * as invoiceFinancials from "../invoiceFinancials.js";
 import type * as invoiceFollowUps from "../invoiceFollowUps.js";
 import type * as invoiceNumbering from "../invoiceNumbering.js";
+import type * as janitor from "../janitor.js";
 import type * as knowledgeSystem from "../knowledgeSystem.js";
 import type * as landingChat from "../landingChat.js";
 import type * as leadConversion from "../leadConversion.js";
@@ -293,6 +294,7 @@ declare const fullApi: ApiFromModules<{
   invoiceFinancials: typeof invoiceFinancials;
   invoiceFollowUps: typeof invoiceFollowUps;
   invoiceNumbering: typeof invoiceNumbering;
+  janitor: typeof janitor;
   knowledgeSystem: typeof knowledgeSystem;
   landingChat: typeof landingChat;
   leadConversion: typeof leadConversion;

@@ -91,7 +91,7 @@ jobs:
         # product APKs must not ship wired to a missing or disabled backend.
         env:
           RELEASE_ENV: apk
-          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://curious-warthog-757.eu-west-1.convex.cloud' }}
           PRODUCT_NAME: universal
         run: node scripts/assert-release-config.mjs
 
@@ -104,7 +104,7 @@ jobs:
         # `npm run prebuild` regenerates the manifest for this commit.
         run: npm run prebuild && npx vite build
         env:
-          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://curious-warthog-757.eu-west-1.convex.cloud' }}
           RELEASE_ENV: apk
           BUILD_NUMBER: ${{ github.run_number }}
           PRODUCT_NAME: universal

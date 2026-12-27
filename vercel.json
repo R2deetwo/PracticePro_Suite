@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npx convex deploy --cmd 'npm run build'",
+  "buildCommand": "node scripts/generate-bundle-sha.cjs && npx convex deploy --cmd 'npm run build'",
   "installCommand": "npm install",
   "outputDirectory": "dist",
   "framework": "vite",

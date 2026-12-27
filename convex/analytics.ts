@@ -40,12 +40,22 @@ export function utcDayStartMs(date: string): number {
  * getUserActivity / getFirmActivity (cross-firm analytics feeds) all had
  * ZERO callers after the admin dashboard redesign and leaked cross-firm
  * data to any unauthenticated caller. They were deleted.
+ *
+ * 2026-12-28 hotfix: firmId/userId are now OPTIONAL in the validator.
+ * The anonymous-funnel branch below was added 2026-09-23, but the
+ * validator still required firmId/userId — so every landing page_view
+ * was rejected by ArgumentValidationError BEFORE the handler could run
+ * (the live "missing the required field firmId" spam in prod logs, and
+ * the visitor funnel recording nothing). The handler already defaulted
+ * both fields ('public' / 'anonymous'), so the validator is the only
+ * thing that changed — the anonymous safe-list and staff auth are
+ * untouched.
  */
 export const trackEvent = mutation({
   args: {
-    firmId: v.string(),
+    firmId: v.optional(v.string()),
     sessionToken: v.optional(v.string()),
-    userId: v.string(),
+    userId: v.optional(v.string()),
     event: v.string(),
     properties: v.any(),
     userEmail: v.optional(v.string()),

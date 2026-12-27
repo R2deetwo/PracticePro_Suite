@@ -126,7 +126,7 @@ jobs:
         # RELEASE-IDENTITY GATE (2026-12-25): same contract as build-apk.yml.
         env:
           RELEASE_ENV: apk
-          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://curious-warthog-757.eu-west-1.convex.cloud' }}
           PRODUCT_NAME: admin
         run: node scripts/assert-release-config.mjs
 
@@ -141,7 +141,7 @@ jobs:
           # RELEASE-IDENTITY (2026-12-25): the fallback is also asserted
           # before the build, so a dead or missing backend fails the build
           # instead of shipping.
-          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://grand-starfish-982.convex.cloud' }}
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL || 'https://curious-warthog-757.eu-west-1.convex.cloud' }}
           RELEASE_ENV: apk
           BUILD_NUMBER: ${{ github.run_number }}
           PRODUCT_NAME: admin
