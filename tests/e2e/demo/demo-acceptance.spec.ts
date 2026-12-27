@@ -112,13 +112,13 @@ test.describe("Atrium — Estate Owner", () => {
     await login(page, ATRIUM_OWNER_EMAIL!, ATRIUM_OWNER_PASSWORD!);
     // The workspace mounts behind the product-surface gate: the dashboard
     // is visible and the Komplete PWA surface would REJECT this firm.
-    await expect(page.locator("body")).toContainText(/Grandview|dashboard|Today/i, { timeout: 45_000 });
+    await expect(page.locator("body")).toContainText(/Greenhaven|dashboard|Today/i, { timeout: 45_000 });
   });
 
   test("the owner sees the demo estate's operational data", async ({ page }) => {
     await login(page, ATRIUM_OWNER_EMAIL!, ATRIUM_OWNER_PASSWORD!);
     await page.goto("/?web=1", { waitUntil: "domcontentloaded" });
-    await expect(page.locator("body")).toContainText(/Grandview/i, { timeout: 45_000 });
+    await expect(page.locator("body")).toContainText(/Greenhaven/i, { timeout: 45_000 });
   });
 });
 
@@ -190,6 +190,6 @@ test.describe("Isolation", () => {
     // The gate renders the mismatch screen — the Atrium workspace NEVER
     // mounts and no property data loads into the wrong shell.
     await expect(page.locator("body")).toContainText(/workspace|Atrium|mismatch|not/i, { timeout: 45_000 });
-    await expect(page.locator("body")).not.toContainText(/Grandview/i, { timeout: 15_000 });
+    await expect(page.locator("body")).not.toContainText(/Greenhaven/i, { timeout: 15_000 });
   });
 });
