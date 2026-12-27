@@ -35,8 +35,15 @@ const KNOWN_DISABLED_BACKENDS = new Set([
     'shiny-echidna-432',       // staging — same account, same disablement
 ]);
 
-/** A Convex client URL is public; it never carries a key. */
-const CONVEX_URL_SHAPE = /^https:\/\/([a-z0-9][a-z0-9-]*)\.convex\.cloud\/?$/i;
+/** A Convex client URL is public; it never carries a key.
+ *  Accepts both host forms Convex issues:
+ *    • US-region deployments:        https://<name>.convex.cloud
+ *    • region-qualified deployments: https://<name>.<region>.convex.cloud
+ *      (e.g. curious-warthog-757.eu-west-1.convex.cloud — marketplace
+ *      deployments provisioned in aws-eu-west-1, 2026-12-27). The
+ *      deployment NAME is always the first label; the region segment is
+ *      a single extra label and is NOT part of the identity name. */
+const CONVEX_URL_SHAPE = /^https:\/\/([a-z0-9][a-z0-9-]*)(?:\.[a-z0-9][a-z0-9-]*)?\.convex\.cloud\/?$/i;
 
 /**
  * Parse a Convex deployment URL into a safe, public identity.
@@ -54,11 +61,17 @@ function parseBackend(raw) {
         return { configured: false, name: 'invalid', host: null, url: null, invalid: true };
     }
     const name = match[1].toLowerCase();
+    // Preserve the FULL host (region-qualified deployments keep their region
+    // label in host/url — the identity name stays the deployment name alone).
+    const host = value
+        .replace(/^https:\/\//i, '')
+        .replace(/\/$/, '')
+        .toLowerCase();
     return {
         configured: true,
         name,
-        host: `${name}.convex.cloud`,
-        url: `https://${name}.convex.cloud`,
+        host,
+        url: `https://${host}`,
         invalid: false,
     };
 }

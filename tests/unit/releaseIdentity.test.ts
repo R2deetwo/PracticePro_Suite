@@ -28,6 +28,26 @@ describe('release identity — backend parsing', () => {
         expect(parsed.name).toBe('grand-starfish-982');
     });
 
+    it('parses region-qualified Convex hosts (marketplace EU deployments)', () => {
+        // Marketplace deployments provisioned in aws-eu-west-1 serve
+        // https://<name>.eu-west-1.convex.cloud — the deployment NAME must
+        // still be the first label and the identity host the full host.
+        expect(parseBackend('https://curious-warthog-757.eu-west-1.convex.cloud')).toEqual({
+            configured: true,
+            name: 'curious-warthog-757',
+            host: 'curious-warthog-757.eu-west-1.convex.cloud',
+            url: 'https://curious-warthog-757.eu-west-1.convex.cloud',
+            invalid: false,
+        });
+    });
+
+    it('still refuses a non-convex or multi-segment fake host', () => {
+        // An extra label beyond name+region+convex.cloud is not a Convex host.
+        expect(parseBackend('https://curious-warthog-757.eu-west-1.something.convex.cloud').invalid).toBe(true);
+        expect(parseBackend('https://evil.example.convex.cloud.evil.com').invalid).toBe(true);
+        expect(parseBackend('https://notconvex.io').invalid).toBe(true);
+    });
+
     it('reports an unconfigured backend without inventing a host', () => {
         expect(parseBackend('')).toEqual({
             configured: false,

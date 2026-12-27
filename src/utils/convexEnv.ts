@@ -26,7 +26,7 @@ export interface ConvexEnvSource {
     raw?: string | null;
 }
 
-const CONVEX_URL_SHAPE = /^https:\/\/[a-z0-9][a-z0-9-]*\.convex\.cloud\/?$/;
+const CONVEX_URL_SHAPE = /^https:\/\/[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)?\.convex\.cloud\/?$/;
 
 /**
  * Resolve the Convex deployment URL. Throws (never defaults) when the value
@@ -45,7 +45,9 @@ export function resolveConvexUrl(raw?: string | null): string {
     if (!CONVEX_URL_SHAPE.test(value)) {
         throw new Error(
             `[convexEnv] VITE_CONVEX_URL "${value}" is not a valid Convex deployment URL ` +
-            '(expected https://<deployment>.convex.cloud). Fix the environment configuration instead of guessing.',
+            '(expected https://<deployment>.convex.cloud or the region-qualified ' +
+            'https://<deployment>.<region>.convex.cloud form, e.g. *.eu-west-1.convex.cloud). ' +
+            'Fix the environment configuration instead of guessing.',
         );
     }
     return value.replace(/\/$/, '');
