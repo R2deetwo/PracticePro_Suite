@@ -221,21 +221,38 @@ jobs:
         run: |
           MAX_WAIT=1200
           WAITED=0
+          NOTE=""
           while [ $WAITED -lt $MAX_WAIT ]; do
             RESPONSE=$(curl -s "$PRODUCTION_URL/version.json?_=$(date +%s)" 2>/dev/null || echo "{}")
             STATUS=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status','unknown'))" 2>/dev/null || echo "error")
-            SHA=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('sha','unknown')[:8])" 2>/dev/null || echo "error")
+            SHA_FULL=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('sha','unknown'))" 2>/dev/null || echo "error")
+            SHA=$(echo "$SHA_FULL" | cut -c1-8)
             BACKEND=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('backend','unknown'))" 2>/dev/null || echo "error")
             echo "  [${WAITED}s] status=$STATUS sha=$SHA backend=$BACKEND (expecting ${PROMOTED_SHA:0:8} / ${EXPECTED_BACKEND})"
-            if [ "$STATUS" = "healthy" ] && [ "$SHA" = "${PROMOTED_SHA:0:8}" ] && [ "$BACKEND" = "$EXPECTED_BACKEND" ]; then
-              echo "✅ Marketplace production is healthy, serving the gated commit (${PROMOTED_SHA:0:8}), wired to ${EXPECTED_BACKEND}"
-              echo "verified=true" >> "$GITHUB_OUTPUT"
-              exit 0
+            if [ "$STATUS" = "healthy" ] && [ "$BACKEND" = "$EXPECTED_BACKEND" ]; then
+              if [ "$SHA" = "${PROMOTED_SHA:0:8}" ]; then
+                echo "✅ Marketplace production is healthy, serving the gated commit (${PROMOTED_SHA:0:8}), wired to ${EXPECTED_BACKEND}"
+                echo "verified=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              # RACE TOLERANCE (2026-12-27): the APK bot's [skip ci] version
+              # bumps redeploy immediately after a gated push, so production
+              # may already serve a NEWER main commit that CONTAINS the gated
+              # one. Accept an exact descendant — content is at least the
+              # gated state; anything else keeps polling until timeout.
+              git fetch --quiet origin "$SHA_FULL" 2>/dev/null || true
+              if git merge-base --quiet --is-ancestor "$PROMOTED_SHA" "$SHA_FULL" 2>/dev/null; then
+                NOTE="served sha $SHA is a descendant of the gated ${PROMOTED_SHA:0:8} (raced by a later main commit — version bump), content contains the gated state"
+                echo "✅ Marketplace production is healthy — $NOTE"
+                echo "verified=true" >> "$GITHUB_OUTPUT"
+                echo "race_note=$NOTE" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
             fi
             sleep 20
             WAITED=$((WAITED + 20))
           done
-          echo "::error::The marketplace deployment of ${PROMOTED_SHA:0:8} did not land within ${MAX_WAIT}s (serving sha=$SHA status=$STATUS backend=$BACKEND). If the served sha is NEWER, the gated run was raced by a later push — re-run for the current main. If OLDER, the Vercel build failed — check https://vercel.com/deployments"
+          echo "::error::The marketplace deployment of ${PROMOTED_SHA:0:8} did not land within ${MAX_WAIT}s (serving sha=$SHA status=$STATUS backend=$BACKEND). If the served sha is NEWER but unrelated, the gated run was raced — re-run for the current main. If OLDER, the Vercel build failed — check https://vercel.com/deployments"
           exit 1
 
       - name: Verify release identity (served sha, environment, backend wiring, live ping)
@@ -290,7 +307,7 @@ jobs:
         if: always()
         run: |
           if [ "${{ steps.marketplace.outputs.verified }}" = "true" ]; then
-            FRONTEND_LINE="Frontend: ${PRODUCTION_URL} (marketplace build verified healthy, sha + backend wiring match)"
+            FRONTEND_LINE="Frontend: ${PRODUCTION_URL} (marketplace build verified healthy, sha + backend wiring match)${{ steps.marketplace.outputs.race_note && format(' — {0}', steps.marketplace.outputs.race_note) || '' }}"
             BACKEND_LINE="Backend: ${EXPECTED_BACKEND} — deployed by the marketplace build and probed live (ping + landing AI)"
           else
             FRONTEND_LINE="Frontend: ${PRODUCTION_URL} — **verification did not complete this run** (see the wait step's error)"
