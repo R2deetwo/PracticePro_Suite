@@ -188,6 +188,12 @@ jobs:
     outputs:
       marketplace_verified: ${{ steps.marketplace.outputs.verified }}
     steps:
+      - name: Checkout the gated commit (the release-identity verifier ships with the tree)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.quality-gate.outputs.resolved_sha }}
+          fetch-depth: 1
+
       - name: Marketplace architecture record
         run: |
           {
