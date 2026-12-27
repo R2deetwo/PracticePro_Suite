@@ -942,7 +942,7 @@ export const VEGA_LITIGATION_PORTFOLIO: DemoLitigationMatterSpec[] = [
           "Ordered: the Claimant's final written address to be filed and served within 30 days of 18 December 2026; the Defendant's address to follow within the period allowed by the rules; adoption on 9 March 2027.",
         madeOn: "2026-12-18",
         linkedSittingSeedKey: "VEGA-LIT-10:ENDORSEMENT:05",
-        deadline: { date: "2027-01-17", source: "verbatim", windowDays: 30, counting: "days" },
+        deadline: { date: "2027-01-18", source: "verbatim", windowDays: 30, counting: "days" },
       },
     ],
     notes: [
@@ -1781,7 +1781,7 @@ export const VEGA_LITIGATION_PORTFOLIO: DemoLitigationMatterSpec[] = [
           "Ordered: the applicant's brief to be filed and served within 30 days of 12 November 2026; the Commission's brief within 30 days of service; hearing on 3 February 2027.",
         madeOn: "2026-11-12",
         linkedSittingSeedKey: "VEGA-LIT-13:ENDORSEMENT:04",
-        deadline: { date: "2026-12-12", source: "verbatim", windowDays: 30, counting: "days" },
+        deadline: { date: "2026-12-14", source: "verbatim", windowDays: 30, counting: "days" },
         compliedOn: "2026-12-08",
       },
     ],
@@ -2703,6 +2703,395 @@ export const VEGA_LITIGATION_PORTFOLIO: DemoLitigationMatterSpec[] = [
       { seedKey: "VEGA-LIT-15:TRUST:01", type: "deposit", amountNaira: 5600000, description: "Client funds received into trust — Arise appeal defence (demo).", date: "2026-08-18", reference: "AEL-AP-001" },
       { seedKey: "VEGA-LIT-15:TRUST:02", type: "transfer", amountNaira: 3120000, description: "Transfer to operating funds — settled appellate phase-1 fee and reimbursed record disbursements (demo).", date: "2026-10-10", reference: "AEL-AP-002" },
       { seedKey: "VEGA-LIT-15:TRUST:03", type: "withdrawal", amountNaira: 210000, description: "Client-attributed disbursement from trust — record compilation (illustrative demo).", date: "2026-10-13", reference: "AEL-AP-003" },
+    ],
+  },
+
+  // ─── 2026-12-27 extension round: the three remaining practice areas the
+  //     demo brief requires (contracts, land, corporate compliance). Same
+  //     procedural grammar, fictional parties, no case citations — every
+  //     legal proposition is marked for verification by counsel. ───
+
+  {
+    seedKey: "VEGA-LIT-16",
+    title: "Suncrest Fabrics Ltd v. Aegis Logistics Ltd (DEMO)",
+    suitNumber: "LAG/HC/CV/3347/2026 (demo)",
+    court: "High Court of Lagos State",
+    judicialDivision: "Ikeja Judicial Division",
+    practiceArea: "Litigation",
+    type: "Commercial — Contract",
+    stage: "Pleadings",
+    description:
+      "Breach of a two-year warehousing and distribution services agreement: wrongful termination mid-term, loss of stock and consequential losses. Relief sought: general and special damages, alternatively specific performance of the balance of the term. Demo matter with fictional parties.",
+    client: { name: "Suncrest Fabrics Ltd (DEMO)", email: "client.suncrest@demo.vega.pp-suite.test", phone: "+2340100000031" },
+    assigned: ["partner", "associate", "paralegal"],
+    opposingCounsel: "N. Balogun Esq. for the Defendant",
+    sittings: [
+      {
+        seedKey: "VEGA-LIT-16:ENDORSEMENT:01",
+        sittingDate: "2026-11-06",
+        category: "appearance",
+        purpose: "Mention — appearance and service confirmation",
+        appearances: ["C. Adeyemi Esq. with A. Ogunleye Esq. for the Claimant", "N. Balogun Esq. for the Defendant"],
+        transpired: [
+          "The claimant's originating processes were served on 22 October 2026 and the memorandum of appearance was filed within time (demo).",
+          "Counsel confirmed the defendant's statement of defence is being settled and will be filed within the period allowed by the High Court Rules.",
+        ],
+        ordered: ["Defendant to file and serve its statement of defence and witness statement on oath within 21 days of today."],
+        nextAdjourned: { date: "2026-12-04", purpose: "Case management conference" },
+      },
+      {
+        seedKey: "VEGA-LIT-16:ENDORSEMENT:02",
+        sittingDate: "2026-12-04",
+        category: "order",
+        purpose: "Case management conference",
+        appearances: ["A. Ogunleye Esq. for the Claimant", "N. Balogun Esq. for the Defendant"],
+        transpired: [
+          "The defendant's statement of defence and witness statement were filed on 24 November 2026; the claimant confirmed a reply and a further witness statement are being prepared.",
+          "Counsel explored settlement on the record; the court encouraged ADR while directing pre-trial timetables so the matter proceeds either way (demo).",
+        ],
+        ordered: [
+          "Claimant to file reply and further witness statement within 14 days.",
+          "Parties to file agreed joint case-management report before the next date.",
+        ],
+        costs: "Costs reserved.",
+        nextAdjourned: { date: "2027-02-12", purpose: "Pre-trial conference and possible referral to court-connected mediation" },
+      },
+    ],
+    applications: [
+      {
+        seedKey: "VEGA-LIT-16:APPLICATION:01",
+        party: "ours",
+        applicationType: "Motion for leave to amend the writ and statement of claim",
+        description: "Amendment to plead the full course of dealing and the stock-loss schedule disclosed by late document exchange (demo).",
+        filedOn: "2026-11-25",
+        returnDate: "2026-12-04",
+        linkedSittingSeedKey: "VEGA-LIT-16:ENDORSEMENT:02",
+        decided: { on: "2026-12-04", outcome: "Granted — amendments deemed properly filed and served within 7 days." },
+        note: "Unopposed; defendant granted liberty to re-file its defence if prejudiced (demo).",
+      },
+    ],
+    orders: [
+      {
+        seedKey: "VEGA-LIT-16:ORDER:01",
+        orderType: "Case management directions",
+        description: "Timetable to pre-trial conference: reply within 14 days; joint case-management report; exchange of documentary exhibits.",
+        madeOn: "2026-12-04",
+        linkedSittingSeedKey: "VEGA-LIT-16:ENDORSEMENT:02",
+        deadline: { date: "2026-12-18", source: "verbatim", windowDays: 14, counting: "days" },
+        compliedOn: "2026-12-16",
+        note: "Reply filed and served two days before the deadline (demo).",
+      },
+    ],
+    notes: [
+      { seedKey: "VEGA-LIT-16:NOTE:01", title: "Contract documents reviewed — SLA termination clause", content: "The distribution agreement's termination clause requires 90 days' notice and a full stock reconciliation at exit. The defendant gave 12 days' notice and no reconciliation (demo). Clause cited as clause 14.2 — AUTHORITATIVE TEXT TO BE VERIFIED against the executed agreement before reliance.", author: "associate", date: "2026-10-20" },
+      { seedKey: "VEGA-LIT-16:NOTE:02", title: "Quantum — stock loss and margin evidence", content: "The stock-loss schedule is supported by the claimant's warehouse intake records; the margin claim needs an accountant's report. Instruct the client's finance team to produce audited figures before the pre-trial conference (demo).", author: "paralegal", date: "2026-11-28" },
+    ],
+    tasks: [
+      { seedKey: "VEGA-LIT-16:TASK:01", title: "File and serve amended writ and statement of claim", description: "Per the 4 December 2026 amendment ruling — 7 days (demo).", assignee: "associate", dueDate: "2026-12-11", status: "done", priority: "high", doneAt: "2026-12-09" },
+      { seedKey: "VEGA-LIT-16:TASK:02", title: "Prepare joint case-management report", description: "Coordinate the timetable with defence counsel and file before 12 February 2027 (demo).", assignee: "paralegal", dueDate: "2027-02-05", status: "in-progress", priority: "medium" },
+      { seedKey: "VEGA-LIT-16:TASK:03", title: "Obtain accountant's report on margin losses", description: "Client's finance team to certify the margin figures; report to be exhibited at pre-trial (demo).", assignee: "partner", dueDate: "2027-01-30", status: "pending", priority: "high" },
+    ],
+    extraEvents: [
+      { seedKey: "VEGA-LIT-16:EVENT:01", title: "Pre-trial conference — Suncrest v. Aegis", type: "hearing", date: "2027-02-12", description: "Pre-trial conference; possible referral to court-connected mediation (demo).", court: "High Court of Lagos State, Ikeja" },
+    ],
+    documents: [
+      {
+        seedKey: "VEGA-LIT-16:DOCUMENT:01",
+        title: "Writ of Summons & Statement of Claim (Suncrest, demo)",
+        documentType: "writ_of_summons",
+        dateFiled: "2026-10-15",
+        courtProcess: true,
+        doc: {
+          intro: "Claim for breach of a warehousing and distribution services agreement, damages and interest.",
+          paragraphs: [
+            "The claimant and the defendant executed a two-year warehousing and distribution agreement on 1 March 2025 (demo).",
+            "The defendant terminated the agreement by 12 days' notice on 5 September 2026, contrary to the 90-day notice requirement, and released the claimant's stock without a reconciliation.",
+            "The claimant has suffered loss of stock, disruption of supply contracts and consequential losses particularised in the schedule.",
+          ],
+          reliefs: [
+            "General damages for breach of contract.",
+            "Special damages per the stock-loss schedule (as certified at trial).",
+            "Alternatively, specific performance of the unexpired term of the agreement.",
+            "Pre- and post-judgment interest at the court rate.",
+          ],
+          exhibitRefs: ["Exhibit S1 — Distribution agreement (demo)", "Exhibit S2 — Termination notice (demo)", "Exhibit S3 — Stock-loss schedule (demo)"],
+        },
+      },
+      {
+        seedKey: "VEGA-LIT-16:DOCUMENT:02",
+        title: "Amended Statement of Claim (Suncrest, demo)",
+        documentType: "amended_statement_of_claim",
+        dateFiled: "2026-12-09",
+        courtProcess: true,
+        doc: {
+          intro: "Amended statement of claim pleading the full course of dealing and the certified stock-loss schedule per the amendment ruling.",
+          paragraphs: [
+            "Amendment pursuant to the ruling of 4 December 2026 granting leave (demo).",
+            "Paragraphs 8–14 plead the monthly reconciliation reports exchanged under clause 9 of the agreement.",
+          ],
+        },
+      },
+    ],
+    fees: [
+      { seedKey: "VEGA-LIT-16:FEE:01", label: "Professional fee — pleadings phase", feeKind: "professional_fee", amountNaira: 2000000, incurredOn: "2026-10-12", paidOn: "2026-11-02", notes: "Phase billing (demo)." },
+      { seedKey: "VEGA-LIT-16:FEE:02", label: "Counsel's appearance fee — CMC (4 Dec 2026)", feeKind: "appearance_fee", amountNaira: 350000, incurredOn: "2026-12-04", paidOn: "2026-12-15", notes: "Per-appearance fee (demo)." },
+      { seedKey: "VEGA-LIT-16:FEE:03", label: "Disbursement — filing fees (illustrative)", feeKind: "disbursement", amountNaira: 150000, incurredOn: "2026-10-15", paidOn: "2026-10-15", notes: "Illustrative demo transaction, NOT a verified statutory tariff." },
+    ],
+    trust: [
+      { seedKey: "VEGA-LIT-16:TRUST:01", type: "deposit", amountNaira: 3500000, description: "Client funds received into trust — Suncrest contract breach claim (demo).", date: "2026-10-10", reference: "SFL-TR-001" },
+      { seedKey: "VEGA-LIT-16:TRUST:02", type: "transfer", amountNaira: 2150000, description: "Transfer to operating funds — settled pleadings-phase fee and filing disbursements (demo).", date: "2026-11-05", reference: "SFL-TR-002" },
+    ],
+  },
+
+  {
+    seedKey: "VEGA-LIT-17",
+    title: "Adeyemi Family Trust v. Odutola & 2 Ors (DEMO)",
+    suitNumber: "LAG/HC/CV/2871/2026 (demo)",
+    court: "High Court of Lagos State",
+    judicialDivision: "Lagos Judicial Division",
+    practiceArea: "Litigation",
+    type: "Land & Property",
+    stage: "Pleadings",
+    description:
+      "Declaration of title to family land, injunction and trespass damages over a parcel in the family's holding: competing allotment claims by descendants. Registered survey plan and certified register extracts anchor the claim. Demo matter with fictional parties.",
+    client: { name: "Adeyemi Family Trust (DEMO)", email: "client.adeyemi@demo.vega.pp-suite.test", phone: "+2340100000032" },
+    assigned: ["partner", "associate", "paralegal"],
+    opposingCounsel: "T. Fashola Esq. for the Defendants",
+    sittings: [
+      {
+        seedKey: "VEGA-LIT-17:ENDORSEMENT:01",
+        sittingDate: "2026-11-19",
+        category: "appearance",
+        purpose: "Mention — pleadings timetable",
+        appearances: ["K. Okonkwo Esq. for the Claimant", "T. Fashola Esq. for the Defendants"],
+        transpired: [
+          "All defendants were served; the 1st and 2nd defendants filed statements of defence, the 3rd defendant is yet to file (demo).",
+          "The claimant flagged the need for a surveyor to locate the disputed beacon on the land in open court.",
+        ],
+        ordered: ["3rd defendant to file within 14 days; parties to exchange surveyor's reports before the next date."],
+        nextAdjourned: { date: "2027-01-15", purpose: "Case management — survey beacon verification" },
+      },
+      {
+        seedKey: "VEGA-LIT-17:ENDORSEMENT:02",
+        sittingDate: "2026-12-18",
+        category: "adjournment",
+        purpose: "Case management — survey beacon verification",
+        appearances: ["K. Okonkwo Esq. for the Claimant", "T. Fashola Esq. for the 1st and 2nd Defendants"],
+        transpired: [
+          "The 3rd defendant's statement of defence was filed on 4 December 2026 (demo).",
+          "The claimant's licensed surveyor produced a beacon report locating the disputed pillars against the registered survey plan; the defendants' surveyor requires two weeks to respond.",
+          "The court directed that both surveyors attend the next date for a joint inspection protocol.",
+        ],
+        ordered: ["Defendants' surveyor report within 14 days; joint inspection of beacons to be agreed between surveyors."],
+        costs: "₦100,000 costs to the claimant for the adjournment caused by the defendants' late filing (illustrative demo).",
+        nextAdjourned: { date: "2027-02-26", purpose: "Report on beacon inspection and further directions" },
+      },
+    ],
+    applications: [
+      {
+        seedKey: "VEGA-LIT-17:APPLICATION:01",
+        party: "ours",
+        applicationType: "Motion for injunction pending trial",
+        description: "Restraining further construction and alienation of the disputed parcel pending trial (demo).",
+        filedOn: "2026-10-30",
+        returnDate: "2026-11-19",
+        linkedSittingSeedKey: "VEGA-LIT-17:ENDORSEMENT:01",
+        decided: { on: "2026-11-19", outcome: "Granted — parties to maintain the status quo as at 30 October 2026 pending trial." },
+        note: "Interim order recorded; the substantive injunction rides on the pleadings (demo).",
+      },
+    ],
+    orders: [
+      {
+        seedKey: "VEGA-LIT-17:ORDER:01",
+        orderType: "Order of injunction (status quo)",
+        description: "Interim injunction maintaining the status quo on the disputed parcel pending trial (demo).",
+        madeOn: "2026-11-19",
+        linkedSittingSeedKey: "VEGA-LIT-17:ENDORSEMENT:01",
+        note: "Served on all defendants with the certified enrolment of order.",
+      },
+    ],
+    notes: [
+      { seedKey: "VEGA-LIT-17:NOTE:01", title: "Title documents — family register and plan", content: "The trust holds the registered survey plan (2021) and minutes of the family meeting that created the trust. The defendants rely on a 2019 deed of assent over the same parcel — obtain a certified copy from the land registry to compare survey coordinates (demo).", author: "associate", date: "2026-10-24" },
+      { seedKey: "VEGA-LIT-17:NOTE:02", title: "Witnesses — boundary testimony", content: "Two elder family members can testify to the boundary pillars' placement since 1998; both are elderly — record their statements early and front-load them (demo).", author: "paralegal", date: "2026-11-22" },
+    ],
+    tasks: [
+      { seedKey: "VEGA-LIT-17:TASK:01", title: "Obtain certified copy of defendants' 2019 deed", description: "Land registry search and certified true copy of the deed of assent (demo).", assignee: "paralegal", dueDate: "2027-01-09", status: "in-progress", priority: "high" },
+      { seedKey: "VEGA-LIT-17:TASK:02", title: "Record witness statements of the two elders", description: "Front-load before trial; statements must be sworn (demo).", assignee: "associate", dueDate: "2027-01-22", status: "pending", priority: "medium" },
+      { seedKey: "VEGA-LIT-17:TASK:03", title: "Agree joint beacon inspection protocol", description: "Coordinate with defence surveyor for the joint inspection before 26 February 2027 (demo).", assignee: "paralegal", dueDate: "2027-02-12", status: "pending", priority: "medium" },
+    ],
+    extraEvents: [
+      { seedKey: "VEGA-LIT-17:EVENT:01", title: "Joint beacon inspection — Adeyemi land", type: "inspection", date: "2027-02-05", description: "Surveyors' joint inspection of the disputed beacons (demo).", court: "Site — Lekki family land (demo)" },
+    ],
+    documents: [
+      {
+        seedKey: "VEGA-LIT-17:DOCUMENT:01",
+        title: "Writ of Summons & Statement of Claim (Adeyemi, demo)",
+        documentType: "writ_of_summons",
+        dateFiled: "2026-10-16",
+        courtProcess: true,
+        doc: {
+          intro: "Claim for declaration of title, injunction and damages for trespass in respect of family land held in trust.",
+          paragraphs: [
+            "The claimant trust holds the family's parcel under a registered survey plan and family minutes of 2021 (demo).",
+            "The defendants entered, cleared and began construction on the parcel without the trust's consent and purporting to rely on a later assent deed.",
+          ],
+          reliefs: [
+            "Declaration that the claimant trust is entitled to a statutory right of occupancy over the parcel.",
+            "Perpetual injunction restraining the defendants from the parcel.",
+            "General damages for trespass.",
+          ],
+          exhibitRefs: ["Exhibit A1 — Registered survey plan (2021) (demo)", "Exhibit A2 — Family minutes creating the trust (demo)", "Exhibit A3 — Photographs of construction (demo)"],
+        },
+      },
+      {
+        seedKey: "VEGA-LIT-17:DOCUMENT:02",
+        title: "Claimant's Surveyor Report (Adeyemi, demo)",
+        documentType: "expert_report",
+        dateFiled: "2026-12-11",
+        doc: {
+          intro: "Report of the claimant's licensed surveyor locating the disputed beacons against the registered plan.",
+          paragraphs: [
+            "The beacons described in the 2021 registered survey were located on the ground and are consistent with the trust's holding (demo).",
+            "The defendants' fenced area encroaches approximately 11 metres beyond beacon MB-7 as demarcated (demo).",
+          ],
+          exhibitRefs: ["Exhibit A4 — Beacon observation sheet (demo)"],
+        },
+      },
+    ],
+    fees: [
+      { seedKey: "VEGA-LIT-17:FEE:01", label: "Professional fee — pleadings and injunction phase", feeKind: "professional_fee", amountNaira: 2500000, incurredOn: "2026-10-28", paidOn: "2026-11-18", notes: "Phase billing (demo)." },
+      { seedKey: "VEGA-LIT-17:FEE:02", label: "Counsel's appearance fee — case management (18 Dec 2026)", feeKind: "appearance_fee", amountNaira: 350000, incurredOn: "2026-12-18", notes: "Incurred; outstanding (demo)." },
+      { seedKey: "VEGA-LIT-17:FEE:03", label: "Disbursement — licensed surveyor's report (illustrative)", feeKind: "disbursement", amountNaira: 450000, incurredOn: "2026-12-05", paidOn: "2026-12-08", notes: "Illustrative demo transaction, NOT a verified statutory tariff." },
+    ],
+    trust: [
+      { seedKey: "VEGA-LIT-17:TRUST:01", type: "deposit", amountNaira: 4500000, description: "Client funds received into trust — Adeyemi family land claim (demo).", date: "2026-10-25", reference: "AFT-TR-001" },
+      { seedKey: "VEGA-LIT-17:TRUST:02", type: "withdrawal", amountNaira: 450000, description: "Client-attributed disbursement from trust — surveyor's report fee (illustrative demo).", date: "2026-12-08", reference: "AFT-TR-002" },
+      { seedKey: "VEGA-LIT-17:TRUST:03", type: "transfer", amountNaira: 2500000, description: "Transfer to operating funds — settled pleadings and injunction phase fee (demo).", date: "2026-11-20", reference: "AFT-TR-003" },
+    ],
+  },
+
+  {
+    seedKey: "VEGA-LIT-18",
+    title: "In re Halden Industries Ltd (DEMO)",
+    suitNumber: "FHC/ABJ/CS/1152/2026 (demo)",
+    court: "Federal High Court",
+    judicialDivision: "Abuja Judicial Division",
+    practiceArea: "Litigation",
+    type: "Corporate & Compliance",
+    stage: "Interlocutory",
+    description:
+      "Shareholder-originated petition for rectification of the company's register of members and directions on outstanding statutory annual returns: filings made in the company's name were never lodged with the Corporate Affairs Commission. Demo matter with fictional parties.",
+    client: { name: "Mrs. Ifeoma Adeleke (DEMO shareholder)", email: "client.halden@demo.vega.pp-suite.test", phone: "+2340100000033" },
+    assigned: ["partner", "associate"],
+    opposingCounsel: "G. Iloabachie Esq. for the Company & the Commission (notices only)",
+    sittings: [
+      {
+        seedKey: "VEGA-LIT-18:ENDORSEMENT:01",
+        sittingDate: "2026-10-22",
+        category: "ruling",
+        purpose: "Ruling — originating motion (rectification)",
+        appearances: ["A. Ogunleye Esq. for the Applicant", "G. Iloabachie Esq. for the 1st Respondent (Company)"],
+        transpired: [
+          "The court confirmed service on the company and the Corporate Affairs Commission and that no contrary affidavit was filed by the Commission (demo).",
+          "The company's counsel conceded the share allotment resolution of 14 May 2025 was adopted but not filed, and undertook to regularise the annual returns.",
+        ],
+        ordered: [
+          "Register of members to be rectified to reflect the applicant's 15% shareholding as at 14 May 2025 (demo).",
+          "Company to file all outstanding annual returns within 60 days and file evidence of compliance.",
+        ],
+        nextAdjourned: { date: "2027-01-28", purpose: "Report on compliance with the rectification order" },
+      },
+      {
+        seedKey: "VEGA-LIT-18:ENDORSEMENT:02",
+        sittingDate: "2026-12-10",
+        category: "other",
+        purpose: "Compliance report / further directions",
+        appearances: ["A. Ogunleye Esq. for the Applicant", "G. Iloabachie Esq. for the 1st Respondent (Company)"],
+        transpired: [
+          "The company filed the rectified register extract on 21 November 2026; annual returns for two of three outstanding years were lodged, the third is in process (demo).",
+          "The applicant accepted the filings as made; counsel agreed a final compliance date instead of further directions.",
+        ],
+        ordered: ["Company to complete the final outstanding annual return within 45 days and file evidence; matter may be exited on filing."],
+        costs: "₦150,000 costs to the applicant (illustrative demo).",
+        nextAdjourned: { date: "2027-03-03", purpose: "Final compliance report / exit" },
+      },
+    ],
+    applications: [
+      {
+        seedKey: "VEGA-LIT-18:APPLICATION:01",
+        party: "ours",
+        applicationType: "Originating motion — rectification of register of members",
+        description: "Rectification of the register of members and directions on statutory annual-returns compliance (demo).",
+        filedOn: "2026-09-18",
+        returnDate: "2026-10-22",
+        linkedSittingSeedKey: "VEGA-LIT-18:ENDORSEMENT:01",
+        decided: { on: "2026-10-22", outcome: "Granted in terms — rectification ordered; compliance directions issued." },
+        note: "Unopposed by the Commission; company's concession recorded (demo).",
+      },
+    ],
+    orders: [
+      {
+        seedKey: "VEGA-LIT-18:ORDER:01",
+        orderType: "Rectification order",
+        description: "Register of members rectified to reflect the applicant's shareholding; statutory returns to be completed (demo).",
+        madeOn: "2026-10-22",
+        linkedSittingSeedKey: "VEGA-LIT-18:ENDORSEMENT:01",
+        deadline: { date: "2026-12-21", source: "verbatim", windowDays: 60, counting: "days" },
+        note: "Two of three outstanding returns lodged; the final return rides on the 10 December 2026 direction.",
+      },
+    ],
+    notes: [
+      { seedKey: "VEGA-LIT-18:NOTE:01", title: "Evidence — allotment resolution and share certificates", content: "The client holds a signed allotment resolution (14 May 2025) and an unissued certificate letter. The company's register omits her entry. Commission filings confirm no Form CAC 2/3 was ever lodged for the allotment (demo). Statutory references TO BE VERIFIED against the current Companies Act before reliance.", author: "associate", date: "2026-09-20" },
+      { seedKey: "VEGA-LIT-18:NOTE:02", title: "Jurisdiction — companies matters", content: "The petition was filed at the Federal High Court in line with the exclusive jurisdiction of the Federal High Court over companies matters. Confirm the current statutory provision number on the face of the motion before the compliance hearing (demo).", author: "partner", date: "2026-09-22" },
+    ],
+    tasks: [
+      { seedKey: "VEGA-LIT-18:TASK:01", title: "Verify rectified register extract", description: "Compare the Commission-certified extract against the order's shareholding schedule (demo).", assignee: "associate", dueDate: "2026-11-28", status: "done", priority: "high", doneAt: "2026-11-26" },
+      { seedKey: "VEGA-LIT-18:TASK:02", title: "Track final annual return", description: "Company counsel to share the lodgement receipt for the last outstanding year; diary for 3 March 2027 compliance report (demo).", assignee: "associate", dueDate: "2027-02-20", status: "in-progress", priority: "medium" },
+      { seedKey: "VEGA-LIT-18:TASK:03", title: "Update client on costs award", description: "Letter to the client on the 10 December 2026 costs and the exit path (demo).", assignee: "associate", dueDate: "2027-01-15", status: "pending", priority: "low" },
+    ],
+    extraEvents: [
+      { seedKey: "VEGA-LIT-18:EVENT:01", title: "Final compliance report — In re Halden Industries", type: "hearing", date: "2027-03-03", description: "Final compliance report and possible exit (demo).", court: "Federal High Court, Abuja" },
+    ],
+    documents: [
+      {
+        seedKey: "VEGA-LIT-18:DOCUMENT:01",
+        title: "Originating Motion + Affidavit (Halden, demo)",
+        documentType: "originating_motion",
+        dateFiled: "2026-09-18",
+        courtProcess: true,
+        doc: {
+          intro: "Originating motion for rectification of the register of members and directions on statutory annual returns.",
+          affidavitParagraphs: [
+            "That I hold an allotment resolution dated 14 May 2025 issued in my favour by the company (demo).",
+            "That the company's register of members does not record my shareholding and no statutory form was lodged for the allotment.",
+            "That the company's annual returns are outstanding for three consecutive years (demo).",
+          ],
+          reliefs: [
+            "Rectification of the register of members to reflect the applicant's shareholding.",
+            "Directions compelling completion of all outstanding statutory annual returns.",
+            "Such further orders as the court deems fit.",
+          ],
+        },
+      },
+      {
+        seedKey: "VEGA-LIT-18:DOCUMENT:02",
+        title: "Commission-certified Register Extract (Halden, demo)",
+        documentType: "certified_extract",
+        dateFiled: "2026-11-21",
+        doc: {
+          intro: "Commission-certified extract of the rectified register of members produced in compliance with the order of 22 October 2026.",
+          paragraphs: ["The extract records the applicant's 15% shareholding as directed (demo)."],
+        },
+      },
+    ],
+    fees: [
+      { seedKey: "VEGA-LIT-18:FEE:01", label: "Professional fee — petition and compliance phase", feeKind: "professional_fee", amountNaira: 1800000, incurredOn: "2026-09-15", paidOn: "2026-10-30", notes: "Phase billing (demo)." },
+      { seedKey: "VEGA-LIT-18:FEE:02", label: "Counsel's appearance fee — rulings (22 Oct, 10 Dec 2026)", feeKind: "appearance_fee", amountNaira: 550000, incurredOn: "2026-12-10", notes: "Two appearances, incurred; outstanding (demo)." },
+      { seedKey: "VEGA-LIT-18:FEE:03", label: "Disbursement — certified register extract (illustrative)", feeKind: "disbursement", amountNaira: 90000, incurredOn: "2026-11-18", paidOn: "2026-11-18", notes: "Illustrative demo transaction, NOT a verified statutory tariff." },
+    ],
+    trust: [
+      { seedKey: "VEGA-LIT-18:TRUST:01", type: "deposit", amountNaira: 2600000, description: "Client funds received into trust — Halden rectification petition (demo).", date: "2026-09-14", reference: "HIL-TR-001" },
+      { seedKey: "VEGA-LIT-18:TRUST:02", type: "transfer", amountNaira: 1890000, description: "Transfer to operating funds — settled petition-phase fee and disbursements (demo).", date: "2026-11-03", reference: "HIL-TR-002" },
     ],
   },
 ];

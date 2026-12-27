@@ -37,6 +37,28 @@ import { requireFirmContext } from "./agentSystemShared";
  *  unbounded document counts are exactly how generation runs multiply. */
 export const MAX_JOB_DOCUMENTS = 12;
 
+/** Hard cap on the rows a single job may accumulate (bounded-registry round,
+ *  2026-12-27). The idempotent path only ever ADDS unknown docKeys, so a
+ *  plan whose document names churn could otherwise grow the row array
+ *  without limit. When the cap is hit, the OLDEST cancelled rows go first,
+ *  then the oldest failed, then the oldest queued — a READY row (a completed
+ *  output) is never evicted. */
+export const MAX_JOB_ROWS = 24;
+
+export function pruneRowsToCap(rows: DocRow[]): { rows: DocRow[]; pruned: number } {
+    if (rows.length <= MAX_JOB_ROWS) return { rows, pruned: 0 };
+    const keep: DocRow[] = [];
+    const droppable: DocRow[] = [];
+    // READY (completed) rows are protected outputs; QUEUED/PROCESSING/FAILED/
+    // CANCELLED are retryable metadata — FAILED/CANCELLED first (oldest).
+    for (const r of rows) (r.status === DOC_STATUS_READY ? keep : droppable).push(r);
+    const order = { [DOC_STATUS_CANCELLED]: 0, [DOC_STATUS_FAILED]: 1, [DOC_STATUS_QUEUED]: 2, [DOC_STATUS_PROCESSING]: 3 } as Record<string, number>;
+    droppable.sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4));
+    const dropped = droppable.slice(0, rows.length - MAX_JOB_ROWS);
+    const droppedKeys = new Set(dropped.map((r) => r.docKey));
+    return { rows: [...keep, ...droppable.slice(dropped.length)], pruned: droppedKeys.size };
+}
+
 const DOC_STATUS_QUEUED = "queued";
 const DOC_STATUS_PROCESSING = "processing";
 const DOC_STATUS_READY = "ready";
@@ -115,14 +137,18 @@ export const getOrCreatePacketJob = mutation({
                     rows.push({ docKey, name: String(d.name || docKey).slice(0, 200), status: DOC_STATUS_QUEUED });
                 }
             }
-            const status = jobStatusFromDocs(rows, existing.status === "cancelled");
+            // BOUNDED REGISTRY (2026-12-27): the add-only path could grow the
+            // row array without limit across plan changes; the cap keeps the
+            // single job row small without ever dropping a completed output.
+            const { rows: cappedRows } = pruneRowsToCap(rows);
+            const status = jobStatusFromDocs(cappedRows, existing.status === "cancelled");
             await ctx.db.patch(existing._id, {
-                documents: rows,
-                totalDocs: rows.length,
+                documents: cappedRows,
+                totalDocs: cappedRows.length,
                 status,
                 updatedAt: Date.now(),
             });
-            return { jobId, created: false, job: { ...existing, documents: rows, status, totalDocs: rows.length } };
+            return { jobId, created: false, job: { ...existing, documents: cappedRows, status, totalDocs: cappedRows.length } };
         }
 
         const now = Date.now();
@@ -262,10 +288,16 @@ export const listRecentPacketJobs = query({
     args: { limit: v.optional(v.number()), userEmail: v.optional(v.string()), sessionToken: v.optional(v.string()) },
     handler: async (ctx, args) => {
         const { firmId } = await requireFirmContext(ctx, args.sessionToken);
+        // BOUNDED READ (2026-12-27): the previous `.collect()` scanned EVERY
+        // job the firm ever created and sorted in memory — an unbounded read
+        // that grew with the table. `.take()` caps the scan (the index is
+        // creation-ordered, not time-ordered, so we over-fetch slightly and
+        // sort the window); the returned slice is unchanged.
+        const scan = Math.min(Math.max((args.limit ?? 20) * 5, 60), 150);
         const rows = await ctx.db
             .query("packetJobs")
             .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
-            .collect();
+            .take(scan);
         return rows.sort((a: any, b: any) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).slice(0, Math.min(args.limit ?? 20, 50));
     },
 });

@@ -12,22 +12,22 @@ name: Deploy to Production
 # preview surface and is reported advisorially — it never gates production.
 #
 # Targets (authoritative, verified — see docs/ops/ENVIRONMENTS.md):
-#   Frontend  : Vercel production — https://practice-pro-vega.vercel.app
-#   Backend   : Convex `grand-starfish-982` (owner-approved production
-#               cutover 2026-12-22; `gregarious-malamute-537` is
-#               free-plan-DISABLED and is NOT a deploy target)
+#   Frontend  : Vercel production — https://practice-pro-suite.vercel.app
+#               (marketplace project practice-pro-suite; the OLD
+#               practice-pro-vega.vercel.app is Vercel-suspended, 402)
+#   Backend   : Convex `curious-warthog-757` (convex-pink-kite, project 3729213,
+#               aws-eu-west-1) — deployed BY the marketplace build itself
+#               (vercel.json buildCommand: `npx convex deploy`). The
+#               retired `grand-starfish-982` target is referenced nowhere.
 #   Mirror    : Cloudflare Workers — https://practice-pro-vega.woosh-mail.workers.dev
-#               (best-effort redundancy, same promoted commit; migrated from the
-#               frozen prototypechigo-account host 2026-12-23 — RUNBOOK §9)
+#               (best-effort redundancy, same promoted commit + SAME backend
+#               as production; the mirror must never pin a retired backend).
 #
-# BACKEND SECRET: the backend deploys with the `CONVEX_CONTINUATION_DEPLOY_KEY`
-# GitHub secret (the grand-starfish-982 deploy key, owner-minted — Convex
-# dashboard → project `convex-pink-jacket-30ba5` → Settings → Deploy keys).
-# If the secret is absent the BACKEND deploy is skipped LOUDLY and the
-# frontend + mirror still ship (isolated operation, per the directive's
-# "continue deploying unrelated safe work" rule) — the run summary carries
-# the exact restore steps. A skipped backend deploy is NEVER reported as a
-# successful production deployment of backend changes.
+# BACKEND DEPLOY (2026-12-27 marketplace cutover): the backend ships via the
+# Vercel marketplace build itself (vercel.json buildCommand runs
+# `npx convex deploy` with the integration credential). The old
+# `CONVEX_CONTINUATION_DEPLOY_KEY` (grand-starfish-982) is RETIRED — that
+# backend is no longer a deploy target anywhere in this pipeline.
 #
 # SAFETY INVARIANTS (unchanged):
 #   - Deploy code only from main's history (checked out at the gated sha).
@@ -45,20 +45,20 @@ name: Deploy to Production
 #
 # Required GitHub secrets:
 #   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID   (frontend)
-#   CONVEX_CONTINUATION_DEPLOY_KEY                   (backend, owner-minted)
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID      (mirror, best-effort)
 #   GEMINI_DEMO_KEY, GEMINI_API_KEY, FIREBASE_SERVICE_ACCOUNT_JSON,
 #   META_WA_ACCESS_TOKEN, META_WA_PHONE_NUMBER_ID    (optional rotations)
 #
-# NOTE ON VERCEL GIT INTEGRATION: the runbook (§2.0) once observed Vercel's
-# Git integration auto-deploying main. It is expected DISCONNECTED for this
-# project so that THIS workflow is the only production writer; if it is ever
-# re-enabled it races this pipeline and can serve a bundle built with the
-# stale project env (VITE_CONVEX_URL still names the nonexistent
-# happy-otter-123 in the Vercel dashboard — owner dashboard cleanup, see
-# docs/ops/CONVEX_TEMPORARY_SWITCH.md §6). The verify step below asserts the
-# exact gated sha AND backend wiring, so a racing build fails this run loudly
-# instead of passing silently.
+# NOTE ON VERCEL GIT INTEGRATION (updated 2026-12-27 marketplace cutover):
+# the Git integration IS the production WRITER for the marketplace project
+# (practice-pro-suite) — it is the only path that ships backend + frontend
+# together. THIS workflow is the independent VERIFIER (never the writer).
+# The pre-cutover rule "keep the integration disconnected" applied to the OLD
+# project, whose dashboard env still names the nonexistent happy-otter-123
+# (owner dashboard cleanup, docs/ops/CONVEX_TEMPORARY_SWITCH.md §6) — that
+# project is Vercel-suspended (402) and serves no traffic. The verify step
+# below asserts the exact gated sha AND backend wiring, so a wrong or stale
+# deployment fails this run loudly instead of passing silently.
 
 on:
   push:
@@ -79,9 +79,15 @@ permissions:
   contents: read
 
 env:
-  PRODUCTION_BACKEND_URL: https://grand-starfish-982.convex.cloud
-  PRODUCTION_BACKEND_NAME: grand-starfish-982
-  PRODUCTION_FRONTEND_URL: https://practice-pro-vega.vercel.app
+  # MIRROR BACKEND CONSISTENCY FIX (2026-12-27, post-marketplace cutover):
+  # these values must ALWAYS name the CURRENT production backend — the mirror
+  # verify below compares version.json's `backend` field against
+  # PRODUCTION_BACKEND_NAME, and the mirror build bakes VITE_CONVEX_URL from
+  # the same deployment. Stale values here silently ship a mirror wired to a
+  # retired backend (exactly what grand-starfish-982 was).
+  PRODUCTION_BACKEND_URL: https://curious-warthog-757.eu-west-1.convex.cloud
+  PRODUCTION_BACKEND_NAME: curious-warthog-757
+  PRODUCTION_FRONTEND_URL: https://practice-pro-suite.vercel.app
 
 jobs:
   quality-gate:
@@ -463,7 +469,12 @@ jobs:
         if: steps.cf_cfg.outputs.configured == 'true' && steps.cf_token.outputs.usable != 'false'
         env:
           COMMIT_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
-          VITE_CONVEX_URL: https://grand-starfish-982.convex.cloud
+          # MIRROR BACKEND CONSISTENCY FIX (2026-12-27): the mirror MUST wire
+          # the SAME production backend the Vercel marketplace build bakes
+          # (curious-warthog-757) — previously it still pinned the retired
+          # grand-starfish-982, so the redundancy mirror served a bundle that
+          # could not agree with production on which backend is real.
+          VITE_CONVEX_URL: https://curious-warthog-757.eu-west-1.convex.cloud
         run: npm run build
 
       - name: Record pre-deploy mirror state (stale-freeze detection)

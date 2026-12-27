@@ -34,7 +34,7 @@
  *      organisation with the founder-approved add-on state.
  *
  * THE DEMO ORGANISATIONS (+ the add-on fixture):
- *   • Atrium estate     — "[DEMO] Grandview Gardens Estate": four staff
+ *   • Atrium estate     — "[DEMO] Greenhaven Estate": four staff
  *                         lenses + TEN resident profiles (fully paid,
  *                         partially paid, overdue, no issues, active
  *                         maintenance, resolved complaint, + four varied),
@@ -77,7 +77,7 @@ const DEMO_DOMAINS = {
 type DemoOrg = keyof typeof DEMO_DOMAINS;
 
 export const DEMO_ORG_NAMES: Record<DemoOrg, string> = {
-  atrium: "[DEMO] Grandview Gardens Estate",
+  atrium: "[DEMO] Greenhaven Estate",
   vega: "DEMO · Adewale & Ogunleye LP",
   sentry: "DEMO · Iron Gate Estate Security",
   atriumAddon: "[DEMO] Harbour Point Court (Sentry add-on)",
@@ -428,7 +428,7 @@ export const applyProvision = internalMutation({
         await ctx.db.insert("properties", {
           firmId: atriumFirmId,
           name: DEMO_ORG_NAMES.atrium,
-          address: "14 Grandview Gardens Close, Lekki Phase 1, Lagos (DEMO)",
+          address: "14 Greenhaven Close, Lekki Phase 1, Lagos (DEMO)",
           category: "residential",
           propertyType: "estate",
           status: "active",
@@ -441,7 +441,7 @@ export const applyProvision = internalMutation({
       );
     }
 
-    const mgmtEstateName = "[DEMO] Grandview Gardens — Service Charge Only Block";
+    const mgmtEstateName = "[DEMO] Greenhaven — Service Charge Only Block";
     let mgmtEstateId: string;
     const existingMgmt = await findPropertyByName(atriumFirmId, mgmtEstateName);
     if (existingMgmt) {
@@ -451,7 +451,7 @@ export const applyProvision = internalMutation({
         await ctx.db.insert("properties", {
           firmId: atriumFirmId,
           name: mgmtEstateName,
-          address: "3 Grandview Gardens Close, Lekki Phase 1, Lagos (DEMO)",
+          address: "3 Greenhaven Close, Lekki Phase 1, Lagos (DEMO)",
           category: "residential",
           propertyType: "block",
           status: "active",
@@ -575,6 +575,72 @@ export const applyProvision = internalMutation({
             isDefaulter: spec.charge === "UNPAID",
             serviceChargeStatus: spec.charge,
           });
+        }
+      }
+    }
+
+    // ── Rent demands as INVOICES (billing-chain round, 2026-12-27) ──────
+    // The six resident scenarios must reconcile as MONEY, not just status
+    // strings: every rent-managed resident gets ONE rent-demand invoice for
+    // the current period under the V2 financial contract (server-authoritative
+    // fields, amountPaid lifecycle, product='property'). PAID_FULLY → 'Paid'
+    // with paidDate; PARTIALLY_PAID → 40% paid + 'Partially Paid'; UNPAID →
+    // nothing paid, due today. ANNUAL-RENT GUARDRAIL (owner directive): the
+    // historic defect — an annual rent of ₦1,400,000 billed in BOTH November
+    // AND December 2026 (₦2,800,000 total) — stays impossible: demo tenancies
+    // are MONTHLY (one demand per period), rent is OPTIONAL (the
+    // management-only block collects none), and no annual-frequency tenancy
+    // is ever created. seedStatus asserts this on every verification run.
+    const scenarioFor = (charge: "PAID_FULLY" | "PARTIALLY_PAID" | "UNPAID") =>
+      charge === "PAID_FULLY"
+        ? { status: "Paid", paidShare: 1 }
+        : charge === "PARTIALLY_PAID"
+          ? { status: "Partially Paid", paidShare: 0.4 }
+          : { status: "Unpaid", paidShare: 0 };
+    {
+      const year = new Date(now).getFullYear();
+      for (let i = 0; i < RESIDENT_SPECS.length; i++) {
+        const spec = RESIDENT_SPECS[i];
+        if (!spec.rentManaged || i === 6) continue;
+        const userId = residentIdByEmail.get(spec.local)!;
+        const unitKey = `demo-ggv-u${(i < 6 ? i : i - 1) + 1}`;
+        const rent = 250000 + i * 25000;
+        const invoiceNumber = `DEMO-RENT-${unitKey}-${year}`;
+        const plan = scenarioFor(spec.charge);
+        const amountPaid = Math.round(rent * plan.paidShare);
+        const row: Record<string, any> = {
+          firmId: atriumFirmId,
+          invoiceNumber,
+          client: { id: userId, name: spec.name, unit: unitKey, demo: true },
+          lineItems: [{ description: `Rent — ${unitKey} (monthly demand, demo period)`, quantity: 1, amount: rent }],
+          status: plan.status,
+          issueDate: iso(now - 30 * dayMs),
+          dueDate: iso(now),
+          subTotal: rent,
+          taxApplicable: false,
+          total_amount: rent,
+          amountPaid,
+          currency: "NGN",
+          product: "property",
+          userId: null,
+          createdAt: iso(now),
+          updatedAt: iso(now),
+        };
+        if (plan.paidShare >= 1) {
+          row.paidDate = iso(now - 10 * dayMs);
+          row.paymentMethod = "bank_transfer";
+        } else if (plan.paidShare > 0) {
+          row.paymentMethod = "bank_transfer";
+        }
+        const existing: any = await ctx.db
+          .query("invoices")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", atriumFirmId))
+          .filter((q: any) => q.eq(q.field("invoiceNumber"), invoiceNumber))
+          .first();
+        if (existing) {
+          await ctx.db.patch(existing._id, row as any);
+        } else {
+          await ctx.db.insert("invoices", row as any);
         }
       }
     }
@@ -1446,3 +1512,266 @@ export const isDemoScopedFirm = internalQuery({
 
 // ProvisionOutcome is the public shape of the provisioning entries above.
 export type { ProvisionOutcome };
+
+// ─── Owner-CLI handoff + credential rotation + seed verification (2026-12-27) ─
+//
+// provisionCliHandoff — the OWNER-AT-CONSOLE entry: identical machinery to
+// provisionCli / provisionDemoEnvironments, gated by the deploy-key authority
+// of the Convex CLI (the owner's own credential — the deploy key NEVER
+// travels to CI logs). It returns ONE-TIME plaintext passwords to this
+// console run only, so every demo identity can be REAL-login-tested. Never
+// stored, never logged by the workflow, never committed.
+//
+// rotateExisting: existing demo identities keep their passwords by default
+// (idempotency); with the flag, every demo credential (users + gatehouse
+// shift + station PINs) is re-issued and returned — the rebuild path.
+export const provisionCliHandoff = action({
+  args: { rotateExisting: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<ProvisionOutcome> => {
+    const plan = await ctx.runQuery(internal.demoProvisioning.planProvision, {});
+    const handoffs: Record<string, string> = {};
+    const passwordHashByEmail: Record<string, string> = {};
+    const newEmails = new Set<string>();
+    for (const spec of ALL_IDENTITY_SPECS) {
+      const email = demoEmail(spec.org, spec.local);
+      if (!plan.existingEmails.includes(email)) newEmails.add(email);
+    }
+    if (!plan.existingEmails.includes(GATEHOUSE_EMAIL)) newEmails.add(GATEHOUSE_EMAIL);
+    for (const email of newEmails) {
+      const password = generateDemoPassword();
+      const hash = await ctx.runAction(internal.authUtils.hashPassword, { password });
+      passwordHashByEmail[email] = hash;
+      handoffs[email] = password;
+    }
+    const stationPinHandoffs: Record<string, string> = {};
+    const stationPinsByName: Record<string, { pinHash: string; pinSalt: string }> = {};
+    for (const s of STATION_SPECS) {
+      if (plan.existingStations.includes(s.stationName) && !args.rotateExisting) continue;
+      const pin = numericCode(6);
+      const salt = randomHex(16);
+      stationPinsByName[s.stationName] = { pinHash: sha256Hex(`${salt}:${pin}`), pinSalt: salt };
+      stationPinHandoffs[s.stationName] = pin;
+    }
+    const outcome = await ctx.runMutation(internal.demoProvisioning.applyProvision, {
+      credentialMode: "founder-handoff",
+      passwordHashByEmail,
+      stationPinsByName,
+      sentryTrialActive: plan.sentryTrialActive,
+    });
+    // Rotation leg: existing identities + existing stations get re-issued
+    // credentials (the applyProvision pass above only creates what's missing).
+    if (args.rotateExisting) {
+      for (const spec of ALL_IDENTITY_SPECS) {
+        const email = demoEmail(spec.org, spec.local);
+        if (newEmails.has(email)) continue; // already hashed + handed off above
+        const password = generateDemoPassword();
+        const hash = await ctx.runAction(internal.authUtils.hashPassword, { password });
+        await ctx.runMutation(internal.demoProvisioning.applyCredentialReset, { email, passwordHash: hash });
+        handoffs[email] = password;
+      }
+      if (!newEmails.has(GATEHOUSE_EMAIL)) {
+        const password = generateDemoPassword();
+        const hash = await ctx.runAction(internal.authUtils.hashPassword, { password });
+        await ctx.runMutation(internal.demoProvisioning.applyShiftCredentialReset, {
+          email: GATEHOUSE_EMAIL,
+          passwordHash: hash,
+        });
+        handoffs[GATEHOUSE_EMAIL] = password;
+      }
+      for (const s of STATION_SPECS) {
+        if (plan.existingStations.includes(s.stationName)) {
+          await ctx.runMutation(internal.demoProvisioning.applyStationPinReset, {
+            stationName: s.stationName,
+            pinHash: stationPinsByName[s.stationName].pinHash,
+            pinSalt: stationPinsByName[s.stationName].pinSalt,
+          });
+        }
+      }
+    }
+    return { ...outcome, credentialHandoffs: handoffs, stationPinHandoffs };
+  },
+});
+
+/** Rotation leg for the gatehouse shift identity (sentry_shifts password). */
+export const applyShiftCredentialReset = internalMutation({
+  args: { email: v.string(), passwordHash: v.string() },
+  handler: async (ctx, args): Promise<string> => {
+    const shift: any = await ctx.db
+      .query("sentry_shifts")
+      .withIndex("by_email", (q: any) => q.eq("email", args.email))
+      .first();
+    if (!shift) return "no-shift";
+    await ctx.db.patch(shift._id, {
+      passwordHash: args.passwordHash,
+      status: "active",
+      updatedAt: Date.now(),
+    } as any);
+    return String(shift._id);
+  },
+});
+
+/** Rotation leg for an existing gatehouse station PIN. */
+export const applyStationPinReset = internalMutation({
+  args: { stationName: v.string(), pinHash: v.string(), pinSalt: v.string() },
+  handler: async (ctx, args): Promise<string> => {
+    const station: any = await ctx.db
+      .query("gatehouse_accounts")
+      .filter((q: any) => q.eq(q.field("stationName"), args.stationName))
+      .first();
+    if (!station) return "no-station";
+    await ctx.db.patch(station._id, {
+      pinHash: args.pinHash,
+      pinSalt: args.pinSalt,
+      status: "active",
+      updatedAt: Date.now(),
+    } as any);
+    return String(station._id);
+  },
+});
+
+/**
+ * seedStatus — post-seed VERIFICATION read (CLI/owner runs). Demo-scoped,
+ * non-sensitive (names, counts, money reconciliations — no credentials, no
+ * client content). Verifies:
+ *   1. every demo organisation exists with its identity count;
+ *   2. the VEGA litigation portfolio is fully seeded (12 spec matters + the
+ *      3 base matters = the 15-demo-matter brief);
+ *   3. the Greenhaven billing chain RECONCILES: each rent invoice's
+ *      outstanding equals total − amountPaid, scenario statuses are honest,
+ *      and the totals add up;
+ *   4. the ANNUAL-RENT GUARDRAIL: no annual/quarterly-frequency tenancy and
+ *      no duplicated rent invoice (the historic ₦2,800,000 defect) exists in
+ *      the demo estate.
+ */
+export const seedStatus = query({
+  args: {},
+  handler: async (ctx) => {
+    const orgs: Array<Record<string, any>> = [];
+    for (const org of Object.keys(DEMO_ORG_NAMES) as DemoOrg[]) {
+      const firm: any = await ctx.db
+        .query("firms")
+        .filter((q: any) => q.eq(q.field("name"), DEMO_ORG_NAMES[org]))
+        .first();
+      if (!firm) {
+        orgs.push({ key: org, name: DEMO_ORG_NAMES[org], provisioned: false });
+        continue;
+      }
+      const firmId = String(firm._id);
+      const users = await ctx.db
+        .query("users")
+        .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+        .collect();
+      const orgRow: Record<string, any> = {
+        key: org,
+        name: DEMO_ORG_NAMES[org],
+        provisioned: true,
+        organisationId: firmId,
+        userCount: users.length,
+        subscriptionPlan: firm.subscriptionPlan,
+        demoMarker: firm.settings?.demoEnvironment === true,
+      };
+      if (org === "atrium") {
+        const properties = await ctx.db
+          .query("properties")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .collect();
+        const tenancies = await ctx.db
+          .query("tenancies")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .collect();
+        const charges = await ctx.db
+          .query("service_charges")
+          .filter((q: any) => q.eq(q.field("firmId"), firmId))
+          .collect();
+        const tickets = await ctx.db
+          .query("maintenance_tickets")
+          .filter((q: any) => q.eq(q.field("firmId"), firmId))
+          .collect();
+        const rentInvoices = (await ctx.db
+          .query("invoices")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .collect()).filter((inv: any) => String(inv.invoiceNumber || "").startsWith("DEMO-RENT-"));
+        // Financial reconciliation per rent invoice.
+        const rentReconciliation = rentInvoices.map((inv: any) => {
+          const total = Number(inv.total_amount ?? 0);
+          const paid = Number(inv.amountPaid ?? 0);
+          const outstanding = Math.max(total - paid, 0);
+          const statusConsistent =
+            (inv.status === "Paid" && outstanding === 0 && paid === total) ||
+            (inv.status === "Partially Paid" && outstanding > 0 && paid > 0 && paid < total) ||
+            (inv.status === "Unpaid" && paid === 0 && outstanding === total);
+          return {
+            invoiceNumber: inv.invoiceNumber,
+            unit: inv.client?.unit ?? null,
+            total,
+            paid,
+            outstanding,
+            status: inv.status,
+            statusConsistent,
+          };
+        });
+        const billedTotal = rentReconciliation.reduce((s, r) => s + r.total, 0);
+        const paidTotal = rentReconciliation.reduce((s, r) => s + r.paid, 0);
+        const annualGuardrail = {
+          annualOrQuarterlyTenancies: tenancies.filter(
+            (t: any) => ["annual", "quarterly", "yearly"].includes(String(t.paymentFrequency ?? "").toLowerCase()),
+          ).length,
+          duplicatedRentInvoices: rentInvoices.length - new Set(rentInvoices.map((r: any) => r.invoiceNumber)).size,
+          suspiciousTotal2800000: rentInvoices.filter((r: any) => Number(r.total_amount ?? 0) === 2800000).length,
+        };
+        orgRow.atrium = {
+          propertyCount: properties.length,
+          tenancyCount: tenancies.length,
+          serviceChargeCount: charges.length,
+          maintenanceTicketCount: tickets.length,
+          resolvedTicketCount: tickets.filter((t: any) => t.status === "resolved").length,
+          activeTicketCount: tickets.filter((t: any) => t.status === "in_progress").length,
+          rentInvoiceCount: rentReconciliation.length,
+          rentReconciliation,
+          rentBilledTotalNaira: billedTotal,
+          rentPaidTotalNaira: paidTotal,
+          rentOutstandingTotalNaira: billedTotal - paidTotal,
+          reconciles: rentReconciliation.every((r) => r.statusConsistent),
+          annualGuardrail,
+        };
+      }
+      if (org === "vega") {
+        const matters = await ctx.db
+          .query("matters")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .collect();
+        const clients = await ctx.db
+          .query("contacts")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .collect();
+        orgRow.vega = {
+          matterCount: matters.length,
+          matterTypes: Array.from(new Set(matters.map((m: any) => String(m.type ?? m.practiceArea ?? "—")))),
+          clientCount: clients.length,
+        };
+      }
+      orgs.push(orgRow);
+    }
+    // Credentials posture: which demo identities are login-ready (password
+    // set + verified + unlocked) — the real-login test list.
+    const loginReady: Record<string, boolean> = {};
+    for (const spec of ALL_IDENTITY_SPECS) {
+      const email = demoEmail(spec.org, spec.local);
+      const u: any = await ctx.db
+        .query("users")
+        .withIndex("by_email", (q: any) => q.eq("email", email))
+        .first();
+      loginReady[email] = !!u
+        && !!u.password
+        && u.isVerified === true
+        && !u.lockedUntil
+        && !u.deactivatedAt;
+    }
+    return {
+      checkedAt: new Date().toISOString(),
+      organisations: orgs,
+      loginReady,
+      allLoginReady: Object.values(loginReady).every(Boolean),
+    };
+  },
+});

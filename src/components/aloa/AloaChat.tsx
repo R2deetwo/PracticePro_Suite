@@ -49,7 +49,7 @@ import { draftSessionKey, loadDraftSession, saveDraftSession, pruneStaleDrafts }
 // PACKET JOB ENGINE (resource-control round, 2026-12-27): ONE global engine
 // owns drafting concurrency (2 workers), in-flight dedupe, the 180s per-doc
 // timeout and job cancellation — no card-local pool can bypass it.
-import { createPacketJobLedger, packetJobServerId, packetDocLedgerKey, runPacketDocDraft, cancelPacketJobLocal, PacketJobCancelledError } from '../../utils/packetJobEngine';
+import { createPacketJobLedger, packetJobServerId, packetDocLedgerKey, runPacketDocDraft, cancelPacketJobLocal, restorePacketJob, PacketJobCancelledError } from '../../utils/packetJobEngine';
 import { setPendingDraft } from '../../utils/draftContentStore';
 import { openDraftInTab, isDraftTabOpen } from '../../utils/draftTabs';
 import { saveAloaSession } from '../../utils/aloaSession';
@@ -1792,16 +1792,40 @@ export const AloaChat: React.FC<{
     const handleOpenReadyDocs = async (packet: DocumentPacket, readyIndexes: number[]) => {
         const fid = currentUser?.firmId || coreState?.firmDetails?.id || '';
         try {
-            const { openDraftProNewTab } = await import('../../utils/tabNavigation');
+            const { openDraftProNewTab, isMobileOrNative } = await import('../../utils/tabNavigation');
+            const mobile = isMobileOrNative();
+            let opened = 0;
+            let notices = 0;
+            const skipped: string[] = [];
             for (const i of readyIndexes) {
                 const draftKey = packetDocDraftKey(packet, i);
                 const doc = packet.documents[i];
                 if (!doc) continue;
                 const stored = fid ? loadDraftSession(fid, draftKey) : null;
-                if (!stored?.content || !draftHasSubstance(stored.content)) continue; // never open incomplete drafts
-                // background: the tab appears in the strip WITHOUT navigating —
-                // the user stays on the chat and clicks a document when ready.
-                openDraftProNewTab(draftKey, doc.name, stored.draftPrompt || '', undefined, { background: true });
+                if (!stored?.content || !draftHasSubstance(stored.content)) {
+                    skipped.push(doc.name); // never open incomplete drafts — but SAY so
+                    continue;
+                }
+                // Mobile has no tab strip: opening every document here would
+                // yank the user through N in-place navigations. The FIRST
+                // ready document opens in place; the rest stay on the card.
+                if (mobile && opened + notices > 0) {
+                    skipped.push(doc.name);
+                    continue;
+                }
+                const result = openDraftProNewTab(draftKey, doc.name, stored.draftPrompt || '', undefined, { background: true });
+                if (result === 'notice') notices += 1; // classic mode — the launch notice owns it
+                else opened += 1; // 'new-tab' — the tab host upserts by key, duplicate-safe
+            }
+            if (skipped.length > 0) {
+                addToast(
+                    `Opened ${opened} document${opened === 1 ? '' : 's'} as VEGA tabs. Skipped ${skipped.length} (no readable content): ${skipped.slice(0, 3).join(', ')}${skipped.length > 3 ? '…' : ''} — retry them from the packet card.`,
+                    { type: 'warning' },
+                );
+            } else if (notices > 0 && opened === 0) {
+                addToast(`${notices} draft${notices === 1 ? '' : 's'} ready — switch to Modern Workspace to open them as VEGA tabs (see the notice).`, { type: 'info' });
+            } else if (opened > 0) {
+                addToast(`Opened ${opened} document${opened === 1 ? '' : 's'} as VEGA tab${opened === 1 ? '' : 's'}.${notices > 0 ? ` ${notices} more need Modern Workspace (see the notice).` : ''}`, { type: 'success' });
             }
         } catch (e) {
             console.warn('[packetDraft] multi-open failed (non-fatal):', e);
@@ -1818,7 +1842,15 @@ export const AloaChat: React.FC<{
 
     // Retry-failed-only: regenerate a FAILED background draft through the
     // engine (the old Retry reused the open path and could never regenerate).
-    const handleRetryPacketDoc = preDraftPacketDoc;
+    // FIX (2026-12-27, cancel-retry round): an explicitly cancelled job used
+    // to stay in the engine's cancellation registry forever, so EVERY retry
+    // after a cancel was rejected with PacketJobCancelledError until the user
+    // refreshed the page. A deliberate per-document retry re-arms the job.
+    const handleRetryPacketDoc = async (packet: DocumentPacket, docIndex: number): Promise<PacketDraftResult> => {
+        const serverJobId = packetJobServerId(packet);
+        restorePacketJob(serverJobId);
+        return preDraftPacketDoc(packet, docIndex);
+    };
 
     const handleToolExecution = async (
         toolCalls: any[],
@@ -5090,6 +5122,18 @@ export const AloaChat: React.FC<{
             // stored URL. This is a user gesture, so window.open works.
             if (cfg.__pendingDraftOpen && cfg.__draftUrl) {
                 if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+                    // RESOURCE-CONTROL ROUND (2026-12-27, follow-up): when the
+                    // Modern workspace tab host is mounted, the pending draft
+                    // opens as an INTERNAL workspace tab — the old code left
+                    // `win` null on purpose and then reported "Pop-up blocked!"
+                    // for a launch that never even tried a window.
+                    if (hasWorkspaceTabHost() && cfg.__draftKey) {
+                        import('../../utils/tabNavigation').then(({ openDraftProNewTab }) => {
+                            openDraftProNewTab(cfg.__draftKey, cfg.draftTitle || 'Draft', cfg.draftPrompt || undefined);
+                            addToast(`Opened "${cfg.draftTitle}" in DraftPro.`, { type: 'success' });
+                        });
+                        return;
+                    }
                     let opened = false;
                     try {
                         // NAMED window (2026-09-23): the draft tab identifies

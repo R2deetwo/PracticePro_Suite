@@ -55,9 +55,21 @@ export class PacketJobCancelledError extends Error {
 // ─── Cancellation registry ───────────────────────────────────────────────────
 
 const cancelledJobs = new Set<string>();
+/** Bound on the cancellation registry (bounded-registry round, 2026-12-27).
+ *  Entries are removed by an explicit retry re-arm (restorePacketJob); this
+ *  cap guarantees the Set cannot grow without limit even when jobs are
+ *  cancelled and never retried. FIFO — the OLDEST cancel marks go first. */
+const MAX_CANCELLED_REGISTRY = 200;
 
 export function cancelPacketJobLocal(jobId: string): void {
     cancelledJobs.add(jobId);
+    if (cancelledJobs.size > MAX_CANCELLED_REGISTRY) {
+        // Set iteration is insertion-ordered: the first entries are the oldest.
+        for (const key of cancelledJobs) {
+            if (cancelledJobs.size <= MAX_CANCELLED_REGISTRY) break;
+            cancelledJobs.delete(key);
+        }
+    }
 }
 
 export function isPacketJobCancelled(jobId?: string | null): boolean {

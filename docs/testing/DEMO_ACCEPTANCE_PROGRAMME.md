@@ -31,7 +31,7 @@ owner's directive: "Do not allow this deficiency to recur").
 
 ## 3. The demo organisations and what each proves
 
-- **`[DEMO] Grandview Gardens Estate`** (Atrium, Enterprise): Estate Owner,
+- **`[DEMO] Greenhaven Estate`** (Atrium, Enterprise): Estate Owner,
   PM/FM/CSO lenses, TEN residents covering the audit's required profiles —
   fully paid · partially paid · overdue · no issues · active maintenance ·
   resolved complaint · service-charge-only (management-only block: rent
