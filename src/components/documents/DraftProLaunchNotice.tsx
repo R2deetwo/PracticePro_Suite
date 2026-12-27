@@ -145,12 +145,14 @@ export const DraftProLaunchNotice: React.FC = () => {
               Skip this draft
             </Button>
             {waiting > 0 && (
-              <button
+              <Button
+                variant="bare"
+                size="sm"
                 onClick={() => setQueue([])}
-                className="text-xs text-slate-500 hover:text-slate-700 dark:text-zinc-500 dark:hover:text-zinc-300 transition-colors"
+                className="text-xs font-bold text-slate-500 hover:text-slate-700 dark:text-zinc-500 dark:hover:text-zinc-300 transition-colors"
               >
                 Skip remaining ({waiting})
-              </button>
+              </Button>
             )}
           </div>
         </div>
