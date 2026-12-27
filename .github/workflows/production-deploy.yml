@@ -235,17 +235,19 @@ jobs:
                 echo "verified=true" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
-              # RACE TOLERANCE (2026-12-27): the APK bot's skip-directive
-              # version bumps redeploy immediately after a gated push, so
-              # production may already serve a NEWER main commit that
-              # CONTAINS the gated one. Accept an exact descendant — content
-              # is at least the gated state; anything else keeps polling
-              # until timeout. (Deepen the shallow checkout first: a
-              # fetch-by-sha alone leaves the objects disconnected and
-              # merge-base cannot prove ancestry.)
-              git fetch --quiet --deepen=80 origin main 2>/dev/null || git fetch --quiet origin "$SHA_FULL" 2>/dev/null || true
-              if git cat-file -e "$SHA_FULL^{commit}" 2>/dev/null && git merge-base --quiet --is-ancestor "$PROMOTED_SHA" "$SHA_FULL" 2>/dev/null; then
-                NOTE="served sha $SHA is a descendant of the gated ${PROMOTED_SHA:0:8} (raced by a later main commit — version bump), content contains the gated state"
+              # RACE TOLERANCE (2026-12-27): the APK bot's version bumps
+              # redeploy immediately after a gated push, so production may
+              # already serve a NEWER main commit that CONTAINS the gated
+              # one. Accept an exact descendant — content is at least the
+              # gated state; anything else keeps polling until timeout.
+              # Ancestry is proven via the GitHub compare API (the shallow
+              # runner clone cannot): served must be AHEAD of or IDENTICAL
+              # to the gated commit.
+              CMP=$(curl -s -H "Authorization: token ${{ github.token }}" \
+                "https://api.github.com/repos/${{ github.repository }}/compare/${PROMOTED_SHA}...${SHA_FULL}" 2>/dev/null || echo "{}")
+              CMP_STATUS=$(echo "$CMP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status','unavailable'))" 2>/dev/null || echo "unavailable")
+              if [ "$CMP_STATUS" = "ahead" ] || [ "$CMP_STATUS" = "identical" ]; then
+                NOTE="served sha $SHA is ${CMP_STATUS} of the gated ${PROMOTED_SHA:0:8} (raced by a later main commit — version bump), content contains the gated state"
                 echo "✅ Marketplace production is healthy — $NOTE"
                 echo "verified=true" >> "$GITHUB_OUTPUT"
                 echo "race_note=$NOTE" >> "$GITHUB_OUTPUT"
