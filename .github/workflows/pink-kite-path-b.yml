@@ -112,7 +112,9 @@ jobs:
           set -euo pipefail
           if [ -n "$CONVEX_PINK_KITE_DEPLOY_KEY" ]; then
             case "$CONVEX_PINK_KITE_DEPLOY_KEY" in
-              "prod:${TARGET_DEPLOYMENT}#"*)
+              # real Convex deploy keys bind as prod:<name>|<blob> — accept the
+              # legacy '#'-shaped variant too so a future minted format still passes
+              "prod:${TARGET_DEPLOYMENT}|"*|"prod:${TARGET_DEPLOYMENT}#"*)
                 echo "resolved from: owner-minted secret CONVEX_PINK_KITE_DEPLOY_KEY"
                 printf 'TARGET_KEY=%s\n' "$CONVEX_PINK_KITE_DEPLOY_KEY" >> "$GITHUB_ENV"
                 ;;
@@ -179,11 +181,11 @@ jobs:
           set -euo pipefail
           : "${TARGET_KEY:?target key resolution failed}"
           case "$CONVEX_CONTINUATION_DEPLOY_KEY" in
-            "prod:${SOURCE_DEPLOYMENT}#"*) echo "source key binds prod:${SOURCE_DEPLOYMENT} OK";;
+            "prod:${SOURCE_DEPLOYMENT}|"*|"prod:${SOURCE_DEPLOYMENT}#"*) echo "source key binds prod:${SOURCE_DEPLOYMENT} OK";;
             *) echo "::error::source deploy key does NOT bind prod:${SOURCE_DEPLOYMENT} — refusing to proceed."; exit 1;;
           esac
           case "$TARGET_KEY" in
-            "prod:${TARGET_DEPLOYMENT}#"*) echo "target key binds prod:${TARGET_DEPLOYMENT} OK";;
+            "prod:${TARGET_DEPLOYMENT}|"*|"prod:${TARGET_DEPLOYMENT}#"*) echo "target key binds prod:${TARGET_DEPLOYMENT} OK";;
             *) echo "::error::resolved target key does NOT bind prod:${TARGET_DEPLOYMENT} — refusing to proceed."; exit 1;;
           esac
           echo "SOURCE_KEY=$CONVEX_CONTINUATION_DEPLOY_KEY" >> "$GITHUB_ENV"
