@@ -16,6 +16,10 @@ import { reportClientError } from '../utils/clientErrorTelemetry';
 import { Z_CLASS } from '../overlays/constants';
 import { boundaryDiagnostics } from '../utils/backendErrors';
 import { sessionLockStorageKey } from '../utils/authStorage';
+// ADR-0004: raw native form elements are banned — the platform-outage card
+// uses the ui/ primitives (the UI-primitives ratchet gate counts every raw
+// element occurrence in source text, comments included).
+import { Button } from './ui';
 interface Props {
   children: ReactNode;
 }
@@ -102,18 +106,20 @@ class GlobalErrorBoundary extends Component<Props, State> {
                 not an application failure.
               </p>
               <div className="flex flex-col gap-3 w-full">
-                <button
+                <Button
+                  variant="primary"
                   onClick={() => { try { window.location.href = 'https://practice-pro-vega.woosh-mail.workers.dev/'; } catch { /* noop */ } }}
-                  className="w-full rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 transition-colors px-4 py-3 text-sm font-bold text-white"
+                  className="w-full"
                 >
                   Open the mirror site
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="secondary"
                   onClick={this.handleReload}
-                  className="w-full rounded-xl border border-white/10 px-4 py-3 text-sm font-bold text-slate-300 hover:text-white transition-colors"
+                  className="w-full"
                 >
                   Try again
-                </button>
+                </Button>
               </div>
               <p className="mt-6 text-2xs text-slate-600">Ref: platform deployment disabled (HTTP 402)</p>
             </div>
