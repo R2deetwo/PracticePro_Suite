@@ -260,6 +260,13 @@ const MAX_URL_PROMPT_CHARS = 1200;
  * carrier chain: URL params → hash context → history-entry context → stored
  * session). draftKey is included so an in-app tab resolves the SAME session
  * the URL route would have.
+ *
+ * MEMORY FIX (2026-12-27): the FULL packet prompt used to ride the context —
+ * and the context is JSON-stringified into the persisted tab state
+ * (practicepro_workspace_tabs_<userId>), so a packet of large prompts bloated
+ * localStorage and churned on every tab update. The prompt is now capped like
+ * the URL carrier; the full prompt always lives in the draft session (saved
+ * before the tab opens), which WordProcessor falls back to.
  */
 export function buildDraftProContext(
   draftKey: string,
@@ -271,7 +278,7 @@ export function buildDraftProContext(
     ...(context ?? {}),
     draftKey,
     draftTitle: title,
-    draftPrompt: prompt,
+    draftPrompt: prompt && prompt.length <= MAX_URL_PROMPT_CHARS ? prompt : undefined,
   };
 }
 
@@ -297,6 +304,7 @@ export function openDraftProNewTab(
   title: string,
   prompt?: string,
   context?: Record<string, any>,
+  opts?: { background?: boolean },
 ): DraftProOpenResult {
   if (typeof window === 'undefined') return 'in-place';
 
@@ -305,13 +313,15 @@ export function openDraftProNewTab(
 
   // MODERN WORKSPACE: the tab strip owns DraftPro. Navigation is tab creation
   // in this model, so the host navigates and the draft appears as a tab —
-  // no window.open, no duplicate tab manager.
+  // no window.open, no duplicate tab manager. `background` inserts the tab
+  // WITHOUT activating it (packet multi-document opening keeps the user on
+  // the chat screen).
   if (hasWorkspaceTabHost()) {
     openInWorkspaceTab({
       view: 'editor',
       recordId: null,
       context: buildDraftProContext(draftKey, title, prompt, context),
-    });
+    }, opts);
     return 'new-tab';
   }
 

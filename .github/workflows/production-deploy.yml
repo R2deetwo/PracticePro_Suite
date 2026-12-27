@@ -556,7 +556,17 @@ jobs:
 
   deploy-cloudflare:
     name: Deploy Cloudflare mirror (best-effort) and verify live
-    needs: [quality-gate, deploy-production]
+    # RESILIENCE FIX (2026-12-27, platform-outage round): the mirror job used
+    # to need deploy-production, so when Vercel blocked the team for fair-use
+    # (402 DEPLOYMENT_DISABLED), the mirror — the ONLY healthy surface during
+    # the outage — stopped receiving releases too and sat stale at the last
+    # good sha. The mirror is best-effort redundancy BY DESIGN: it now ships
+    # off the quality gate alone, so a validated release reaches users even
+    # while the Vercel path is down. The Vercel job still fails its own run
+    # loudly (deploy-production is unaffected); this job just no longer
+    # inherits that failure.
+    needs: [quality-gate]
+    if: always() && needs.quality-gate.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

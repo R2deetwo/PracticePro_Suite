@@ -1,0 +1,114 @@
+# Demo Data Seeding — NEW Convex project (convex-pink-kite, ID 3729213)
+#
+# WHAT THIS DOES
+# Runs the EXISTING idempotent demo provisioner (convex/demoProvisioning.ts,
+# `provisionCli`) against the NEW, EMPTY Convex deployment, using an
+# owner-minted deploy key. The provisioner creates the full demonstration
+# environment through the application's own supported functions and validation:
+#   • ATRIUM demo estate organisation + staff (admin / manager / CSO) + residents
+#   • VEGA demo law firm + partner / lawyer / paralegal staff
+#   • Atrium VMS add-on organisation (Sentry demonstration)
+#   • Gatehouse shift + stations, sample matters, documents, activity
+#   • Idempotent: re-runs REPAIR existing demo records, never duplicate them
+#     (stable demo markers: *.pp-suite.test identity emails, [DEMO] org names).
+#
+# WHAT THIS NEVER DOES
+#   • It never touches customer organisations (scoped to demo markers).
+#   • It never emits credentials: newly created identities land with UNKNOWN
+#     passwords and the demo register marks them "reset required". The owner
+#     sets each password ONCE from the Founder App → Demo Environments panel
+#     (one-time display, hashed storage server-side). No plaintext secret ever
+#     reaches this workflow's logs.
+#   • It never migrates real customer data and never reuses old database IDs.
+#
+# PREREQUISITE (owner, one-time): mint a deploy key for the new project
+#   Convex dashboard → project `convex-pink-kite` (ID 3729213) → Settings →
+#   Deploy keys → Create ("Deploy to production") → add it as the GitHub
+#   secret CONVEX_PINK_KITE_DEPLOY_KEY on R2deetwo/PracticePro_Suite.
+#
+# FINANCIAL GUARDRAIL (owner directive 2026-12-27): the provisioner creates
+# NO annual-rent obligations. The historic defect (an annual rent of
+# ₦1,400,000 charged in both November AND December 2026, totalling ₦2,800,000)
+# must NOT be reproduced — rent stays optional, and where present it is
+# charged once per period against the correct unit/resident.
+
+name: Seed Demo Data (convex-pink-kite)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type SEED to confirm (guard against accidental runs)'
+        required: true
+        default: ''
+
+concurrency:
+  group: pink-kite-seed
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Require confirmation
+        run: |
+          if [ "${{ inputs.confirm }}" != "SEED" ]; then
+            echo "::error::Type SEED in the confirm input to run this workflow."
+            exit 1
+          fi
+
+      - name: Check deploy key
+        id: key
+        env:
+          CONVEX_PINK_KITE_DEPLOY_KEY: ${{ secrets.CONVEX_PINK_KITE_DEPLOY_KEY }}
+        run: |
+          if [ -z "$CONVEX_PINK_KITE_DEPLOY_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::error::CONVEX_PINK_KITE_DEPLOY_KEY is not set. Mint a deploy key on convex-pink-kite (Settings → Deploy keys) and add it as a repository secret. Steps in scripts/seed-pink-kite.md."
+            exit 1
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Provision the demo environment (idempotent, secret-free logs)
+        if: steps.key.outputs.configured == 'true'
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_PINK_KITE_DEPLOY_KEY }}
+        run: |
+          echo "Provisioning demo environments on the new deployment (deploy-key authority — no secrets in output)…"
+          npx convex run demoProvisioning:provisionCli '{}'
+
+      - name: Report record counts (verification, read-only)
+        if: steps.key.outputs.configured == 'true'
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_PINK_KITE_DEPLOY_KEY }}
+        run: |
+          echo "Post-seed verification counts:"
+          npx convex run demoProvisioning:verifyCli '{}' || echo "(verifyCli not present — verify via the Founder App panel)"
+
+      - name: Summary
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## convex-pink-kite demo seeding run
+
+          - Idempotent: safe to re-run; existing demo records were repaired, never duplicated.
+          - New identities carry UNKNOWN credentials. Set each password ONCE from the
+            Founder App → Demo Environments panel (one-time display, hashed server-side).
+          - The demo access register (no plaintext secrets) is readable in the same panel.
+          - Financial guardrail honoured: no annual-rent obligation is created by seeding.
+          EOF

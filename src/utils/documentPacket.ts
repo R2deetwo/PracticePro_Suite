@@ -19,6 +19,13 @@
 
 // ─── Data model ─────────────────────────────────────────────────────────────
 
+/** Safe packet size ceiling (resource-control round, 2026-12-27). A plan
+ *  larger than this is rejected by normalizePacketArgs: every extra document
+ *  multiplies drafting API calls, in-memory draft objects, localStorage
+ *  writes and tab-state persistence. 12 comfortably covers realistic
+ *  procedural bundles while keeping a run inside one browser session. */
+export const MAX_PACKET_DOCS = 12;
+
 export interface PacketDocument {
     /** Document title, e.g. "Notice of Owner's Intention to Recover Possession". */
     name: string;
@@ -280,6 +287,12 @@ export function packetDocDraftUrl(draftKey: string, title: string): string {
 export function normalizePacketArgs(args: any): DocumentPacket | null {
     if (!args || typeof args !== 'object') return null;
     const rawDocs = Array.isArray(args.documents) ? args.documents : [];
+    // RESOURCE CAP (resource-control round, 2026-12-27): a packet larger than
+    // MAX_PACKET_DOCS is rejected outright — the caller surfaces a clear
+    // "split it" message instead of accepting a run that would multiply the
+    // drafting API calls, the in-memory drafts and the localStorage writes
+    // beyond what a browser session can carry.
+    if (rawDocs.length > MAX_PACKET_DOCS) return null;
     // DEDUPE (interaction round B, requirement 10): a packet never lists the
     // same document twice — the key is the normalised name, first occurrence
     // wins, and the survivor absorbs any extra dependsOn references.

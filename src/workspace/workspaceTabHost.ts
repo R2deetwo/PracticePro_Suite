@@ -23,7 +23,17 @@ export interface WorkspaceTabTarget {
   context?: any;
 }
 
-type WorkspaceTabOpener = (target: WorkspaceTabTarget) => void;
+export interface OpenTabOptions {
+  /**
+   * Open the tab WITHOUT activating it (resource-control round, 2026-12-27).
+   * Used by packet multi-document opening: every ready document appears in
+   * the tab strip while the user stays on the chat screen — opening N
+   * documents must not yank the user through N screens.
+   */
+  background?: boolean;
+}
+
+type WorkspaceTabOpener = (target: WorkspaceTabTarget, opts?: OpenTabOptions) => void;
 
 let opener: WorkspaceTabOpener | null = null;
 
@@ -44,9 +54,9 @@ export function hasWorkspaceTabHost(): boolean {
 }
 
 /** Open an in-app workspace tab. Returns false when no host is mounted. */
-export function openInWorkspaceTab(target: WorkspaceTabTarget): boolean {
+export function openInWorkspaceTab(target: WorkspaceTabTarget, opts?: OpenTabOptions): boolean {
   if (!opener) return false;
-  opener(target);
+  opener(target, opts);
   return true;
 }
 

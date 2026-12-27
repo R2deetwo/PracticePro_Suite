@@ -181,7 +181,17 @@ export const WordProcessor: React.FC = () => {
         return cleanup;
     }, [sessionKey, documentTitle]);
 
-    const persistDraft = (content: string, title: string, prompt?: string) => {
+    // ─── RESOURCE-CONTROL ROUND (2026-12-27): debounced persistence ────────
+    // persistDraft used to JSON.stringify the ENTIRE document on every TipTap
+    // transaction (per keystroke on large packets) — quota churn + editor
+    // jank. Now: leading write immediately (first change always lands), then
+    // a trailing write after 400ms of quiet; flush on unmount + on
+    // visibilitychange/blur (tab switch / app background must never lose the
+    // tail of a draft).
+    const pendingPersistRef = useRef<{ content: string; title: string; prompt?: string } | null>(null);
+    const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const persistDraftNow = (content: string, title: string, prompt?: string) => {
         if (!firmId || !sessionKey) return;
         saveDraftSession(firmId, sessionKey, {
             title,
@@ -193,6 +203,46 @@ export const WordProcessor: React.FC = () => {
             savedAt: Date.now(),
         });
     };
+
+    const persistDraft = (content: string, title: string, prompt?: string) => {
+        if (!firmId || !sessionKey) return;
+        const hasPending = !!persistTimerRef.current;
+        pendingPersistRef.current = { content, title, prompt };
+        if (!hasPending) {
+            // Leading write: the FIRST transaction persists immediately, so an
+            // editor killed moments later still has the change on disk.
+            persistDraftNow(content, title, prompt);
+            persistTimerRef.current = setTimeout(() => {
+                persistTimerRef.current = null;
+                const pending = pendingPersistRef.current;
+                pendingPersistRef.current = null;
+                if (pending) persistDraftNow(pending.content, pending.title, pending.prompt);
+            }, 400);
+        }
+    };
+
+    const flushPersistedDraft = () => {
+        if (persistTimerRef.current) {
+            clearTimeout(persistTimerRef.current);
+            persistTimerRef.current = null;
+        }
+        const pending = pendingPersistRef.current;
+        pendingPersistRef.current = null;
+        if (pending) persistDraftNow(pending.content, pending.title, pending.prompt);
+    };
+
+    useEffect(() => {
+        const onHidden = () => { if (document.visibilityState === 'hidden') flushPersistedDraft(); };
+        document.addEventListener('visibilitychange', onHidden);
+        window.addEventListener('blur', flushPersistedDraft);
+        return () => {
+            document.removeEventListener('visibilitychange', onHidden);
+            window.removeEventListener('blur', flushPersistedDraft);
+            // Unmount flush: switching DraftPro tabs must never lose edits.
+            flushPersistedDraft();
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // ─── Dynamic tab title ──────────────────────────────────────────────
     // Sets the browser tab title to "DraftPro — <draft name>" so users can
@@ -376,6 +426,7 @@ export const WordProcessor: React.FC = () => {
                     autoStartDrafting={!disableAutoDraft}
                     onSave={handleSave}
                     title={documentTitle}
+                    draftSessionKey={sessionKey || undefined}
                     promptWasTrivial={promptWasTrivial}
                     onTitleChange={(t) => {
                         setDocumentTitle(t);

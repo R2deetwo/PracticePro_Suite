@@ -21,13 +21,13 @@
  *   • A progress bar and a "x of y drafted" counter run in the card
  *     header while the packet is being prepared.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DocumentPacket, PacketDraftResult } from '../../utils/documentPacket';
 import { clearPacketActivity, packetCounts, publishPacketActivity, type PacketActivityDocument } from '../../utils/packetActivityBridge';
 import { Button, Select } from '../ui';
 import { ClipboardListIcon, EditIcon, CheckIcon, ChevronDownIcon, ScalesIcon, ArrowPathIcon, ClockIcon, CheckBadgeIcon } from '../../constants';
 
-export type DocStatus = 'idle' | 'opening' | 'queued' | 'drafting' | 'ready' | 'opened' | 'error';
+export type DocStatus = 'idle' | 'opening' | 'queued' | 'drafting' | 'ready' | 'opened' | 'error' | 'blocked';
 
 export interface PacketDraftAllSummary {
     total: number;
@@ -51,6 +51,22 @@ interface DocumentPacketCardProps {
     onPreDraftDoc: (packet: DocumentPacket, docIndex: number) => Promise<PacketDraftResult>;
     /** Fired once when a "Draft all" run finishes — lets the chat toast. */
     onDraftAllComplete?: (summary: PacketDraftAllSummary) => void;
+    /**
+     * RESOURCE-CONTROL ROUND (2026-12-27):
+     * Re-GENERATE a failed background draft (retry-failed-only). Previously
+     * the Retry button reused the OPEN path, so a failed background draft
+     * could never actually be regenerated. Provided by the chat; when absent
+     * the card falls back to the open path.
+     */
+    onRetryDoc?: (packet: DocumentPacket, docIndex: number) => Promise<PacketDraftResult>;
+    /**
+     * VEGA multi-document opening: after a run, every READY document opens
+     * as its own INTERNAL workspace tab (no browser windows, no navigation
+     * away, duplicate-safe by draftKey, error rows never become tabs).
+     */
+    onOpenReadyDocs?: (packet: DocumentPacket, readyIndexes: number[]) => void | Promise<void>;
+    /** Server-backed cancellation: stop pending work, keep completed outputs. */
+    onCancelJob?: () => void | Promise<void>;
     /**
      * Statuses the chat derived from persisted drafts (rows that already
      * have content open as "Drafted", never "Draft" — after a reload the
@@ -88,6 +104,9 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     packet,
     onDraftDoc,
     onPreDraftDoc,
+    onRetryDoc,
+    onOpenReadyDocs,
+    onCancelJob,
     onDraftAllComplete,
     initialStatuses,
     bundleSavedId,
@@ -101,11 +120,17 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
         return packet.documents.map(() => 'idle');
     });
     const [draftAllBusy, setDraftAllBusy] = useState(false);
+    const [cancelRequested, setCancelRequested] = useState(false);
+    const cancelRequestedRef = useRef(false);
     const [showProcess, setShowProcess] = useState(false);
     const [showSources, setShowSources] = useState(false);
     const [showBundle, setShowBundle] = useState(false);
     const [showMatterPicker, setShowMatterPicker] = useState(false);
     const [pickedMatterId, setPickedMatterId] = useState('');
+    // Mirror of `statuses` for async closures (draftAll's opening step) so the
+    // ready-index list reflects the FINAL state without stale-closure reads.
+    const statusesRef = useRef<DocStatus[]>(statuses);
+    useEffect(() => { statusesRef.current = statuses; }, [statuses]);
 
     // ─── LIVE-ACTIVITY BRIDGE (2026-12-26) ─────────────────────────────
     // Publish this card's REAL per-document status machine to the Activity
@@ -142,15 +167,47 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
         setDocStatus(i, 'opening');
         try {
             const result = await onDraftDoc(packet, i);
-            setDocStatus(i, result.status === 'error' ? 'error' : result.status === 'opened' ? 'opened' : 'ready');
+            // FIX (2026-12-27): a 'blocked'/'notice' result previously mapped
+            // to 'ready' — the row claimed "Drafted — ready to open" when
+            // NOTHING had been drafted. Blocked is its own honest state.
+            setDocStatus(i, result.status === 'error' ? 'error'
+                : result.status === 'blocked' ? 'blocked'
+                : result.status === 'opened' ? 'opened'
+                : 'ready');
         } catch {
             setDocStatus(i, 'error');
         }
     };
 
+    /** Retry-failed-only (2026-12-27): a FAILED background draft is
+     *  re-GENERATED through the engine (onRetryDoc), never re-opened. Doc #1
+     *  (and any doc without a regeneration callback) retries the open path. */
+    const retryDoc = async (i: number) => {
+        if (statuses[i] === 'opening' || statuses[i] === 'drafting' || statuses[i] === 'queued') return;
+        if (onRetryDoc) {
+            setDocStatus(i, 'queued');
+            try {
+                const result = await onRetryDoc(packet, i);
+                setDocStatus(i, result.status === 'error' ? 'error' : result.status === 'blocked' ? 'blocked' : 'ready');
+            } catch {
+                setDocStatus(i, 'error');
+            }
+            return;
+        }
+        await draftOne(i);
+    };
+
+    const handleCancelJob = async () => {
+        cancelRequestedRef.current = true;
+        setCancelRequested(true);
+        try { await onCancelJob?.(); } catch { /* the server ledger failure must not break the UI */ }
+    };
+
     const draftAll = async () => {
         if (draftAllBusy) return;
         setDraftAllBusy(true);
+        cancelRequestedRef.current = false;
+        setCancelRequested(false);
         const n = packet.documents.length;
         try {
             // 1. Document #1 opens immediately and drafts live in DraftPro —
@@ -162,7 +219,10 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
             // 2. Everything else is FULLY drafted in the background by the
             //    chat (2026-09-24 fix — previously these were merely
             //    "prepared" and only drafted on open, which is what the
-            //    user caught).
+            //    user caught). The GLOBAL engine (utils/packetJobEngine.ts)
+            //    enforces the app-wide 2-worker budget, dedupe, the 180s
+            //    timeout and cancellation — this local pool is only a
+            //    scheduler on top of it.
             const rest: number[] = [];
             for (let i = 1; i < n; i++) rest.push(i);
             for (const i of rest) setDocStatus(i, 'queued');
@@ -170,13 +230,23 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
             let cursor = 0;
             const worker = async () => {
                 while (cursor < rest.length) {
+                    if (cancelRequestedRef.current) {
+                        // Cancellation: queued-not-yet-started docs stop here;
+                        // completed outputs are preserved and never deleted.
+                        for (let k = cursor; k < rest.length; k++) {
+                            const idx = rest[k];
+                            setStatuses(prev => prev.map((s, si) => (si === idx && (s === 'queued' || s === 'drafting')) ? 'idle' : s));
+                        }
+                        return;
+                    }
                     const i = rest[cursor++];
+                    if (cancelRequestedRef.current) continue;
                     setDocStatus(i, 'drafting');
                     try {
                         const result = await onPreDraftDoc(packet, i);
-                        setDocStatus(i, result.status === 'error' ? 'error' : 'ready');
-                    } catch {
-                        setDocStatus(i, 'error');
+                        setDocStatus(i, result.status === 'error' ? 'error' : result.status === 'blocked' ? 'blocked' : 'ready');
+                    } catch (err: any) {
+                        setDocStatus(i, err?.name === 'PacketJobCancelledError' ? 'idle' : 'error');
                     }
                 }
             };
@@ -184,7 +254,21 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                 Array.from({ length: Math.min(DRAFT_POOL_SIZE, rest.length) }, () => worker()),
             );
 
-            // 3. Report the outcome (chat toasts it).
+            // 3. VEGA multi-document opening (2026-12-27): every READY
+            //    document becomes its own INTERNAL workspace tab via the
+            //    chat's opener (openInWorkspaceTab — plain in-app navigation,
+            //    no user-gesture constraint, duplicate-safe by draftKey).
+            //    Error rows NEVER become tabs (no empty tabs for failures).
+            if (onOpenReadyDocs) {
+                const readyIndexes = statusesRef.current
+                    .map((s, i) => (s === 'ready' ? i : -1))
+                    .filter(i => i >= 0);
+                if (readyIndexes.length > 0) {
+                    try { await onOpenReadyDocs(packet, readyIndexes); } catch { /* opening is never a drafting failure */ }
+                }
+            }
+
+            // 4. Report the outcome (chat toasts it).
             if (onDraftAllComplete) {
                 setStatuses(prev => {
                     onDraftAllComplete({
@@ -205,6 +289,7 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
     const doneCount = statuses.filter(s => s === 'opened' || s === 'ready').length;
     const draftingCount = statuses.filter(s => s === 'drafting' || s === 'queued' || s === 'opening').length;
     const errorCount = statuses.filter(s => s === 'error').length;
+    const blockedCount = statuses.filter(s => s === 'blocked').length;
     const progressPct = n > 0 ? Math.round((doneCount / n) * 100) : 0;
 
     return (
@@ -532,14 +617,17 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                                             <CheckBadgeIcon className="w-3 h-3" /> Drafted — ready to open
                                         </p>
                                     )}
+                                    {status === 'blocked' && (
+                                        <p className="mt-1 text-3xs font-bold text-amber-600 dark:text-amber-400">DraftPro could not open — tap Open to try again.</p>
+                                    )}
                                     {status === 'error' && (
-                                        <p className="mt-1 text-3xs font-bold text-red-500 dark:text-red-400">Couldn't draft this one — tap Retry.</p>
+                                        <p className="mt-1 text-3xs font-bold text-red-500 dark:text-red-400">Couldn't draft this one — tap Retry. The other documents are unaffected.</p>
                                     )}
                                 </div>
                                 <Button
                                     variant="bare"
                                     size="sm"
-                                    onClick={() => draftOne(i)}
+                                    onClick={() => (status === 'error' ? retryDoc(i) : draftOne(i))}
                                     disabled={busy}
                                     className={`flex-shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-3xs font-bold transition-all active:scale-95 ${
                                         status === 'opening'
@@ -554,7 +642,9 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                                                             ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm'
                                                             : status === 'error'
                                                                 ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50'
-                                                                : 'bg-primary-600 hover:bg-primary-700 text-white shadow-sm'
+                                                                : status === 'blocked'
+                                                                    ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-900/50'
+                                                                    : 'bg-primary-600 hover:bg-primary-700 text-white shadow-sm'
                                     }`}
                                     title={
                                         status === 'opening' ? 'Opening DraftPro…'
@@ -562,7 +652,8 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                                             : status === 'drafting' ? 'ALOA is drafting this document now'
                                             : status === 'opened' ? 'Draft is open in DraftPro — click to reopen'
                                             : status === 'ready' ? 'Drafted — click to open it in DraftPro'
-                                            : status === 'error' ? 'Something went wrong — click to retry'
+                                            : status === 'error' ? 'Drafting failed — click to regenerate ONLY this document'
+                                            : status === 'blocked' ? 'The editor could not open — click to try again'
                                             : `Draft the ${doc.name}`
                                     }
                                 >
@@ -581,6 +672,7 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                                         : status === 'drafting' ? 'Drafting…'
                                         : status === 'opened' ? 'Open again'
                                         : status === 'ready' ? 'Open Draft'
+                                        : status === 'blocked' ? 'Open'
                                         : 'Retry'}
                                 </Button>
                             </div>
@@ -589,23 +681,36 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                 })}
             </div>
 
-            {/* Footer: Draft all + sources */}
+            {/* Footer: Draft all + Cancel + sources */}
             <div className="px-4 sm:px-5 py-3 border-t border-slate-100 dark:border-zinc-700/60 bg-slate-50/50 dark:bg-zinc-900/40">
-                <Button
-                    variant="bare"
-                    size="md"
-                    fullWidth
-                    onClick={draftAll}
-                    disabled={draftAllBusy || n === 0}
-                    className="w-full flex items-center justify-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold bg-primary-600 hover:bg-primary-700 text-white shadow-lg shadow-primary-200/50 dark:shadow-primary-900/20 transition-all transform active:scale-95 disabled:opacity-60"
-                >
-                    {draftAllBusy
-                        ? <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                        : <ClipboardListIcon className="w-4 h-4" />}
-                    {draftAllBusy
-                        ? `Drafting your packet — ${doneCount} of ${n} done…`
-                        : `Draft all ${n} document${n > 1 ? 's' : ''}`}
-                </Button>
+                <div className="flex gap-2">
+                    <Button
+                        variant="bare"
+                        size="md"
+                        fullWidth
+                        onClick={draftAll}
+                        disabled={draftAllBusy || n === 0}
+                        className="w-full flex items-center justify-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold bg-primary-600 hover:bg-primary-700 text-white shadow-lg shadow-primary-200/50 dark:shadow-primary-900/20 transition-all transform active:scale-95 disabled:opacity-60"
+                    >
+                        {draftAllBusy
+                            ? <ArrowPathIcon className="w-4 h-4 animate-spin" />
+                            : <ClipboardListIcon className="w-4 h-4" />}
+                        {draftAllBusy
+                            ? `Drafting your packet — ${doneCount} of ${n} done…`
+                            : `Draft all ${n} document${n > 1 ? 's' : ''}`}
+                    </Button>
+                    {draftAllBusy && (
+                        <Button
+                            variant="bare"
+                            size="md"
+                            onClick={handleCancelJob}
+                            className="flex-shrink-0 flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl text-sm font-bold bg-slate-200 dark:bg-zinc-700 hover:bg-slate-300 dark:hover:bg-zinc-600 text-slate-700 dark:text-zinc-200 transition-all active:scale-95"
+                            title="Stop the pending documents. Documents already drafted are kept."
+                        >
+                            {cancelRequested ? 'Stopping…' : 'Cancel'}
+                        </Button>
+                    )}
+                </div>
                 <p className="mt-2 text-center text-3xs text-slate-400 dark:text-zinc-500 leading-relaxed px-2">
                     {draftAllBusy || draftingCount > 0
                         ? `The first document is open in DraftPro; the rest are being drafted now — each row shows ✓ the moment its draft is ready.`

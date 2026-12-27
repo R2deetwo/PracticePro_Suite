@@ -6957,4 +6957,40 @@ export default defineSchema({
   })
     .index("by_firm_status", ["firmId", "status"])
     .index("by_firm", ["firmId"]),
+
+  // ─── Packet generation jobs (resource-control round, 2026-12-27) ─────────
+  // One persistent, idempotent record per packet-generation run. Gives every
+  // packet a stable job identity (repeated clicks / retries / refreshes can
+  // never create duplicate jobs or duplicate outputs), per-document statuses
+  // (a failed document never invalidates completed ones), recovery state
+  // after a browser refresh, and honest job-level outcomes
+  // (queued | processing | completed | partially_completed | failed |
+  // cancelled). Documents are stored as METADATA ONLY (docKey, name, status,
+  // error message, draft session key) — never document content, so this
+  // table cannot become a second copy of generated files.
+  packetJobs: defineTable({
+    firmId: v.string(),
+    /** Client-generated stable identity (from the packet plan) — the
+     *  idempotency key: (firmId, jobId) is unique. */
+    jobId: v.string(),
+    jobTitle: nullableString,
+    status: nullableString,
+    /** Per-document rows carry docKey, name, status (queued, processing,
+     *  ready, failed, cancelled), error and draftKey — METADATA ONLY. */
+    documents: v.optional(v.array(v.any())),
+    totalDocs: v.optional(v.number()),
+    completedDocs: v.optional(v.number()),
+    failedDocs: v.optional(v.number()),
+    /** Product surface the packet was created in ('vega' | 'atrium'). */
+    product: nullableString,
+    createdBy: nullableString,
+    createdByEmail: nullableString,
+    createdAt: nullableNumber,
+    updatedAt: nullableNumber,
+    completedAt: nullableNumber,
+    cancelledAt: nullableNumber,
+  })
+    .index("by_firm_job", ["firmId", "jobId"])
+    .index("by_firm_status", ["firmId", "status"])
+    .index("by_firm", ["firmId"]),
 }, { schemaValidation: false });

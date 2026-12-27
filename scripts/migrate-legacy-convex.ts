@@ -151,9 +151,18 @@ export function parseCurrentSchema(schemaPath: string): CurrentTable[] {
   const tables: CurrentTable[] = [];
   const seen = new Set<string>();
   // Strip comments so commented-out tables never enter the inventory.
+  // ORDER FIX (2026-12-27): LINE comments are stripped BEFORE block
+  // comments. The old order (block first) had a live failure mode: a stray
+  // `/*` inside a line comment (e.g. "scripts/*.ts") opened a fake block
+  // comment; if the file contained no later `*/`, nothing matched and the
+  // line-comment pass cleaned it up — but the FIRST `/** … */` added after
+  // such a line made the regex swallow tens of thousands of characters of
+  // schema, silently dropping ~50 tables from the readiness inventory.
+  // Line-first stripping kills the whole line (including the stray `/*`)
+  // before the block pass can ever see it.
   const clean = src
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/[^\n]*/g, '');
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
 
   // Identifier-referenced tables (e.g. `legal_scrape_queue: legalScrapeQueue,`)
   for (const m of clean.matchAll(/^\s{2}(\w+):\s*([a-z]\w+),\s*$/gm)) {

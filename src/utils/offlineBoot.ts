@@ -127,17 +127,61 @@ export function readCachedAppState(firmId: string | null | undefined): OfflineCa
  * Persist a snapshot of appState for offline boots. Large/volatile
  * collections are stripped to keep localStorage usage bounded — the same
  * policy the original inline DataProvider cache write used.
+ *
+ * STARTUP-SCALE GUARD (2026-12-27, white-screen/slow-boot round): the cache
+ * previously serialized `documents` and `notePages` WITH their full content —
+ * a substantial firm produced a multi-MB JSON string that (a) threw quota
+ * errors that were silently swallowed (stale cache from then on) and (b)
+ * forced a multi-megabyte JSON.parse on EVERY boot while the splash held.
+ * Content is now truncated per record (metadata + a bounded preview) — the
+ * durable IndexedDB snapshot (practicepro_local) still carries full content
+ * for real offline work.
  */
+const OFFLINE_PREVIEW_CHARS = 2_000;
+const OFFLINE_MAX_CACHE_CHARS = 2_500_000; // hard ceiling; trim again if exceeded
+
+function stripContentForCache(list: any, previewChars = OFFLINE_PREVIEW_CHARS): any {
+    if (!Array.isArray(list)) return list;
+    return list.map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        const out: any = { ...item };
+        for (const field of ['content', 'body', 'html', 'text', 'bodyHtml', 'bodyText']) {
+            const v = out[field];
+            if (typeof v === 'string' && v.length > previewChars) {
+                out[field] = v.slice(0, previewChars);
+                out[fieldTruncatedFlag(field)] = true;
+            }
+        }
+        return out;
+    });
+}
+
+function fieldTruncatedFlag(field: string): string {
+    return `${field}TruncatedOffline`;
+}
+
 export function writeAppStateCache(state: any, firmId: string | null | undefined): void {
     try {
-        const toCache = { ...state };
-        delete (toCache as any).chatMessages;
-        delete (toCache as any).firmActivity;
-        localStorage.setItem(CACHED_APPSTATE_KEY, JSON.stringify({
+        const toCache: any = { ...state };
+        delete toCache.chatMessages;
+        delete toCache.firmActivity;
+        if (Array.isArray(toCache.documents)) toCache.documents = stripContentForCache(toCache.documents);
+        if (Array.isArray(toCache.notePages)) toCache.notePages = stripContentForCache(toCache.notePages);
+        const payload = JSON.stringify({
             firmId: firmId ?? null,
             state: toCache,
             cachedAt: Date.now(),
-        }));
+        });
+        // Last-resort ceiling: if even the trimmed snapshot is oversized, drop
+        // the document previews entirely rather than failing the write.
+        let finalPayload = payload;
+        if (finalPayload.length > OFFLINE_MAX_CACHE_CHARS) {
+            toCache.documents = Array.isArray(toCache.documents)
+                ? toCache.documents.map((d: any) => ({ ...d, content: '', contentTruncatedOffline: true }))
+                : toCache.documents;
+            finalPayload = JSON.stringify({ firmId: firmId ?? null, state: toCache, cachedAt: Date.now() });
+        }
+        localStorage.setItem(CACHED_APPSTATE_KEY, finalPayload);
     } catch {
         // localStorage might be full or unavailable — non-critical.
     }

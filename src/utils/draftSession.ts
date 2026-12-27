@@ -66,18 +66,23 @@ export function draftSessionKey(opts: {
   return getDraftKey(opts.matterId, slugifyTitle(opts.title), opts.documentId);
 }
 
-export function saveDraft(key: string, data: DraftSessionData, firmId: string): void {
+export function saveDraft(key: string, data: DraftSessionData, firmId: string): boolean {
   try {
     const full = { ...data, savedAt: Date.now() };
     localStorage.setItem(storageKey(firmId, key), JSON.stringify(full));
+    return true;
   } catch (e) {
+    // Quota / serialization failures are REPORTED to the caller now: a
+    // background packet draft that silently failed to persist used to be
+    // reported as "ready" — an honest save must fail the document instead.
     console.warn('[draftSession] save failed', e);
+    return false;
   }
 }
 
 /** @deprecated Use saveDraft() instead */
-export function saveDraftSession(firmId: string, sessionKey: string, data: DraftSessionData): void {
-  saveDraft(sessionKey, data, firmId);
+export function saveDraftSession(firmId: string, sessionKey: string, data: DraftSessionData): boolean {
+  return saveDraft(sessionKey, data, firmId);
 }
 
 export function loadDraft(key: string, firmId: string): DraftSessionData | null {

@@ -329,6 +329,10 @@ export interface DraftProEditorProps {
      *  Always passed by WordProcessor so the Redraft button has access even when
      *  auto-drafting is disabled. */
     draftPrompt?: string;
+    /** VEGA multi-document tabs (2026-12-27): the draft session key this
+     *  editor is editing. Gives each document tab its own dirty/save/close
+     *  identity instead of the shared `draftpro:root` tab key. */
+    draftSessionKey?: string;
     /** When false, opening the editor will NOT auto-start drafting even if
      *  draftPrompt is set. Used when reopening a persisted draft. */
     autoStartDrafting?: boolean;
@@ -402,6 +406,7 @@ const severityChipClass = (severity: IssueSeverity): string => {
 export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     initialContent,
     draftPrompt,
+    draftSessionKey,
     autoStartDrafting = true,
     onSave,
     title,
@@ -1125,8 +1130,14 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     const [isSaved, setIsSaved] = useState(true)
 
 /** This editor's workspace tab key — the dirty flag + the triad events
- *  address exactly this tab. */
-const DRAFTPRO_TAB_KEY = 'draftpro:root';
+ *  address exactly this tab.
+ *  VEGA MULTI-DOCUMENT TABS (2026-12-27): keyed PER DRAFT when the host
+ *  supplied the session key (`draftpro:<draftKey>`), so 4–5 packet documents
+ *  each get their own tab with independent dirty/save/close state. Falls
+ *  back to the legacy generic key for a bare editor open. */
+const DRAFTPRO_TAB_KEY = draftSessionKey
+    ? `draftpro:${draftSessionKey}`
+    : 'draftpro:root';
     // (2026-12-20) The trivial-prompt hint banner was REMOVED (owner brief:
     // "no banner, no full-width hint strip" — a blank open is a normal editor
     // state). Its dismissal state is gone with it. The upstream trivial-prompt
@@ -1158,11 +1169,12 @@ const DRAFTPRO_TAB_KEY = 'draftpro:root';
 
     // Publish the dirty flag to the Modern Workspace tab model so closing or
     // leaving the DraftPro tab goes through the same unsaved-changes flow.
-    // DraftPro has ONE workspace tab (`draftpro:root`), so the flag is tab-wide.
+    // VEGA MULTI-DOCUMENT TABS (2026-12-27): the key is PER DRAFT now — the
+    // deps include it so switching documents remaps the flag to the right tab.
     useEffect(() => {
         setWorkspaceTabDirty(DRAFTPRO_TAB_KEY, !isSaved);
         return () => setWorkspaceTabDirty(DRAFTPRO_TAB_KEY, false);
-    }, [isSaved]);
+    }, [isSaved, DRAFTPRO_TAB_KEY]);
 
     // The dirty-close triad's "Save & close": the shell asks THIS editor to
     // open its save flow; only a mounted, live editor answers.

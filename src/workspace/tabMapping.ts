@@ -64,7 +64,16 @@ export function isRecordView(view: View, selectedId: string | null | undefined):
 
 /**
  * Build the tab descriptor for the CURRENT navigation. Returns null for
- * views the workspace does not tab (quickCapture, editor, portals, …).
+ * views the workspace does not tab (quickCapture, portals, …).
+ *
+ * VEGA MULTI-DOCUMENT OPENING (2026-12-27): the editor view now DOES tab —
+ * per DRAFT. The old `draftpro:root` identity collapsed every document into
+ * ONE tab, so opening a 5-document packet just re-navigated a single tab
+ * (the "Draft all opens only the first document" defect). When the context
+ * carries a draftKey, the tab key is `draftpro:<draftKey>` and the title is
+ * the document title: the same draftKey upserts the SAME tab (duplicate-safe
+ * by identity), different packet documents get distinct tabs with their own
+ * dirty/save/close state.
  */
 export function buildTabDescriptor(
   app: WorkspaceApp,
@@ -74,8 +83,36 @@ export function buildTabDescriptor(
   context?: Record<string, any> | null
 ): WorkspaceTab | null {
   // href-handoff apps (Sentry) live outside the view system — they never
-  // become tabs, exactly like the quickCapture/editor/portals views below.
+  // become tabs, exactly like the quickCapture/portals views below.
   if (!app.view) return null;
+  // Per-draft editor tabs: identity from the draft session key.
+  if (view === 'editor' && context && typeof context.draftKey === 'string' && context.draftKey.trim()) {
+    const draftKey = context.draftKey.trim();
+    return {
+      key: `draftpro:${draftKey}`,
+      appId: app.id,
+      view: 'editor',
+      recordId: null,
+      title: (typeof context.draftTitle === 'string' && context.draftTitle.trim())
+        ? context.draftTitle.trim().slice(0, 80)
+        : title,
+      isPinned: false,
+      context: context ?? undefined,
+    };
+  }
+  // Editor WITHOUT a draftKey (e.g. a bare /editor visit) keeps the generic
+  // DraftPro tab it always had.
+  if (view === 'editor') {
+    return {
+      key: `${app.id}:root`,
+      appId: app.id,
+      view: 'editor',
+      recordId: null,
+      title,
+      isPinned: false,
+      ...(context && typeof context === 'object' ? { context } : {}),
+    };
+  }
   const isRecord = isRecordView(view, selectedId);
   const recordId = isRecord ? String(selectedId) : null;
   const tabView: View = isRecord ? (DETAIL_VIEW_BY_APP[app.id] ?? app.view) : app.view;

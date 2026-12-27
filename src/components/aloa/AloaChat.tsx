@@ -45,7 +45,11 @@ import { validateSystemAction } from '../../utils/actionValidation';
 import { AI_CONFIG, stripPII } from '../../utils/aiUtils';
 import { renderSkillCatalogueBlock, inferTaskTypeFromText } from '../../agent-system/skillCatalogue';
 import type { ChatSkillContext } from '../../services/geminiService';
-import { draftSessionKey, loadDraftSession, saveDraftSession } from '../../utils/draftSession';
+import { draftSessionKey, loadDraftSession, saveDraftSession, pruneStaleDrafts } from '../../utils/draftSession';
+// PACKET JOB ENGINE (resource-control round, 2026-12-27): ONE global engine
+// owns drafting concurrency (2 workers), in-flight dedupe, the 180s per-doc
+// timeout and job cancellation — no card-local pool can bypass it.
+import { createPacketJobLedger, packetJobServerId, packetDocLedgerKey, runPacketDocDraft, cancelPacketJobLocal, PacketJobCancelledError } from '../../utils/packetJobEngine';
 import { setPendingDraft } from '../../utils/draftContentStore';
 import { openDraftInTab, isDraftTabOpen } from '../../utils/draftTabs';
 import { saveAloaSession } from '../../utils/aloaSession';
@@ -128,10 +132,12 @@ import { analyzeDocument } from '../../agents/AdvancedLegalDocumentIntelligenceA
 const URL_REGEX = /https?:\/\/[^\s<>"']{4,}/gi;
 
 // ─── Background packet drafting (2026-09-24) ─────────────────────────
-// In-flight background drafts keyed by draftKey. Module-level so a card
-// re-render or a second "Draft all" click SHARES the running draft instead
+// In-flight background drafts are now deduped by the SHARED packet job
+// engine (utils/packetJobEngine.ts — runPacketDocDraft): one promise per
+// draft session key, a global two-worker limit, a 180s timeout and job
+// cancellation. The old card-local pool and module-level in-flight map
+// could not enforce any of those once two packets were on screen.
 // of double-calling the drafting API for the same document.
-const preDraftInFlight = new Map<string, Promise<PacketDraftResult>>();
 
 // ─── TASK 63: message-save failure surfacing ──────────────────────────
 // saveMessageMutation calls were fire-and-forget (`void`) — when a save
@@ -307,6 +313,22 @@ export const AloaChat: React.FC<{
     // retrieval, AST blueprint / free-prose generation, deterministic QC and
     // the agentExecutions ledger. No second drafting engine in the chat.
     const runDraftingPipelineAction = useAction(api.agentExecution.runDraftingPipeline);
+    // PACKET JOB LEDGER (resource-control round, 2026-12-27): persistent,
+    // idempotent job records (convex/packetJobs.ts). get-or-create dedupes on
+    // (firmId, jobId) so repeated clicks / refreshes converge on ONE job;
+    // per-document outcomes let a failed document retry alone and let a
+    // refresh resume from the server's truth. Fire-and-forget: a ledger
+    // failure never breaks drafting.
+    const getOrCreatePacketJobMutation = useMutation((api as any).packetJobs.getOrCreatePacketJob);
+    const recordPacketDocOutcomeMutation = useMutation((api as any).packetJobs.recordPacketDocOutcome);
+    const cancelPacketJobMutation = useMutation((api as any).packetJobs.cancelPacketJob);
+    const packetJobLedger = createPacketJobLedger({
+        getOrCreatePacketJob: (a) => getOrCreatePacketJobMutation(a),
+        recordPacketDocOutcome: (a) => recordPacketDocOutcomeMutation(a),
+        cancelPacketJob: (a) => cancelPacketJobMutation(a),
+        getPacketJob: (a) => Promise.resolve(null), // recovery goes through getOrCreate's idempotent return
+        sessionToken: bearerToken,
+    });
     // (V1-A: the dead `getFileUrl = useQuery as any` alias removed — it was
     // declared but never called; real getFileUrl callers forward the bearer.)
 
@@ -316,6 +338,16 @@ export const AloaChat: React.FC<{
     // admin/staff users because the firms table has _id, not id).
     const firmId = currentUser?.firmId || coreState?.firmDetails?.id;
     const userId = currentUser?.id;
+    // One-time per-mount cleanup: draft sessions (full HTML + prompt each)
+    // previously accumulated forever — pruneStaleDrafts existed but was never
+    // called. Run it once the firm id is known.
+    React.useEffect(() => {
+        if (!firmId) return;
+        try {
+            const pruned = pruneStaleDrafts(String(firmId));
+            if (pruned > 0) console.info(`[AloaChat] pruned ${pruned} stale draft session(s) older than 7 days.`);
+        } catch { /* best effort */ }
+    }, [firmId]);
 
     // Fetch cross-session conversation memory for context injection
     const conversationMemory = useQuery(
@@ -1425,6 +1457,8 @@ export const AloaChat: React.FC<{
         const fid = currentUser?.firmId || coreState?.firmDetails?.id || '';
         const draftKey = packetDocDraftKey(packet, docIndex);
         const draftUrl = packetDocDraftUrl(draftKey, doc.name);
+        const serverJobId = packetJobServerId(packet);
+        const ledgerDocKey = packetDocLedgerKey(packet, docIndex);
 
         // 1. Already drafted (or being edited)? Never re-draft over work.
         try {
@@ -1434,11 +1468,7 @@ export const AloaChat: React.FC<{
             }
         } catch { /* fall through */ }
 
-        // 2. Already drafting in the background? Share that promise.
-        const inflight = preDraftInFlight.get(draftKey);
-        if (inflight) return inflight;
-
-        // 3. Same rich, packet-aware prompt as the live path — plus the
+        // 2. Same rich, packet-aware prompt as the live path — plus the
         //    firm's research playbooks (learned from the web, never from
         //    user data).
         const conversationContext = displayMessages
@@ -1460,8 +1490,27 @@ export const AloaChat: React.FC<{
             briefingContext: conversationContext,
         });
 
-        const task = (async (): Promise<PacketDraftResult> => {
+        // 3. Register the job server-side (idempotent on (firmId, jobId)):
+        //    repeated clicks / refreshes converge on ONE job row, per-document
+        //    outcomes survive a browser refresh, and failed documents can be
+        //    retried alone. Fire-and-forget — a ledger failure never blocks
+        //    the draft.
+        void packetJobLedger.getOrCreate({
+            jobId: serverJobId,
+            jobTitle: packet.jobTitle,
+            product: coreState?.firmDetails?.product ?? undefined,
+            documents: packet.documents.slice(0, 12).map((d, i) => ({
+                docKey: packetDocLedgerKey(packet, i),
+                name: d.name,
+            })),
+        });
+
+        // 4. THE ENGINE: global 2-worker limit, in-flight dedupe, 180s hard
+        //    timeout and job cancellation — previously a plain `await` here
+        //    could pin a row at "Drafting…" forever when the pipeline hung.
+        return runPacketDocDraft(serverJobId, draftKey, async (): Promise<PacketDraftResult> => {
             await recordBundleGeneration(packet, (doc as any).docKey, 'started');
+            void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'processing', draftKey });
             // EXECUTION LEDGER (intelligence round, preserved 2026-12-27):
             // chat-originated pipeline runs stay visible on the founder's
             // execution board — start → complete/fail around the pipeline
@@ -1485,6 +1534,7 @@ export const AloaChat: React.FC<{
             // generation lifecycle from the packet-workflow round: the
             // recordBundleGeneration ledger still tracks started/succeeded/
             // failed around the pipeline call.)
+            const startedAt = Date.now(); // non-destructive overwrite guard (below)
             const result = await runDraftingPipelineAction({
                 task: buildDraftProTask({
                     instructions: prompt,
@@ -1495,6 +1545,11 @@ export const AloaChat: React.FC<{
             });
             if (result.status === 'failed') {
                 if (ledgerExecutionId) await draftExecutionLedger.fail(ledgerExecutionId, result.error || 'The drafting pipeline failed.');
+                // FIX (2026-12-27): the pipeline-failure branch previously
+                // skipped the bundle ledger — `procedural_bundle_documents`
+                // rows stuck at `generation_started` forever.
+                await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, result.error || 'The drafting pipeline failed.');
+                void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'failed', error: result.error || 'The drafting pipeline failed.', draftKey });
                 return { status: 'error', draftKey, draftUrl, hadContent: false, error: result.error || 'The drafting pipeline failed.' };
             }
             // Shared deterministic pipeline — the same cleanup + [PLACEHOLDER]
@@ -1504,26 +1559,64 @@ export const AloaChat: React.FC<{
             if (!draftHasSubstance(html)) {
                 if (ledgerExecutionId) await draftExecutionLedger.fail(ledgerExecutionId, 'The drafting model returned an empty draft.');
                 await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, 'The drafting model returned an empty draft.');
+                void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'failed', error: 'The drafting model returned an empty draft.', draftKey });
                 return { status: 'error', draftKey, draftUrl, hadContent: false, error: 'The drafting model returned an empty draft.' };
             }
             if (ledgerExecutionId) await draftExecutionLedger.complete(ledgerExecutionId, String(result.draft || ''));
+
+            // NON-DESTRUCTIVE SAVE GUARD (2026-12-27): while this background
+            // draft ran, the user may have opened the document and typed —
+            // the live editor persists to the SAME session key. If the stored
+            // session changed after this run started, the user's edits win:
+            // we keep them and never clobber with the generated content.
             try {
-                saveDraftSession(fid, draftKey, {
-                    title: doc.name,
-                    content: html,
-                    draftPrompt: prompt, // kept so Redraft can re-run it
-                    matterId: packet.matter?.id ?? null,
-                    documentType: doc.name,
-                    updatedAt: new Date().toISOString(),
-                    savedAt: Date.now(),
-                });
+                const storedNow = fid ? loadDraftSession(fid, draftKey) : null;
+                const userEditedWhileRunning = !!storedNow
+                    && typeof storedNow.savedAt === 'number'
+                    && storedNow.savedAt > startedAt
+                    && !!storedNow.content
+                    && draftHasSubstance(storedNow.content);
+                if (userEditedWhileRunning) {
+                    console.info(`[preDraftPacketDoc] ${draftKey}: user edited during generation — keeping the user's edits.`);
+                    void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'ready', draftKey });
+                    await recordBundleGeneration(packet, (doc as any).docKey, 'succeeded', draftKey);
+                    return { status: 'ready', draftKey, draftUrl, hadContent: true };
+                }
+                const saved = fid
+                    ? saveDraftSession(fid, draftKey, {
+                        title: doc.name,
+                        content: html,
+                        draftPrompt: prompt, // kept so Redraft can re-run it
+                        matterId: packet.matter?.id ?? null,
+                        documentType: doc.name,
+                        updatedAt: new Date().toISOString(),
+                        savedAt: Date.now(),
+                    })
+                    : false;
+                if (!saved) {
+                    // FIX (2026-12-27): a silently-failed localStorage write
+                    // used to be reported as "ready" — an unpersisted draft is
+                    // a FAILED document, not a ready one.
+                    const saveError = 'The generated draft could not be saved on this device (storage quota). Try again or free up space.';
+                    await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, saveError);
+                    void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'failed', error: saveError, draftKey });
+                    return { status: 'error', draftKey, draftUrl, hadContent: false, error: saveError };
+                }
             } catch (e) {
-                console.warn('[preDraftPacketDoc] saveDraftSession failed:', e);
+                console.warn('[preDraftPacketDoc] save path failed:', e);
+                void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'failed', error: String((e as Error)?.message || e), draftKey });
+                throw e;
             }
+            void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'ready', draftKey });
             await recordBundleGeneration(packet, (doc as any).docKey, 'succeeded', draftKey);
             return { status: 'ready', draftKey, draftUrl, hadContent: false };
-        })().catch(async (e: any): Promise<PacketDraftResult> => {
+        }).catch(async (e: any): Promise<PacketDraftResult> => {
+            if (e instanceof PacketJobCancelledError) {
+                void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'cancelled' });
+                return { status: 'error', draftKey, draftUrl, hadContent: false, error: 'Generation was cancelled.' };
+            }
             await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, e?.message || String(e));
+            void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'failed', error: e?.message || String(e), draftKey });
             return ({
                 status: 'error',
                 draftKey,
@@ -1531,12 +1624,7 @@ export const AloaChat: React.FC<{
                 hadContent: false,
                 error: e?.message || String(e),
             });
-        }).finally(() => {
-            preDraftInFlight.delete(draftKey);
         });
-
-        preDraftInFlight.set(draftKey, task);
-        return task;
     };
 
     /** Toast summary when a "Draft all" run completes (chat-level cue). */
@@ -1545,7 +1633,7 @@ export const AloaChat: React.FC<{
         if (s.errors > 0) {
             addToast(`Packet drafting finished — ${readyTotal} of ${s.total} drafts ready. ${s.errors} need a retry from the card.`, { type: 'warning' });
         } else if (readyTotal === s.total) {
-            addToast(`All ${s.total} drafts in this packet are ready — open them from the card as you need.`, { type: 'success' });
+            addToast(`All ${s.total} drafts in this packet are ready — they are now open as VEGA tabs.`, { type: 'success' });
         }
     };
 
@@ -1634,18 +1722,75 @@ export const AloaChat: React.FC<{
      * Row statuses for a packet card at mount: any document that already
      * has a persisted draft shows as "Drafted — ready to open" instead of
      * pretending nothing happened (survives reloads and re-opens).
+     *
+     * PERFORMANCE FIX (2026-12-27): this used to JSON.parse every full draft
+     * session on EVERY chat render (streaming re-renders made this a storm).
+     * Results are now cached per (firmId, packet.jobId) — the packet's drafts
+     * change only through this chat's own writes, which explicitly invalidate
+     * their entry after a Draft-all run.
      */
+    const packetStatusCacheRef = useRef<Map<string, DocStatus[]>>(new Map());
     const getPacketInitialStatuses = (packet: DocumentPacket): DocStatus[] => {
         const fid = currentUser?.firmId || coreState?.firmDetails?.id || '';
-        return packet.documents.map((doc, i) => {
+        const cacheKey = `${fid}:${packet.jobId}`;
+        const cached = packetStatusCacheRef.current.get(cacheKey);
+        if (cached) return cached;
+        const computed = packet.documents.map((doc, i) => {
             try {
                 const stored = fid ? loadDraftSession(fid, packetDocDraftKey(packet, i)) : null;
                 return stored?.content && draftHasSubstance(stored.content) ? 'ready' : 'idle';
             } catch {
-                return 'idle';
+                return 'idle' as DocStatus;
             }
         });
+        packetStatusCacheRef.current.set(cacheKey, computed);
+        if (packetStatusCacheRef.current.size > 24) {
+            const firstKey = packetStatusCacheRef.current.keys().next().value;
+            if (firstKey) packetStatusCacheRef.current.delete(firstKey);
+        }
+        return computed;
     };
+    const invalidatePacketStatusCache = (packet: DocumentPacket) => {
+        const fid = currentUser?.firmId || coreState?.firmDetails?.id || '';
+        packetStatusCacheRef.current.delete(`${fid}:${packet.jobId}`);
+    };
+
+    // ─── VEGA MULTI-DOCUMENT OPENING (2026-12-27) ──────────────────────────
+    // After a Draft-all run, every READY document opens as its own INTERNAL
+    // workspace tab. openDraftProNewTab routes through the workspace tab host
+    // (plain in-app navigation — no user gesture needed, no popup blocker,
+    // no browser windows); duplicate-safe because the tab host upserts by
+    // tab key. Error rows are never opened (no empty tabs).
+    const handleOpenReadyDocs = async (packet: DocumentPacket, readyIndexes: number[]) => {
+        const fid = currentUser?.firmId || coreState?.firmDetails?.id || '';
+        try {
+            const { openDraftProNewTab } = await import('../../utils/tabNavigation');
+            for (const i of readyIndexes) {
+                const draftKey = packetDocDraftKey(packet, i);
+                const doc = packet.documents[i];
+                if (!doc) continue;
+                const stored = fid ? loadDraftSession(fid, draftKey) : null;
+                if (!stored?.content || !draftHasSubstance(stored.content)) continue; // never open incomplete drafts
+                // background: the tab appears in the strip WITHOUT navigating —
+                // the user stays on the chat and clicks a document when ready.
+                openDraftProNewTab(draftKey, doc.name, stored.draftPrompt || '', undefined, { background: true });
+            }
+        } catch (e) {
+            console.warn('[packetDraft] multi-open failed (non-fatal):', e);
+        }
+    };
+
+    // Server-backed cancellation for a packet job: stops queued work at the
+    // next engine boundary; completed outputs are preserved.
+    const handleCancelPacketJob = (packet: DocumentPacket) => {
+        const serverJobId = packetJobServerId(packet);
+        cancelPacketJobLocal(serverJobId);
+        void packetJobLedger.cancel(serverJobId);
+    };
+
+    // Retry-failed-only: regenerate a FAILED background draft through the
+    // engine (the old Retry reused the open path and could never regenerate).
+    const handleRetryPacketDoc = preDraftPacketDoc;
 
     const handleToolExecution = async (
         toolCalls: any[],
@@ -4482,6 +4627,20 @@ export const AloaChat: React.FC<{
                 // On desktop, try to open in a new tab
                 if (typeof window !== 'undefined' && window.innerWidth >= 768) {
                     try {
+                        // RESOURCE-CONTROL ROUND (2026-12-27): in the Modern
+                        // Workspace the DraftPro launch MUST go through the
+                        // single source of truth (openDraftProNewTab → the tab
+                        // host). The legacy openDraftInTab call below spawns a
+                        // REAL browser window per document — exactly the
+                        // "documents open as separate browser windows" failure
+                        // the packet spec forbids.
+                        if (hasWorkspaceTabHost()) {
+                            import('../../utils/tabNavigation').then(({ openDraftProNewTab }) => {
+                                openDraftProNewTab(key, title);
+                                addToast(`Opened "${title}" in DraftPro.`, { type: 'success' });
+                            });
+                            return;
+                        }
                         const url = `/editor?draftKey=${encodeURIComponent(key)}&title=${encodeURIComponent(title)}`;
                         const armed = navigateArmedDraftTab(url);
                         if (armed) {
@@ -4559,6 +4718,15 @@ export const AloaChat: React.FC<{
 
                 if (typeof window !== 'undefined' && window.innerWidth >= 768) {
                     try {
+                        // RESOURCE-CONTROL ROUND (2026-12-27): Modern-workspace
+                        // guard — see the sibling call site above.
+                        if (hasWorkspaceTabHost()) {
+                            import('../../utils/tabNavigation').then(({ openDraftProNewTab }) => {
+                                openDraftProNewTab(key, title);
+                                addToast(`Generating "${title}" in DraftPro...`, { type: 'success' });
+                            });
+                            return;
+                        }
                         const url = `/editor?draftKey=${encodeURIComponent(key)}&title=${encodeURIComponent(title)}&autoDraft=true`;
                         const armed = navigateArmedDraftTab(url);
                         if (armed) {
@@ -4948,7 +5116,17 @@ export const AloaChat: React.FC<{
                         // should work. If it returns null, the popup was blocked.
                         let openedNewTab = false;
 
-                        // Strategy 1: openDraftInTab (handles dedup + registry)
+                        // Strategy 1: openDraftInTab (handles dedup + registry).
+                        // RESOURCE-CONTROL ROUND (2026-12-27): in the Modern
+                        // Workspace the launch goes through the tab host (no
+                        // real browser window per document).
+                        if (hasWorkspaceTabHost()) {
+                            import('../../utils/tabNavigation').then(({ openDraftProNewTab }) => {
+                                openDraftProNewTab(key, cfg.draftTitle, cfg.draftPrompt || cfg.draftTitle);
+                                addToast(`Opened "${cfg.draftTitle}" in DraftPro.`, { type: 'success' });
+                            });
+                            return;
+                        }
                         const result = openDraftInTab({
                             key,
                             url: editorUrl,
@@ -5675,7 +5853,10 @@ export const AloaChat: React.FC<{
                                                     packet={extracted.packet}
                                                     onDraftDoc={handlePacketDraft}
                                                     onPreDraftDoc={preDraftPacketDoc}
-                                                    onDraftAllComplete={handlePacketDraftAllComplete}
+                                                    onRetryDoc={handleRetryPacketDoc}
+                                                    onOpenReadyDocs={handleOpenReadyDocs}
+                                                    onCancelJob={() => handleCancelPacketJob(extracted.packet)}
+                                                    onDraftAllComplete={(s) => { invalidatePacketStatusCache(extracted.packet); handlePacketDraftAllComplete(s); }}
                                                     initialStatuses={getPacketInitialStatuses(extracted.packet)}
                                                     saveBundle={(matterState?.matters?.length ?? 0) > 0 ? {
                                                         matters: (matterState.matters || []).map((m: any) => ({ id: m.id, title: m.title, status: m.status })),
@@ -5791,7 +5972,10 @@ export const AloaChat: React.FC<{
                                                 packet={msg.toolAction.packet}
                                                 onDraftDoc={handlePacketDraft}
                                                 onPreDraftDoc={preDraftPacketDoc}
-                                                onDraftAllComplete={handlePacketDraftAllComplete}
+                                                onRetryDoc={handleRetryPacketDoc}
+                                                onOpenReadyDocs={handleOpenReadyDocs}
+                                                onCancelJob={() => handleCancelPacketJob(msg.toolAction.packet)}
+                                                onDraftAllComplete={(s) => { invalidatePacketStatusCache(msg.toolAction.packet); handlePacketDraftAllComplete(s); }}
                                                 initialStatuses={getPacketInitialStatuses(msg.toolAction.packet)}
                                                 bundleSavedId={msg.toolAction.bundleId ?? null}
                                                 onOpenWorkflow={() => setWorkflowBundleId(msg.toolAction.bundleId!)}

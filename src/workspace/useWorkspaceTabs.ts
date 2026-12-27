@@ -110,6 +110,8 @@ export interface WorkspaceTabsResult {
   togglePin: (key: string) => void;
   moveTab: (fromIndex: number, toIndex: number) => void;
   reopen: (index: number) => void;
+  /** Insert a tab WITHOUT activating it (packet multi-document opening). */
+  openBackgroundTab: (tab: WorkspaceTab) => void;
 }
 
 export function useWorkspaceTabs({ userId, currentTab, navigateToTab, requestCloseConfirmation }: WorkspaceTabsOptions): WorkspaceTabsResult {
@@ -332,6 +334,39 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab, requestClo
     saveTabState(userId, state);
   }, [userId, state]);
 
+  // ─── Background tab opening (resource-control round, 2026-12-27) ────────
+  // Packet multi-document opening: every READY document becomes a tab in the
+  // strip WITHOUT activating it — the user stays on the chat screen and
+  // clicks a tab when they want it. Insertion reuses the same cap-eviction
+  // rule (dirty tabs are never evicted silently) and the same upsert
+  // semantics (same key = same tab, duplicate-safe by draftKey).
+  const openBackgroundTab = React.useCallback((tab: WorkspaceTab) => {
+    setState((prev) => {
+      const existing = prev.tabs.find((t) => t.key === tab.key);
+      if (existing) {
+        const titleChanged = existing.title !== tab.title;
+        const contextChanged = (tab.context ?? null) !== (existing.context ?? null);
+        if (!titleChanged && !contextChanged) return prev;
+        return {
+          ...prev,
+          tabs: prev.tabs.map((t) => (t.key === tab.key
+            ? { ...t, title: tab.title, ...(tab.context ? { context: tab.context } : {}) }
+            : t)),
+        };
+      }
+      let tabs = normalizeTabOrder([...prev.tabs, { ...tab, isPinned: false }]);
+      let closed = prev.closed;
+      while (tabs.length > MAX_OPEN_TABS) {
+        const dropIdx = [...tabs.keys()].find((i) =>
+          !tabs[i].isPinned && tabs[i].key !== tab.key && !isWorkspaceTabDirty(tabs[i].key));
+        if (dropIdx === undefined) break;
+        const [dropped] = tabs.splice(dropIdx, 1);
+        closed = [{ tab: dropped, closedAt: Date.now() }, ...closed].slice(0, MAX_CLOSED_TABS);
+      }
+      return { ...prev, tabs, closed, activeKey: prev.activeKey };
+    });
+  }, []);
+
   return {
     tabs: state.tabs,
     activeKey: state.activeKey,
@@ -342,6 +377,7 @@ export function useWorkspaceTabs({ userId, currentTab, navigateToTab, requestClo
     togglePin,
     moveTab,
     reopen,
+    openBackgroundTab,
   };
 }
 

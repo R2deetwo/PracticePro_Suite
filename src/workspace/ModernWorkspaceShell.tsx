@@ -138,10 +138,6 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
     navigateTo(tab.view, tab.recordId ?? null, tab.context ?? undefined);
   }, [navigateTo]);
 
-  useEffect(() => registerWorkspaceTabOpener((target) => {
-    navigateTo(target.view, target.recordId ?? null, target.context);
-  }), [navigateTo]);
-
   // ── Unsaved-work protection ─────────────────────────────────
   // DraftPro publishes a dirty flag through the tab host; closing or leaving
   // such a tab gets the SAME confirm dialog the rest of the app uses, so there
@@ -201,8 +197,31 @@ export const ModernWorkspaceShell: React.FC<ModernWorkspaceShellProps> = ({
   }, []);
 
   const {
-    tabs, activeKey, closedTabs, closeTab, closeOthers, closeToRight, togglePin, moveTab, reopen,
+    tabs, activeKey, closedTabs, closeTab, closeOthers, closeToRight, togglePin, moveTab, reopen, openBackgroundTab,
   } = useWorkspaceTabs({ userId: currentUser?.id, currentTab, navigateToTab, requestCloseConfirmation });
+
+  // ── Tab host registration (foreground + background opens) ───────────
+  // Registered AFTER useWorkspaceTabs: the background path needs the hook's
+  // openBackgroundTab (packet multi-document opening, resource-control round
+  // 2026-12-27 — ready documents land in the strip WITHOUT navigating, so the
+  // user stays on the chat screen).
+  useEffect(() => registerWorkspaceTabOpener((target, opts) => {
+    if (opts?.background) {
+      const app = appForView(target.view);
+      if (app) {
+        const tab = buildTabDescriptor(
+          app,
+          target.view,
+          target.recordId ?? null,
+          target.context?.draftTitle || app.label,
+          target.context ?? null,
+        );
+        if (tab) openBackgroundTab(tab);
+      }
+      return;
+    }
+    navigateTo(target.view, target.recordId ?? null, target.context);
+  }), [navigateTo, openBackgroundTab]);
   // The saved-commit listener (above) needs the LATEST closeTab without
   // re-subscribing on every render.
   const closeTabRef = useRef(closeTab);

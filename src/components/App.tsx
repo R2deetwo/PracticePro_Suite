@@ -40,26 +40,13 @@ import { portalTypeStorageKey, sessionLockStorageKey, cachedUserStorageKey } fro
 // usage site so navigation shows a skeleton instead of a blank frame while
 // the chunk loads.
 //
-// STALE CHUNK RECOVERY: when a new deploy ships, old bundles reference
-// chunk files (e.g. WordProcessor-BuK_wFdm.js) that no longer exist on
-// the server. The lazy import fails with "Failed to fetch dynamically
-// imported module". We catch this and force a page reload so the browser
-// picks up the new bundle with the correct chunk hashes.
-const lazyWithReload = (factory: () => Promise<any>) =>
-    React.lazy(() =>
-        factory().catch((err) => {
-            // Check if this is a chunk-load failure (stale bundle)
-            if (err?.message?.includes('Failed to fetch dynamically imported module') ||
-                err?.message?.includes('Loading chunk') ||
-                err?.name === 'ChunkLoadError') {
-                console.error('[lazy] Stale chunk detected — reloading page to get fresh bundle.', err);
-                // Force a hard reload to pick up the new bundle
-                window.location.reload();
-            }
-            throw err;
-        })
-    );
-
+// 2026-12-27: App previously kept its OWN copy of the stale-chunk recovery
+// wrapper with an UNCONDITIONAL reload — during the 2026-12-26 platform
+// outage (Vercel 402 DEPLOYMENT_DISABLED + SW-cached shell) that copy looped
+// the app splash→white→splash forever. App now uses the SHARED, hardened
+// wrapper (platform probe + reload rate limit + honest boundary error).
+import { lazyWithReload } from '../utils/lazyWithReload';
+//
 const ReportingView = lazyWithReload(() => import('./ReportingView'));
 const WordProcessor = lazyWithReload(() => import('./documents/WordProcessor').then(m => ({ default: m.WordProcessor })));
 // PWA STANDALONE AUTH LANDING (Chunk 1, 2026-12-15): installed workspace
