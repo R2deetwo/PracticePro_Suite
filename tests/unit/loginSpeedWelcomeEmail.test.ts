@@ -268,7 +268,7 @@ describe('PART 3b — sendWelcomeEmail handler emits one unified CTA (real handl
         expect(body.to[0].email).toBe('lawyer@example.ng');
         // The one unified CTA: label, destination, Vega blue.
         expect(html).toContain('Sign In to Vega &rarr;</a>');
-        expect(html).toContain('https://practice-pro-vega.vercel.app/?app=vega&login=vega');
+        expect(html).toContain('https://practice-pro-suite.vercel.app/?app=vega&login=vega');
         expect(html).toContain('background-color:#1E3A8A');
         // The retired multi-button funnel is absent.
         expect(html).not.toContain('Get Started in 3 Steps');
@@ -288,7 +288,7 @@ describe('PART 3b — sendWelcomeEmail handler emits one unified CTA (real handl
         const html: string = body.htmlContent;
         expect(body.subject).toBe('Welcome to PracticePro Atrium!');
         expect(html).toContain('Sign In to Atrium &rarr;</a>');
-        expect(html).toContain('https://practice-pro-vega.vercel.app/?app=atrium&login=atrium');
+        expect(html).toContain('https://practice-pro-suite.vercel.app/?app=atrium&login=atrium');
         expect(html).toContain('background-color:#059669');
         // Atrium speaks Atrium copy.
         expect(html).toContain('ARIA — your built-in AI assistant');
@@ -303,7 +303,7 @@ describe('PART 3b — sendWelcomeEmail handler emits one unified CTA (real handl
         const html: string = body.htmlContent;
         expect(body.subject).toBe('Welcome to PracticePro Komplete!');
         expect(html).toContain('Sign In to Komplete &rarr;</a>');
-        expect(html).toContain('https://practice-pro-vega.vercel.app/?app=komplete&login=komplete');
+        expect(html).toContain('https://practice-pro-suite.vercel.app/?app=komplete&login=komplete');
         expect(html).toContain('background-color:#7C3AED');
     });
 });

@@ -244,6 +244,9 @@ describe('Phase 1 — UX-12: portal invite links derive from the allowlisted dep
     });
 
     it('client resolver: known origins pass, unknown origins fall back to production', () => {
+        // 2026-12-27 marketplace cutover: production origin is practice-pro-suite
+        expect(allowedPortalOrigin('https://practice-pro-suite.vercel.app')).toBe('https://practice-pro-suite.vercel.app');
+        // the RETIRED origin stays allowlisted (frozen-surface tolerance)
         expect(allowedPortalOrigin('https://practice-pro-vega.vercel.app')).toBe('https://practice-pro-vega.vercel.app');
         expect(allowedPortalOrigin('https://practice-pro-vega.prototypechigo.workers.dev')).toBe('https://practice-pro-vega.prototypechigo.workers.dev');
         expect(allowedPortalOrigin('https://practice-pro-vega.woosh-mail.workers.dev')).toBe('https://practice-pro-vega.woosh-mail.workers.dev');
@@ -252,16 +255,16 @@ describe('Phase 1 — UX-12: portal invite links derive from the allowlisted dep
         // trailing slashes are tolerated
         expect(allowedPortalOrigin('https://practice-pro-vega.vercel.app/')).toBe('https://practice-pro-vega.vercel.app');
         // hostile/unknown origins fall back to production — never pass through
-        expect(allowedPortalOrigin('https://evil-phishing.example.com')).toBe('https://practice-pro-vega.vercel.app');
-        expect(allowedPortalOrigin(null)).toBe('https://practice-pro-vega.vercel.app');
-        expect(allowedPortalOrigin('')).toBe('https://practice-pro-vega.vercel.app');
+        expect(allowedPortalOrigin('https://evil-phishing.example.com')).toBe('https://practice-pro-suite.vercel.app');
+        expect(allowedPortalOrigin(null)).toBe('https://practice-pro-suite.vercel.app');
+        expect(allowedPortalOrigin('')).toBe('https://practice-pro-suite.vercel.app');
         // look-alike domains do not match the preview pattern
-        expect(allowedPortalOrigin('https://practice-pro-vega.evil.example.com')).toBe('https://practice-pro-vega.vercel.app');
+        expect(allowedPortalOrigin('https://practice-pro-vega.evil.example.com')).toBe('https://practice-pro-suite.vercel.app');
     });
 
     it('client resolver: invite URLs are built on the resolved base', () => {
-        expect(portalSetupPasswordBase('https://practice-pro-vega.vercel.app')).toBe('https://practice-pro-vega.vercel.app/setup-password');
-        expect(portalInviteUrl('tok 123', undefined)).toBe('https://practice-pro-vega.vercel.app/setup-password?token=tok%20123');
+        expect(portalSetupPasswordBase('https://practice-pro-suite.vercel.app')).toBe('https://practice-pro-suite.vercel.app/setup-password');
+        expect(portalInviteUrl('tok 123', undefined)).toBe('https://practice-pro-suite.vercel.app/setup-password?token=tok%20123');
     });
 });
 

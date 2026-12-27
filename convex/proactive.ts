@@ -985,7 +985,7 @@ export const collectUpcomingReminderDispatches = internalQuery({
     const nowMs = args.nowMs ?? Date.now();
     const planned: PlannedDispatch[] = [];
     const offsetsSet = new Set<number>(REMINDER_OFFSETS_DAYS);
-    const appBaseUrl = process.env.APP_URL || "https://practice-pro-vega.vercel.app";
+    const appBaseUrl = process.env.APP_URL || process.env.SITE_URL || "https://practice-pro-suite.vercel.app";
 
     const firms = await ctx.db.query("firms").take(500);
 

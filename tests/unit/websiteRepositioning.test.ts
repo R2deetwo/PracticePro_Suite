@@ -2057,7 +2057,7 @@ describe("W4 — structured data: Organization + per-product apps", () => {
     // R76 (2026-11-24): practicepro.ng never resolved (NXDOMAIN) — the
     // structured data now carries the LIVE deploy origin, so the id/url
     // graph is a graph of URLs that actually resolve.
-    expect(index).toContain('"@id": "https://practice-pro-vega.vercel.app/#organization"');
+    expect(index).toContain('"@id": "https://practice-pro-suite.vercel.app/#organization"');
   });
 
   it("one SoftwareApplication per product, published by the company", () => {
@@ -2068,10 +2068,10 @@ describe("W4 — structured data: Organization + per-product apps", () => {
     expect(index).not.toContain('"PracticePro Vega"');
     expect(index).not.toContain('"PracticePro Atrium"');
     // R76: live deploy origin (see the Organization test above).
-    expect(index).toContain('"url": "https://practice-pro-vega.vercel.app/vega"');
-    expect(index).toContain('"url": "https://practice-pro-vega.vercel.app/atrium"');
+    expect(index).toContain('"url": "https://practice-pro-suite.vercel.app/vega"');
+    expect(index).toContain('"url": "https://practice-pro-suite.vercel.app/atrium"');
     expect(index).toContain(
-      '"publisher": { "@id": "https://practice-pro-vega.vercel.app/#organization" }'
+      '"publisher": { "@id": "https://practice-pro-suite.vercel.app/#organization" }'
     );
   });
 
@@ -2414,10 +2414,10 @@ describe("AUDIT REMEDIATION Round 3 — P1-7 / P1-8 / P1-9 (2026-12-18)", () => 
 describe("AUDIT REMEDIATION Round 4 — P1-10 / P2-12 / P2-14 (2026-12-18)", () => {
   it("P1-10: the shells ship exactly one canonical link, mirroring og:url; titles unified", () => {
     const shells: Array<[string, string]> = [
-      [read("index.html"), "https://practice-pro-vega.vercel.app/"],
-      [read("vega.html"), "https://practice-pro-vega.vercel.app/vega"],
-      [read("atrium.html"), "https://practice-pro-vega.vercel.app/atrium"],
-      [read("visitormanagement.html"), "https://practice-pro-vega.vercel.app/visitormanagement"],
+      [read("index.html"), "https://practice-pro-suite.vercel.app/"],
+      [read("vega.html"), "https://practice-pro-suite.vercel.app/vega"],
+      [read("atrium.html"), "https://practice-pro-suite.vercel.app/atrium"],
+      [read("visitormanagement.html"), "https://practice-pro-suite.vercel.app/visitormanagement"],
     ];
     for (const [html, url] of shells) {
       const canonicals = html.match(/rel="canonical" href="[^"]*"/g) || [];

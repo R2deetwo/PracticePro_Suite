@@ -1459,7 +1459,12 @@ function generateToken(): string {
  * origin can be added to the allowlist the day one exists.
  * (Client mirror of this list: src/utils/portalOrigins.ts — keep in sync.)
  */
-const PRODUCTION_PORTAL_ORIGIN = "https://practice-pro-vega.vercel.app";
+// 2026-12-27 marketplace cutover: production origin is the org Vercel
+// project (practice-pro-suite); the retired practice-pro-vega origin stays
+// ALLOWED (frozen surfaces) but is no longer the fallback target.
+const PRODUCTION_PORTAL_ORIGIN =
+  (typeof process !== "undefined" && process.env.SITE_URL?.replace(/\/$/, "")) ||
+  "https://practice-pro-suite.vercel.app";
 // PORTAL_ORIGIN_ALLOWLIST (2026-12-24 Atrium staging readiness): an optional
 // comma-separated env extension so an ISOLATED staging deployment can
 // allowlist its own origin for invite links without a code edit. Production
@@ -1472,11 +1477,12 @@ const ENV_PORTAL_ORIGINS: string[] = String(process.env.PORTAL_ORIGIN_ALLOWLIST 
   .filter(Boolean);
 const ALLOWED_PORTAL_ORIGINS = [
   PRODUCTION_PORTAL_ORIGIN,
+  "https://practice-pro-vega.vercel.app", // RETIRED 2026-12-27 (402) — frozen-surface tolerance
   "https://practice-pro-vega.prototypechigo.workers.dev",
   "https://practice-pro-vega.woosh-mail.workers.dev", // Cloudflare mirror (migrated to this account 2026-12-23 — RUNBOOK §9)
   ...ENV_PORTAL_ORIGINS,
 ];
-const PREVIEW_ORIGIN_PATTERN = /^https:\/\/practice-pro-vega(-[\w-]+)?\.vercel\.app$/;
+const PREVIEW_ORIGIN_PATTERN = /^https:\/\/practice-pro-(suite|vega)(-[\w-]+)?\.vercel\.app$/;
 
 function resolvePortalBase(origin?: string | null): string {
   const candidate = (origin ?? "").trim().replace(/\/+$/, "");
@@ -8003,7 +8009,7 @@ export const sendNoticeEmails = internalAction({
           gradientEnd: "#0F172A",
           portalLabel: "Residents' Portal",
           ctaLabel: "View Notice",
-          ctaUrl: `https://practice-pro-vega.vercel.app/portal/tenant/login`,
+          ctaUrl: `${PRODUCTION_PORTAL_ORIGIN}/portal/tenant/login`,
         });
 
         await ctx.runAction(internal.communications.sendEmailCore, {
@@ -8090,7 +8096,7 @@ export const sendNoticeEmailsForFirm = internalAction({
           gradientEnd: "#0F172A",
           portalLabel: "Residents' Portal",
           ctaLabel: "View Notice",
-          ctaUrl: `https://practice-pro-vega.vercel.app/portal/tenant/login`,
+          ctaUrl: `${PRODUCTION_PORTAL_ORIGIN}/portal/tenant/login`,
         });
 
         await ctx.runAction(internal.communications.sendEmailCore, {

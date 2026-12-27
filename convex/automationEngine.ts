@@ -342,7 +342,13 @@ export function resolveChannel(
   return tenantEmail ? "email" : "whatsapp";
 }
 
-export const PORTAL_BASE = "https://practice-pro-vega.vercel.app";
+// 2026-12-27 marketplace cutover: the production origin is now the org
+// Vercel project (practice-pro-suite). SITE_URL (set on every deployment by
+// the Path B env carry) wins so previews/alt-surfaces self-correct; the
+// literal fallback is the live production origin.
+export const PORTAL_BASE =
+  (typeof process !== "undefined" && process.env.SITE_URL?.replace(/\/$/, "")) ||
+  "https://practice-pro-suite.vercel.app";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 3. Target resolution (server-side, reuses the shared unit resolver)

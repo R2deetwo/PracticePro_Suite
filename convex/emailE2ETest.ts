@@ -510,18 +510,18 @@ export const sendLiveRoleEmails = internalAction({
     const firmName = firm.firmName || "PracticePro";
     // The invite link shape production uses: /setup-password?token=<token>
     // (resolvePortalBase → `${origin}/setup-password`), never the bare origin.
-    const inviteUrl = "https://practice-pro-vega.vercel.app/setup-password?token=pp-e2e-sample-invite-token";
+    const inviteUrl = "https://practice-pro-suite.vercel.app/setup-password?token=pp-e2e-sample-invite-token";
     const pollSeconds = Math.min(30, Math.max(8, args.eventPollSeconds ?? 15));
 
     // Deep links — the post-overhaul CTA routing (owner spec 2026-12-13):
     // internal staff → "Log In" → workspace; residents/clients → "Go to
     // Portal" → their portal login (email prefilled).
-    const TASK_LOGIN_URL = "https://practice-pro-vega.vercel.app/tasks/e2e-tenancy-file-0001?login=atrium";
-    const PROOFS_LOGIN_URL = "https://practice-pro-vega.vercel.app/billing?billingTab=inbox&login=atrium";
+    const TASK_LOGIN_URL = "https://practice-pro-suite.vercel.app/tasks/e2e-tenancy-file-0001?login=atrium";
+    const PROOFS_LOGIN_URL = "https://practice-pro-suite.vercel.app/billing?billingTab=inbox&login=atrium";
     const residentPortalUrl = (email: string) =>
-      `https://practice-pro-vega.vercel.app/portal/tenant/login?email=${encodeURIComponent(email.trim().toLowerCase())}`;
+      `https://practice-pro-suite.vercel.app/portal/tenant/login?email=${encodeURIComponent(email.trim().toLowerCase())}`;
     const clientPortalUrl = (email: string) =>
-      `https://practice-pro-vega.vercel.app/portal/client/login?email=${encodeURIComponent(email.trim().toLowerCase())}`;
+      `https://practice-pro-suite.vercel.app/portal/client/login?email=${encodeURIComponent(email.trim().toLowerCase())}`;
 
     // The real production templates, mapped onto the four owner inboxes.
     const sends: { role: string; to: string; subject: string; htmlContent: string }[] = [

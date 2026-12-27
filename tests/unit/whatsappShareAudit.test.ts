@@ -110,7 +110,8 @@ describe("client wa.me handoffs — one builder, Nigerian normalisation", () => 
 
 // ─── 2. LINK PREVIEWS (Open Graph / Twitter) ─────────────────────────────────
 
-const LIVE_ORIGIN = "https://practice-pro-vega.vercel.app";
+// 2026-12-27 marketplace cutover: the live origin is the org Vercel project.
+const LIVE_ORIGIN = "https://practice-pro-suite.vercel.app";
 
 describe("WhatsApp link previews — per-route OG cards on the live origin", () => {
   const shells = {
@@ -129,7 +130,7 @@ describe("WhatsApp link previews — per-route OG cards on the live origin", () 
   it("og:image is ABSOLUTE on the live origin in every shell (WhatsApp's crawler needs it)", () => {
     for (const [name, html] of Object.entries(shells)) {
       const ogImage = html.match(/<meta property="og:image" content="([^"]+)" \/>/)?.[1];
-      expect(ogImage, `${name} og:image`).toMatch(/^https:\/\/practice-pro-vega\.vercel\.app\/assets\/landing\/og-.+\.png$/);
+      expect(ogImage, `${name} og:image`).toMatch(/^https:\/\/practice-pro-suite\.vercel\.app\/assets\/landing\/og-.+\.png$/);
     }
     expect(shells.hub).toContain(`og-brand.png`);
     expect(shells.vega).toContain(`og-vega.png`);
@@ -153,7 +154,7 @@ describe("WhatsApp link previews — per-route OG cards on the live origin", () 
     for (const [name, html] of Object.entries(shells)) {
       expect(html, `${name} twitter:card`).toContain(`<meta name="twitter:card" content="summary_large_image" />`);
       const twImage = html.match(/<meta name="twitter:image" content="([^"]+)" \/>/)?.[1];
-      expect(twImage, `${name} twitter:image`).toMatch(/^https:\/\/practice-pro-vega\.vercel\.app\//);
+      expect(twImage, `${name} twitter:image`).toMatch(/^https:\/\/practice-pro-suite\.vercel\.app\//);
     }
   });
 
@@ -296,8 +297,13 @@ describe("colleague invites — clean link, dignified message, parking", () => {
       `${LIVE_ORIGIN}/signup?invite=INV-1234`
     );
     // A preview origin passes through; a disallowed one falls back.
+    // The NEW production origin passes through verbatim…
+    expect(colleagueInviteUrl("inv-1234", "https://practice-pro-suite.vercel.app")).toBe(
+      "https://practice-pro-suite.vercel.app/signup?invite=INV-1234"
+    );
+    // …and the RETIRED origin stays allowlisted (frozen-surface tolerance).
     expect(colleagueInviteUrl("inv-1234", "https://practice-pro-vega.vercel.app")).toBe(
-      `${LIVE_ORIGIN}/signup?invite=INV-1234`
+      "https://practice-pro-vega.vercel.app/signup?invite=INV-1234"
     );
     expect(colleagueInviteUrl("INV-1234", "https://evil.example.com")).toBe(
       `${LIVE_ORIGIN}/signup?invite=INV-1234`

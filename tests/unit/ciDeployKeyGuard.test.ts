@@ -42,7 +42,9 @@ describe('CI deploy keys — the retired deployment must never be a target', () 
 
     it('production-critical Convex workflows explicitly use CONVEX_CONTINUATION_DEPLOY_KEY (grand-starfish-982)', () => {
         const critical = [
-            'production-deploy.yml',
+            // production-deploy.yml REMOVED 2026-12-27 (marketplace cutover):
+            // it no longer deploys Convex at all — it VERIFIES the marketplace
+            // deployment, so there is no deploy key to bind.
             'email-e2e-test.yml',
             'round54-live-test.yml',
             'convex-receipt-audit.yml',

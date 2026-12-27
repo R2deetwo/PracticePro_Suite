@@ -4,9 +4,15 @@ name: Health Watchdog
 #
 # WHAT: a zero-dependency uptime watchdog for the surfaces users actually
 # hit, running every 15 minutes on GitHub's scheduled runners:
-#   1. Production frontend  — https://practice-pro-vega.vercel.app (root + version.json healthy)
-#   2. Production backend   — Convex grand-starfish-982 (query round-trip; owner-approved cutover 2026-12-22 — gregarious-malamute-537 is free-plan-DISABLED, see docs/ops/CONVEX_TEMPORARY_SWITCH.md)
-#   3. Cloudflare mirror    — checked but report-only (known frozen: expired token, see RUNBOOK)
+#   1. Production frontend  — https://practice-pro-suite.vercel.app (root + version.json healthy)
+#      (2026-12-27 marketplace cutover: the org Vercel project; the retired
+#      practice-pro-vega project is Vercel-billing-suspended and serves 402)
+#   2. Production backend   — Convex curious-warthog-757.eu-west-1.convex.cloud
+#      (convex-pink-kite 3729213, the Vercel Marketplace deployment). The
+#      retired grand-starfish-982 remains up (data-migration source) but is
+#      no longer the serving production backend.
+#   3. Cloudflare mirror    — checked but report-only (its build still pins
+#      the retired backend until the mirror job is repointed; see RUNBOOK)
 #
 # ALERTING: on any FAILURE the job fails (GitHub emails the repo owner
 # immediately — the zero-config channel) AND a deduplicated issue titled
@@ -42,14 +48,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PROD_URL: https://practice-pro-vega.vercel.app
-  # OWNER-APPROVED CUTOVER (2026-12-22): the live production backend is the
-  # continuation deployment grand-starfish-982 (full convex/ tree + all 17
-  # env vars migrated; live myFunctions:ping → {"ok":true}). The previous
-  # production deployment gregarious-malamute-537 is free-plan-DISABLED
-  # (owner: "off till 2027") — probing it here would page on a corpse.
-  CONVEX_URL: https://grand-starfish-982.convex.cloud
-  CF_MIRROR_URL: https://practice-pro-vega.prototypechigo.workers.dev
+  PROD_URL: https://practice-pro-suite.vercel.app
+  # 2026-12-27 MARKETPLACE CUTOVER: the serving production backend is
+  # convex-pink-kite's production deployment (region-qualified host — the
+  # fail-closed URL guards accept region-qualified hosts since e59273b0).
+  CONVEX_URL: https://curious-warthog-757.eu-west-1.convex.cloud
+  CF_MIRROR_URL: https://practice-pro-vega.woosh-mail.workers.dev
   WATCHDOG_LABEL: watchdog
 
 jobs:
@@ -109,15 +113,17 @@ jobs:
           fi
           echo "backend_ok=true" >> "$GITHUB_OUTPUT"
 
-      - name: Probe Cloudflare mirror (report-only — known frozen, see RUNBOOK)
+      - name: Probe Cloudflare mirror (report-only — build pins the retired backend until repointed)
         if: env.DRILL != 'true'
         run: |
           CF_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "$CF_MIRROR_URL/version.json" 2>/dev/null || echo "000")
           CF_SHA=$(curl -sS --max-time 15 "$CF_MIRROR_URL/version.json" 2>/dev/null | jq -r '.sha // "missing"' 2>/dev/null)
           PROD_SHA="${{ steps.frontend.outputs.version_sha }}"
           echo "Cloudflare mirror: HTTP $CF_CODE, sha=$CF_SHA (prod is $PROD_SHA)" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$CF_SHA" != "$PROD_SHA" ]; then
-            echo "::warning::Cloudflare mirror is stale ($CF_SHA vs prod $PROD_SHA). Known open item: CLOUDFLARE_API_TOKEN expired — see RUNBOOK.md 'Cloudflare mirror'."
+          # sha equality is NOT expected while the mirror job still builds
+          # against the retired project — only availability pages.
+          if [ "$CF_CODE" != "200" ]; then
+            echo "::warning::Cloudflare mirror is UNREACHABLE (HTTP $CF_CODE). See RUNBOOK.md 'Cloudflare mirror'."
           fi
 
       - name: Open (or update) the alert issue on failure

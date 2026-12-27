@@ -6,7 +6,7 @@ import { resolvePwaSurfaceLive } from '../../../utils/pwaInstall';
  *  domain. The static shells (vega.html / atrium.html) and this runtime
  *  swap now both use the deploy origin. Flip this one constant when the
  *  brand domain is bought and pointed. */
-const LIVE_ORIGIN = 'https://practice-pro-vega.vercel.app';
+const LIVE_ORIGIN = 'https://practice-pro-suite.vercel.app';
 
 /**
  * useProductBranding — per-product document identity (owner direction:

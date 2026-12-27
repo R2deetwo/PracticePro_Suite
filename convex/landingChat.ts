@@ -83,14 +83,16 @@ const GEN_TIMEOUT_MS = 20_000;
  * catalogue (CORS 403 on preflight) — the exact "still canned" report.
  */
 const ALLOWED_ORIGIN_LITERALS = new Set([
-  "https://practice-pro-vega.vercel.app", // production frontend
-  "https://staging-practice-pro-vega.vercel.app", // staging frontend
+  "https://practice-pro-suite.vercel.app", // production frontend (2026-12-27 marketplace cutover)
+  "https://practice-pro-vega.vercel.app", // RETIRED 2026-12-27 (Vercel suspension, 402) — kept briefly for the frozen surfers
+  "https://staging-practice-pro-vega.vercel.app", // staging frontend (old account)
   "https://practice-pro-vega.prototypechigo.workers.dev", // Cloudflare mirror (old account, frozen 2026-09)
   "https://practice-pro-vega.woosh-mail.workers.dev", // Cloudflare mirror (current account, 2026-12-23)
 ]);
 const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/, // local dev (both schemes, any port)
-  /^https:\/\/practice-pro-vega-[a-z0-9-]+\.vercel\.app$/, // this project's Vercel preview deployments only
+  /^https:\/\/practice-pro-suite-[a-z0-9-]+\.vercel\.app$/, // THIS project's Vercel preview deployments (org project)
+  /^https:\/\/practice-pro-vega-[a-z0-9-]+\.vercel\.app$/, // retired project's previews (frozen surfaces)
   /^https:\/\/preview-[a-z0-9-]+\.space-z\.ai$/, // agent sandbox previews (build testing)
 ];
 

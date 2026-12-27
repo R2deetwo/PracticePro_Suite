@@ -3,7 +3,7 @@
 **Audience:** whoever is on call (today that's the founder; tomorrow it
 should be anyone with repo access). Written 2026-09-05 during Round 17 of
 the SaaS hardening program. Assumes access to: this GitHub repo, the
-Vercel project, the Convex dashboard (gregarious-malamute-537), and the
+Vercel project, the Convex dashboard, and the
 Play/Android signing keystore for APK builds.
 
 **Sister docs:** `ARCHITECTURE.md` (system map), `worklog.md` (round-by-round
@@ -11,20 +11,48 @@ decisions + evidence).
 
 ---
 
+## 0. ⚠ 2026-12-27 MARKETPLACE CUTOVER — read this first
+
+The infrastructure moved on 2026-12-27. Later sections still carry
+pre-cutover wording (grand-starfish-982, practice-pro-vega) — treat those
+surfaces as RETIRED unless explicitly labelled otherwise:
+
+| Thing | NOW (post-cutover) | WAS (pre-cutover) |
+|---|---|---|
+| Source of truth | `practiceprosystems-ubah/PracticePro_Suite` (org repo) | `R2deetwo/PracticePro_Suite` (kept for CI custody + PR #54; synced mirror) |
+| Production frontend | https://practice-pro-suite.vercel.app | https://practice-pro-vega.vercel.app (Vercel-billing-suspended, serves 402) |
+| Production backend | Convex `curious-warthog-757.eu-west-1.convex.cloud` (project `convex-pink-kite` 3729213, aws-eu-west-1, Convex 1.52.0) | Convex `grand-starfish-982.convex.cloud` (still UP — data-migration source, retires after Path B) |
+| Deploy writer | Vercel Git integration (marketplace): `vercel.json` buildCommand = `npx convex deploy --cmd 'npm run build'` — backend + frontend ship together on every push to org main | `production-deploy.yml` CLI deploys (VERCEL_TOKEN + Convex deploy key) |
+| Production gate | quality-gate → **verify** the marketplace deployment (release identity, backend ping, landing AI) | quality-gate → CLI deploy → verify |
+| Rollback | revert commit on main (the marketplace ships the revert through the same gate) | dispatch workflow with older sha |
+| Env custody | Convex env set on pink-kite by the `pink-kite-path-b.yml` workflow — owner-approved overrides: `PracticePro_Vega_Mailer` ← NEW Brevo account (2026-12-27), `SITE_URL` ← practice-pro-suite | 17 env vars migrated to grand-starfish-982 on 2026-12-22 |
+
+Path B completion order (owner-approved 2026-12-27): env carry → data
+migration (grand-starfish-982 → curious-warthog-757; pre-import backup;
+per-table count verification) → E2E signup-verification email through the
+NEW Brevo account → retirement checklist for the old surfaces.
+**Owner prerequisite (one-time):** mint a deploy key on convex-pink-kite
+(Settings → Deploy keys → "Deploy to production") and add it as the repo
+secret `CONVEX_PINK_KITE_DEPLOY_KEY` — every Path B stage fail-closes
+without it.
+
+---
+
 ## 1. The 60-second orientation
 
 | Thing | Where |
 |---|---|
-| Production frontend | https://practice-pro-vega.vercel.app (Vercel project `practice-pro-vega`) — **wired to the production backend** (owner-approved cutover 2026-12-22; see `docs/ops/CONVEX_TEMPORARY_SWITCH.md` §6) |
-| Production backend | Convex `grand-starfish-982` (https://grand-starfish-982.convex.cloud) — **THE authoritative production backend** since the owner-approved cutover 2026-12-22. `gregarious-malamute-537` is free-plan-DISABLED (owner: off till 2027) and is NOT a deploy target |
-| Production CI secret | `CONVEX_CONTINUATION_DEPLOY_KEY` (grand-starfish-982 deploy key, owner-minted) — if absent, the pipeline deploys frontend + mirror and SKIPS the backend LOUDLY (isolated gap, restore steps in the run summary) |
-| Staging | https://staging-practice-pro-vega.vercel.app → Convex `shiny-echidna-432` — **DATA-PLANE DISABLED** (free-plan limits, same account): deploys to it still complete (management ops) but the backend cannot serve any query (see §8) |
-| Cloudflare mirror | https://practice-pro-vega.woosh-mail.workers.dev — **restored 2026-12-23** (was frozen on the old prototypechigo account — see §9) |
+| Production frontend | https://practice-pro-suite.vercel.app (Vercel project `practice-pro-suite`, org account) — wired to the marketplace backend (2026-12-27 cutover) |
+| Production backend | Convex `curious-warthog-757.eu-west-1.convex.cloud` (project `convex-pink-kite` 3729213) — THE serving production backend since 2026-12-27. `grand-starfish-982` stays UP as the data-migration source until Path B completes, then retires. `gregarious-malamute-537` is free-plan-DISABLED and is NOT anything |
+| Backend deploy | Marketplace build only (`npx convex deploy` inside `vercel.json` buildCommand) — there is NO separate backend deploy step any more |
+| Production CI secret | none required for the verify gate; `CONVEX_PINK_KITE_DEPLOY_KEY` (owner-minted) powers the Path B migration/E2E workflow; `CONVEX_CONTINUATION_DEPLOY_KEY` remains for grand-starfish-982 probes until retirement |
+| Staging | https://staging-practice-pro-vega.vercel.app → Convex `shiny-echidna-432` — **DATA-PLANE DISABLED** (free-plan limits, old account): deploys to it still complete (management ops) but the backend cannot serve any query (see §8) |
+| Cloudflare mirror | https://practice-pro-vega.woosh-mail.workers.dev — **still pins the retired backend** (its CI build bakes grand-starfish-982); report-only in the watchdog until repointed or retired |
 | Android APK | GitHub Releases (`build-apk.yml` workflow) |
-| Health check | `version.json` on any frontend target (sha + status) |
-| Automated watchdog | `.github/workflows/health-watchdog.yml` (every 15 min) |
-| Backend error log | `error_events` table (founder query `observability:getRecentErrorEvents`) |
-| Deploy pipeline | **PRODUCTION-FIRST (2026-12-22, permanent owner directive): push to `main` → full quality gate → production (Convex `grand-starfish-982` + Vercel + Cloudflare mirror) → live verification.** Staging (preview surface) deploys in parallel, advisorially — it never gates production. Dispatch with an older sha = rollback |
+| Health check | `version.json` on any frontend target (sha + status + backend pin) |
+| Automated watchdog | `.github/workflows/health-watchdog.yml` (every 15 min; probes practice-pro-suite + curious-warthog-757) |
+| Backend error log | `error_events` table (`observability:getErrorEventCounts`; founder panel in-app) |
+| Deploy pipeline | **PRODUCTION-FIRST (2026-12-22, permanent owner directive): push to `main` → full quality gate → the marketplace deploys backend+frontend → the workflow VERIFIES live (release identity + backend ping + landing AI).** Staging (preview surface) deploys in parallel, advisorially — it never gates production. Rollback = revert commit on main |
 
 **Invariants that must never be violated** (each has a CI gate):
 1. Backend identity is **session-bearer only** (Round 15/16). No public

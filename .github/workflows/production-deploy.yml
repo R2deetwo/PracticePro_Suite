@@ -164,59 +164,40 @@ jobs:
         run: npx vitest run
 
   deploy-production:
-    name: Deploy production (Convex + Vercel) and verify live
+    name: Verify production (marketplace deploy) and probe live
+    # 2026-12-27 MARKETPLACE CUTOVER: the Vercel Git integration is the
+    # production WRITER — vercel.json buildCommand runs
+    # `npx convex deploy --cmd 'npm run build'` with the integration's own
+    # credential, so backend functions/schema AND frontend ship together on
+    # every push to main of the org repo. This job is the INDEPENDENT
+    # VERIFIER (never trust the deployer): it waits for the marketplace
+    # deployment of the gated sha, then proves the served release identity,
+    # the backend wiring, a live backend query and the landing AI.
+    # Rollback semantics (CHANGED): dispatch-with-older-sha no longer
+    # redeploys (the marketplace builds main HEAD). Rollback = revert commit
+    # on main — the marketplace deploys the revert with this same gate.
     needs: quality-gate
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
       PROMOTED_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
+      PRODUCTION_URL: https://practice-pro-suite.vercel.app
+      EXPECTED_BACKEND: curious-warthog-757
+      BACKEND_HOST: https://curious-warthog-757.eu-west-1.convex.cloud
+      BACKEND_SITE_HOST: https://curious-warthog-757.eu-west-1.convex.site
     outputs:
-      backend_deployed: ${{ steps.backend_cfg.outputs.configured }}
+      marketplace_verified: ${{ steps.marketplace.outputs.verified }}
     steps:
-      - name: Check required secrets and backend deploy key
-        id: backend_cfg
-        env:
-          CONVEX_CONTINUATION_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
+      - name: Marketplace architecture record
         run: |
-          MISSING=0
-          for VAR in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
-            if [ -z "${!VAR}" ]; then
-              echo "❌ $VAR secret is not set"
-              MISSING=1
-            fi
-          done
-          if [ "$MISSING" -eq 1 ]; then exit 1; fi
-          echo "✓ Vercel deployment secrets are set"
-          if [ -z "$CONVEX_CONTINUATION_DEPLOY_KEY" ]; then
-            {
-              echo "## ⚠ Backend deploy SKIPPED — CONVEX_CONTINUATION_DEPLOY_KEY is not set"
-              echo ""
-              echo "The production backend is Convex \`grand-starfish-982\` (owner-approved"
-              echo "cutover 2026-12-22). No CI secret holds its deploy key, so this run"
-              echo "deploys the frontend + mirror but NOT the backend functions/schema."
-              echo "This is an ISOLATED gap: unrelated safe work still ships."
-              echo ""
-              echo "**One-time restore (~2 minutes, owner):**"
-              echo "1. Convex dashboard → project \`convex-pink-jacket-30ba5\` → deployment"
-              echo "   \`grand-starfish-982\` → Settings → Deploy keys → copy the deploy key."
-              echo "2. GitHub → repo Settings → Secrets and variables → Actions →"
-              echo "   **New repository secret** → name \`CONVEX_CONTINUATION_DEPLOY_KEY\`,"
-              echo "   paste the key. Do NOT paste it in chat, commits, issues or logs."
-              echo "3. The next push to \`main\` (or a re-run of this workflow) deploys the"
-              echo "   backend automatically with the same quality gate."
-              echo ""
-              echo "Until then, any backend changes in this push are NOT live on"
-              echo "grand-starfish-982 — verify before relying on them."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::CONVEX_CONTINUATION_DEPLOY_KEY is not set — the Convex backend deploy is SKIPPED this run (frontend + mirror still ship). Restore steps in the run summary. Backend changes in this push are NOT live until the secret exists and the workflow runs again."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "✓ CONVEX_CONTINUATION_DEPLOY_KEY is set — backend will deploy to grand-starfish-982"
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          fi
+          {
+            echo "## Production verification (marketplace architecture)"
+            echo ""
+            echo "- Deploy writer: Vercel Git integration (org repo main) — backend \`npx convex deploy\` + frontend build in ONE marketplace build"
+            echo "- Production frontend: ${PRODUCTION_URL}"
+            echo "- Production backend: ${EXPECTED_BACKEND} (convex-pink-kite 3729213, aws-eu-west-1)"
+            echo "- This job: independent verification of the gated sha \`${PROMOTED_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Staging status is REPORTED, never enforced (production-first policy,
       # 2026-12-22): staging is a preview surface and its Convex deployment
@@ -232,255 +213,31 @@ jobs:
           SHA=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('sha','unknown')[:8])" 2>/dev/null || echo "error")
           echo "Staging advisory: status=$STATUS sha=$SHA (informational only — staging does not gate production)"
           if [ "$STATUS" != "healthy" ]; then
-            echo "::notice::Staging is not currently healthy (status=$STATUS). Per the production-first policy this is a preview-surface issue and does not block production deployment. Check the latest 'Deploy to Staging' run if staging matters to you."
+            echo "::notice::Staging is not currently healthy (status=$STATUS). Per the production-first policy this is a preview-surface issue and does not block production deployment."
           fi
 
-      - name: Checkout the exact gated commit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.quality-gate.outputs.resolved_sha }}
-          fetch-depth: 1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Typecheck Convex backend (belt-and-braces before deploy)
-        run: npx tsc -p convex --noEmit
-
-      # ── Convex production backend (grand-starfish-982) ──────────────────
-      # `npx convex deploy` pushes CODE (functions + schema). It never writes
-      # or deletes data. The key-rotation steps below keep the deployment's
-      # environment in sync with the repo secrets; unset secrets never CLEAR
-      # an existing deployment value.
-
-      - name: Deploy Convex production backend (grand-starfish-982)
-        if: steps.backend_cfg.outputs.configured == 'true'
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
+      - name: Wait for the Vercel marketplace deployment of the gated sha
+        id: marketplace
         run: |
-          npx convex deploy --cmd "echo 'Convex production deployed'"
-          echo "BACKEND_DEPLOYED=1" >> "$GITHUB_ENV"
-
-      - name: Ensure FIREBASE_SERVICE_ACCOUNT_JSON is set (FCM v1 push)
-        if: steps.backend_cfg.outputs.configured == 'true'
-        continue-on-error: true
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
-          FCM_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-        run: |
-          if [ -z "$FCM_SA_JSON" ]; then
-            echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON GitHub secret is not set — FCM v1 push delivery stays disabled (hasFcmServiceAccount=false). Generate a private key in Firebase Console (project practicepro-42178 → Project Settings → Service accounts → Generate new private key) and add it as the repo secret FIREBASE_SERVICE_ACCOUNT_JSON."
-            exit 0
-          fi
-          if npx convex env set FIREBASE_SERVICE_ACCOUNT_JSON "$FCM_SA_JSON"; then
-            echo "✓ FIREBASE_SERVICE_ACCOUNT_JSON set on production — FCM v1 push enabled (picked up by the deploy above)"
-          else
-            echo "::warning::Could not set FIREBASE_SERVICE_ACCOUNT_JSON (the deploy key may lack env permissions). Set it once in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
-          fi
-
-      # R32: the demo key rotation path. The demo user's chat (and every
-      # server-side AI surface for demo traffic) authenticates with
-      # GEMINI_DEMO_KEY from the Convex environment. Rotate as a GitHub
-      # secret (same name); unset secret = no-op, never a CLEAR.
-      - name: Ensure GEMINI_DEMO_KEY is set (demo ALOA/ARIA replies)
-        if: steps.backend_cfg.outputs.configured == 'true'
-        continue-on-error: true
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
-          DEMO_KEY: ${{ secrets.GEMINI_DEMO_KEY }}
-        run: |
-          if [ -z "$DEMO_KEY" ]; then
-            echo "::warning::GEMINI_DEMO_KEY GitHub secret is not set — demo chat will fall back to GEMINI_API_KEY (and error if that is also unset)."
-            exit 0
-          fi
-          if npx convex env set GEMINI_DEMO_KEY "$DEMO_KEY"; then
-            echo "✓ GEMINI_DEMO_KEY rotated onto production (picked up by the deployed functions on next invoke)."
-          else
-            echo "::warning::Could not set GEMINI_DEMO_KEY (the deploy key may lack env permissions). Set it once in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
-          fi
-
-      # 2026-11-18 (leaked-key incident follow-up): the PLATFORM key gets the
-      # same rotation path. A stale dashboard value is exactly what kept
-      # Quick Capture/ALOA failing with 403 after Google disabled the
-      # committed-to-GitHub key. Unset secret = leave the deployment value
-      # untouched.
-      - name: Ensure GEMINI_API_KEY is set (platform AI surfaces)
-        if: steps.backend_cfg.outputs.configured == 'true'
-        continue-on-error: true
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
-          PLATFORM_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          if [ -z "$PLATFORM_KEY" ]; then
-            echo "::notice::GEMINI_API_KEY GitHub secret is not set — leaving the Convex environment value untouched (set the secret to rotate without dashboard surgery)."
-            exit 0
-          fi
-          if npx convex env set GEMINI_API_KEY "$PLATFORM_KEY"; then
-            echo "✓ GEMINI_API_KEY rotated onto production (Quick Capture, ALOA, transcription, landing chat)."
-          else
-            echo "::warning::Could not set GEMINI_API_KEY (the deploy key may lack env permissions). Set it once in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
-          fi
-
-      # 2026-12-13, owner request: direct-Meta WhatsApp gateway. Takes
-      # precedence the moment BOTH vars are present on the deployment
-      # (convex/whatsappProvider.ts resolves Meta before Chakra).
-      - name: Ensure META_WA_* are set (direct-Meta WhatsApp gateway)
-        if: steps.backend_cfg.outputs.configured == 'true'
-        continue-on-error: true
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
-          META_WA_TOKEN: ${{ secrets.META_WA_ACCESS_TOKEN }}
-          META_WA_PHONE: ${{ secrets.META_WA_PHONE_NUMBER_ID }}
-        run: |
-          if [ -z "$META_WA_PHONE" ]; then
-            echo "::warning::META_WA_PHONE_NUMBER_ID GitHub secret is not set — the direct-Meta gateway will not activate. Set META_WA_ACCESS_TOKEN + META_WA_PHONE_NUMBER_ID repo secrets to wire it."
-            exit 0
-          fi
-          if npx convex env set META_WA_PHONE_NUMBER_ID "$META_WA_PHONE"; then
-            echo "✓ META_WA_PHONE_NUMBER_ID set on production."
-          else
-            echo "::warning::Could not set META_WA_PHONE_NUMBER_ID (the deploy key may lack env permissions). Set it in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
-            exit 0
-          fi
-          if [ -z "$META_WA_TOKEN" ]; then
-            echo "::warning::META_WA_ACCESS_TOKEN GitHub secret is not set — META_WA_PHONE_NUMBER_ID was set, but without the token the gateway stays unconfigured (whatsappProvider falls back to Chakra)."
-            exit 0
-          fi
-          if npx convex env set META_WA_ACCESS_TOKEN "$META_WA_TOKEN"; then
-            echo "✓ META_WA_ACCESS_TOKEN set on production — the direct-Meta WhatsApp gateway (graph.facebook.com) is now the active gateway for all WhatsApp sends."
-          else
-            echo "::warning::Could not set META_WA_ACCESS_TOKEN (the deploy key may lack env permissions). Set it in the Convex dashboard (grand-starfish-982 → Settings → Environment Variables)."
-          fi
-
-      - name: Point SITE_URL at production on the Convex deployment
-        if: steps.backend_cfg.outputs.configured == 'true'
-        continue-on-error: true
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
-          SITE_URL_VALUE: "https://practice-pro-vega.vercel.app"
-        run: |
-          if npx convex env set SITE_URL "$SITE_URL_VALUE"; then
-            echo "✓ SITE_URL=$SITE_URL_VALUE set on production"
-          else
-            echo "::warning::Could not set SITE_URL (the deploy key may lack env permissions). Set it once in the Convex dashboard if needed."
-          fi
-
-      # ── Vercel production frontend ──────────────────────────────────────
-
-      - name: Install Vercel CLI
-        # 2026-12-01 (Round 41 close-out): 59.16.0 began failing
-        # deterministically at the deploy finalize call ("Error: fetch
-        # failed" after the full 5.5MB upload, 6 runs across 3+ runners,
-        # staging + production). 68.0.0 ran the verified v1.0.941 production
-        # deploy (run 46533523894) — its `vercel pull --environment=production`
-        # works again. Bump DELIBERATELY, never @latest.
-        run: npm install -g vercel@68.0.0
-
-      - name: Build and deploy frontend to Vercel (production)
-        env:
-          COMMIT_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
-          # OWNER-APPROVED CUTOVER (2026-12-22): the Vercel project env still
-          # names the nonexistent happy-otter-123, and gregarious-malamute-537
-          # is free-plan-DISABLED. The live backend is grand-starfish-982.
-          # Step-level env overrides the project env — the same proven
-          # mechanism staging-deploy.yml uses to pin its own backend.
-          VITE_CONVEX_URL: https://grand-starfish-982.convex.cloud
-          # CLIENT MIRROR OVERRIDES (2026-12-23 email-ops round): the five
-          # functional aliases provisioned AND delivery-verified on the
-          # owner's Woosh platform (run 51229431657 — Brevo accept + live
-          # inbox arrival per alias), then pinned server-side via
-          # EMAIL_* overrides (run 51229918334). Public values only — never
-          # secrets. support@ stays ABSENT: reserved by a Woosh org
-          # workspace (409, live evidence) pending owner console
-          # confirmation; support surfaces keep rendering the real
-          # operational inbox. Values drift-pinned by
-          # tests/unit/emailOps.test.ts against FUNCTIONAL_ROLES.
-          VITE_EMAIL_CONTACT_DOMAIN: woosh.dpdns.org
-          VITE_EMAIL_BILLING_ADDRESS: billing@woosh.dpdns.org
-          VITE_EMAIL_LEGAL_ADDRESS: legal@woosh.dpdns.org
-          VITE_EMAIL_DPO_ADDRESS: dpo@woosh.dpdns.org
-          VITE_EMAIL_SECURITY_ADDRESS: security@woosh.dpdns.org
-          VITE_EMAIL_NOREPLY_ADDRESS: noreply@woosh.dpdns.org
-        run: |
-          # Round 16: the free-tier daily cap (api-deployments-free-per-day)
-          # is a documented non-blocker — it self-resets within 24h. Detect
-          # it, warn LOUDLY, continue to the mirror. Any other failure is
-          # real and fails the job.
-          set +e
-          vercel pull --yes --environment=production --token="$VERCEL_TOKEN" > /tmp/vercel-deploy.log 2>&1
-          PULL_EXIT=$?
-          BUILD_EXIT=0
-          DEPLOY_EXIT=0
-          if [ "$PULL_EXIT" -eq 0 ]; then
-            vercel build --prod --token="$VERCEL_TOKEN" >> /tmp/vercel-deploy.log 2>&1
-            BUILD_EXIT=$?
-          fi
-          if [ "$PULL_EXIT" -eq 0 ] && [ "$BUILD_EXIT" -eq 0 ]; then
-            # Fail-closed wiring guard: refuse to ship a production frontend
-            # that cannot reach its backend (mirrors the staging workflow's
-            # bundle check).
-            if ! grep -rq "grand-starfish-982" dist/assets/ 2>/dev/null; then
-              echo "::error::The production backend URL was NOT baked into the bundle — VITE_CONVEX_URL did not reach the build. Refusing to deploy a production frontend that cannot connect."
-              exit 1
-            fi
-            echo "✓ Bundle wired to the production backend (grand-starfish-982)"
-            vercel deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN" >> /tmp/vercel-deploy.log 2>&1
-            DEPLOY_EXIT=$?
-          fi
-          set -e
-          cat /tmp/vercel-deploy.log
-          if [ "$PULL_EXIT" -eq 0 ] && [ "$BUILD_EXIT" -eq 0 ] && [ "$DEPLOY_EXIT" -eq 0 ]; then
-            echo "✓ Vercel production deploy succeeded"
-            exit 0
-          fi
-          if grep -q "api-deployments-free-per-day" /tmp/vercel-deploy.log; then
-            echo "::warning::Vercel free-tier daily deployment cap hit (>100 deploys/24h) — the CLI deploy was SKIPPED, not failed. The cap self-resets within 24h; re-run this workflow after it resets (or the next main push deploys automatically)."
-            echo "VERCEL_RATE_LIMITED=1" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          echo "::error::Vercel deploy failed for a reason OTHER than the documented free-tier cap (see log above)."
-          exit 1
-
-      - name: Verify production frontend is healthy and serves the deployed commit
-        run: |
-          echo "Waiting for Vercel to finish deploying..."
-          PRODUCTION_URL="https://practice-pro-vega.vercel.app"
-          MAX_WAIT=120
+          MAX_WAIT=1200
           WAITED=0
           while [ $WAITED -lt $MAX_WAIT ]; do
             RESPONSE=$(curl -s "$PRODUCTION_URL/version.json?_=$(date +%s)" 2>/dev/null || echo "{}")
             STATUS=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status','unknown'))" 2>/dev/null || echo "error")
             SHA=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('sha','unknown')[:8])" 2>/dev/null || echo "error")
             BACKEND=$(echo "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('backend','unknown'))" 2>/dev/null || echo "error")
-            echo "  [${WAITED}s] status=$STATUS sha=$SHA backend=$BACKEND (expecting ${PROMOTED_SHA:0:8} / grand-starfish-982)"
-            if [ "$STATUS" = "healthy" ] && [ "$SHA" = "${PROMOTED_SHA:0:8}" ] && [ "$BACKEND" = "grand-starfish-982" ]; then
-              echo "✅ Vercel production is healthy, serving the deployed commit (${PROMOTED_SHA:0:8}), wired to the production backend (grand-starfish-982)"
+            echo "  [${WAITED}s] status=$STATUS sha=$SHA backend=$BACKEND (expecting ${PROMOTED_SHA:0:8} / ${EXPECTED_BACKEND})"
+            if [ "$STATUS" = "healthy" ] && [ "$SHA" = "${PROMOTED_SHA:0:8}" ] && [ "$BACKEND" = "$EXPECTED_BACKEND" ]; then
+              echo "✅ Marketplace production is healthy, serving the gated commit (${PROMOTED_SHA:0:8}), wired to ${EXPECTED_BACKEND}"
+              echo "verified=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # Round 16 rate-limit path: our CLI deploy was skipped today.
-            # Healthy + any sha is acceptable WITH a loud warning — never
-            # silent. An unhealthy production still fails the run.
-            if [ "$STATUS" = "healthy" ] && [ "${VERCEL_RATE_LIMITED:-0}" = "1" ] \
-               && [ -n "$SHA" ] && [ "$SHA" != "unknown" ] && [ "$SHA" != "error" ]; then
-              echo "::warning::Vercel CLI deploy was rate-limited today; production is HEALTHY but still serving ${SHA} (promoted: ${PROMOTED_SHA:0:8}). The promoted frontend goes live via the next main push or a manual re-run once the daily cap resets (≤24h)."
-              exit 0
-            fi
-            sleep 10
-            WAITED=$((WAITED + 10))
+            sleep 20
+            WAITED=$((WAITED + 20))
           done
-          echo "::error::Production not verified after ${MAX_WAIT}s (sha=$SHA status=$STATUS backend=$BACKEND, expected ${PROMOTED_SHA:0:8} / grand-starfish-982). Check https://vercel.com/practicepro-s-projects/practice-pro-vega/deployments"
+          echo "::error::The marketplace deployment of ${PROMOTED_SHA:0:8} did not land within ${MAX_WAIT}s (serving sha=$SHA status=$STATUS backend=$BACKEND). If the served sha is NEWER, the gated run was raced by a later push — re-run for the current main. If OLDER, the Vercel build failed — check https://vercel.com/deployments"
           exit 1
 
-      # PROBE-2: the backend is probed DIRECTLY (never trust the deploy
-      # step). With the backend deploy configured this proves the NEW code
-      # serves; without it, it proves the EXISTING backend is still healthy
-      # (so a frontend-only deploy never ships against a dead backend).
       - name: Verify release identity (served sha, environment, backend wiring, live ping)
         # RELEASE-IDENTITY GATE (2026-12-25): `status: healthy` is build
         # health only. This independently proves the served manifest carries
@@ -489,7 +246,7 @@ jobs:
         # answers a live query.
         run: |
           node scripts/verify-release-identity.mjs \
-            --url https://practice-pro-vega.vercel.app \
+            --url "$PRODUCTION_URL" \
             --expect-sha "${{ env.PROMOTED_SHA }}" \
             --expect-environment production \
             --probe-backend
@@ -499,31 +256,32 @@ jobs:
           # V1-B (SEC-16): debug_env:checkEnv is internal — the probe uses
           # the public myFunctions:ping liveness query (returns no
           # environment detail).
-          PROBE=$(curl -s -X POST "https://grand-starfish-982.convex.cloud/api/query" \
+          PROBE=$(curl -s -X POST "$BACKEND_HOST/api/query" \
             -H "Content-Type: application/json" \
             -d '{"path":"myFunctions:ping","args":{}}')
           echo "Convex probe response (truncated): $(echo "$PROBE" | head -c 400)"
           PROBE_STATUS=$(echo "$PROBE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status',''))" 2>/dev/null || echo "parse-error")
           if [ "$PROBE_STATUS" != "success" ]; then
-            echo "::error::Direct Convex probe failed (status=$PROBE_STATUS) — the production backend is not serving. Frontend deploy is verified above but the platform is degraded; investigate grand-starfish-982 immediately."
+            echo "::error::Direct Convex probe failed (status=$PROBE_STATUS) — the production backend is not serving. Investigate ${EXPECTED_BACKEND} immediately."
             exit 1
           fi
           echo "✅ Production backend answered a live query"
 
-      # PROBE-3 (from the retired vercel-production-deploy.yml): prove the
-      # landing assistant is a REAL AI on the live site, not the canned
-      # catalogue ("source":"ai" is emitted only by the live engine).
+      # PROBE-3: prove the landing assistant is a REAL AI on the live site,
+      # not the canned catalogue ("source":"ai" is emitted only by the live
+      # engine). Origin = the NEW production frontend (allowlisted since the
+      # 2026-12-27 landingChat cutover fix).
       - name: Smoke-probe the live landing AI
         run: |
           sleep 15
-          PROBE=$(curl -s --max-time 30 -X POST "https://grand-starfish-982.convex.site/ai/landing-chat" \
+          PROBE=$(curl -s --max-time 30 -X POST "$BACKEND_SITE_HOST/ai/landing-chat" \
             -H "Content-Type: application/json" \
-            -H "Origin: https://practice-pro-vega.vercel.app" \
+            -H "Origin: $PRODUCTION_URL" \
             -d '{"question":"What is a notice to quit?","product":"vega"}')
           echo "Landing AI probe (truncated): $(echo "$PROBE" | head -c 400)"
           SOURCE=$(echo "$PROBE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('source',''))" 2>/dev/null || echo "parse-error")
           if [ "$SOURCE" != "ai" ]; then
-            echo "::warning::Landing AI probe did not report source=ai (got '$SOURCE') — the endpoint may be degraded; the frontend falls back to the catalogue. Investigate GEMINI_API_KEY on grand-starfish-982 if the landing page shows preset answers."
+            echo "::warning::Landing AI probe did not report source=ai (got '$SOURCE') — the endpoint may be degraded; the frontend falls back to the catalogue. Investigate GEMINI_API_KEY on ${EXPECTED_BACKEND} if the landing page shows preset answers."
             exit 0
           fi
           echo "✅ Landing AI is live (source=ai)"
@@ -531,28 +289,26 @@ jobs:
       - name: Job summary
         if: always()
         run: |
-          if [ "${BACKEND_DEPLOYED:-0}" = "1" ]; then
-            BACKEND_LINE="Backend: grand-starfish-982 — functions/schema DEPLOYED and probed live"
+          if [ "${{ steps.marketplace.outputs.verified }}" = "true" ]; then
+            FRONTEND_LINE="Frontend: ${PRODUCTION_URL} (marketplace build verified healthy, sha + backend wiring match)"
+            BACKEND_LINE="Backend: ${EXPECTED_BACKEND} — deployed by the marketplace build and probed live (ping + landing AI)"
           else
-            BACKEND_LINE="Backend: grand-starfish-982 — **NOT deployed this run** (CONVEX_CONTINUATION_DEPLOY_KEY secret missing; existing backend probed healthy). Backend changes in this push are NOT live. Restore steps at the top of this summary."
-          fi
-          if [ "${VERCEL_RATE_LIMITED:-0}" = "1" ]; then
-            FRONTEND_LINE="Frontend: https://practice-pro-vega.vercel.app — CLI deploy rate-limited today (healthy, serving a prior sha; the next main push or re-run catches up ≤24h)"
-          else
-            FRONTEND_LINE="Frontend: https://practice-pro-vega.vercel.app (verified healthy, sha + backend wiring match)"
+            FRONTEND_LINE="Frontend: ${PRODUCTION_URL} — **verification did not complete this run** (see the wait step's error)"
+            BACKEND_LINE="Backend: ${EXPECTED_BACKEND} — state unverified this run"
           fi
           {
-            echo "## 🚀 Production deployed (production-first pipeline)"
+            echo "## 🚀 Production verification record"
             echo ""
-            echo "- Deployed commit: \`${PROMOTED_SHA}\`"
+            echo "- Gated commit: \`${PROMOTED_SHA}\`"
             echo "- $FRONTEND_LINE"
             echo "- $BACKEND_LINE"
             echo "- Cloudflare mirror: https://practice-pro-vega.woosh-mail.workers.dev (see mirror job)"
             echo "- Staging: preview surface, advisory only (does not gate production)"
             echo ""
-            echo "**Rollback:** re-run this workflow with \`sha\` = an older main commit."
+            echo "**Rollback (CHANGED 2026-12-27):** revert the commit on main — the marketplace deploy ships the revert through this same gate. Dispatch-with-older-sha no longer redeploys."
             echo "**Record:** append this run + sha to the delivery register (worklog.md)."
           } >> "$GITHUB_STEP_SUMMARY"
+
 
   deploy-cloudflare:
     name: Deploy Cloudflare mirror (best-effort) and verify live

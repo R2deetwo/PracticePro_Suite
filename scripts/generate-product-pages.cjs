@@ -34,7 +34,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const INDEX = path.join(ROOT, 'index.html');
-const ORIGIN = 'https://practice-pro-vega.vercel.app';
+const ORIGIN = 'https://practice-pro-suite.vercel.app';
 
 const PRODUCTS = {
   vega: {

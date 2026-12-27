@@ -3902,7 +3902,7 @@ export const requestPasswordReset = mutation({
     });
 
     try {
-      const appDomain = "https://practice-pro-vega.vercel.app";
+      const appDomain = process.env.SITE_URL?.replace(/\/$/, "") || "https://practice-pro-suite.vercel.app";
       const oneClickLink = `${appDomain}/reset-password?token=${resetToken}`;
       const recoveryLink = `${appDomain}/?view=login&recoveryCode=${code}&email=${encodeURIComponent(user.email ?? "")}`;
 
@@ -4032,7 +4032,7 @@ export const sendFounderRecoveryCode = mutation({
       resetTokenIssuedAt: Date.now(),
     });
     try {
-      const appDomain = "https://practice-pro-vega.vercel.app";
+      const appDomain = process.env.SITE_URL?.replace(/\/$/, "") || "https://practice-pro-suite.vercel.app";
       const oneClickLink = `${appDomain}/reset-password?token=${resetToken}`;
       const recoveryLink = `${appDomain}/?view=login&recoveryCode=${code}&email=${encodeURIComponent(user.email ?? "")}`;
       await ctx.scheduler.runAfter(0, (internal as any).myFunctions.sendRecoveryEmail, {
@@ -4089,7 +4089,7 @@ export const requestPortalPasswordReset = mutation({
     });
 
     try {
-      const appDomain = "https://practice-pro-vega.vercel.app";
+      const appDomain = process.env.SITE_URL?.replace(/\/$/, "") || "https://practice-pro-suite.vercel.app";
       const oneClickLink = `${appDomain}/reset-password?token=${resetToken}&portal=${args.portalType}`;
       const recoveryLink = `${appDomain}/portal/${args.portalType}/login?recoveryCode=${code}&email=${encodeURIComponent(user.email ?? "")}`;
 
@@ -8936,7 +8936,7 @@ function brandedEmailWrapper(opts: {
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="max-width:600px;background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.06);">
 <tr><td style="background:linear-gradient(135deg,${BRAND_GREEN} 0%,${BRAND_GREEN_DARK} 100%);padding:36px 24px;text-align:center;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td align="center">
-<img src="https://practice-pro-vega.vercel.app/logo.png" alt="PracticePro" style="width:48px;height:48px;margin:0 auto 12px auto;display:block;border-radius:12px;" />
+<img src="${(process.env.SITE_URL || "https://practice-pro-suite.vercel.app").replace(/\/$/, "")}/logo.png" alt="PracticePro" style="width:48px;height:48px;margin:0 auto 12px auto;display:block;border-radius:12px;" />
 <h1 style="color:#ffffff;margin:0;font-size:26px;font-weight:900;letter-spacing:-0.5px;">Practice<span style="color:#FBBF24;">Pro</span>${productBadge}</h1>
 <p style="color:rgba(255,255,255,0.85);margin:8px 0 0 0;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:600;">${tagline}</p>
 </td></tr></table>
@@ -9171,7 +9171,7 @@ export const sendWelcomeEmail = internalAction({
     const brand = getProductBranding(args.product);
     const userName = args.name || 'there';
 
-    const appDomain = "https://practice-pro-vega.vercel.app";
+    const appDomain = process.env.SITE_URL?.replace(/\/$/, "") || "https://practice-pro-suite.vercel.app";
 
     // ONE unified CTA per product — label, destination, accent color, light
     // tint, and the one-line "what happens next" copy. The destination

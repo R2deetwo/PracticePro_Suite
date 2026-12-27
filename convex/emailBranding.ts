@@ -162,7 +162,9 @@ export function buildAutomatedEmailHtml(args: AutomatedEmailArgs): string {
  * subtle, clean link back to the workspace so recipients see how it was
  * sent") — practicepro.ng does not resolve (NXDOMAIN), so the live
  * production URL is used. */
-export const PRACTICEPRO_PLATFORM_URL = "https://practice-pro-vega.vercel.app";
+export const PRACTICEPRO_PLATFORM_URL =
+  (typeof process !== "undefined" && process.env.SITE_URL?.replace(/\/$/, "")) ||
+  "https://practice-pro-suite.vercel.app";
 
 export function buildAutomatedWhatsAppSuffix(firmName?: string | null): string {
   const from = firmName ? `from ${firmName} ` : "";

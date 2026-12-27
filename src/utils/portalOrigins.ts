@@ -11,13 +11,14 @@
  * share) without asking the server twice.
  */
 
-const PRODUCTION_PORTAL_ORIGIN = 'https://practice-pro-vega.vercel.app';
+const PRODUCTION_PORTAL_ORIGIN = 'https://practice-pro-suite.vercel.app';
 const ALLOWED_PORTAL_ORIGINS = [
     PRODUCTION_PORTAL_ORIGIN,
+    'https://practice-pro-vega.vercel.app', // RETIRED 2026-12-27 (402) — frozen-surface tolerance
     'https://practice-pro-vega.prototypechigo.workers.dev',
     'https://practice-pro-vega.woosh-mail.workers.dev', // Cloudflare mirror (migrated to this account 2026-12-23 — RUNBOOK §9)
 ];
-const PREVIEW_ORIGIN_PATTERN = /^https:\/\/practice-pro-vega(-[\w-]+)?\.vercel\.app$/;
+const PREVIEW_ORIGIN_PATTERN = /^https:\/\/practice-pro-(suite|vega)(-[\w-]+)?\.vercel\.app$/;
 
 /** The allowlisted origin for this deployment (falls back to production). */
 export function allowedPortalOrigin(origin?: string | null): string {

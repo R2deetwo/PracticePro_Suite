@@ -565,7 +565,9 @@ function buildReminderSubject(matterTitle: string, stage?: string | null): strin
 }
 
 /** The client portal login route — the email CTA for portal alerts. */
-const CLIENT_PORTAL_LOGIN_URL = "https://practice-pro-vega.vercel.app/portal/client/login";
+const CLIENT_PORTAL_LOGIN_URL =
+  ((typeof process !== "undefined" && process.env.SITE_URL?.replace(/\/$/, "")) ||
+    "https://practice-pro-suite.vercel.app") + "/portal/client/login";
 
 /**
  * resolveMatterClientContact — the matter's client contact, across BOTH id
