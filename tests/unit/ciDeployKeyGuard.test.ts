@@ -58,16 +58,25 @@ describe('CI deploy keys — the retired deployment must never be a target', () 
     });
 
     it('every CONVEX_DEPLOY_KEY binding in every workflow resolves to a LIVE secret (continuation=production, staging=staging) — never the retired one', () => {
+        // LIVE deploy-key bindings (2026-12-27): continuation → production
+        // grand-starfish-982; staging → the staging deployment;
+        // pink-kite → the NEW demo-data deployment (convex-pink-kite, ID
+        // 3729213, owner-minted deploy key, used ONLY by pink-kite-seed.yml).
+        // Anything else (especially the retired gregarious-malamute-537 /
+        // happy-otter-123 keys) fails this guard.
+        const LIVE_BINDINGS = [
+            'secrets.CONVEX_CONTINUATION_DEPLOY_KEY',
+            'secrets.CONVEX_STAGING_DEPLOY_KEY',
+            'secrets.CONVEX_PINK_KITE_DEPLOY_KEY',
+        ];
         for (const f of workflowFiles()) {
             const lines = readFileSync(join(workflowsDir, f), 'utf8').split('\n');
             for (const [i, line] of lines.entries()) {
                 if (/^\s*CONVEX_DEPLOY_KEY:/.test(line)) {
-                    const live =
-                        line.includes('secrets.CONVEX_CONTINUATION_DEPLOY_KEY') ||
-                        line.includes('secrets.CONVEX_STAGING_DEPLOY_KEY');
+                    const live = LIVE_BINDINGS.some((secret) => line.includes(secret));
                     expect(
                         live,
-                        `${f}:${i + 1} must use a live deploy secret (CONVEX_CONTINUATION_DEPLOY_KEY or CONVEX_STAGING_DEPLOY_KEY): ${line.trim()}`,
+                        `${f}:${i + 1} must use a live deploy secret (${LIVE_BINDINGS.join(' or ')}): ${line.trim()}`,
                     ).toBe(true);
                 }
             }
