@@ -531,6 +531,12 @@ const AutomationCenter: React.FC = () => {
       {/* ATR-13: the bulk-send confirmation dialog (arrears-only targeting). */}
       {ConfirmDialog}
       
+      {/* Focus veil (owner brief 2026-12-28): dim + blur the page behind the
+          templates pull-out so attention stays on the drawer. Visual only —
+          dismissal stays with the drawer's own × button, exactly as before. */}
+      {showTemplates && (
+        <div className={`fixed inset-0 ${Z_CLASS.panelVeil} bg-black/30 backdrop-blur-sm`} aria-hidden="true" />
+      )}
       {showTemplates && (
         <div className={`fixed inset-y-0 right-0 ${Z_CLASS.sidePanel} w-full max-w-md bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-800 shadow-2xl flex flex-col animate-slide-in-right`}>
           <div className="p-5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">

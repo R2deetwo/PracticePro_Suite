@@ -290,9 +290,13 @@ const AloaPanel: React.FC = () => {
                     owned by useClickOutsideDismiss + the escape stack above,
                     both of which route through the same requestClose confirm.
                     A bare onClick here would double-fire requestClose alongside
-                    the primitive's pointer gesture. */
+                    the primitive's pointer gesture.
+                    Owner brief 2026-12-28: on desktop the page behind the
+                    pull-out is blurred (not just dimmed 5%) so attention
+                    stays on the assistant; mobile keeps the plain dim because
+                    the panel is full-screen there. */
                 <div
-                    className={`fixed inset-0 ${Z_CLASS.panelVeil} transition-opacity duration-200 ${isMobile ? 'bg-black/40' : 'bg-black/5'}`}
+                    className={`fixed inset-0 ${Z_CLASS.panelVeil} transition-opacity duration-200 ${isMobile ? 'bg-black/40' : 'bg-black/5 backdrop-blur-sm'}`}
                 />
             )}
 

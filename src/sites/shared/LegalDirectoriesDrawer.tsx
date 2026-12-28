@@ -100,9 +100,10 @@ const LegalDirectoriesDrawer: React.FC<{
     return createPortal(
         <>
             {/* Veil — click-away. Sits above the ALOA panel so the visitor
-                returns to the chat when this drawer closes. */}
+                returns to the chat when this drawer closes. Owner brief
+                2026-12-28: the page behind blurs so focus stays on the drawer. */}
             <div
-                className={`fixed inset-0 ${Z_CLASS.contactVeil} bg-black/25 transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0'}`}
+                className={`fixed inset-0 ${Z_CLASS.contactVeil} bg-black/25 backdrop-blur-sm transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0'}`}
                 onClick={onClose}
                 aria-hidden="true"
             />

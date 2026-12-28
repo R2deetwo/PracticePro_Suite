@@ -316,7 +316,7 @@ export const InvoiceResolutionDrawer: React.FC<InvoiceResolutionDrawerProps> = (
 
     return (
         <div className={`fixed inset-0 ${Z_CLASS.sidePanel} flex justify-end`} role="dialog" aria-modal="true" aria-label={`Resolve invoice ${invoice.invoiceNumber || ''}`}>
-            <Button variant="ghost" className="!absolute !inset-0 !bg-black/40 !rounded-none cursor-default" onClick={() => { if (!busy) onClose(); }} aria-label="Close resolution drawer" />
+            <Button variant="ghost" className="!absolute !inset-0 !bg-black/40 backdrop-blur-sm !rounded-none cursor-default" onClick={() => { if (!busy) onClose(); }} aria-label="Close resolution drawer" />
             <aside className="relative h-full w-full max-w-md bg-surface dark:bg-zinc-950 border-l border-hairline dark:border-zinc-800 shadow-2xl flex flex-col">
                 {/* Header — the two status axes, deliberately separate (§4.2). */}
                 <div className="px-5 pt-4 pb-3 border-b border-hairline dark:border-zinc-800">

@@ -1124,9 +1124,12 @@ const AloaAssistantFab: React.FC<{
                     <>
                         {/* Lightweight veil — click-away only, never traps scroll.
                             Kept two rungs under the contact drawer so a handoff
-                            stacks correctly. */}
+                            stacks correctly. Owner brief 2026-12-28: on desktop
+                            the page behind blurs (no extra dim) so the visitor's
+                            attention stays on the assistant; mobile keeps the
+                            plain dim because the panel covers the screen. */}
                         <div
-                            className={`fixed inset-0 ${Z_CLASS.alaoPanel} bg-black/20 md:bg-transparent`}
+                            className={`fixed inset-0 ${Z_CLASS.alaoPanel} bg-black/20 md:bg-transparent md:backdrop-blur-sm`}
                             onClick={closePanel}
                             aria-hidden="true"
                         />

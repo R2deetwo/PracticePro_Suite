@@ -880,7 +880,7 @@ const DocumentDetailViewContent: React.FC = () => {
                 survives the round-trip. Esc / backdrop / × closes it. */}
             {panel && (
                 <div className="absolute inset-0 z-30 flex justify-end" onClick={() => setPanel(null)}>
-                    <div className="absolute inset-0 bg-slate-950/20 dark:bg-black/50" aria-hidden="true" />
+                    <div className="absolute inset-0 bg-slate-950/20 dark:bg-black/50 backdrop-blur-sm" aria-hidden="true" />
                     <div
                         className={`relative h-full w-full ${panel === 'analysis' ? 'max-w-[860px]' : panel === 'litigation' ? 'max-w-[900px]' : 'max-w-[620px]'} bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-800 shadow-2xl flex flex-col animate-in slide-in-from-right-4 duration-200`}
                         role="dialog"
