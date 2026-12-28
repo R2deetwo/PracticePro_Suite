@@ -59,6 +59,10 @@ import { workspaceLoginUrl, portalLoginUrl } from "./emailBranding";
 // convex/emailRegistry.ts — no personal mailbox is hardcoded as a contact
 // or a sender in this module any more.
 import { renderableAddress, ownerNotifyAddress, senderIdentity } from "./emailRegistry";
+// POST-ACCEPTANCE BOUNCE RECONCILIATION (2026-12-28 Gmail 550-5.7.1 round):
+// same one-implementation-two-consumers pattern emailOps already uses —
+// the per-message event poll + verdict classifier live in emailE2ETest.
+import { fetchBrevoEvents, VERDICT_FROM_EVENTS } from "./emailE2ETest";
 import { roundMoney, sanitizeMoney } from "./moneyUtils";
 // ROUND 53 (owner spec 2026-12-06): per-user reminder delivery channels —
 // default-true { inApp, email, whatsapp } preferences, E.164 user numbers.
@@ -8989,7 +8993,17 @@ async function sendBrevoEmail(ctx: ActionCtx, args: {
     senderName: args.productName ? `PracticePro ${args.productName}` : sender.name,
     ...(args.replyTo ? { replyTo: args.replyTo } : {}),
   });
-  return { success: result.success === true, error: result.error };
+  // 2026-12-28: pass the provider correlation through — sendVerificationEmail
+  // reconciles post-acceptance bounces against Brevo's per-message event feed
+  // via this messageId. Purely additive: every existing caller only reads
+  // .success / .error and is unaffected.
+  return {
+    success: result.success === true,
+    error: result.error,
+    messageId: (result as { messageId?: unknown }).messageId
+      ? String((result as { messageId?: unknown }).messageId)
+      : undefined,
+  };
 }
 
 export const sendVerificationEmail = internalAction({
@@ -9075,6 +9089,36 @@ export const sendVerificationEmail = internalAction({
         severity: "warning",
         context: { purpose: args.purpose || "signup" },
       });
+    } else if (sendResult.messageId) {
+      // POST-ACCEPTANCE BOUNCE RECONCILIATION (2026-12-28 Gmail 550-5.7.1
+      // round — the second layer of the signup-email outage): Brevo ACCEPTING
+      // a message is not delivery. Gmail's bulk-sender enforcement rejects
+      // unauthenticated mail seconds AFTER acceptance (observed on the live
+      // account: request → softBounce "550-5.7.1 … likely unsolicited mail"
+      // within 2s), so sendEmailCore honestly reported "sent" while the
+      // verification email never reached the inbox. The provider's per-message
+      // event feed is polled briefly (bounded, fail-open) and any bounce-class
+      // outcome is raised into error_events — the founder panel then shows the
+      // truth instead of a silent success. No code, no secret and no recipient
+      // address in the log: the delivery row already carries the correlation.
+      try {
+        const brevoKey = process.env.PracticePro_Vega_Mailer || process.env.BREVO_API_KEY;
+        if (brevoKey) {
+          const events = await fetchBrevoEvents(brevoKey, String(sendResult.messageId), 20);
+          if (events.ok && events.events.some((e) =>
+            ["softBounce", "hardBounce", "blocked", "spam", "invalid"].includes(e.name)
+          )) {
+            const verdict = VERDICT_FROM_EVENTS(events.events);
+            await logError(ctx, {
+              scope: "auth",
+              name: "verificationEmail:bouncedAfterAccept",
+              error: new Error(`provider accepted the send but the receiver rejected it — ${verdict}`),
+              severity: "warning",
+              context: { purpose: args.purpose || "signup", verdict },
+            });
+          }
+        }
+      } catch { /* observability must never break the send path */ }
     }
   }
 });

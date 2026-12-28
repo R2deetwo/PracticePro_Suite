@@ -104,3 +104,41 @@ describe('§4 — the pre-existing honest-failure guarantees survive', () => {
     expect(block).toContain('attempts: v.optional(v.number())');
   });
 });
+
+describe('§5 — post-acceptance bounce reconciliation (2026-12-28 Gmail 550-5.7.1 round)', () => {
+  const island = read('convex/myFunctions.ts');
+
+  it('the send helper passes the provider messageId through to the verification action', () => {
+    // sendEmailCore returns { messageId } — sendBrevoEmail used to DROP it,
+    // making post-acceptance bounce reconciliation impossible.
+    expect(island).toContain('messageId: (result as { messageId?: unknown }).messageId');
+  });
+
+  it('an accepted send whose receiver bounced is raised into error_events (never silent)', () => {
+    expect(island).toContain('name: "verificationEmail:bouncedAfterAccept"');
+    expect(island).toContain('provider accepted the send but the receiver rejected it');
+  });
+
+  it('the reconciliation polls the provider per-message event feed with the one shared implementation', () => {
+    expect(island).toContain('import { fetchBrevoEvents, VERDICT_FROM_EVENTS } from "./emailE2ETest"');
+    expect(island).toContain('fetchBrevoEvents(brevoKey, String(sendResult.messageId), 20)');
+  });
+
+  it('the poll is strictly bounded and fail-open — observability never breaks the send path', () => {
+    expect(island).toContain('/* observability must never break the send path */');
+    // Bounded: 20 seconds, not unbounded — the scheduled action must not hang.
+    expect(island).toContain('String(sendResult.messageId), 20)');
+  });
+
+  it('the bounce record carries purpose + verdict only — NEVER the code, a secret, or the recipient', () => {
+    const handler = island.slice(island.indexOf('export const sendVerificationEmail'));
+    const block = handler.slice(
+      handler.indexOf('name: "verificationEmail:bouncedAfterAccept"'),
+      handler.indexOf('/* observability must never break the send path */'),
+    );
+    expect(block).toContain('context: { purpose: args.purpose || "signup", verdict }');
+    expect(block).not.toContain('args.code');
+    expect(block).not.toContain('args.email');
+    expect(block).not.toContain('PracticePro_Vega_Mailer || process.env.BREVO_API_KEY'); // key never logged
+  });
+});
