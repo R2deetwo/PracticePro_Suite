@@ -26,8 +26,9 @@
 | **Staging** (⚠ DATA-PLANE DISABLED) | `shiny-echidna-432` | https://shiny-echidna-432.convex.cloud | GitHub secret `CONVEX_STAGING_DEPLOY_KEY` (+ `CONVEX_STAGING_URL`) | `staging-deploy.yml` — every push to `main`, auto (deploy completes — management op — but the deployment cannot serve data while the plan disablement stands) |
 | **Aloa X** (reserved) | `groovy-mandrill-732` | https://groovy-mandrill-732.convex.cloud | GitHub secret `CONVEX_ALOAX_DEPLOY_KEY` (+ `CONVEX_ALOAX_URL`) | Nothing yet — reserved for the Aloa X supervisor backend (below) |
 | **Dev** (local) | `keen-jaguar-204` | https://keen-jaguar-204.convex.cloud | local `.env.local` only (not in CI) | `npx convex dev` from a developer machine |
+| **Pink-kite prod (Path B cutover target)** | `curious-warthog-757` (project `convex-pink-kite`, org `practicepro-systems-nigeria-limited`, region eu-west-1) | https://curious-warthog-757.eu-west-1.convex.cloud | build-agent custody store `/home/z/my-project/config/convex-deploy-keys.env` (`CONVEX_DEPLOY_KEY_PINK_KITE_PROD`, owner-provided 2026-12-28; `prod:`-prefixed) | Manual ops rounds until cutover. 2026-12-28: full env set (26/26), new Brevo `breVosend` key live as `PracticePro_Vega_Mailer`, functions deployed at `314b3ff`, REAL signup-verification send verified — see `docs/audits/2026-12-28-pink-kite-brevo-env-and-live-send.md`. The old deployment `grand-starfish-982` stays byte-untouched until cutover |
 
-All five are in the same Convex account. The three CI-visible keys are
+All five original deployments are in the same Convex account; pink-kite lives in the owner's NEW organisation (`practicepro-systems-nigeria-limited`). The three CI-visible keys are
 "dev"-prefixed deploy keys (`dev:<deployment>|<token>`): each can push
 functions and set env vars on its own deployment, and nothing else —
 they cannot delete deployments or touch each other.
@@ -85,3 +86,8 @@ future `aloax-deploy.yml` needs no further setup.
    `.env*`; the key store lives outside the repo).
 3. A key's deployment is its whole world — there is no "master" key in
    CI. Production's key is used ONLY by the two promote workflows.
+4. **2026-12-28:** the pink-kite prod key (`prod:curious-warthog-757|…`)
+   follows the same custody rules — off-repo store, never echoed, never
+   committed. Under deploy-key auth the CLI targets the key's own project
+   (`convex-pink-kite`); the stale `project` field in `convex.json` is
+   ignored for these ops and must NOT be edited for them.

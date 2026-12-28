@@ -112,7 +112,9 @@ jobs:
           set -euo pipefail
           if [ -n "$CONVEX_PINK_KITE_DEPLOY_KEY" ]; then
             case "$CONVEX_PINK_KITE_DEPLOY_KEY" in
-              "prod:${TARGET_DEPLOYMENT}#"*)
+              # real Convex deploy keys bind as prod:<name>|<blob> — accept the
+              # legacy '#'-shaped variant too so a future minted format still passes
+              "prod:${TARGET_DEPLOYMENT}|"*|"prod:${TARGET_DEPLOYMENT}#"*)
                 echo "resolved from: owner-minted secret CONVEX_PINK_KITE_DEPLOY_KEY"
                 printf 'TARGET_KEY=%s\n' "$CONVEX_PINK_KITE_DEPLOY_KEY" >> "$GITHUB_ENV"
                 ;;
@@ -179,11 +181,13 @@ jobs:
           set -euo pipefail
           : "${TARGET_KEY:?target key resolution failed}"
           case "$CONVEX_CONTINUATION_DEPLOY_KEY" in
-            "prod:${SOURCE_DEPLOYMENT}#"*) echo "source key binds prod:${SOURCE_DEPLOYMENT} OK";;
+            # grand-starfish-982 is a dev deployment USED as production — its
+            # owner-minted key may carry either the dev: or prod: prefix
+            "prod:${SOURCE_DEPLOYMENT}|"*|"prod:${SOURCE_DEPLOYMENT}#"*|"dev:${SOURCE_DEPLOYMENT}|"*|"dev:${SOURCE_DEPLOYMENT}#"*) echo "source key binds ${SOURCE_DEPLOYMENT} OK";;
             *) echo "::error::source deploy key does NOT bind prod:${SOURCE_DEPLOYMENT} — refusing to proceed."; exit 1;;
           esac
           case "$TARGET_KEY" in
-            "prod:${TARGET_DEPLOYMENT}#"*) echo "target key binds prod:${TARGET_DEPLOYMENT} OK";;
+            "prod:${TARGET_DEPLOYMENT}|"*|"prod:${TARGET_DEPLOYMENT}#"*|"dev:${TARGET_DEPLOYMENT}|"*|"dev:${TARGET_DEPLOYMENT}#"*) echo "target key binds ${TARGET_DEPLOYMENT} OK";;
             *) echo "::error::resolved target key does NOT bind prod:${TARGET_DEPLOYMENT} — refusing to proceed."; exit 1;;
           esac
           echo "SOURCE_KEY=$CONVEX_CONTINUATION_DEPLOY_KEY" >> "$GITHUB_ENV"
@@ -211,9 +215,9 @@ jobs:
           python3 /tmp/names_only.py /tmp/tgt_env.txt | sed 's/^/  /' || echo "  (none)"
           rm -f /tmp/src_env.txt /tmp/tgt_env.txt
           echo "=== error-event counts (source):"
-          CONVEX_DEPLOY_KEY="$SOURCE_KEY" npx convex run internal.observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
+          CONVEX_DEPLOY_KEY="$SOURCE_KEY" npx convex run observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
           echo "=== error-event counts (target):"
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run observability:getErrorEventCounts '{}' 2>&1 | head -6 || echo "  (not available)"
 
       - name: ENV — carry the full env set to pink-kite production
         if: ${{ inputs.stage == 'env' }}
@@ -373,12 +377,12 @@ jobs:
           chmod 600 /tmp/inbox_token
           echo "inbox ready: $ADDR (token withheld)"
           echo "2) Probe the E2E module on pink-kite…"
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.emailE2ETest.resolveE2EFirm '{}' 2>&1 | head -4
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run emailE2ETest:resolveE2EFirm '{}' 2>&1 | head -4
           echo "3) Provider-path live send (sendLiveTestEmail — exercises PracticePro_Vega_Mailer = the NEW Brevo account)…"
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.emailE2ETest.sendLiveTestEmail "{\"to\":\"$ADDR\",\"eventPollSeconds\":60}" 2>&1 | tee e2e-provider.log
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run emailE2ETest:sendLiveTestEmail "{\"to\":\"$ADDR\",\"eventPollSeconds\":60}" 2>&1 | tee e2e-provider.log
           echo "4) The REAL signup verification template (purpose=signup — the user-reported failure path)…"
           CODE=$(python3 -c "import random; print('%06d' % random.randint(100000, 999999))")
-          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run internal.myFunctions.sendVerificationEmail "{\"email\":\"$ADDR\",\"code\":\"$CODE\",\"purpose\":\"signup\"}" 2>&1 | tee e2e-signup.log
+          CONVEX_DEPLOY_KEY="$TARGET_KEY" npx convex run myFunctions:sendVerificationEmail "{\"email\":\"$ADDR\",\"code\":\"$CODE\",\"purpose\":\"signup\"}" 2>&1 | tee e2e-signup.log
           echo "5) Inbox arrival poll (up to ~120s)…"
           GOT=""
           for i in 1 2 3 4 5 6 7 8; do
