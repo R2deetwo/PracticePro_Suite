@@ -46,6 +46,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: List Vercel projects (diagnostic)
+        run: npx vercel@latest project ls --token="$VERCEL_TOKEN" || true
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
       - name: Link the Vercel project and pull production environment
         run: npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
         env:
