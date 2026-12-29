@@ -46,14 +46,22 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: List Vercel projects (diagnostic)
+      - name: List Vercel projects, aliases and backend wiring (diagnostic)
         run: |
           set -euo pipefail
+          echo "--- projects ---"
           curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
             "https://api.vercel.com/v9/projects?teamId=$VERCEL_ORG_ID" \
-            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);for(const p of (j.projects||[])){console.log(p.name, p.id)}})'
-          echo "--- aliases ---"
-          npx vercel@latest alias ls --token="$VERCEL_TOKEN" || true
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);for(const p of (j.projects||[])){console.log(p.name+"\t"+p.id)}})' | tee /tmp/projects.tsv
+          echo "--- project env wiring ---"
+          while IFS=$'\t' read -r NAME ID; do
+            [ -z "$ID" ] && continue
+            URL="$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$ID/env?teamId=$VERCEL_ORG_ID" \
+              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const e=(j.envs||[]).find(x=>x.key==="VITE_CONVEX_URL");console.log(e?(e.value||"").replace(/^"|"$/g,""):"(unset)")}catch{console.log("(err)")}})')"
+            echo "$NAME	$ID	VITE_CONVEX_URL=$URL"
+          done < /tmp/projects.tsv
+          echo "--- aliases (page 2) ---"
+          npx vercel@latest alias ls --next 1765552641070 --token="$VERCEL_TOKEN" || true
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
