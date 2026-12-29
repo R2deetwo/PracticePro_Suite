@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "clientName": "Chinedu Okafor",
+  "matterTitle": "Chinedu Okafor v Emeka Nwosu",
+  "opposingParties": [{ "name": "Emeka Nwosu" }],
+  "otherParties": [{ "name": "Chief Adewale", "role": "vendor" }],
+  "property": { "description": "a property in Lekki Phase One", "location": "Lekki Phase One", "state": "Lagos" },
+  "keyFacts": [
+    { "text": "I purchased the land in 2019 from a man called Chief Adewale", "date": "2019" },
+    { "text": "I paid 18 million naira" },
+    { "text": "He says he bought it in 2021 from a different family", "date": "2021" }
+  ],
+  "documentsHeld": [
+    { "name": "deed of assignment", "status": "held" },
+    { "name": "receipts", "status": "held" },
+    { "name": "his documents", "status": "not_held", "note": "I have not seen his documents yet" }
+  ],
+  "amounts": [{ "label": "Purchase price", "kobo": 1800000000 }],
+  "urgency": { "reason": "He has started putting building materials on the land, and I am worried that he will begin construction." },
+  "reliefSought": "I want the firm to investigate the competing ownership claims and advise me on what steps to take.",
+  "clientNextStep": { "text": "I can bring my original documents", "dueText": "Friday morning" },
+  "gaps": [{ "field": "property.titleDetails", "question": "What is the registered title / survey plan details for the property?" }]
+}

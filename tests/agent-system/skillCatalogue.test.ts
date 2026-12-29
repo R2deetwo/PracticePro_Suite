@@ -41,14 +41,18 @@ test('the skill catalogue is internally consistent (shape, enums, cross-referenc
   assert.deepEqual(errors, []);
 });
 
-test('the catalogue has the Engineering Intelligence scope: 16 skills, unique keys, one internal-visibility entry', () => {
+test('the catalogue has the Engineering Intelligence scope: 17 skills, unique keys, one internal-visibility entry', () => {
   // Skills Upgrade Phase 4 (founder decision: OPERATIONAL skills) added the six
   // operational skills to the Phase 2 registry of eight; Engineering
   // Intelligence (owner decision, 2026-12-20) adds the FIRST internal-visibility
   // meta-skill — back-end only, excluded from every user-facing surface.
   // Procedural Bundle Intelligence (owner instruction, 2026-12-24) adds the
   // 16th: the reusable planning skill over legal/proceduralBundle.ts.
-  assert.equal(SKILL_CATALOGUE.length, 16, `got ${SKILL_CATALOGUE.length}`);
+  // PHASE 2 (matter intake, 2026-12-29) adds the 17th: matter_intake, the
+  // guided-intake skill over legal/intake/intakeSheet.ts. PIN CHANGE: the count
+  // moved 16 → 17 with the addition; the assertion's meaning (every registered
+  // skill is in the catalogue, keys unique, one internal entry) is unchanged.
+  assert.equal(SKILL_CATALOGUE.length, 17, `got ${SKILL_CATALOGUE.length}`);
   const keys = SKILL_CATALOGUE.map((s) => s.skillKey);
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(keys.includes('court_rules_compliance'));
@@ -760,11 +764,14 @@ test('the denylist covers exactly the spec vocabulary and matches inflected vari
 
 test('§6.7 registry bindings: the intended agent→skills map is exact (plus the documented EI internal extra)', () => {
   const skillsOf = (key: string) => [...(AGENT_REGISTRY.find((a) => a.agentKey === key)!.skills ?? [])].sort();
+  // PIN CHANGE (PHASE 2, 2026-12-29): matter_intake joins ALOA's bindings (the
+  // guided-intake skill is ALOA-only). The map stays EXACT — it just names one
+  // more skill — and matter_intake is never bound to ARIA, drafting or ARIA.
   assert.deepEqual(skillsOf('aloa'), [
     'affidavit_drafting', 'authority_verification', 'contract_review', 'court_rules_compliance',
     'document_qa', 'engineering_intelligence', 'judgment_enforcement', 'legal_opinion', 'legal_research',
-    'matter_intelligence', 'motions_and_applications', 'pleading_drafting', 'procedural_bundle_planning',
-    'written_address',
+    'matter_intake', 'matter_intelligence', 'motions_and_applications', 'pleading_drafting',
+    'procedural_bundle_planning', 'written_address',
   ]);
   assert.deepEqual(skillsOf('aria'), ['contract_review', 'document_qa', 'portfolio_intelligence', 'tenancy_compliance']);
   assert.deepEqual(skillsOf('drafting'), ['affidavit_drafting', 'document_qa', 'legal_opinion', 'motions_and_applications', 'pleading_drafting', 'procedural_bundle_planning', 'written_address']);

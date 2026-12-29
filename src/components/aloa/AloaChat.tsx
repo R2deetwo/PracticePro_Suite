@@ -5,6 +5,8 @@ import { useAloa } from '../../contexts/AloaProvider';
 import { useBoundThreadMatter } from './useBoundThreadMatter';
 import { useThreadActions } from './useThreadActions';
 import { ThreadNoticeBar } from './ThreadNoticeBar';
+import { IntakeSheetMessage } from './IntakeSheetMessage';
+import { groundIntakeSheet, detectIntakeNarrative } from '../../legal/intake/intakeSheet';
 import { useConvex, useMutation, useAction, useQuery } from 'convex/react';
 import { AloaMessage, ModalType, AppState, AloaHint, InteractiveFormSchema } from '../../types';
 import { AutoExpandingChatInput } from '../ui/AutoExpandingChatInput';
@@ -2828,7 +2830,46 @@ export const AloaChat: React.FC<{
                                 feedbackMessage = `Failed to execute action: ${err.message}`;
                             }
                         }
-                    } else if (name === 'update_open_form') {
+                    } else if (name === 'submit_intake_sheet') {
+                    // ── PHASE 2: GUIDED INTAKE ───────────────────────────────────
+                    // The MODEL proposes a sheet; deterministic code (src/legal/
+                    // intake/intakeSheet.ts) grounds every value against the
+                    // narrative BEFORE the card renders. This handler WRITES
+                    // NOTHING (house rule 1) — the lawyer confirms on the card
+                    // and useIntakeConfirm is the only thing that creates records.
+                    // Grounding compares against BOTH the original narrative and
+                    // the text the model received (the shield may have redacted
+                    // parts), so a redacted value becomes a gap rather than an
+                    // invention.
+                    const rawNarrative = (gateContext?.lastUserMessage?.content ?? '') as unknown;
+                    const narrative = typeof rawNarrative === 'string'
+                        ? rawNarrative
+                        : Array.isArray(rawNarrative)
+                            ? (rawNarrative as any[]).map((p) => p?.text || '').join(' ')
+                            : '';
+                    try {
+                        const grounded = groundIntakeSheet(narrative, args, { shieldedText: stripPII(narrative) });
+                        actionData = {
+                            type: 'intakeSheet',
+                            intakeSheet: grounded.sheet,
+                            ungrounded: grounded.ungrounded,
+                            narrative,
+                        };
+                        toolOutput = {
+                            intakeSheet: grounded.sheet,
+                            ungrounded: grounded.ungrounded,
+                            note: grounded.ungrounded.length
+                                ? 'Some values could not be tied to the narrative and were dropped. The card shows them as unconfirmed.'
+                                : 'Every value was tied to the narrative.',
+                        };
+                        feedbackMessage = grounded.ungrounded.length
+                            ? 'I drafted an intake sheet from your narrative. A few values could not be confirmed — please check them on the card before anything is created.'
+                            : 'I drafted an intake sheet from your narrative. Please check it on the card before anything is created.';
+                    } catch (err: any) {
+                        toolOutput = { error: err?.message || 'The intake sheet could not be grounded.' };
+                        feedbackMessage = 'I could not turn that narrative into a reliable intake sheet.';
+                    }
+                } else if (name === 'update_open_form') {
                         // This tool interacts with the currently open modal's state
                         // We emit a custom event that forms can listen to
                         const event = new CustomEvent('aloa_update_form', { detail: args.data });
@@ -3737,6 +3778,13 @@ export const AloaChat: React.FC<{
                             product: isAtrium ? 'atrium' : 'vega',
                             topicHint: stripPII(content).slice(0, 600),
                             taskType: inferTaskTypeFromText(content),
+                            // PHASE 2: an intake narrative adds `matter_intake` to
+                            // the server-side inference (union, never a replacement)
+                            // so the guided-intake skill can fire on a long client
+                            // story. Only on an UNBOUND thread.
+                            extraTaskTypes: detectIntakeNarrative(content, { hasMatter: false }).isIntake
+                                ? ['matter_intake']
+                                : undefined,
                             contextKeys,
                             sessionToken: (bearerToken ?? undefined) || undefined,
                             userEmail: currentUser?.email ?? undefined,
@@ -6034,6 +6082,14 @@ export const AloaChat: React.FC<{
                                                 />
                                             </div>
                                         );
+                                    })()}
+                                    {(() => {
+                                        // PHASE 2: the grounded intake sheet, from the message row
+                                        // (a reload keeps it; edits persist on that same row).
+                                        const action = (msg as any).toolAction;
+                                        if (action?.type !== 'intakeSheet') return null;
+                                        return <IntakeSheetMessage action={action} conversationId={activeConversationId} messageId={msg.id}
+                                            onAnalyseAndPlan={(prompt) => void handleSend(prompt)} onOpenMatter={(id) => navigateTo('matterDetail', id)} />;
                                     })()}
                                     {/* ── 2026-11-20 (owner spec): 1-tap Retry on
                                         error cards. A user must NEVER face a

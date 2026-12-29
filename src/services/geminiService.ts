@@ -587,6 +587,115 @@ export const legalEngineToolDeclarations: FunctionDeclaration[] = [
             required: ["state", "tenancyPeriod"],
         },
     },
+    // ── PHASE 2 (guided intake): the intake-sheet tool — ALOA only ──────────
+    // The MODEL proposes a sheet; deterministic code (src/legal/intake/
+    // intakeSheet.ts) grounds every value against the narrative before the
+    // card renders. This tool WRITES NOTHING — a tool handler must never be
+    // the thing that mutates the firm's records (house rule 1).
+    {
+        name: "submit_intake_sheet",
+        description: "Submits a structured intake sheet extracted from a client narrative the lawyer pasted. Call this ONCE per intake narrative, after reading it. Extract ONLY what the narrative states — never infer, complete or invent a value, a party, an amount, a date or a document. Money is integer kobo (18 million naira = 1800000000). Put every missing item in `gaps` (a field name plus one plain question) and ask NOTHING in prose that is already in gaps. Give no legal conclusion before the sheet is confirmed. The tool returns the GROUNDED sheet: anything it could not tie to the narrative is reported as ungrounded and dropped, so the lawyer confirms only what the client actually said.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                version: { type: Type.NUMBER, description: "Schema version. Always 1." },
+                clientName: { type: Type.STRING, description: "The client's name exactly as the narrative gives it." },
+                matterTitle: { type: Type.STRING, description: "A working matter title. Default '<client> v <first opposing party>'." },
+                practiceArea: { type: Type.STRING, description: "A matter type only when the narrative clearly supports one; otherwise omit." },
+                opposingParties: {
+                    type: Type.ARRAY,
+                    description: "Parties whose interest conflicts with the client's.",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            name: { type: Type.STRING },
+                            role: { type: Type.STRING, description: "A party role, e.g. vendor, witness, claimant." },
+                        },
+                    },
+                },
+                otherParties: {
+                    type: Type.ARRAY,
+                    description: "Named people who are not opposing parties (vendor, witness). Never create these as opposing parties.",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            name: { type: Type.STRING },
+                            role: { type: Type.STRING, description: "Required. A party role, e.g. vendor, witness." },
+                        },
+                    },
+                },
+                property: {
+                    type: Type.OBJECT,
+                    description: "Only when the narrative concerns a property or land.",
+                    properties: {
+                        description: { type: Type.STRING },
+                        location: { type: Type.STRING },
+                        state: { type: Type.STRING },
+                    },
+                },
+                keyFacts: {
+                    type: Type.ARRAY,
+                    description: "The material facts, each with the date exactly as the narrative writes it (omit the date when none is given).",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            text: { type: Type.STRING, description: "The fact as the narrative states it." },
+                            date: { type: Type.STRING, description: "The date as written in the narrative — never a computed date." },
+                        },
+                    },
+                },
+                documentsHeld: {
+                    type: Type.ARRAY,
+                    description: "Documents the narrative names, with whether the client holds them.",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            name: { type: Type.STRING },
+                            status: { type: Type.STRING, enum: ["held", "not_held", "promised"] },
+                            note: { type: Type.STRING },
+                        },
+                    },
+                },
+                amounts: {
+                    type: Type.ARRAY,
+                    description: "Money the narrative states, in INTEGER kobo (18 million naira = 1800000000).",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            label: { type: Type.STRING },
+                            kobo: { type: Type.NUMBER, description: "Integer kobo. Never a float, never naira." },
+                        },
+                    },
+                },
+                urgency: {
+                    type: Type.OBJECT,
+                    description: "Only when the narrative states an urgency.",
+                    properties: { reason: { type: Type.STRING } },
+                },
+                reliefSought: { type: Type.STRING, description: "What the client wants the firm to do, as the narrative states it." },
+                clientNextStep: {
+                    type: Type.OBJECT,
+                    description: "The client's own next step as the narrative states it.",
+                    properties: {
+                        text: { type: Type.STRING },
+                        dueText: { type: Type.STRING, description: "The timing phrase exactly as written, e.g. 'Friday morning'." },
+                    },
+                },
+                gaps: {
+                    type: Type.ARRAY,
+                    description: "Everything material the narrative omits — one plain question each. Asked ONCE.",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            field: { type: Type.STRING },
+                            question: { type: Type.STRING },
+                        },
+                    },
+                },
+            },
+            required: ["version", "clientName", "matterTitle", "gaps"],
+        },
+    },
 ];
 
 /** The engine path each gated tool reads — the key into
@@ -603,6 +712,8 @@ export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
     // Phase 5 (DEF-003): the tenancy notice engine — ARIA allows this path,
     // ALOA forbids it (see ASSISTANT_ENGINE_ACCESS in loadPrompts.ts).
     get_tenancy_notice_period: 'src/utils/tenancyNoticePeriods.ts',
+    // PHASE 2 (guided intake): the grounding engine — ALOA-side.
+    submit_intake_sheet: 'src/legal/intake/intakeSheet.ts',
 };
 
 /**

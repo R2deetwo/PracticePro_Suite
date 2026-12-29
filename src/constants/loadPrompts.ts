@@ -121,6 +121,7 @@ export const ASSISTANT_ENGINE_ACCESS = {
       'src/legal/enforcement.ts',    // SCPA chains (CHUNK 2.4)
       'src/legal/ethics.ts',         // filing-readiness gate (CHUNK 2.5)
       'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
+      'src/legal/intake/intakeSheet.ts', // PHASE 2: intake grounding (ALOA-side)
     ],
     forbidden: ['src/legal/propertyTax.ts', 'src/utils/tenancyNoticePeriods.ts'],  // property engines — ALOA never
   },
@@ -131,6 +132,6 @@ export const ASSISTANT_ENGINE_ACCESS = {
       'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
       'src/utils/tenancyNoticePeriods.ts',  // encoded notice-to-quit engine — get_tenancy_notice_period (Phase 5, DEF-003: ARIA-only)
     ],
-    forbidden: ['src/legal/taxEngine.ts', 'src/legal/affidavits.ts', 'src/legal/courtRules.ts', 'src/legal/frep.ts', 'src/legal/enforcement.ts'],
+    forbidden: ['src/legal/taxEngine.ts', 'src/legal/affidavits.ts', 'src/legal/courtRules.ts', 'src/legal/frep.ts', 'src/legal/enforcement.ts', 'src/legal/intake/intakeSheet.ts'],
   },
 } as const;

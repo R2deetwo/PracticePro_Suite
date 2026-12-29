@@ -535,6 +535,11 @@ export const getSkillContext = query({
     product: v.string(),
     topicHint: v.optional(v.string()),
     taskType: v.optional(v.string()),
+    // PHASE 2: caller-supplied task types UNIONED with the server-side
+    // inference (never a replacement) — a long client narrative carries an
+    // intent the keyword signals cannot see, so the caller may add
+    // 'matter_intake' when its own detector says so.
+    extraTaskTypes: v.optional(v.array(v.string())),
     contextKeys: v.optional(v.array(v.string())),
     maxItems: v.optional(v.number()),
     maxChars: v.optional(v.number()),
@@ -570,9 +575,12 @@ export const getSkillContext = query({
     //    stays for explicitly-passed callers; with no hint and no taskType the
     //    effective set is empty, exactly the pre-Phase-1 behaviour.
     const taskType = args.taskType ?? inferTaskTypeFromText(args.topicHint ?? "");
-    const taskTypes = args.topicHint
+    const inferredTaskTypes = args.topicHint
       ? inferTaskTypesFromText(args.topicHint)
       : (args.taskType ? [args.taskType] : []);
+    // UNION, never a replacement: the caller may add a task type the keyword
+    // inference missed, but it can never remove one.
+    const taskTypes = [...new Set([...inferredTaskTypes, ...(args.extraTaskTypes ?? [])])];
     // Engineering Intelligence gate: internal-visibility skills activate ONLY
     // for Admin callers (the owner). For every ordinary user the matcher
     // rejects them with 'internal_only' before any trigger is even considered,

@@ -98,8 +98,20 @@ describe('DEB-01 — skill selection contract (matchSkills on benchmark fixtures
             allowedSkillKeys: [...ALOA_KEYS],
         }).matched.map((s: any) => s.skillKey);
 
-    it('the catalogue still exposes the 16 registered skills', () => {
-        expect(SKILL_CATALOGUE).toHaveLength(16);
+    it('the catalogue still exposes every registered skill (17 after Phase 2 added matter_intake)', () => {
+        // PIN CHANGE (PHASE 2, 2026-12-29): the count moved 16 → 17 because
+        // matter_intake was registered. The assertion's MEANING is unchanged —
+        // the catalogue exposes every registered skill — so it now also names
+        // the additions it expects, rather than only counting them.
+        expect(SKILL_CATALOGUE).toHaveLength(17);
+        expect(SKILL_CATALOGUE.map((s: any) => s.skillKey)).toEqual(expect.arrayContaining([
+            'court_rules_compliance', 'authority_verification', 'pleading_drafting',
+            'affidavit_drafting', 'legal_opinion', 'document_qa', 'matter_intelligence',
+            'tenancy_compliance', 'written_address', 'motions_and_applications',
+            'procedural_bundle_planning', 'contract_review', 'judgment_enforcement',
+            'legal_research', 'portfolio_intelligence', 'engineering_intelligence',
+            'matter_intake',
+        ]));
     });
 
     it('TEST-04 written address → written_address (+ verification when authorities are named)', () => {

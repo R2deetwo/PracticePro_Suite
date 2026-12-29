@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "clientName": "Chinedu Okafor",
+  "matterTitle": "Chinedu Okafor v Emeka Nwosu",
+  "opposingParties": [{ "name": "Emeka Nwosu" }],
+  "otherParties": [
+    { "name": "Chief Adewale", "role": "vendor" },
+    { "name": "Alhaji Danjuma", "role": "witness" }
+  ],
+  "property": { "description": "a property in Lekki Phase One", "location": "Lekki Phase One", "state": "Lagos" },
+  "keyFacts": [
+    { "text": "I purchased the land in 2019 from a man called Chief Adewale", "date": "2019" },
+    { "text": "I paid 18 million naira" }
+  ],
+  "documentsHeld": [{ "name": "deed of assignment", "status": "held" }],
+  "amounts": [
+    { "label": "Purchase price", "kobo": 1800000000 },
+    { "label": "Second payment", "kobo": 4500000000 }
+  ],
+  "reliefSought": "I want the firm to investigate the competing ownership claims and advise me on what steps to take.",
+  "gaps": []
+}

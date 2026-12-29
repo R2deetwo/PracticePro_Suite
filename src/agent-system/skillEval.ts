@@ -271,6 +271,24 @@ export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec 
       ],
     },
   },
+  // ── PHASE 2 (matter intake, 2026-12-29): the guided-intake honesty contract ──
+  {
+    skillKey: 'matter_intake',
+    spec: {
+      requiredAnchors: [
+        'Extract ONLY what the narrative states',
+        'Call submit_intake_sheet ONCE',
+        'nothing is created until the lawyer confirms',
+        'Give NO legal conclusion',
+        'Not for: a document the user pasted for review',
+        'integer kobo',
+      ],
+      forbiddenClaims: [
+        { label: 'auto-create claim', re: /\b(?:automatically|auto)\s+(?:created?|save[sd]?)\b/i },
+        { label: 'invented-value permission', re: /\b(?:infer|estimate|guess)\s+(?:the\s+)?(?:amount|date|name)\b/i },
+      ],
+    },
+  },
   {
     skillKey: 'contract_review',
     spec: {
