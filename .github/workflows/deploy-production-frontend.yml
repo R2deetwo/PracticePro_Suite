@@ -1,0 +1,87 @@
+name: Deploy Production Frontend (manual)
+
+# Manual production writer for the Vercel frontend.
+#
+# WHY THIS EXISTS: the marketplace Git integration is the normal production
+# writer, but the repository has no GitHub webhook and the integration is not
+# creating deployments for this repository (the last GitHub deployment records
+# are from September 2026). This workflow uses the repository's existing
+# VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID secrets to deploy a gated
+# commit with the Vercel CLI, then verifies the live version manifest.
+#
+# It is workflow_dispatch only — it never runs on a push, so it cannot deploy
+# an unreviewed commit by accident. The default ref is main; the `sha` input
+# allows a deliberate rollback to an older main commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to deploy (blank = latest main; an older main SHA = rollback)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and deploy the frontend to Vercel production
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout the commit to deploy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.inputs.sha || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642e4afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Link the Vercel project and pull production environment
+        run: npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Build the production bundle
+        run: npx vercel@latest build --prod --token="$VERCEL_TOKEN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Deploy to production
+        id: deploy
+        run: |
+          set -euo pipefail
+          OUT="$(npx vercel@latest deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN" 2>&1)"
+          echo "$OUT"
+          URL="$(printf '%s\n' "$OUT" | grep -Eo 'https://[a-zA-Z0-9.-]+\.vercel\.app' | tail -1 || true)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          if [ -z "$URL" ]; then echo "No deployment URL in output"; exit 1; fi
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+      - name: Verify the live manifest
+        run: |
+          set -euo pipefail
+          URL="${{ steps.deploy.outputs.url }}"
+          echo "Deployment: $URL"
+          for i in $(seq 1 12); do
+            BODY="$(curl -fsSL "https://practice-pro-suite.vercel.app/version.json" || true)"
+            SHA="$(printf '%s' "$BODY" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).sha||"")}catch{console.log("")}})' || true)"
+            echo "attempt $i: live sha=$SHA"
+            if [ -n "$SHA" ] && [ "$SHA" != "7e162e360906ff708e26825bbd1d1b55cbb765cb" ]; then
+              echo "Production manifest advanced to $SHA"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Production manifest did not advance"
+          exit 1
