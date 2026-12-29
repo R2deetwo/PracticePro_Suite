@@ -119,6 +119,11 @@ export const PAGE_CSS_PRINT = `
   sup { font-size: 0.7em; vertical-align: super; }
   sub { font-size: 0.7em; vertical-align: sub; }
   .page-break { page-break-after: always; break-after: page; }
+  .page-break-node { break-after: page; page-break-after: always; height: 0; margin: 0; border: none; padding: 0; }
+  .page-break-node::after { display: none; }
+  .dp-print-page-break { break-after: page; page-break-after: always; height: 0; margin: 0; border: 0; padding: 0; }
+  .dp-table-page-spacer { break-after: page; page-break-after: always; height: 0; }
+  .dp-jurat-keep, .signature-block, [data-type="legal-parties-group"] { break-inside: avoid; page-break-inside: avoid; }
   /* DraftPro review furniture (rebuild Phase 5): comments never print; the
      comments store node is hidden; tracked changes print as markup
      (underlined insertions, struck deletions) exactly as Word prints them. */
@@ -164,6 +169,8 @@ export const PAGE_CSS_SHEET = `
   .page-sheet ul, .page-sheet ol { margin: 0 0 8pt; padding-left: 20pt; }
   .page-sheet li { margin-bottom: 4pt; }
   .page-break { page-break-after: always; break-after: page; }
+  .page-break-node { break-after: page; page-break-after: always; height: 0; margin: 0; border: none; padding: 0; }
+  .page-break-node::after { display: none; }
 `;
 
 // ─── OOXML fragments (DOCX export) ──────────────────────────────────────────

@@ -66,8 +66,9 @@ import { LineHeight } from './extensions/LineHeight';
 import { ParagraphSpacing } from './extensions/ParagraphSpacing';
 import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
 import { runCourtProcessPreflight } from '../../../legal/preflight';
-import { PAGE_CSS_PRINT, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
+import { PAGE_CSS_PRINT, A4, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
 import { AutoPagination } from '../draftpro/extensions/AutoPagination';
+import { buildPrintBody } from '../draftpro/print/buildPrintBody';
 import { PartyCaptionPanel } from '../draftpro/components/PartyCaptionPanel';
 import { FONTS, FONT_SIZES } from '../draftpro/constants';
 import { DraftProRibbon } from '../draftpro/components/DraftProRibbon';
@@ -199,6 +200,12 @@ const RedraftIcon: React.FC<{className?:string}> = ({className}) => <svg xmlns="
 const PAGE_WIDTH_PX = A4_SHEET_PX.width;                    // 794  (210 mm)
 const PAGE_HEIGHT_PX = A4_SHEET_PX.height;                  // 1123 (297 mm)
 const PAGE_MARGIN_PX = Math.round(PAGE_MARGIN_CONTRACT.px); // 94   (25 mm @ 96 dpi)
+// The painted sheet is 794 px wide (A4 rounded); print uses the exact A4
+// content width (160 mm ≈ 604.72 px). Derive the editor padding so the screen
+// text column is exactly as wide as the print column — line breaks then land
+// on the same words on both surfaces.
+const PAGE_CONTENT_WIDTH_PX = (A4.widthMm - 2 * PAGE_MARGIN_CONTRACT.mm) / 25.4 * 96;
+const PAGE_CONTENT_PADDING_PX = (PAGE_WIDTH_PX - PAGE_CONTENT_WIDTH_PX) / 2;
 const PAGE_GAP_PX = PAGE_SHEET_GAP_PX;                      // 40   gap between sheets
 const HEADER_HEIGHT_PX = PAGE_HEADER_RESERVE_PX;             // 80   letterhead reserve
 const FOOTER_HEIGHT_PX = PAGE_FOOTER_RESERVE_PX;             // 40   page-number reserve
@@ -1364,6 +1371,11 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
     // LETTERHEAD DEDUPE: true while the document content itself carries a
     // letterhead block (inserted or generated) — see onUpdate above.
     const [docHasLetterheadBlock, setDocHasLetterheadBlock] = useState(false);
+    // The pagination engine is the source of truth for the number of painted
+    // sheets. The old scrollHeight approximation undercounted when spacer
+    // widgets pushed content across sheet gaps; the engine dispatches the
+    // real last page after every pass.
+    const [enginePageCount, setEnginePageCount] = useState(1);
 
     // Global placeholder fill modal trigger
     useEffect(() => {
@@ -1894,6 +1906,50 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
         // Measure once on mount (the observer only fires on RESIZE).
         setContentHeight(measureContentBottom());
         return () => resizeObserver.disconnect();
+    }, [editor]);
+
+    // ─── Pagination engine events ────────────────────────────────────────
+    // AutoPagination dispatches a DOM CustomEvent after every pass with the
+    // page count it actually produced. The painted sheets follow that number
+    // (not a scrollHeight approximation) so content can never run past the
+    // last sheet. In dev, expose the editor and print-body builder for the
+    // Playwright geometry tests.
+    useEffect(() => {
+        if (!editor) return;
+        let cancelled = false;
+        let dom: HTMLElement | null = null;
+        let onPagination: EventListener | null = null;
+        const attach = () => {
+            if (cancelled || editor.isDestroyed) return;
+            try {
+                dom = (editor.view?.dom as HTMLElement | null) ?? null;
+            } catch {
+                dom = null;
+            }
+            if (!dom) {
+                requestAnimationFrame(attach);
+                return;
+            }
+            onPagination = (event: Event) => {
+                const detail = (event as CustomEvent).detail;
+                const count = Number(detail?.pageCount);
+                if (Number.isFinite(count) && count > 0) setEnginePageCount(Math.max(1, Math.round(count)));
+            };
+            dom.addEventListener('draftpro:pagination', onPagination as EventListener);
+            if (import.meta.env.DEV) {
+                (window as any).__DRAFTPRO_EDITOR__ = editor;
+                (window as any).__DRAFTPRO_PRINT_BODY__ = () => buildPrintBody(editor);
+            }
+        };
+        attach();
+        return () => {
+            cancelled = true;
+            if (dom && onPagination) dom.removeEventListener('draftpro:pagination', onPagination);
+            if (import.meta.env.DEV && (window as any).__DRAFTPRO_EDITOR__ === editor) {
+                delete (window as any).__DRAFTPRO_EDITOR__;
+                delete (window as any).__DRAFTPRO_PRINT_BODY__;
+            }
+        };
     }, [editor]);
 
     // Run placeholder count on init as well
@@ -2633,6 +2689,28 @@ ${allCites.map((c: any) => {
         return false;
     }, [editor, appState.matters, appState.firmDetails, linkedMatterId, initialPlaceholderCount, placeholderCount, allowUnfilledPlaceholders]);
 
+    /** Keep the affidavit jurat together in print: wrap SWORN TO …
+     *  COMMISSIONER FOR OATHS in a print-only break-inside: avoid div.
+     *  The saved document is unchanged. */
+    const wrapJuratForPrint = (html: string): string => {
+        try {
+            const container = document.createElement('div');
+            container.innerHTML = html;
+            const ps = Array.from(container.querySelectorAll('p'));
+            const start = ps.findIndex((p) => /^sworn to/i.test((p.textContent || '').trim()));
+            const end = ps.findIndex((p, i) => i >= start && /commissioner for oaths/i.test((p.textContent || '').trim()));
+            if (start >= 0 && end > start) {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'dp-jurat-keep';
+                ps[start].parentNode?.insertBefore(wrapper, ps[start]);
+                for (let i = start; i <= end; i++) wrapper.appendChild(ps[i]);
+            }
+            return container.innerHTML;
+        } catch {
+            return html;
+        }
+    };
+
     const handlePrint = useCallback((): boolean => {
         if (!editor || editor.isDestroyed) return false;
         if (!runFinalisationGate(handlePrint, 'Print')) return false;
@@ -2659,7 +2737,7 @@ ${allCites.map((c: any) => {
             // bundle is active, print the joined per-document rendered
             // state (all bundle documents, page-break separated) instead of
             // the single live editor surface.
-            const html = bundleExportHtml() || safeGetHTML(editor);
+            const html = wrapJuratForPrint(bundleExportHtml() || buildPrintBody(editor));
             // Deterministic court-process checks (signature block, citation
             // completeness, evidential-closure disclosure) surface before
             // print. Advisory only — the lawyer decides (V5 philosophy:
@@ -2681,6 +2759,11 @@ ${allCites.map((c: any) => {
             const letterheadHtml = documentHasLetterhead(html)
                 ? ''
                 : letterheadToStaticHtml(appState.firmDetails?.settings?.headerConfig);
+            // Match the screen content top: the letterhead reserve is a fixed
+            // 80px band, so print line breaks land on the same lines.
+            const letterheadBlock = letterheadHtml
+                ? `<div class="dp-print-letterhead" style="height:${HEADER_HEIGHT_PX}px;overflow:hidden;">${letterheadHtml}</div>`
+                : '';
 
             const printDoc = `<!DOCTYPE html>
 <html>
@@ -2697,7 +2780,7 @@ ${PAGE_CSS_PRINT}
 </head>
 <body>
   ${watermark ? `<div class="watermark">${watermark}</div>` : ''}
-  ${letterheadHtml}
+  ${letterheadBlock}
   ${html}
   ${footnotesBlockHtml(footnotesFromHtml(html))}
 </body>
@@ -3080,6 +3163,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
     // (PAGE_HEIGHT + PAGE_GAP) / (PAGE_HEIGHT + PAGE_GAP) = exactly 1 page.
     const calculatedPages = Math.max(
         pageBreakCount + 1,
+        enginePageCount,
         Math.ceil((contentHeight + PAGE_GAP_PX) / (PAGE_HEIGHT_PX + PAGE_GAP_PX)),
         1,
     );
@@ -4143,6 +4227,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 >
                     {/* Scale wrapper — everything inside scales uniformly */}
                     <div
+                        data-dp-scale="true"
                         className="origin-top shrink-0"
                         style={{
                             width: `${PAGE_WIDTH_PX}px`,
@@ -4158,7 +4243,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         }}
                     >
                         {/* ── True Page Sheets (structural, not decorative) ── */}
-                        <div ref={pageSheetsContainerRef} className="flex flex-col" style={{ gap: `${PAGE_GAP_PX}px` }}>
+                        <div ref={pageSheetsContainerRef} className="flex flex-col" data-dp-page-sheets="true" style={{ gap: `${PAGE_GAP_PX}px` }}>
                             {Array.from({ length: pageCount }).map((_, i) => (
                                 <div
                                     key={i}
@@ -4168,6 +4253,8 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                        engine (--color-white flips dark), which
                                        turned the sheet into a transparent/dark
                                        slab — the "coloured panel" the owner saw. */
+                                    data-dp-page-sheet="true"
+                                    data-dp-page-index={i}
                                     className="draftpro-page-sheet paper-surface border border-slate-200 relative shrink-0 overflow-hidden print:shadow-none"
                                     style={{
                                         width: `${PAGE_WIDTH_PX}px`,
@@ -4185,7 +4272,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                                     {canvasHasLetterheadBand && (i === 0 || appState.firmDetails.settings?.headerConfig?.showOnAllPages) && (
                                         <div
                                             className="absolute left-0 right-0 top-0 z-10 pointer-events-none"
-                                            style={{ height: `${PAGE_MARGIN_PX + HEADER_HEIGHT_PX}px` }}
+                                            style={{ height: `${PAGE_CONTENT_PADDING_PX + HEADER_HEIGHT_PX}px` }}
                                         >
                                             <HeaderRenderer config={appState.firmDetails.settings?.headerConfig} />
                                         </div>
@@ -4267,6 +4354,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         <div
                             ref={editorWrapRef}
                             className="absolute inset-0 z-20 pointer-events-none"
+                            data-dp-editor-overlay="true"
                             style={{
                                 top: 0,
                                 left: 0,
@@ -4275,16 +4363,17 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                         >
                             <div
                                 className="pointer-events-auto"
+                                data-dp-editor-padding="true"
                                 style={{
-                                    paddingLeft:  `${PAGE_MARGIN_PX}px`,
-                                    paddingRight: `${PAGE_MARGIN_PX}px`,
+                                    paddingLeft:  `${PAGE_CONTENT_PADDING_PX}px`,
+                                    paddingRight: `${PAGE_CONTENT_PADDING_PX}px`,
                                     // First page: push content below the letterhead —
                                     // but only the real 1-inch print margin when no
                                     // letterhead is configured (R80: no fake empty
                                     // header band; the typing starts higher).
-                                    paddingTop: `${PAGE_MARGIN_PX + (canvasHasLetterheadBand ? HEADER_HEIGHT_PX : 0)}px`,
+                                    paddingTop: `${PAGE_CONTENT_PADDING_PX + (canvasHasLetterheadBand ? HEADER_HEIGHT_PX : 0)}px`,
                                     // Bottom padding so last page has room
-                                    paddingBottom: `${PAGE_MARGIN_PX + FOOTER_HEIGHT_PX}px`,
+                                    paddingBottom: `${PAGE_CONTENT_PADDING_PX + FOOTER_HEIGHT_PX}px`,
                                 }}
                             >
                                 {!editor && (
