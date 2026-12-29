@@ -689,6 +689,21 @@ export const legalEngineToolDeclarations: FunctionDeclaration[] = [
             required: ["matterId", "text", "sourceRef"],
         },
     },
+    {
+        name: "evaluate_legal_strategy",
+        description: "Evaluates a Nigerian legal problem across the 10-dimension strategic reasoning framework (client objective, legal position, facts vs allegations, opposing party analysis, procedural posture, non-litigation & litigation options, risks, legitimate leverage, recommended course, and specialist skills to coordinate).",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                requestText: { type: Type.STRING, description: "The lawyer's description of the client problem or request." },
+                matterTitle: { type: Type.STRING },
+                matterState: { type: Type.STRING },
+                matterStage: { type: Type.STRING },
+                engagementLevel: { type: Type.STRING, enum: ["immediate_guidance", "legal_assessment", "strategic_analysis", "matter_strategy"] },
+            },
+            required: ["requestText"],
+        },
+    },
 ];
 
 /** The engine path each gated tool reads — the key into
@@ -709,6 +724,7 @@ export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
     plan_lagos_service: 'src/legal/lagos/engines.ts',
     validate_lagos_compliance: 'src/legal/lagos/engines.ts',
     extract_matter_facts: 'src/legal/matterFacts.ts',
+    evaluate_legal_strategy: 'src/legal/strategicReasoning.ts',
     // Phase 5 (DEF-003): the tenancy notice engine — ARIA allows this path,
     // ALOA forbids it (see ASSISTANT_ENGINE_ACCESS in loadPrompts.ts).
     get_tenancy_notice_period: 'src/utils/tenancyNoticePeriods.ts',

@@ -4,6 +4,7 @@ import { useAloa } from '../../contexts/AloaProvider';
 import { useUI } from '../../contexts/UIContext';
 import { AloaHint } from '../../types';
 import { hasConcreteLabel, deriveActionLabel } from '../../utils/actionValidation';
+import { CompactActionSuggestionCard, type CompactSuggestionDetails } from './CompactActionSuggestionCard';
 import { 
     ZapIcon, PlusIcon, EditIcon, ClipboardListIcon, CloudArrowUpIcon, 
     BookmarkIcon, CheckIcon, ChevronRightIcon, ScalesIcon, SparklesIcon, SearchIcon 
@@ -83,6 +84,40 @@ export const ActionCard: React.FC<ActionCardProps> = ({
     // guard runs AFTER the derivation so pendingOpen customLabels still work.
     if (!hasConcreteLabel(buttonLabel) && !pendingOpen) {
         return null;
+    }
+
+    // Compact strategy-aware card when the action is a single drafting/next-step
+    // suggestion (without suggestedDocs multi-button list or live insight warnings).
+    const compactEligible =
+        !args?.context?.suggestedDocs &&
+        displayInsights.length === 0 &&
+        (lowerName.includes('draft') || lowerName === 'note' || lowerName.includes('research') || pendingOpen);
+    if (compactEligible) {
+        const details: CompactSuggestionDetails = {
+            draftingObjective: args?.context?.draftPrompt ? String(args.context.draftPrompt).slice(0, 320) : undefined,
+            strategicRationale: args?.context?.strategicRationale ? String(args.context.strategicRationale) : undefined,
+            matterInformation: args?.context?.matterTitle ? `Matter: ${args.context.matterTitle}` : undefined,
+            legalPositionAndSources: args?.context?.legalBasis ? String(args.context.legalBasis) : undefined,
+            draftingConfiguration: args?.context?.documentType ? `Document type: ${args.context.documentType}` : undefined,
+            outstandingInformation: args?.context?.missingInfo ? String(args.context.missingInfo) : undefined,
+        };
+        const summaryText =
+            (args?.context?.summary && String(args.context.summary)) ||
+            (pendingOpen
+                ? `Prepared "${args?.context?.draftTitle || completedResult?.title || 'draft'}" — open in DraftPro to review and edit.`
+                : `Ready to ${buttonLabel.toLowerCase()}.`);
+        return (
+            <CompactActionSuggestionCard
+                heading={pendingOpen ? 'Draft Ready' : completedResult ? 'Completed' : 'Recommended next step'}
+                summary={summaryText}
+                primaryLabel={buttonLabel}
+                onPrimaryAction={onExecute}
+                details={details}
+                completed={isCompleted && !completedResult && !pendingOpen}
+                pendingOpen={pendingOpen}
+                icon={icon}
+            />
+        );
     }
 
     return (

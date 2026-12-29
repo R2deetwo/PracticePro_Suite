@@ -116,6 +116,16 @@ import {
     validateLagosCompliance,
 } from '../../legal/lagos/engines';
 import { extractCandidateFactsFromText } from '../../legal/matterFacts';
+import { evaluateStrategicPosition, buildStrategyBrief } from '../../legal/strategicReasoning';
+import {
+    createOperationRecord,
+    markOperationPersisted,
+    markOperationEditorDelivery,
+    markOperationAcknowledgement,
+    determineRecoveryAction,
+    saveOperationToStore,
+    type AloaOperationRecord,
+} from '../../legal/executionLifecycle';
 import { getTenancyNoticePeriod, type TenancyPeriod } from '../../utils/tenancyNoticePeriods';
 import { verifyCitation } from '../../legal/citations/verificationHarness';
 import { searchPortfolio, toPropertyToolResult } from '../../utils/portfolioContext';
@@ -353,6 +363,7 @@ export const AloaChat: React.FC<{
     // instead of coreState.firmDetails.id (which is undefined for real
     // admin/staff users because the firms table has _id, not id).
     const firmId = currentUser?.firmId || coreState?.firmDetails?.id;
+    const activeTurnOpRef = useRef<AloaOperationRecord | null>(null);
     const userId = currentUser?.id;
     // One-time per-mount cleanup: draft sessions (full HTML + prompt each)
     // previously accumulated forever — pruneStaleDrafts existed but was never
@@ -2435,6 +2446,20 @@ export const AloaChat: React.FC<{
                         toolOutput = { candidates, count: candidates.length };
                         feedbackMessage = `Extracted ${candidates.length} candidate fact(s) for counsel review (none auto-verified).`;
                     }
+                } else if (name === 'evaluate_legal_strategy') {
+                    if (isAtrium) { toolOutput = { error: 'Legal strategy evaluation is ALOA-only.' }; }
+                    else {
+                        const evalResult = evaluateStrategicPosition({
+                            requestText: String(args.requestText || ''),
+                            matterTitle: typeof args.matterTitle === 'string' ? args.matterTitle : undefined,
+                            matterState: typeof args.matterState === 'string' ? args.matterState : undefined,
+                            matterStage: typeof args.matterStage === 'string' ? args.matterStage : undefined,
+                            engagementLevel: typeof args.engagementLevel === 'string' ? (args.engagementLevel as any) : undefined,
+                        });
+                        const brief = buildStrategyBrief(evalResult);
+                        toolOutput = { evaluation: evalResult, brief };
+                        feedbackMessage = `Strategic evaluation complete (${evalResult.practiceArea.label}) — recommended next step: ${evalResult.executionPlan.immediateNextStep.label}.`;
+                    }
                 } else if (name === 'get_tenancy_notice_period') {
                     // Skills Upgrade Phase 5 / DEF-005: the ARIA-only tenancy
                     // engine executor (orchestrator commit, per the register).
@@ -2654,6 +2679,16 @@ export const AloaChat: React.FC<{
                                 matterId: undefined,
                                 title: draftConfig.draftTitle,
                             });
+                            let opRecord = createOperationRecord({
+                                operationId: `op_${uuidv4()}`,
+                                firmId: fid,
+                                userId: currentUser?.id,
+                                conversationId: activeConversationId,
+                                matterId: draftConfig.matterId || null,
+                                requestedTitle: draftConfig.draftTitle || 'Untitled Draft',
+                            });
+                            activeTurnOpRef.current = opRecord;
+                            saveOperationToStore(opRecord);
 
                             // ─── DRAFTPRO-NEW-TAB — SINGLE SOURCE OF TRUTH ──
                             // All DraftPro navigation MUST go through openDraftProNewTab.
@@ -2674,6 +2709,13 @@ export const AloaChat: React.FC<{
                                     updatedAt: new Date().toISOString(),
                                     savedAt: Date.now(),
                                 });
+                                opRecord = markOperationPersisted(opRecord, {
+                                    draftKey,
+                                    draftUrl: `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(draftConfig.draftTitle)}`,
+                                    validation: 'passed',
+                                });
+                                activeTurnOpRef.current = opRecord;
+                                saveOperationToStore(opRecord);
                             } catch (e) {
                                 console.warn('[start_drafting] saveDraftSession failed:', e);
                             }
@@ -2693,9 +2735,15 @@ export const AloaChat: React.FC<{
                             );
 
                             if (result === 'new-tab' || result === 'existing-tab') {
+                                opRecord = markOperationEditorDelivery(opRecord, 'opened');
+                                activeTurnOpRef.current = opRecord;
+                                saveOperationToStore(opRecord);
                                 feedbackMessage = `Opened "${draftConfig.draftTitle}" in a new tab. You can continue chatting here.`;
                             } else if (result === 'in-place') {
                                 // Mobile only — no tabs on mobile, in-place is correct
+                                opRecord = markOperationEditorDelivery(opRecord, 'opened');
+                                activeTurnOpRef.current = opRecord;
+                                saveOperationToStore(opRecord);
                                 feedbackMessage = `Drafting **${draftConfig.draftTitle}** — ${jurisdictionAnalysis.court}`;
                                 openEditorRef.current(null, draftConfig);
                             } else {
@@ -2704,6 +2752,9 @@ export const AloaChat: React.FC<{
                                 // action so the "Open DraftPro" button under this
                                 // response opens the draft on click (a real user
                                 // gesture — window.open is allowed from it).
+                                opRecord = markOperationEditorDelivery(opRecord, 'blocked_popup');
+                                activeTurnOpRef.current = opRecord;
+                                saveOperationToStore(opRecord);
                                 draftConfig.__pendingDraftOpen = true;
                                 draftConfig.__draftKey = draftKey;
                                 draftConfig.__draftUrl = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(draftConfig.draftTitle)}${draftConfig.draftPrompt ? `&prompt=${encodeURIComponent(draftConfig.draftPrompt)}` : ''}${draftConfig.documentType ? `&documentType=${encodeURIComponent(draftConfig.documentType)}` : ''}`;
@@ -3548,6 +3599,7 @@ export const AloaChat: React.FC<{
                 // turn must never gate THIS turn's confidence (§5: no stale
                 // failed tool state).
                 turnRetrievalRef.current = { toolErrors: 0, lastStage: baseStatus, activatedTools: [], activatedSkills: [] };
+                activeTurnOpRef.current = null;
                 setTurnTelemetryIcons([]);
                 setAloaStatus(baseStatus);
                 try {
@@ -4634,6 +4686,56 @@ export const AloaChat: React.FC<{
                     else {
                         errorMessage = "I couldn't complete that request.";
                         helpText = "If this persists, please contact support.";
+                    }
+                }
+
+                // FALSE-FAILURE GUARD (ALOA Reliability Part X): if a document was
+                // already generated and persisted during this turn before a trailing
+                // stream/acknowledgement error, NEVER replace it with a false error
+                // card or invite duplicate regeneration — recover the saved draft!
+                const activeOp = activeTurnOpRef.current;
+                if (activeOp && !isUserCancellation(error)) {
+                    const recovery = determineRecoveryAction(
+                        markOperationAcknowledgement(activeOp, 'interrupted', String((error as any)?.message || error)),
+                    );
+                    if (recovery.isFalseFailurePrevented && activeOp.draftKey) {
+                        const recoveredOp = markOperationAcknowledgement(activeOp, 'interrupted', String((error as any)?.message || error));
+                        saveOperationToStore(recoveredOp);
+                        const recoveredMsg: AloaMessage = {
+                            id: streamMsgId,
+                            role: 'model',
+                            createdAt: Date.now(),
+                            content: recovery.userMessage,
+                            isError: false,
+                            toolAction: {
+                                type: 'draft',
+                                label: 'Open DraftPro',
+                                config: {
+                                    draftTitle: activeOp.requestedTitle,
+                                    __pendingDraftOpen: true,
+                                    __draftKey: activeOp.draftKey,
+                                    __draftUrl: activeOp.draftUrl || `/editor?draftKey=${encodeURIComponent(activeOp.draftKey)}`,
+                                    matterId: activeOp.matterId || undefined,
+                                },
+                            },
+                            __convId: taskCtx.conversationId,
+                        } as any;
+                        setMessages(prev => [...prev.filter(m => m.id !== streamMsgId), recoveredMsg]);
+                        if (currentUser?.email !== 'demo@demo.invalid' && taskCtx.conversationId) {
+                            updateAloaMessageMutation({
+                                conversationId: taskCtx.conversationId!,
+                                userId: currentUser?.id,
+                                sessionToken: (bearerToken ?? undefined) || undefined,
+                                messageId: streamMsgId,
+                                patch: cleanPatch({
+                                    status: 'completed',
+                                    isError: false,
+                                    content: recoveredMsg.content,
+                                    turnId,
+                                }),
+                            }).catch(() => {});
+                        }
+                        return;
                     }
                 }
 
