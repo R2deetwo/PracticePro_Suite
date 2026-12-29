@@ -297,6 +297,15 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
 
     const resetChat = React.useCallback(() => {
         setMessages([]);
+        // ALOA overhaul (defect A6): a new chat must not inherit a submitted
+        // message. The '__new__' composer mirror is the one every brand-new
+        // conversation writes to before it has an id — clear it with the
+        // thread. The active conversation's own mirror is cleared by the
+        // send path; this covers the "New chat" button pressed while a draft
+        // is sitting unsent in the composer.
+        try {
+            sessionStorage.removeItem('aloa:composer-draft:__new__');
+        } catch { /* private mode */ }
         setActiveConversationId(null);
         setUrgencyStatus('none');
         setIsUrgencyAcknowledged(false);
