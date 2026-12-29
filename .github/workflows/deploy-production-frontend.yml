@@ -51,6 +51,17 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
+      - name: Verify the project backend wiring
+        run: |
+          set -euo pipefail
+          echo "project: $(cat .vercel/project.json)"
+          grep -E '^(VITE_CONVEX_URL|CONVEX_DEPLOY_KEY)=' .vercel/.env.production.local | sed -E 's#(CONVEX_DEPLOY_KEY=).*(\|).*#\1***\2***#' || true
+          URL="$(grep -E '^VITE_CONVEX_URL=' .vercel/.env.production.local | cut -d= -f2- | tr -d '"')"
+          if [ "$URL" != "https://curious-warthog-757.eu-west-1.convex.cloud" ]; then
+            echo "Unexpected VITE_CONVEX_URL: $URL"
+            exit 1
+          fi
+
       - name: Build the production bundle
         run: npx vercel@latest build --prod --token="$VERCEL_TOKEN"
         env:
