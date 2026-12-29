@@ -72,7 +72,11 @@ describe('V5 A — citation integrity surfaces', () => {
 
     it('ALOA retrieval is jurisdiction-scoped (no Lagos bias for other states)', () => {
         const src = read('src/components/aloa/AloaChat.tsx');
-        expect(src).toContain('jurisdictionKey: firmState');
+        // PHASE 4.3 (2026-12-29): a thread BOUND to a matter scopes the corpus to the matter's
+        // court or state; UNBOUND threads still pass the firm's state — the `|| firmState` fallback
+        // IS the no-Lagos-bias guarantee this pin has always held.
+        expect(src).toContain('jurisdictionKey: jurisdictionKey || firmState');
+        expect(src).toContain('searchLegalCorpus(query, boundMatterForRetrieval ? matterJurisdiction(boundMatterForRetrieval, (coreState.firmDetails as any)?.defaultStateOfPractice) : undefined)');
     });
 });
 

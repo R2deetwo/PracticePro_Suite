@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-26T21:07:36.929Z",
+  "generatedAt": "2026-12-29T14:18:22.108Z",
   "totals": {
-    "button": 1511,
+    "button": 1505,
     "input": 363,
     "select": 141,
     "textarea": 58
   },
-  "total": 2073,
+  "total": 2067,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
@@ -234,13 +234,10 @@
       "button": 3
     },
     "src/components/aloa/AloaChat.tsx": {
-      "button": 31,
+      "button": 26,
       "input": 1
     },
     "src/components/aloa/AloaFAB.tsx": {
-      "button": 1
-    },
-    "src/components/aloa/ConversationList.tsx": {
       "button": 1
     },
     "src/components/aloa/DynamicChatForm.tsx": {

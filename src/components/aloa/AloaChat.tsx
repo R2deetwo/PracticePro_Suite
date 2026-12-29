@@ -5,7 +5,11 @@ import { useAloa } from '../../contexts/AloaProvider';
 import { useBoundThreadMatter } from './useBoundThreadMatter';
 import { useThreadActions } from './useThreadActions';
 import { useFeatureResult } from './useFeatureResult';
-import { NextActionsStrip } from './NextActionsStrip';
+import { ComposerContextBar } from './ComposerContextBar';
+import { MessageActionRow } from './MessageActionRow';
+import { corpusGateOpen } from './retrievalGate';
+import { matterJurisdiction } from './contextSources';
+import { buildMatterChatContext } from './matterContext';
 import { ThreadNoticeBar } from './ThreadNoticeBar';
 import { IntakeSheetMessage } from './IntakeSheetMessage';
 import { groundIntakeSheet, detectIntakeNarrative } from '../../legal/intake/intakeSheet';
@@ -322,6 +326,9 @@ export const AloaChat: React.FC<{
     // instead of silently showing an unanswered question. truncateAloaMessages
     // makes Regenerate / Edit-and-resend durable (no reload resurrection).
     const updateAloaMessageMutation = useMutation(api.myFunctions.updateAloaMessage);
+    // PHASE 4.2: the context bar's "Attach to a matter" binds an open thread through
+    // the Phase 1 mutation (server re-derives the caller and re-checks visibility).
+    const bindAloaConversationToMatterMutation = useMutation(api.myFunctions.bindAloaConversationToMatter);
     const truncateAloaMessagesMutation = useMutation(api.myFunctions.truncateAloaMessages);
 
     // PHASE 1.4.4: an explicit matter deep-link beats the 24 h restore — it
@@ -727,11 +734,15 @@ export const AloaChat: React.FC<{
     // state for its inline agent/skill icons (§7.1 — real activations only,
     // deduped through the icon contract, capped so the line never wraps).
     const [turnTelemetryIcons, setTurnTelemetryIcons] = useState<ReturnType<typeof telemetryIconKeysForTurn>>([]);
+    // PHASE 4.2: the skills ACTUALLY matched on the last turn, mirrored to state so
+    // the context bar's popover can list them (the ref alone never re-renders).
+    const [lastTurnSkills, setLastTurnSkills] = useState<{ skillKey: string; name: string }[]>([]);
     const syncTurnTelemetryIcons = () => {
         setTurnTelemetryIcons(telemetryIconKeysForTurn(
             turnRetrievalRef.current.activatedSkills,
             turnRetrievalRef.current.activatedTools,
         ));
+        setLastTurnSkills(turnRetrievalRef.current.activatedSkills);
     };
 
     // ─── AI TRUST SIGNALS (Item 3) ───────────────────────────────────────
@@ -1297,7 +1308,7 @@ export const AloaChat: React.FC<{
      * 'empty', an unreachable corpus is 'unavailable'/'timeout'. An empty
      * retrieval is NEVER conflated with a failed execution.
      */
-    const searchLegalCorpus = async (query: string): Promise<{ text: string; hitCount: number; unavailable?: boolean; timedOut?: boolean }> => {
+    const searchLegalCorpus = async (query: string, jurisdictionKey?: string | null): Promise<{ text: string; hitCount: number; unavailable?: boolean; timedOut?: boolean }> => {
         if (!query || !query.trim()) return { text: '', hitCount: 0 };
         // RELIABILITY FIX (2026-12-27, "stuck at Checking rules & forms"):
         // every await below used to be UNBOUNDED — a dead Convex WebSocket or
@@ -1334,7 +1345,9 @@ export const AloaChat: React.FC<{
                 sessionToken: (bearerToken ?? undefined) || undefined,
                 userEmail: currentUser?.email,
                 limit: 6,
-                ...(firmState ? { jurisdictionKey: firmState } : {}),
+                // PHASE 4.3: a bound thread scopes the corpus to the matter's court or state
+                // (resolved from the matter row), else the firm's state of practice.
+                ...((jurisdictionKey || firmState) ? { jurisdictionKey: jurisdictionKey || firmState } : {}),
             }), 'search');
             if (!results || results.length === 0) {
                 // V5 (corpus honesty): an empty corpus result is DISCLOSED to
@@ -3490,6 +3503,7 @@ export const AloaChat: React.FC<{
                 // failed tool state).
                 turnRetrievalRef.current = { toolErrors: 0, lastStage: baseStatus, activatedTools: [], activatedSkills: [] };
                 setTurnTelemetryIcons([]);
+                setLastTurnSkills([]);
                 setAloaStatus(baseStatus);
                 try {
                     const isDemo = currentUser?.email === 'demo@demo.invalid';
@@ -3745,12 +3759,19 @@ export const AloaChat: React.FC<{
                     // Per-turn wrapper: the turn gate (wantsLegalLookup) + the
                     // promise memo sit HERE; the retrieval itself is the shared
                     // component-scope searchLegalCorpus.
+                    // PHASE 4.3: a thread BOUND to a matter is already legal context —
+                    // the Rules & Forms tier runs whenever the message is not trivial
+                    // (the existing intentGate check) instead of waiting for a keyword.
+                    // Unbound threads keep today's keyword gate unchanged.
+                    const boundMatterForRetrieval = injectedContext?.entityType === 'matter'
+                        ? matterState.matters.find((m) => m.id === injectedContext.entityId)
+                        : undefined;
                     const searchLegalRepoStructured = async (query: string): Promise<{ text: string; hitCount: number; unavailable?: boolean; timedOut?: boolean }> => {
                         const memoKey = String(query || '');
                         const hit = legalRepoMemo.get(memoKey);
                         if (hit) return hit;
-                        if (!wantsLegalLookup) return { text: '', hitCount: 0 };
-                        const result = searchLegalCorpus(query);
+                        if (!corpusGateOpen({ boundToMatter: Boolean(boundMatterForRetrieval), content, wantsLegalLookup })) return { text: '', hitCount: 0 };
+                        const result = searchLegalCorpus(query, boundMatterForRetrieval ? matterJurisdiction(boundMatterForRetrieval, (coreState.firmDetails as any)?.defaultStateOfPractice) : undefined);
                         // Promise memo: concurrent identical queries share one
                         // in-flight retrieval; failures are NOT cached (a
                         // transient corpus outage must not poison the turn).
@@ -4737,6 +4758,49 @@ export const AloaChat: React.FC<{
     // (the model reply and everything after it) and re-send the same user
     // prompt — ALOA takes another pass at the question. No-ops while a
     // response is streaming.
+    // PHASE 4.4: the Edit action's body, moved out of the chip's inline onClick
+    // when the message chrome became MessageActionRow. Same semantics as before:
+    // the text returns to the composer, the superseded turn's server rows are
+    // durably truncated (Phase R), and the input regains focus.
+    const handleEditMessage = (msg: AloaMessage) => {
+        setTextInput(msg.content || '');
+        const msgIdx = displayMessages.findIndex(m => m.id === msg.id);
+        if (msgIdx >= 0) {
+            const truncatedIds = displayMessages.slice(msgIdx).map(m => m.id);
+            if (activeConversationId && truncatedIds.length > 0) {
+                truncateAloaMessagesMutation({
+                    conversationId: activeConversationId,
+                    sessionToken: (bearerToken ?? undefined) || undefined,
+                    userId: currentUser?.id,
+                    messageIds: truncatedIds,
+                }).catch((e: any) => console.warn('[ALOA] truncate (edit-resend) failed:', e?.message || e));
+            }
+            setMessages(prev => prev.slice(0, msgIdx));
+        }
+        setTimeout(() => {
+            const input = document.querySelector('input[data-lpignore="true"]') as HTMLInputElement;
+            input?.focus();
+        }, 100);
+    };
+
+    // PHASE 4.2: "Attach to a matter" from the context bar. An OPEN thread binds
+    // through the Phase 1 mutation and rebuilds its context from the live matter
+    // row; a thread that does not exist yet starts bound and binds on first send.
+    const handleAttachMatter = (matterId: string) => {
+        const matter = (matterState.matters || []).find((m) => m.id === matterId);
+        if (!matter) return;
+        if (activeConversationId) {
+            bindAloaConversationToMatterMutation({
+                conversationId: activeConversationId, matterId,
+                sessionToken: (bearerToken ?? undefined) || undefined, userEmail: currentUser?.email,
+            })
+                .then(() => { setInjectedContext(buildMatterChatContext(matter)); setInjectedContextSource('thread'); })
+                .catch((e: any) => addToast(`Could not attach the thread to the matter: ${e?.message || e}`, { type: 'error' }));
+        } else {
+            threadActions.startForMatter(matterId);
+        }
+    };
+
     const handleRegenerate = (modelMsgId: string) => {
         if (isLoading) return;
         const idx = displayMessages.findIndex(m => m.id === modelMsgId);
@@ -5526,7 +5590,7 @@ export const AloaChat: React.FC<{
             ) : (
                 <>
                     {/* PHASE 1: one-line, muted, dismissible (renders null when empty). */}
-                    <ThreadNoticeBar unavailableMatterTitle={unavailableMatterTitle} pendingSwitchId={pendingSwitchId}
+                    <ThreadNoticeBar pendingSwitchId={pendingSwitchId}
                         onSwitch={() => { setActiveConversationId(pendingSwitchId); setPendingSwitchId(null); }} onDismiss={() => setPendingSwitchId(null)} />
                     <div className="flex-1 flex overflow-hidden relative">
                      {/* History sidebar — kept MOUNTED (hidden via CSS) so the
@@ -5951,10 +6015,10 @@ export const AloaChat: React.FC<{
                                             && !usedModel.toLowerCase().includes('auto');
                                         const modelChip = usedModel ? (
                                             <span
-                                                className={`text-2xs font-bold px-1.5 py-0.5 rounded-full border ${
+                                                className={`text-2xs font-bold px-2 py-1 rounded-full border ${
                                                     fellBack
-                                                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40'
-                                                        : 'bg-slate-500/10 text-slate-500 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
+                                                        ? 'bg-warning/10 text-warning border-warning/40'
+                                                        : 'bg-surface-2 text-muted border-hairline'
                                                 }`}
                                                 title={fellBack
                                                     ? `${requestedTier} requested, but the provider served ${usedModel} — the tier's model was unavailable and the ladder retried with a lighter model.`
@@ -6116,7 +6180,7 @@ export const AloaChat: React.FC<{
                                                 const promptToRetry = (msg as any).retryPrompt as string;
                                                 setTimeout(() => { handleSend(promptToRetry, { isRetry: true, retryOfMessageId: msg.id }); }, 50);
                                             }}
-                                            className="mt-2 rounded-md bg-white dark:bg-zinc-800 border border-red-200 dark:border-red-900/40 px-2.5 py-1 text-xs font-semibold text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                                            className="mt-2 touch-target rounded-full border border-danger/40 bg-surface text-danger text-xs font-semibold hover:bg-surface-2 motion-safe:transition-colors"
                                         >
                                             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -6307,133 +6371,26 @@ export const AloaChat: React.FC<{
                                         "Draft in DraftPro" appears when the AI's response contains a
                                         formal document/letter — letting the user send it to DraftPro
                                         for proper editing with formatting preserved. */}
-                                    <div className={`flex gap-0.5 mt-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-200 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                        {!msg.toolAction && (
-                                            <button
-                                                onClick={() => handleCopyMessage(msg.id, msg.content || '')}
-                                                className={`${copiedMessageId === msg.id ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-slate-100 dark:bg-zinc-700 text-slate-400 hover:text-primary-600'} rounded-md px-1.5 py-0.5 text-3xs font-bold transition-all flex items-center gap-0.5`}
-                                                title="Copy text"
-                                            >
-                                                {copiedMessageId === msg.id ? (
-                                                    <>
-                                                        <CheckIcon className="w-2.5 h-2.5" />
-                                                        Copied
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <ClipboardIcon className="w-2.5 h-2.5" />
-                                                    Copy
-                                                </>
-                                            )}
-                                        </button>
-                                        )}
-
-                                        {/* ─── R28 — Regenerate ──────────────────────────
-                                            Modern AI-chat affordance: on the LAST model
-                                            message only — drops the turn and re-sends the
-                                            same prompt so ALOA takes another pass. */}
-                                        {msg.role === 'model' && !msg.isError && !msg.toolAction &&
-                                         idx === displayMessages.length - 1 && !isLoading && (msg.content || '').trim().length > 0 && (
-                                            <Button
-                                                variant="bare"
-                                                onClick={() => handleRegenerate(msg.id)}
-                                                className="bg-slate-100 dark:bg-zinc-700 text-slate-400 hover:text-primary-600 rounded-md px-1.5 py-0.5 text-3xs font-bold transition-all flex items-center gap-0.5"
-                                                title="Regenerate this response"
-                                            >
-                                                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                                </svg>
-                                                Regenerate
-                                            </Button>
-                                        )}
-
-                                        {/* ─── Draft in DraftPro ──────────────────────────
-                                            Shows when:
-                                            1. The message is from the AI (role === 'model')
-                                            2. The message has NO toolAction (not already a draft)
-                                            3. The message is NOT an error
-                                            4. The message has content (any non-empty content)
-
-                                            Previously this was gated by isFormalDocument() which
-                                            hid the button for most responses. Now it shows for
-                                            ALL AI responses so the user can always send content
-                                            to DraftPro for editing. */}
-                                        {msg.role === 'model' && !msg.isError && !msg.toolAction && msg.content && msg.content.trim().length > 50 && !msg.content.trim().match(/^(yes|no|ok|sure|done|thanks|thank you|got it|understood|certainly|of course)[.!]?$/i) && (
-                                            <button
-                                                onClick={() => handleDraftInDraftPro(msg.content || '', (msg as any).citations)}
-                                                className="bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300 hover:bg-primary-200 dark:hover:bg-primary-900/60 rounded-md px-2 py-0.5 text-3xs font-bold transition-all flex items-center gap-0.5 border border-primary-300 dark:border-primary-700"
-                                                title="Send this document to DraftPro for proper editing"
-                                            >
-                                                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                                </svg>
-                                                Draft in DraftPro
-                                            </button>
-                                        )}
-
-                                        {msg.role === 'user' && (
-                                            <button
-                                                onClick={() => {
-                                                    setTextInput(msg.content || '');
-                                                    // PHASE R: durable truncation — the superseded turn's
-                                                    // server rows are deleted, not just hidden optimistically.
-                                                    const msgIdx = displayMessages.findIndex(m => m.id === msg.id);
-                                                    if (msgIdx >= 0) {
-                                                        const truncatedIds = displayMessages.slice(msgIdx).map(m => m.id);
-                                                        if (activeConversationId && truncatedIds.length > 0) {
-                                                            truncateAloaMessagesMutation({
-                                                                conversationId: activeConversationId,
-                                                                sessionToken: (bearerToken ?? undefined) || undefined,
-                                                                userId: currentUser?.id,
-                                                                messageIds: truncatedIds,
-                                                            }).catch((e: any) => console.warn('[ALOA] truncate (edit-resend) failed:', e?.message || e));
-                                                        }
-                                                        setMessages(prev => prev.slice(0, msgIdx));
-                                                    }
-                                                    setTimeout(() => {
-                                                        const input = document.querySelector('input[data-lpignore="true"]') as HTMLInputElement;
-                                                        input?.focus();
-                                                    }, 100);
-                                                }}
-                                                className="bg-slate-100 dark:bg-zinc-700 text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 rounded-md px-1.5 py-0.5 text-3xs font-bold transition-all flex items-center gap-0.5"
-                                                title="Edit & resend"
-                                            >
-                                                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
-                                                </svg>
-                                                Edit
-                                            </button>
-                                        )}
-
-                                        {/* Save to Notes — hidden for toolAction messages (drafts/modals) */}
-                                        {msg.role === 'model' && !msg.isError && !msg.toolAction && (
-                                            <button
-                                                onClick={() => handleSaveMessage(msg.content || '')}
-                                                className="bg-slate-100 dark:bg-zinc-700 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-md px-1.5 py-0.5 text-3xs font-bold transition-all flex items-center gap-0.5"
-                                                title="Save to Notes"
-                                            >
-                                                <BookmarkIcon className="w-2.5 h-2.5" />
-                                                Save
-                                            </button>
-                                        )}
-
-                                        {/* Send to Research — ADR-0007: every
-                                            user message carries the affordance
-                                            (attachments → docs as sources; plain
-                                            text → the message as the source). */}
-                                        {msg.role === 'user' && (
-                                            <button
-                                                onClick={() => handleSendToResearch(msg)}
-                                                className="bg-slate-100 dark:bg-zinc-700 text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 rounded-md px-1.5 py-0.5 text-3xs font-bold transition-all duration-150 active:scale-[0.98] flex items-center gap-0.5"
-                                                title="Send to Research Studio for deeper analysis"
-                                            >
-                                                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
-                                                </svg>
-                                                Research
-                                            </button>
-                                        )}
-                                    </div>
+                                    {/* PHASE 4.4: the message chrome as 44 px touch targets (MessageActionRow).
+                                        Visibility rules are unchanged: Copy and Save hide for toolAction outputs;
+                                        Regenerate rides the last model message; Draft in DraftPro appears on
+                                        substantive model replies; Edit and Research ride user messages. */}
+                                    <MessageActionRow
+                                        role={msg.role === 'user' ? 'user' : 'model'}
+                                        canCopy={!msg.toolAction}
+                                        copied={copiedMessageId === msg.id}
+                                        canRegenerate={msg.role === 'model' && !msg.isError && !msg.toolAction && idx === displayMessages.length - 1 && !isLoading && (msg.content || '').trim().length > 0}
+                                        canDraft={msg.role === 'model' && !msg.isError && !msg.toolAction && Boolean(msg.content && msg.content.trim().length > 50 && !msg.content.trim().match(/^(yes|no|ok|sure|done|thanks|thank you|got it|understood|certainly|of course)[.!]?$/i))}
+                                        canEdit={msg.role === 'user'}
+                                        canSave={msg.role === 'model' && !msg.isError && !msg.toolAction}
+                                        canResearch={msg.role === 'user'}
+                                        onCopy={() => handleCopyMessage(msg.id, msg.content || '')}
+                                        onRegenerate={() => handleRegenerate(msg.id)}
+                                        onDraft={() => handleDraftInDraftPro(msg.content || '', (msg as any).citations)}
+                                        onEdit={() => handleEditMessage(msg)}
+                                        onSave={() => handleSaveMessage(msg.content || '')}
+                                        onResearch={() => handleSendToResearch(msg)}
+                                    />
                                         </>
                                     );
                                 }}
@@ -6778,6 +6735,24 @@ export const AloaChat: React.FC<{
             </div>
 
             <footer className="flex-shrink-0 p-4 sm:p-6 chat-input-dock bg-white dark:bg-zinc-950 border-t border-slate-100 dark:border-zinc-900">
+                {/* PHASE 4.2: the composer context bar — the bound matter (or the attach
+                    picker), what ALOA can see before sending, and the Phase 3 strip slot.
+                    Vega only; it hides nothing (trust chrome, PII badge, model menu stay). */}
+                <div className="-mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-3">
+                <ComposerContextBar
+                    matter={injectedContext?.entityType === 'matter' ? ((matterState.matters || []).find((m) => m.id === injectedContext.entityId) ?? null) : null}
+                    unavailableMatterTitle={unavailableMatterTitle}
+                    matters={(matterState.matters || []).map((m) => ({ id: m.id, title: m.title }))}
+                    attachments={pendingAttachments}
+                    firmMemoryOn={isFirmSearchEnabled}
+                    corpusJurisdiction={injectedContext?.entityType === 'matter' ? matterJurisdiction((matterState.matters || []).find((m) => m.id === injectedContext.entityId), (coreState.firmDetails as any)?.defaultStateOfPractice) : null}
+                    activeSkills={lastTurnSkills}
+                    onOpenMatter={(id) => navigateTo('matterDetail', id)}
+                    onAttachMatter={handleAttachMatter}
+                    onSendFollowUp={(p) => void handleSend(p)}
+                    onOpenBundle={setWorkflowBundleId}
+                />
+                </div>
                 {/* §2.5 (Round 24): offline = inline banner, composer stays
                     usable for drafting — the send button disables with the
                     visible reason right here. */}
@@ -6846,10 +6821,6 @@ export const AloaChat: React.FC<{
                             </svg>
                         )}
                     </button>
-                    {/* PHASE 3: one next-actions strip, only on a matter-bound thread. */}
-                    {injectedContext?.entityType === 'matter' && (matterState.matters || []).some((m) => m.id === injectedContext.entityId) ? (
-                        <NextActionsStrip matterId={injectedContext.entityId} onSendFollowUp={(p) => void handleSend(p)} onOpenBundle={setWorkflowBundleId} />
-                    ) : null}
                     <div className={`flex-1 rounded-2xl flex items-end border transition-all duration-150 p-1 bg-slate-50 dark:bg-zinc-900 border-slate-300 dark:border-zinc-700 focus-within:bg-white dark:focus-within:bg-zinc-800 focus-within:border-primary-400 dark:focus-within:border-primary-700 focus-within:ring-2 focus-within:ring-primary-500/20`}>
                         <AutoExpandingChatInput
                             value={textInput}

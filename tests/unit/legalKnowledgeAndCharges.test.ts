@@ -397,7 +397,11 @@ describe('V5 — jurisdiction-scoped retrieval & corpus honesty (Task 51 + V5)',
 
   it('AloaChat passes the firm state into retrieval (no Lagos bias for other states)', () => {
     const aloaChat = read('src/components/aloa/AloaChat.tsx');
-    expect(aloaChat).toContain('jurisdictionKey: firmState');
+    // PHASE 4.3 (2026-12-29): a thread BOUND to a matter scopes the corpus to the matter's
+    // court or state; UNBOUND threads still pass the firm's state — the `|| firmState` fallback
+    // IS the no-Lagos-bias guarantee this pin has always held.
+    expect(aloaChat).toContain('jurisdictionKey: jurisdictionKey || firmState');
+    expect(aloaChat).toContain('searchLegalCorpus(query, boundMatterForRetrieval ? matterJurisdiction(boundMatterForRetrieval, (coreState.firmDetails as any)?.defaultStateOfPractice) : undefined)');
   });
 });
 
