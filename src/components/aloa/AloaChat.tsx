@@ -3719,9 +3719,9 @@ export const AloaChat: React.FC<{
                     // research-class wording or a long brief) go to the Pro
                     // tier; quick questions stay on Flash. The chosen route
                     // is disclosed on the reply (the model badge).
-                    const AUTO_ANALYTICAL_RE = /\b(draft|analyse|analyz|review|compare|contrast|summar|research|jurisdiction|precedent|strategy|pleading|submission|opinion|memo|brief|verify|cross-check|arbitrat|mediat|procedur)\b/i;
+                    const AUTO_ANALYTICAL_RE = /\b(draft|compare|contrast|research|jurisdiction|precedent|pleading|submission|legal opinion|memorandum|cross-check)\b/i;
                     const effectiveModel = preferredModel === 'auto'
-                        ? ((content.length > 420 || AUTO_ANALYTICAL_RE.test(content)) ? 'pro' : 'flash')
+                        ? (AUTO_ANALYTICAL_RE.test(content) ? 'pro' : 'flash')
                         : preferredModel;
 
                     // ── LIVE WEB QUERYING (CLIENT-SIDE — no Convex needed) ──
