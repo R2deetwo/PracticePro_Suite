@@ -47,7 +47,13 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: List Vercel projects (diagnostic)
-        run: npx vercel@latest project ls --token="$VERCEL_TOKEN" || true
+        run: |
+          set -euo pipefail
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v9/projects?teamId=$VERCEL_ORG_ID" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);for(const p of (j.projects||[])){console.log(p.name, p.id)}})'
+          echo "--- aliases ---"
+          npx vercel@latest alias ls --token="$VERCEL_TOKEN" || true
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
