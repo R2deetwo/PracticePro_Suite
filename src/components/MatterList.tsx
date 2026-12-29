@@ -237,7 +237,40 @@ const MatterCardItem: React.FC<{
                             )}
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
+                            {isClosed ? (
+                                <Button
+                                    variant="bare"
+                                    iconOnly
+                                    aria-label="Reopen this closed matter"
+                                    onClick={(e) => { e.stopPropagation(); handleReopenMatter(matter.id).catch(() => {}); }}
+                                    title="Reopen this closed matter"
+                                    className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-emerald-500 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                                >
+                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                </Button>
+                            ) : (
+                                <Button
+                                    variant="bare"
+                                    iconOnly
+                                    aria-label="Close this matter (checks for unbilled work first)"
+                                    onClick={(e) => { e.stopPropagation(); openModal('closeMatter', matter.id); }}
+                                    title="Close this matter (checks for unbilled work first)"
+                                    className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                                >
+                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                                </Button>
+                            )}
                             <InlineMatterReview matter={matter} />
+                            <Button
+                                variant="bare"
+                                iconOnly
+                                onClick={handleDelete}
+                                title={canArchiveMatters ? 'Delete / archive matter' : 'Requires Administrator role'}
+                                aria-label={canArchiveMatters ? `Delete or archive matter: ${matter.title}` : 'Requires Administrator role'}
+                                className={`p-1.5 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 ${canArchiveMatters ? 'text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800' : 'text-slate-200 dark:text-zinc-700 cursor-not-allowed'}`}
+                            >
+                                <TrashIcon className="w-3.5 h-3.5" />
+                            </Button>
                             <Button
                                 ref={menuTriggerRef}
                                 variant="ghost"
