@@ -44,8 +44,15 @@ import { ReviewRequiredHeader, ConfidenceChip, AiDisclaimerBanner, UnverifiedCit
 import { validateSystemAction } from '../../utils/actionValidation';
 import { AI_CONFIG, stripPII } from '../../utils/aiUtils';
 import { renderSkillCatalogueBlock, inferTaskTypeFromText } from '../../agent-system/skillCatalogue';
+import { classifyRequest, routingFor } from '../../services/aloaIntelligence';
 import type { ChatSkillContext } from '../../services/geminiService';
 import { draftSessionKey, loadDraftSession, saveDraftSession, pruneStaleDrafts } from '../../utils/draftSession';
+import {
+    clearComposerDraft,
+    pruneComposerDrafts,
+    readComposerDraft,
+    writeComposerDraft,
+} from '../../utils/composerDraft';
 // PACKET JOB ENGINE (resource-control round, 2026-12-27): ONE global engine
 // owns drafting concurrency (2 workers), in-flight dedupe, the 180s per-doc
 // timeout and job cancellation — no card-local pool can bypass it.
@@ -1118,6 +1125,14 @@ export const AloaChat: React.FC<{
             // Release the guard on next tick so the autosave effect can run again
             setTimeout(() => { isRestoringDraftRef.current = false; }, 0);
         }
+        // ALOA overhaul (defect A6): the first send in a brand-new chat
+        // promotes '__new__' to the real conversation id. The message is now
+        // in the thread, so the new-chat draft mirror must not survive — it
+        // used to sit in sessionStorage forever and could surface in a later
+        // fresh conversation.
+        if (prevConvKeyRef.current === '__new__' && key !== '__new__') {
+            try { clearComposerDraft('__new__'); } catch { /* private mode */ }
+        }
         prevConvKeyRef.current = key;
     }, [activeConversationId]);
 
@@ -1134,23 +1149,29 @@ export const AloaChat: React.FC<{
             draftByConversationRef.current[key] = textInput;
             // §2.5 (Round 24): the draft also survives panel close/reopen and
             // segment switches — mirrored to sessionStorage under the same
-            // per-conversation key, cleared the moment the composer empties
-            // (i.e. on send).
-            try {
-                if (textInput) sessionStorage.setItem(`aloa:composer-draft:${key}`, textInput);
-                else sessionStorage.removeItem(`aloa:composer-draft:${key}`);
-            } catch { /* private mode / quota */ }
+            // per-conversation key.
+            try { writeComposerDraft(activeConversationId, textInput); } catch { /* private mode / quota */ }
+        } else {
+            // ALOA overhaul (defect A6): the composer is genuinely empty — the
+            // send path just accepted the message. The old code only removed
+            // the mirror inside the guard above, which is false exactly here,
+            // so the submitted text stayed in sessionStorage and was restored
+            // into the composer on the next mount. Remove it explicitly.
+            try { clearComposerDraft(activeConversationId); } catch { /* private mode */ }
         }
     }, [textInput, activeConversationId]);
 
     // §2.5: on a FRESH mount (panel reopen / segment switch back), the
     // sessionStorage draft restores into the composer — in-memory drafts
     // win when they exist (same-session conversation switches).
+    // Expired drafts are pruned first so a week-old half-typed note can never
+    // resurface (the same TTL the draftpro drafts already have).
     useEffect(() => {
+        try { pruneComposerDrafts(); } catch { /* private mode */ }
         const key = draftKeyFor(activeConversationId);
         if (draftByConversationRef.current[key]) return;
         try {
-            const stored = sessionStorage.getItem(`aloa:composer-draft:${key}`);
+            const stored = readComposerDraft(activeConversationId);
             if (stored) {
                 isRestoringDraftRef.current = true;
                 setTextInput(stored);
@@ -3084,6 +3105,7 @@ export const AloaChat: React.FC<{
             if (!overrideContent) {
                 setTextInput('');
                 draftByConversationRef.current[activeConversationId || '__new__'] = '';
+                clearComposerDraft(activeConversationId);
             }
             return;
         }
@@ -3157,6 +3179,7 @@ export const AloaChat: React.FC<{
                     // Clear the saved draft for this conversation so switching
                     // away and back doesn't restore a sent message
                     draftByConversationRef.current[draftKeyFor(activeConversationId)] = '';
+                    clearComposerDraft(activeConversationId);
                 }
                 return;
             }
@@ -3183,6 +3206,7 @@ export const AloaChat: React.FC<{
             if (!overrideContent) {
                 setTextInput('');
                 draftByConversationRef.current[draftKeyFor(activeConversationId)] = '';
+                clearComposerDraft(activeConversationId);
             }
             return;
         }
@@ -3237,6 +3261,11 @@ export const AloaChat: React.FC<{
         if (!overrideContent) {
             setTextInput('');
             draftByConversationRef.current[activeConversationId || '__new__'] = '';
+            // ALOA overhaul (defect A6): the submitted message must never
+            // survive as an unsent draft. The sessionStorage mirror is the
+            // only copy that outlives this component, so clear it here —
+            // explicitly, not as a side effect of the autosave guard.
+            clearComposerDraft(activeConversationId);
         }
         // Clear attachments after sending
         const sentAttachments = [...pendingAttachments];
@@ -3711,17 +3740,22 @@ export const AloaChat: React.FC<{
                         skillVersionsForTurn = null;
                     }
 
-                    // Determine the effective model (needed for auto web search below)
-                    // ── ROUND 55 (owner report: "each mode behaves as intended
-                    // and doesn't silently fall back without clear reason"):
-                    // AUTO now actually CHOOSES instead of always riding
-                    // Flash — analytical intents (draft/review/compare/
-                    // research-class wording or a long brief) go to the Pro
-                    // tier; quick questions stay on Flash. The chosen route
-                    // is disclosed on the reply (the model badge).
-                    const AUTO_ANALYTICAL_RE = /\b(draft|compare|contrast|research|jurisdiction|precedent|pleading|submission|legal opinion|memorandum|cross-check)\b/i;
+                    // Determine the effective model (needed for auto web search below).
+                    // ── ALOA OVERHAUL (adaptive reasoning): AUTO routes on the
+                    // shared request classifier, not one regex. A short
+                    // high-stakes instruction ("draft the stay application for
+                    // tomorrow") now reaches the Pro tier, while a long
+                    // greeting stays on Flash. The tier also states whether
+                    // retrieval and source verification are required, so the
+                    // choice is observable instead of implied. The chosen
+                    // route is disclosed on the reply (the model badge).
+                    const turnClassification = classifyRequest(content, {
+                        hasMatterContext: !!injectedContext,
+                        hasAttachments: pendingAttachments.length > 0,
+                    });
+                    const turnRouting = routingFor(turnClassification.tier);
                     const effectiveModel = preferredModel === 'auto'
-                        ? (AUTO_ANALYTICAL_RE.test(content) ? 'pro' : 'flash')
+                        ? turnRouting.model
                         : preferredModel;
 
                     // ── LIVE WEB QUERYING (CLIENT-SIDE — no Convex needed) ──
@@ -3947,7 +3981,21 @@ export const AloaChat: React.FC<{
                     // calls to the tool loop below and stream the follow-up
                     // rounds the same way.
                     let streamHandoff: { text?: string; toolCalls?: any[]; modelUsed?: string; thoughtSignature?: string } | null = null;
-                    setAloaStatus('Writing…');
+                    // ALOA overhaul (progress truth): the old label was a flat
+                    // "Writing…" for the whole turn. Name the stage from what
+                    // this turn ACTUALLY did — retrieval, record search or
+                    // first-pass understanding — so the lawyer can tell a
+                    // slow lookup apart from a slow model. Never a fabricated
+                    // percentage or a canned rotating phrase.
+                    setAloaStatus(
+                        (turnRetrievalRef.current.corpus?.state === 'results' ||
+                            turnRetrievalRef.current.corpus?.state === 'partial' ||
+                            turnRetrievalRef.current.web?.state === 'results')
+                            ? 'Analysing legal issues…'
+                            : wantsDataSearch
+                                ? 'Retrieving matter information…'
+                                : 'Understanding your request…'
+                    );
                     try {
                         const streamed = await aiService.streamMessage(
                             aiPayloadMessages,
@@ -4161,7 +4209,8 @@ export const AloaChat: React.FC<{
 
                         turnHistory = [...turnHistory, assistantToolCallMsg, ...toolResultsMsgs];
 
-                        setAloaStatus('Writing…');
+                        // Tools ran — the next stream is the answer itself.
+                        setAloaStatus('Preparing your response…');
                         // ── Stream the follow-up round too (2026-09-23 ALOA audit):
                         // the final answer after tools renders progressively, exactly
                         // like the first message. Falls back to the blocking request
@@ -4489,7 +4538,7 @@ export const AloaChat: React.FC<{
                     role: 'model',
                     // ORDERING CONTRACT: real createdAt (see newUserMsg).
                     createdAt: Date.now(),
-                    content: `**${errorMessage}**\n\n${isAuthError ? "Please check your AI Settings." : "Please try again later."}${stageLine}`,
+                    content: `**${errorMessage}**\n\n${helpText}${stageLine}`,
                     isError: true,
                     errorDetails: JSON.stringify(error.message || error, null, 2),
                     // 2026-11-20: 1-tap Retry — the card carries the prompt of
