@@ -972,18 +972,15 @@ IMPORTANT:
     }
 
     const modelsToTry = resolveModelLadder(providerCfg, 'chat', preferredModelName);
-    let lastError = null;
-
-    // ─── STRATEGY: Direct-First when a provider key is available ───────────────
-    // This bypasses Convex routing entirely, which avoids the issue where the
-    // frontend may be pointed at a different Convex deployment than expected.
-    // A2: the seam speaks the Gemini wire format on BOTH providers — the
-    // request body below is unchanged, the transport is the provider's.
-    // S2: viaServerProxy configs carry no key material — the direct loop is
-    // skipped and the Convex proxy loop below is the primary path.
+    let lastError: any = null;
     const clientKey = ownKey;
     if (!providerCfg?.viaServerProxy && clientKey && providerCfg) {
         for (const modelName of modelsToTry) {
+            const perModelMs = modelName.includes('hydrogen') || modelName.includes('pro') ? 30_000 : 50_000;
+            const attemptController = new AbortController();
+            const onOuterAbort = () => attemptController.abort(signal?.reason);
+            signal?.addEventListener('abort', onOuterAbort, { once: true });
+            const attemptTimer = setTimeout(() => attemptController.abort(new Error(`${modelName} timed out`)), perModelMs);
             try {
                 // RELIABILITY FIX (2026-12-27): context building has ENDED — the
                 // model call must never display under a stale retrieval label.
@@ -999,7 +996,7 @@ IMPORTANT:
                             { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
                             { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
                         ],
-                    }, signal);
+                    }, attemptController.signal);
 
                 if (directResponse.ok) {
                     const data = await directResponse.json();
@@ -1042,8 +1039,12 @@ IMPORTANT:
                 lastError = new Error(`AI Request Failed (${directResponse.status}): ${errData?.error?.message || directResponse.statusText}`);
                 console.warn(`[AI Direct] ${modelName} failed (${directResponse.status}). Trying next...`);
             } catch (directErr: any) {
+                if (signal?.aborted) throw directErr;
                 lastError = directErr;
-                console.warn(`[AI Direct] ${modelName} threw:`, directErr.message);
+                console.warn(`[AI Direct] ${modelName} failed:`, directErr.message);
+            } finally {
+                clearTimeout(attemptTimer);
+                signal?.removeEventListener('abort', onOuterAbort);
             }
         }
     }
@@ -1054,10 +1055,12 @@ IMPORTANT:
     //     mode this loop is the PRIMARY path — the action resolves the
     //     firm's key server-side. ────────────────────────────────────────
     for (const modelName of isGeminiProvider(providerCfg) ? modelsToTry : []) {
+        const perModelMs = modelName.includes('hydrogen') || modelName.includes('pro') ? 30_000 : 50_000;
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
         try {
             // RELIABILITY FIX (2026-12-27): accurate stage before the proxy call.
             context.onStage?.('Writing…');
-            const response = await convex.action(api.ai.generateContent, {
+            const actionPromise = convex.action(api.ai.generateContent, {
                 modelName,
                 contents,
                 systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
@@ -1078,6 +1081,15 @@ IMPORTANT:
                 firmGeminiApiKey: providerCfg?.viaServerProxy ? undefined : clientKey,
                 sessionToken: readSessionBearer()
             });
+            const response = await Promise.race([
+                actionPromise,
+                new Promise<never>((_, reject) => {
+                    timeoutId = setTimeout(
+                        () => reject(new Error(`${modelName} timed out after ${perModelMs / 1000}s`)),
+                        perModelMs,
+                    );
+                }),
+            ]);
 
             const candidate = response?.candidates?.[0];
             const rawText = candidate?.content?.parts?.find((p: any) => p.text)?.text || '';
@@ -1111,8 +1123,11 @@ IMPORTANT:
             const sanitized = validateAIResponse(rawText || '', agent === 'ARIA');
             return { text: sanitized, toolCalls: functionCalls, modelUsed: `${modelName} (Proxy)`, thoughtSignature } as any;
         } catch (proxyErr: any) {
+            if (signal?.aborted) throw proxyErr;
             lastError = proxyErr;
             console.warn(`[AI Proxy] ${modelName} failed via Convex:`, proxyErr.message);
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
         }
     }
 
@@ -1347,127 +1362,140 @@ You are operating in RESEARCH MODE. Apply these rules:
         throw new Error('No AI provider key configured. Get a free Gemini key at https://aistudio.google.com/app/apikey and paste it in Settings → AI Settings → API Key Configuration — or ask your admin to connect the firm’s own provider.');
     }
 
-    // A2: the seam translates to the firm's provider when configured; the
-    // returned stream speaks Gemini chunk shapes either way, so the reader
-    // below is unchanged.
-    const streamModel = providerCfg.provider === 'openai-compatible'
-        ? (resolveModelLadder(providerCfg, 'chat', preferredModelName)[0] || preferredModelName)
-        : preferredModelName;
-    // RELIABILITY FIX (2026-12-27): context building has ENDED — the model
-    // call must never display under a stale retrieval label (this used to be
-    // the "stuck at Checking rules & forms" experience: the whole generation
-    // ran while the bar showed the last retrieval stage).
-    context.onStage?.('Writing…');
-    const response = await providerStreamGenerateContent(providerCfg, streamModel, {
-        contents,
-        systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
-        // Same tool declarations as sendMessage — the stream is now the
-        // primary path for ALL messages, tool-capable or not.
-        tools: [{ functionDeclarations: activeTools }],
-        generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
-        safetySettings: [
-            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-        ],
-    }, signal);
-
-    if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(`Stream failed (${response.status}): ${errData?.error?.message || response.statusText}`);
-    }
-    if (!response.body) throw new Error('No stream body');
-
+    // A2 + RELIABILITY FIX: iterate the chat model ladder with a per-attempt
+    // first-chunk stall guard so a hung frontier/pro model (e.g. gemini-4-hydrogen)
+    // aborts cleanly after 25s and falls through to gemini-2.5-flash instead of
+    // burning the entire 90s proxy timeout.
+    const ladder = resolveModelLadder(providerCfg, 'chat', preferredModelName);
+    const modelsToTry = ladder.length > 0 ? ladder : [preferredModelName];
     const isPropertyView = ['properties', 'propertyDetail'].includes(currentHistoryEntry?.view || '');
     const isPropertyProduct = appState.firmDetails?.product === 'property' || appState.firmDetails?.product === 'atrium';
     const agent = isPropertyView || isPropertyProduct ? 'ARIA' : 'ALOA';
-    let fullText = '';
-    const collectedToolCalls: any[] = [];
-    let collectedThoughtSignature: string | undefined;
-    // ── 2026-11-20 (ALOA empty-response fix) ──────────────────────────
-    // The reader used to treat ANY well-formed SSE stream as success. A
-    // blocked prompt (promptFeedback.blockReason) or a recitation/safety-
-    // filtered generation (finishReason SAFETY / RECITATION / …) streams
-    // ZERO text parts — streamMessage "succeeded" with an empty string,
-    // AloaChat removed the placeholder bubble and the user saw thinking
-    // end into NOTHING. We now track why the stream ended and THROW on
-    // text-less, tool-less streams so the caller's fallbacks (blocking
-    // call, other ladder models, visible error + Retry) actually fire.
-    let streamBlockReason = '';
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
+    let lastStreamError: any = null;
 
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const normalized = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-        const parts = normalized.split('\n\n');
-        buffer = parts.pop() || '';
-        for (const part of parts) {
-            const line = part.trim();
-            if (!line.startsWith('data: ')) continue;
-            const dataStr = line.slice(6).trim();
-            if (!dataStr || dataStr === '[DONE]') continue;
-            try {
-                const data = JSON.parse(dataStr);
-                // Prompt-level block: Gemini answers with promptFeedback
-                // instead of candidates. Capture it — no parts will follow.
-                if (data?.promptFeedback?.blockReason) {
-                    streamBlockReason = String(data.promptFeedback.blockReason);
-                }
-                if (data?.error?.message) {
-                    // Provider seam errors surface as error chunks.
-                    streamBlockReason = streamBlockReason || String(data.error.message);
-                }
-                const chunkParts = data?.candidates?.[0]?.content?.parts || [];
-                const chunkFinish = data?.candidates?.[0]?.finishReason;
-                if (chunkFinish && chunkFinish !== 'STOP' && chunkFinish !== 'MAX_TOKENS') {
-                    streamBlockReason = streamBlockReason || String(chunkFinish);
-                }
-                for (const p of chunkParts) {
-                    // Thought parts (thinking models) are internal reasoning —
-                    // never shown, never mixed into the answer text. Only
-                    // their signature is collected for tool-call continuity.
-                    if (p.thought === true) {
-                        if (p.thoughtSignature && !collectedThoughtSignature) {
-                            collectedThoughtSignature = p.thoughtSignature;
+    for (const streamModel of modelsToTry) {
+        const stallMs = streamModel.includes('hydrogen') || streamModel.includes('pro') ? 25_000 : 45_000;
+        const attemptController = new AbortController();
+        const onOuterAbort = () => attemptController.abort(signal?.reason);
+        signal?.addEventListener('abort', onOuterAbort, { once: true });
+        let receivedOutput = false;
+        const stallTimer = setTimeout(() => {
+            if (!receivedOutput) {
+                attemptController.abort(new Error(`${streamModel} stalled before first token`));
+            }
+        }, stallMs);
+
+        try {
+            // RELIABILITY FIX (2026-12-27): context building has ENDED — the model
+            // call must never display under a stale retrieval label.
+            context.onStage?.('Writing…');
+            const response = await providerStreamGenerateContent(providerCfg, streamModel, {
+                contents,
+                systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
+                // Same tool declarations as sendMessage — the stream is now the
+                // primary path for ALL messages, tool-capable or not.
+                tools: [{ functionDeclarations: activeTools }],
+                generationConfig: { temperature: 0.2, topP: 0.1, topK: 40 },
+                safetySettings: [
+                    { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+                    { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+                    { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+                    { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+                ],
+            }, attemptController.signal);
+
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(`Stream failed (${response.status}): ${errData?.error?.message || response.statusText}`);
+            }
+            if (!response.body) throw new Error('No stream body');
+
+            let fullText = '';
+            const collectedToolCalls: any[] = [];
+            let collectedThoughtSignature: string | undefined;
+            let streamBlockReason = '';
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const normalized = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                const parts = normalized.split('\n\n');
+                buffer = parts.pop() || '';
+                for (const part of parts) {
+                    const line = part.trim();
+                    if (!line.startsWith('data: ')) continue;
+                    const dataStr = line.slice(6).trim();
+                    if (!dataStr || dataStr === '[DONE]') continue;
+                    try {
+                        const data = JSON.parse(dataStr);
+                        if (data?.promptFeedback?.blockReason) {
+                            streamBlockReason = String(data.promptFeedback.blockReason);
                         }
-                        continue;
-                    }
-                    if (p.text) {
-                        fullText += p.text;
-                        onChunk(p.text);
-                    }
-                    if (p.functionCall) {
-                        collectedToolCalls.push(p.functionCall);
-                    }
-                    if (p.thoughtSignature && !collectedThoughtSignature) {
-                        collectedThoughtSignature = p.thoughtSignature;
-                    }
+                        if (data?.error?.message) {
+                            streamBlockReason = streamBlockReason || String(data.error.message);
+                        }
+                        const chunkParts = data?.candidates?.[0]?.content?.parts || [];
+                        const chunkFinish = data?.candidates?.[0]?.finishReason;
+                        if (chunkFinish && chunkFinish !== 'STOP' && chunkFinish !== 'MAX_TOKENS') {
+                            streamBlockReason = streamBlockReason || String(chunkFinish);
+                        }
+                        for (const p of chunkParts) {
+                            if (p.thought === true) {
+                                if (p.thoughtSignature && !collectedThoughtSignature) {
+                                    collectedThoughtSignature = p.thoughtSignature;
+                                }
+                                continue;
+                            }
+                            if (p.text) {
+                                if (!receivedOutput) {
+                                    receivedOutput = true;
+                                    clearTimeout(stallTimer);
+                                }
+                                fullText += p.text;
+                                onChunk(p.text);
+                            }
+                            if (p.functionCall) {
+                                if (!receivedOutput) {
+                                    receivedOutput = true;
+                                    clearTimeout(stallTimer);
+                                }
+                                collectedToolCalls.push(p.functionCall);
+                            }
+                            if (p.thoughtSignature && !collectedThoughtSignature) {
+                                collectedThoughtSignature = p.thoughtSignature;
+                            }
+                        }
+                    } catch { /* skip */ }
                 }
-            } catch { /* skip */ }
+            }
+
+            if (!fullText.trim() && collectedToolCalls.length === 0) {
+                const why = streamBlockReason ? ` (${streamBlockReason})` : '';
+                throw new Error(`The model returned an empty response${why}.`);
+            }
+
+            const sanitized = validateAIResponse(fullText, agent === 'ARIA');
+            return {
+                text: sanitized,
+                modelUsed: streamModel,
+                toolCalls: collectedToolCalls.length > 0 ? collectedToolCalls : undefined,
+                thoughtSignature: collectedThoughtSignature,
+            };
+        } catch (err: any) {
+            if (signal?.aborted) throw err;
+            lastStreamError = err;
+            console.warn(`[AI Stream] ${streamModel} failed:`, err?.message || err);
+        } finally {
+            clearTimeout(stallTimer);
+            signal?.removeEventListener('abort', onOuterAbort);
         }
     }
 
-    // Empty-stream guard: no text AND no tool calls is a failure, never a
-    // silent success. Throwing lets AloaChat run its fallback chain
-    // (blocking sendMessage → direct conversational retry → visible error
-    // card with a Retry button) instead of vanishing the turn.
-    if (!fullText.trim() && collectedToolCalls.length === 0) {
-        const why = streamBlockReason ? ` (${streamBlockReason})` : '';
-        throw new Error(`The model returned an empty response${why}.`);
-    }
-
-    const sanitized = validateAIResponse(fullText, agent === 'ARIA');
-    return {
-        text: sanitized,
-        modelUsed: streamModel,
-        toolCalls: collectedToolCalls.length > 0 ? collectedToolCalls : undefined,
-        thoughtSignature: collectedThoughtSignature,
-    };
+    throw lastStreamError || new Error('All streaming AI models failed.');
 };
 
 export const streamDraft = async (
