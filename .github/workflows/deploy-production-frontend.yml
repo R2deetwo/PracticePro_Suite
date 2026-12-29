@@ -60,6 +60,8 @@ jobs:
               | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const e=(j.envs||[]).find(x=>x.key==="VITE_CONVEX_URL");console.log(e?(e.value||"").replace(/^"|"$/g,""):"(unset)")}catch{console.log("(err)")}})')"
             echo "$NAME	$ID	VITE_CONVEX_URL=$URL"
           done < /tmp/projects.tsv
+          echo "--- teams ---"
+          npx vercel@latest teams ls --token="$VERCEL_TOKEN" || true
           echo "--- aliases (page 2) ---"
           npx vercel@latest alias ls --next 1765552641070 --token="$VERCEL_TOKEN" || true
         env:
