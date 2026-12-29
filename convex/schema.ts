@@ -5258,6 +5258,89 @@ export default defineSchema({
   })
     .index("by_runKey", ["runKey"])
     .index("by_startedAt", ["startedAt"]),
+  // ── Matter Facts Ledger (P4 — structured provenance, verification & chronology) ──
+  matter_facts: defineTable({
+    firmId: v.string(),
+    matterId: v.string(),
+    category: v.string(),
+    statement: v.string(),
+    structuredValue: v.optional(
+      v.object({
+        amountNaira: v.optional(v.number()),
+        dateISO: v.optional(v.string()),
+        dateEndISO: v.optional(v.string()),
+        datePrecision: v.optional(v.string()),
+        location: v.optional(v.string()),
+        legalRelationship: v.optional(v.string()),
+      }),
+    ),
+    entityName: v.optional(v.string()),
+    entityRole: v.optional(v.string()),
+    resolvedContactId: v.optional(v.string()),
+    eventDateISO: v.optional(v.string()),
+    eventDateEndISO: v.optional(v.string()),
+    datePrecision: v.string(),
+    sourceType: v.string(),
+    sourceRef: v.string(),
+    sourceDocumentId: v.optional(v.string()),
+    sourceDocumentVersion: v.optional(v.number()),
+    sourcePage: v.optional(v.number()),
+    sourceParagraph: v.optional(v.string()),
+    sourceExcerpt: v.optional(v.string()),
+    sourceConversationId: v.optional(v.string()),
+    sourceTranscript: v.optional(v.string()),
+    suppliedBy: v.optional(v.string()),
+    capturedAt: v.string(),
+    extractionMethod: v.string(),
+    status: v.string(),
+    evidentialStatus: v.string(),
+    confidence: v.string(),
+    disputed: v.boolean(),
+    supersedesFactId: v.optional(v.string()),
+    supersededByFactId: v.optional(v.string()),
+    correctionReason: v.optional(v.string()),
+    contradictsFactIds: v.array(v.string()),
+    provenanceLinks: v.array(
+      v.object({
+        sourceType: v.string(),
+        sourceRef: v.string(),
+        sourceDocumentId: v.optional(v.string()),
+        sourcePage: v.optional(v.number()),
+        sourceParagraph: v.optional(v.string()),
+        sourceExcerpt: v.optional(v.string()),
+        capturedAt: v.string(),
+      }),
+    ),
+    dedupeKey: v.string(),
+    reviewerId: v.optional(v.string()),
+    reviewerName: v.optional(v.string()),
+    reviewedAt: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    createdBy: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_firm", ["firmId"])
+    .index("by_matter", ["matterId"])
+    .index("by_matter_status", ["matterId", "status"])
+    .index("by_matter_category", ["matterId", "category"])
+    .index("by_matter_dedupe", ["matterId", "dedupeKey"])
+    .index("by_firm_matter", ["firmId", "matterId"]),
+  matter_fact_audit: defineTable({
+    firmId: v.string(),
+    matterId: v.string(),
+    factId: v.string(),
+    action: v.string(),
+    fromStatus: v.optional(v.string()),
+    toStatus: v.optional(v.string()),
+    actorId: v.string(),
+    actorName: v.string(),
+    detail: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_fact", ["factId"])
+    .index("by_matter", ["matterId"])
+    .index("by_firm", ["firmId"]),
   // ─────────────────────────────────────────────────────────────────────────────
   // DATA PORTABILITY IMPORT OPERATIONS (2026-12-23)
   // One import = one operation row; every applied row is journalled with

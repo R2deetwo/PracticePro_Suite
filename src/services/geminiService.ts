@@ -675,6 +675,20 @@ export const legalEngineToolDeclarations: FunctionDeclaration[] = [
             },
         },
     },
+    {
+        name: "extract_matter_facts",
+        description: "Extracts candidate factual assertions from legal dictation, client instructions, or document excerpts into structured Matter Facts Ledger candidates with source provenance, date precision, and contradiction flags. Extracted facts are never marked VERIFIED automatically.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                matterId: { type: Type.STRING },
+                text: { type: Type.STRING },
+                sourceRef: { type: Type.STRING },
+                defaultSourceType: { type: Type.STRING },
+            },
+            required: ["matterId", "text", "sourceRef"],
+        },
+    },
 ];
 
 /** The engine path each gated tool reads — the key into
@@ -694,6 +708,7 @@ export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
     compute_lagos_deadline: 'src/legal/lagos/engines.ts',
     plan_lagos_service: 'src/legal/lagos/engines.ts',
     validate_lagos_compliance: 'src/legal/lagos/engines.ts',
+    extract_matter_facts: 'src/legal/matterFacts.ts',
     // Phase 5 (DEF-003): the tenancy notice engine — ARIA allows this path,
     // ALOA forbids it (see ASSISTANT_ENGINE_ACCESS in loadPrompts.ts).
     get_tenancy_notice_period: 'src/utils/tenancyNoticePeriods.ts',

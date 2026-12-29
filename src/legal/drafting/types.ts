@@ -22,6 +22,7 @@
 // DOCUMENT_TYPES) and re-exported here so every consumer can import it from
 // either module. Never widen it at a call site.
 import type { DocumentType } from "./documentTypes";
+import type { DraftProFactsContext } from "../matterFacts";
 
 export type { DocumentType } from "./documentTypes";
 
@@ -168,6 +169,8 @@ export interface HydratedDraftContext {
   noticePeriodConflict: boolean;
   /** Auto-numbered exhibits across the whole bundle (A, B, C …). */
   exhibits: string[];
+  /** Verified/disputed/unverified facts context from the Matter Facts Ledger (P4). */
+  factsContext?: DraftProFactsContext | null;
 }
 
 // ─── Jurisdiction profiles (spec §6.1) ─────────────────────────────────────

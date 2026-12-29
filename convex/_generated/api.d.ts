@@ -110,6 +110,7 @@ import type * as matterOrchestration from "../matterOrchestration.js";
 import type * as matterVisibility from "../matterVisibility.js";
 import type * as migrations from "../migrations.js";
 import type * as moneyUtils from "../moneyUtils.js";
+import type * as matterFacts from "../matterFacts.js";
 import type * as myFunctions from "../myFunctions.js";
 import type * as ngPhone from "../ngPhone.js";
 import type * as noteDictation from "../noteDictation.js";
@@ -327,6 +328,7 @@ declare const fullApi: ApiFromModules<{
   matterVisibility: typeof matterVisibility;
   migrations: typeof migrations;
   moneyUtils: typeof moneyUtils;
+  matterFacts: typeof matterFacts;
   myFunctions: typeof myFunctions;
   ngPhone: typeof ngPhone;
   noteDictation: typeof noteDictation;

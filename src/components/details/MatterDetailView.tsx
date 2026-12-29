@@ -53,6 +53,7 @@ import { appealChainOf, appealChipTier, appealChipIdentifier, appealTierShort, a
 import { CourtOrdersCard } from './CourtOrdersCard';
 import { ApplicationsCard } from './ApplicationsCard';
 import { FeesCard } from './FeesCard';
+import { MatterFactsPanel } from './MatterFactsPanel';
 // UI polish round (owner spec): the review-reminder banner — overdue /
 // imminent file reviews are unmistakable on the matter header, with the
 // explicit Mark-as-reviewed vs Clear actions.
@@ -89,7 +90,7 @@ const SlimDetailItem: React.FC<{ label: string, value: React.ReactNode, icon?: R
     </div>
 );
 
-type MatterTab = 'notes' | 'applications_orders' | 'schedule_tasks' | 'billing' | 'documents';
+type MatterTab = 'notes' | 'facts' | 'applications_orders' | 'schedule_tasks' | 'billing' | 'documents';
 
 const MatterDetailViewContent: React.FC = () => {
     const { addToast, closeModal, openModal, navigateTo, selectedId, currentHistoryEntry, updateCurrentHistoryEntry } = useUI();
@@ -222,7 +223,7 @@ const MatterDetailViewContent: React.FC = () => {
         // silently. Mapped explicitly to documents (the closest shared-content
         // tab) until a dedicated matter-messages tab exists.
         if (t === 'messages' || t === 'communications') return 'documents';
-        const validTabs: MatterTab[] = ['notes', 'applications_orders', 'schedule_tasks', 'billing', 'documents'];
+        const validTabs: MatterTab[] = ['notes', 'facts', 'applications_orders', 'schedule_tasks', 'billing', 'documents'];
         return validTabs.includes(t as MatterTab) ? (t as MatterTab) : 'notes'; // default to Endorsements (first tab)
     };
 
@@ -764,6 +765,7 @@ const MatterDetailViewContent: React.FC = () => {
                         never "Notes", never "Court endorsements". Plain notes
                         stay listed distinctly inside (TeamDiscussionTab). */}
                     <TabButton label="Endorsements" isActive={activeTab === 'notes'} onClick={() => handleTabClick('notes')} badgeCount={tabBadges.notes} />
+                    <TabButton label="Facts" isActive={activeTab === 'facts'} onClick={() => handleTabClick('facts')} />
                     <TabButton label="Applications & Orders" compact isActive={activeTab === 'applications_orders'} onClick={() => handleTabClick('applications_orders')} data-tour-id="matter-tab-applications-orders" />
                     {/* DEEP AUDIT FIX: Renamed "Tasks" to "Tasks & Events" so users know
                         court dates (which are events) live here. The checklist hint
@@ -800,6 +802,8 @@ const MatterDetailViewContent: React.FC = () => {
                                     filterType="all"
                                 />
                         </div>
+                    ) : activeTab === 'facts' ? (
+                        <MatterFactsPanel matterId={matterData.id} />
                     ) : activeTab === 'applications_orders' ? (
                         <div className="space-y-4">
                             {/* 2026-12-12 (the four-chunk brief): the dedicated

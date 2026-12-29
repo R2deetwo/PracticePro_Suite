@@ -121,6 +121,7 @@ export const ASSISTANT_ENGINE_ACCESS = {
       'src/legal/enforcement.ts',    // SCPA chains (CHUNK 2.4)
       'src/legal/ethics.ts',         // filing-readiness gate (CHUNK 2.5)
       'src/legal/lagos/engines.ts',  // Lagos Civil Procedure 6 deterministic engines (ALOA X)
+      'src/legal/matterFacts.ts',    // Matter Facts Ledger & progressive extraction (P4)
       'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
     ],
     forbidden: ['src/legal/propertyTax.ts', 'src/utils/tenancyNoticePeriods.ts'],  // property engines — ALOA never
@@ -132,6 +133,6 @@ export const ASSISTANT_ENGINE_ACCESS = {
       'src/legal/moneyMath.ts',      // shared exact-kobo arithmetic
       'src/utils/tenancyNoticePeriods.ts',  // encoded notice-to-quit engine — get_tenancy_notice_period (Phase 5, DEF-003: ARIA-only)
     ],
-    forbidden: ['src/legal/taxEngine.ts', 'src/legal/affidavits.ts', 'src/legal/courtRules.ts', 'src/legal/frep.ts', 'src/legal/enforcement.ts', 'src/legal/lagos/engines.ts'],
+    forbidden: ['src/legal/taxEngine.ts', 'src/legal/affidavits.ts', 'src/legal/courtRules.ts', 'src/legal/frep.ts', 'src/legal/enforcement.ts', 'src/legal/lagos/engines.ts', 'src/legal/matterFacts.ts'],
   },
 } as const;

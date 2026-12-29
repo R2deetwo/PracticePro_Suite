@@ -36,6 +36,7 @@ import {
   resolveJurisdictionProfile,
   resolveTenancyType,
 } from "./jurisdictionProfiles";
+import { assembleDraftProFactsContext, type MatterFactRecord } from "../matterFacts";
 
 // ─── Structural inputs (the client records; kept structural so the module
 //     stays testable without importing app state) ────────────────────────────
@@ -92,6 +93,8 @@ export interface HydrateInputs {
   /** Structured case notes / endorsements the caller wants in context. */
   caseNotes?: string[];
   endorsements?: string[];
+  /** Matter Facts Ledger records (P4): verified facts enter establishedFacts; disputed/unverified never enter silently. */
+  matterFacts?: MatterFactRecord[];
 }
 
 // ─── Party capacity mapping (AC3.4) ─────────────────────────────────────────
@@ -355,5 +358,6 @@ export function hydrate(inputs: HydrateInputs): HydratedDraftContext {
     noticePeriodDays,
     noticePeriodConflict,
     exhibits: collectExhibits(blueprint.dictated),
+    factsContext: Array.isArray(inputs.matterFacts) ? assembleDraftProFactsContext(inputs.matterFacts) : null,
   };
 }

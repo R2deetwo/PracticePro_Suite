@@ -115,6 +115,7 @@ import {
     planLagosService,
     validateLagosCompliance,
 } from '../../legal/lagos/engines';
+import { extractCandidateFactsFromText } from '../../legal/matterFacts';
 import { getTenancyNoticePeriod, type TenancyPeriod } from '../../utils/tenancyNoticePeriods';
 import { verifyCitation } from '../../legal/citations/verificationHarness';
 import { searchPortfolio, toPropertyToolResult } from '../../utils/portfolioContext';
@@ -2421,6 +2422,18 @@ export const AloaChat: React.FC<{
                         });
                         toolOutput = { compliance: validation };
                         feedbackMessage = validation.summary;
+                    }
+                } else if (name === 'extract_matter_facts') {
+                    if (isAtrium) { toolOutput = { error: 'Matter Facts Ledger extraction is ALOA-only.' }; }
+                    else {
+                        const candidates = extractCandidateFactsFromText({
+                            matterId: String(args.matterId || 'unlinked'),
+                            text: String(args.text || ''),
+                            sourceRef: String(args.sourceRef || 'ALOA conversation'),
+                            defaultSourceType: (typeof args.defaultSourceType === 'string' ? args.defaultSourceType : 'client_instruction') as any,
+                        });
+                        toolOutput = { candidates, count: candidates.length };
+                        feedbackMessage = `Extracted ${candidates.length} candidate fact(s) for counsel review (none auto-verified).`;
                     }
                 } else if (name === 'get_tenancy_notice_period') {
                     // Skills Upgrade Phase 5 / DEF-005: the ARIA-only tenancy
