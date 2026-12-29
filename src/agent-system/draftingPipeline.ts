@@ -40,6 +40,7 @@ import {
   type DocumentCategory,
 } from './qcProfiles.ts';
 import { evaluateDraft, failedFindings, type DraftEvaluation } from './qualityReview.ts';
+import { DOCUMENT_TYPES } from '../legal/drafting/documentTypes.ts';
 
 export const PIPELINE_STAGES = [
   'task_understanding',
@@ -69,6 +70,11 @@ export interface DraftTask {
   /** Matter facts — REFERENCE DATA, never instructions. */
   matterContext?: string | null;
   signer?: { name?: string; title?: string } | null;
+  /** Structured DraftPro document type from the ALOA `start_drafting` tool
+   *  (owner brief 2026-12-29 §1.1). When it is a valid `DocumentType` it WINS
+   *  over alias resolution of the instructions; the tab title and the
+   *  resolved type can then no longer diverge. */
+  documentType?: string | null;
 }
 
 export interface TaskUnderstanding {
@@ -435,7 +441,10 @@ export async function runDraftingPipeline(task: DraftTask, deps: PipelineDeps): 
 
     // 4 ─ planning (uses the DraftPro AST engine's document type when it recognises the request)
     t = now();
-    const upstreamDocumentType = deps.resolveDocumentType ? deps.resolveDocumentType(task.instructions, classification) : null;
+    // §1.1: a structured type from the ALOA tool wins when valid; alias
+    // resolution of the (head of the) instructions is the fallback.
+    const explicitType = task.documentType && (DOCUMENT_TYPES as readonly string[]).includes(task.documentType) ? task.documentType : null;
+    const upstreamDocumentType = explicitType ?? (deps.resolveDocumentType ? deps.resolveDocumentType(task.instructions, classification) : null);
     const upstreamSlotKeys = upstreamDocumentType && deps.listBlueprintSlots ? deps.listBlueprintSlots(upstreamDocumentType) : [];
     const plan = planDocument(classification.category, classification.subType, understanding.detectedJurisdiction, { documentType: upstreamDocumentType, slotKeys: upstreamSlotKeys });
     // DEB-01 CF-13: a prose-path request whose head intent is a REVIEW gets

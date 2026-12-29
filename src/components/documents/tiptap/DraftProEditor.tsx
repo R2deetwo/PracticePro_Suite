@@ -20,6 +20,12 @@ import React, {
     useMemo,
 } from 'react';
 import { useEditor, EditorContent, Editor } from '@tiptap/react';
+import { createPortal } from 'react-dom';
+
+/** Owner brief 2026-12-29 §3.4: the build identity baked by vite.config.ts
+ *  (`VITE_BUILD_SHA`), shown in the status bar so a deployed build can be
+ *  matched to its commit (supports the D1 deployment check). */
+const BUILD_SHA: string | undefined = (import.meta as any).env?.VITE_BUILD_SHA;
 import { DOMSerializer } from 'prosemirror-model';
 import { StarterKit } from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extension-placeholder';
@@ -333,6 +339,9 @@ export interface DraftProEditorProps {
      *  Always passed by WordProcessor so the Redraft button has access even when
      *  auto-drafting is disabled. */
     draftPrompt?: string;
+    /** Structured DraftPro document type from ALOA's start_drafting tool
+     *  (owner brief 2026-12-29 §1.1). Valid values win over alias resolution. */
+    draftDocumentType?: string;
     /** VEGA multi-document tabs (2026-12-27): the draft session key this
      *  editor is editing. Gives each document tab its own dirty/save/close
      *  identity instead of the shared `draftpro:root` tab key. */
@@ -410,6 +419,7 @@ const severityChipClass = (severity: IssueSeverity): string => {
 export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     initialContent,
     draftPrompt,
+    draftDocumentType,
     draftSessionKey,
     autoStartDrafting = true,
     onSave,
@@ -980,6 +990,40 @@ export const DraftProEditor: React.FC<DraftProEditorProps> = ({
     // longer orphans its resolution history. The title-slug key remains the
     // fallback for bare editor opens without a session.
     const reviewIssuesStorageKey = (draftSessionKey || `${(title || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`).replace(/[^a-zA-Z0-9:_-]/g, '-').slice(0, 90) + (linkedMatterId && !draftSessionKey ? `:${linkedMatterId.slice(0, 12)}` : '');
+    // Owner brief 2026-12-29 §3.1: the self-review surface is a DOCKED, dismissible
+    // panel — a status-bar chip opens it; X / Escape / outside click close it; the
+    // chip can be snoozed per draft. It never overlays the page.
+    const [reviewHost, setReviewHost] = useState<HTMLElement | null>(null);
+    const [reviewSnoozed, setReviewSnoozed] = useState(() => {
+        try { return globalThis.localStorage?.getItem(`draftpro-review-snooze:v1:${reviewIssuesStorageKey}`) === '1'; } catch { return false; }
+    });
+    const reviewPanelRef = useRef<HTMLElement>(null);
+    const reviewChipRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => { setReviewHost(document.getElementById('draftpro-review-panel-host')); }, []);
+    useEffect(() => {
+        try { globalThis.localStorage?.setItem(`draftpro-review-snooze:v1:${reviewIssuesStorageKey}`, reviewSnoozed ? '1' : '0'); } catch { /* storage unavailable */ }
+    }, [reviewSnoozed, reviewIssuesStorageKey]);
+    useEffect(() => {
+        if (!draftReviewOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            setDraftReviewOpen(false);
+            reviewChipRef.current?.focus();
+        };
+        const onPointer = (e: PointerEvent) => {
+            const t = e.target as Node | null;
+            if (t && reviewPanelRef.current?.contains(t)) return;
+            if (t && reviewChipRef.current?.contains(t)) return;
+            setDraftReviewOpen(false);
+        };
+        document.addEventListener('keydown', onKey, true);
+        document.addEventListener('pointerdown', onPointer, true);
+        return () => {
+            document.removeEventListener('keydown', onKey, true);
+            document.removeEventListener('pointerdown', onPointer, true);
+        };
+    }, [draftReviewOpen]);
     useEffect(() => {
         try {
             setReviewIssues(deserializeIssues(globalThis.localStorage?.getItem(`draftpro-review-issues:v1:${reviewIssuesStorageKey}`) || null));
@@ -1685,7 +1729,7 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
             const docType = resolveDocumentTypeByAlias(spoken);
             const category = (docType && (DOCUMENT_TYPE_CATEGORIES as any)[docType]) || 'general';
             const evaluation = evaluateDraft(html, category as any);
-            return evaluation.findings
+            const findings: IssueFindingInput[] = evaluation.findings
                 .filter((f: any) => f.status === 'failed')
                 .map((f: any) => ({
                     severity: f.severity === 'critical' ? 'error' : f.severity === 'major' ? 'warning' : 'info',
@@ -1694,6 +1738,20 @@ const DRAFTPRO_TAB_KEY = draftSessionKey
                     layer: 'deterministic' as const,
                     exactSeverity: f.severity === 'critical' ? 'legal_procedural_blocker' : f.severity === 'major' ? 'drafting_defect' : 'stylistic_suggestion',
                 }));
+            // Owner brief 2026-12-29 §2.4: placeholders are for MISSING FACTS —
+            // an instruction-style placeholder ("E.G.", "describe", >6 words) is
+            // a drafting defect the counsel must see, never silent body text.
+            const { findInstructionStylePlaceholders } = await import('../../../utils/draftHtml');
+            for (const label of findInstructionStylePlaceholders(html).slice(0, 5)) {
+                findings.push({
+                    severity: 'warning',
+                    check: 'Placeholder discipline',
+                    message: `Instruction-style placeholder "[${label}]" — replace it with a short noun placeholder for the missing fact.`,
+                    layer: 'deterministic',
+                    exactSeverity: 'drafting_defect',
+                });
+            }
+            return findings;
         } catch (e) {
             console.warn('[DraftPro] QC gate re-check skipped (non-fatal):', e);
             return [];
@@ -2061,6 +2119,7 @@ ${sourceList}
                                 } : null,
                                 blueprintTrack,
                                 signer: signerContext ? { name: signerContext.signerName, title: signerContext.signerTitle } : null,
+                                documentType: draftDocumentType || null,
                             }),
                             matterId: linkedMatterId || undefined,
                             userEmail: currentUser?.email || undefined,
@@ -2109,6 +2168,23 @@ ${sourceList}
                                 layer: 'deterministic' as const,
                                 exactSeverity: (f.severity === 'critical' ? 'legal_procedural_blocker' : f.severity === 'major' ? 'drafting_defect' : 'stylistic_suggestion') as any,
                             }));
+                        // §1.3 TITLE–TYPE CONSISTENCY INVARIANT (owner brief 2026-12-29):
+                        // if the tab title implies a different instrument than the
+                        // pipeline produced, raise a BLOCKER — never ship it silently.
+                        try {
+                            const { resolveDocumentTypeByAlias, DOCUMENT_TYPE_LABELS } = await import('../../../legal/drafting/documentTypes');
+                            const titleType = resolveDocumentTypeByAlias(title || '');
+                            const producedType = (result.plan?.upstreamDocumentType as string | null) || null;
+                            if (titleType && producedType && titleType !== producedType) {
+                                pipelineQcFindings.push({
+                                    severity: 'error',
+                                    check: 'Document type mismatch',
+                                    message: `Document type mismatch: requested ${DOCUMENT_TYPE_LABELS[titleType]}, produced ${DOCUMENT_TYPE_LABELS[producedType as keyof typeof DOCUMENT_TYPE_LABELS] || producedType}.`,
+                                    layer: 'deterministic' as const,
+                                    exactSeverity: 'legal_procedural_blocker' as any,
+                                });
+                            }
+                        } catch { /* consistency probe is non-fatal */ }
                         if (result.requiresRevision && result.evaluation?.findings?.length) {
                             const failedFindings = result.evaluation.findings
                                 .filter((f: any) => f.passed === false)
@@ -4106,6 +4182,9 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     focusFootnotePos={focusFootnotePos}
                 />
             )}
+            {/* §3.1 host for the docked self-review panel (portaled from below so
+                the panel sits IN-FLOW beside the page — it can never cover it). */}
+            <div id="draftpro-review-panel-host" className="contents" />
             <div
                 className="flex-1 overflow-y-auto overflow-x-auto custom-scrollbar bg-slate-200 dark:bg-zinc-800"
                 id="draftpro-scroll-area"
@@ -4326,13 +4405,57 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                     {placeholderCount > 0 && (
                         <>
                             <span className="text-slate-300 dark:text-zinc-700">·</span>
-                            <span className="font-medium text-amber-600 dark:text-amber-400">
-                                {placeholderCount} placeholder{placeholderCount !== 1 ? 's' : ''}
-                            </span>
+                            {/* §3.3: a clickable "Fill details (N)" that jumps to the next
+                                placeholder, replacing the inert "N placeholders" count. */}
+                            <Button
+                                variant="bare"
+                                className="!px-1.5 !py-0 !rounded-full text-2xs font-bold text-amber-600 dark:text-amber-400 hover:!bg-amber-50 dark:hover:!bg-amber-900/20"
+                                aria-label={`Fill details: ${placeholderCount} placeholder${placeholderCount !== 1 ? 's' : ''} remaining. Jumps to the next placeholder.`}
+                                onClick={() => {
+                                    if (!editor) return;
+                                    let target: number | null = null;
+                                    editor.state.doc.descendants((node, pos) => {
+                                        if (target !== null) return false;
+                                        if (node.type.name === 'legalPlaceholder') { target = pos + 1; return false; }
+                                        return true;
+                                    });
+                                    if (target !== null) editor.chain().focus().setTextSelection(target).scrollIntoView().run();
+                                }}
+                            >
+                                Fill details ({placeholderCount})
+                            </Button>
+                        </>
+                    )}
+                    {(draftReviewRunning || draftReview || reviewIssues.length > 0) && (
+                        <>
+                            <span className="text-slate-300 dark:text-zinc-700">·</span>
+                            {/* §3.1: the self-review status lives in the status bar as a
+                                chip that opens the docked review panel (snoozed ⇒ dot). */}
+                            <Button
+                                ref={reviewChipRef}
+                                variant="bare"
+                                aria-expanded={draftReviewOpen}
+                                aria-controls="draftpro-review-panel"
+                                aria-label={draftReviewRunning ? 'Self-review in progress' : `Self-review: ${activeIssueCount(reviewIssues)} active issue${activeIssueCount(reviewIssues) === 1 ? '' : 's'}. Opens the review panel.`}
+                                onClick={() => { setReviewSnoozed(false); if (draftReview || reviewIssues.length > 0) setDraftReviewOpen(!draftReviewOpen); }}
+                                className={`!px-2 !py-0.5 !rounded-full text-2xs font-bold ${
+                                    draftReviewRunning
+                                        ? 'bg-slate-700 text-white'
+                                        : activeIssueCount(reviewIssues) > 0
+                                        ? 'bg-amber-600 text-white hover:!bg-amber-700'
+                                        : reviewIssues.length > 0 || draftReview?.status === 'clean'
+                                        ? 'bg-emerald-600 text-white hover:!bg-emerald-700'
+                                        : 'bg-slate-500 text-white'
+                                }`}
+                            >
+                                {draftReviewRunning ? 'Reviewing…' : reviewSnoozed ? '●' : `Review: ${activeIssueCount(reviewIssues)}`}
+                            </Button>
                         </>
                     )}
                 </div>
                 <div className="flex items-center gap-3">
+                    {/* §3.4 build identity */}
+                    <span className="hidden sm:inline text-2xs text-slate-400 dark:text-zinc-500 no-print" title={BUILD_SHA ? `Build ${BUILD_SHA}` : 'Development build (no commit sha baked)'}>{BUILD_SHA ? BUILD_SHA.slice(0, 7) : 'dev'}</span>
                     <span className="font-medium">Page {currentPage} of {pageCount}</span>
                     <span className="text-slate-300 dark:text-zinc-700">·</span>
                     <div className="flex items-center gap-1">
@@ -4468,51 +4591,31 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 a recorded reason), mark not applicable, or reopen. Mirrors
                 the Sources floater (bottom-right) from the left so the two
                 draft-quality surfaces never collide. */}
-            {(draftReviewRunning || draftReview || reviewIssues.length > 0) && (
-                <div className={`fixed bottom-20 left-4 ${Z_CLASS.panelFloat} w-96 max-w-[calc(100vw-2rem)] no-print`}>
-                    <Button
-                        variant="bare"
-                        onClick={() => (draftReview || reviewIssues.length > 0) && setDraftReviewOpen(!draftReviewOpen)}
-                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-full shadow-lg transition-colors text-xs font-bold text-left ${
-                            draftReviewRunning
-                                ? 'bg-slate-700 text-white'
-                                : activeIssueCount(reviewIssues) > 0
-                                ? 'bg-amber-600 text-white hover:bg-amber-700'
-                                : reviewIssues.length > 0 || draftReview?.status === 'clean'
-                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                : 'bg-slate-600 text-white hover:bg-slate-700'
-                        }`}
-                        title="ALOA self-review issues for this draft"
-                    >
-                        {draftReviewRunning ? (
-                            <>
-                                <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                                </svg>
-                                ALOA is reviewing its draft…
-                            </>
-                        ) : (
-                            <>
-                                <svg className="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                                    {activeIssueCount(reviewIssues) === 0 ? (
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    ) : (
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                                    )}
-                                </svg>
-                                <span className="truncate">
-                                    {reviewIssues.length === 0
-                                        ? draftReview?.status === 'clean'
-                                            ? 'Self-review passed'
-                                            : 'Self-review unavailable'
-                                        : `Self-review: ${activeIssueCount(reviewIssues)} active issue${activeIssueCount(reviewIssues) === 1 ? '' : 's'}`}
-                                </span>
-                                <span className="ml-auto opacity-70 text-2xs">{draftReviewOpen ? 'Hide' : 'Details'}</span>
-                            </>
-                        )}
-                    </Button>
-
+            {/* Owner brief 2026-12-29 §3.1: the floating pill is GONE. The status
+                chip lives in the status bar; this is the DOCKED panel (in-flow on
+                md+, bottom sheet on mobile) rendered through a portal into the
+                canvas-row host so it can never overlay the page. X / Escape /
+                outside click close it; the chip can be snoozed per draft. */}
+            {reviewHost && draftReviewOpen && (draftReviewRunning || draftReview || reviewIssues.length > 0) && createPortal(
+                <aside
+                    ref={reviewPanelRef}
+                    id="draftpro-review-panel"
+                    role="dialog"
+                    aria-label="ALOA self-review issues"
+                    className={`fixed inset-x-0 bottom-0 ${Z_CLASS.panelOverlay} max-h-[60vh] md:static md:inset-auto md:z-auto md:order-last md:max-h-none md:w-[360px] md:shrink-0 md:self-stretch flex flex-col bg-white dark:bg-zinc-950 border-t md:border-t-0 md:border-l border-slate-200 dark:border-zinc-800 shadow-2xl md:shadow-none no-print`}
+                >
+                    <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-200 dark:border-zinc-800">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">Self-review</p>
+                        {draftReviewRunning && <span className="text-2xs text-slate-500 dark:text-zinc-400">reviewing…</span>}
+                        <span className="ml-auto flex items-center gap-1">
+                            <Button variant="bare" className="!px-2 !py-1 !rounded-lg text-2xs font-bold text-slate-600 dark:text-zinc-300 hover:!bg-slate-100 dark:hover:!bg-zinc-800" onClick={() => { setReviewSnoozed(true); setDraftReviewOpen(false); reviewChipRef.current?.focus(); }} title="Hide the review chip for this draft (shows only a dot)">
+                                Snooze
+                            </Button>
+                            <Button variant="bare" className="!px-2 !py-1 !rounded-lg text-2xs font-bold text-slate-600 dark:text-zinc-300 hover:!bg-slate-100 dark:hover:!bg-zinc-800" onClick={() => { setDraftReviewOpen(false); reviewChipRef.current?.focus(); }} aria-label="Close review panel">
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </Button>
+                        </span>
+                    </div>
                     {draftReviewOpen && (draftReview || reviewIssues.length > 0) && (
                         <div className="mt-2 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
                             <div className="px-4 py-3 border-b border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/50">
@@ -4682,7 +4785,8 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                             </div>
                         </div>
                     )}
-                </div>
+                </aside>,
+                reviewHost
             )}
 
             {/* ── Caption & parties panel (procedural composition) ── */}

@@ -5,6 +5,7 @@
 // string-enum (value === name in @google/genai) is mirrored locally so the
 // module-level tool schemas evaluate without the SDK present.
 import type { FunctionDeclaration, Content, Type as GeminiType } from "@google/genai";
+import { DOCUMENT_TYPES } from "../legal/drafting/documentTypes";
 
 const Type = {
     STRING: 'STRING' as GeminiType.STRING,
@@ -189,11 +190,12 @@ export const tools: FunctionDeclaration[] = [
     },
     {
         name: "start_drafting",
-        description: "Starts drafting a document in the Law Editor. Use this ONLY when the user's CURRENT message explicitly asks you to write/draft/prepare a document, OR the user confirms details you just asked about for a draft THEY already requested, OR the user confirms a document packet you planned with plan_document_packet. NEVER call this for greetings ('hello'), small talk, 'ok'/'thanks', or vague one-word messages — in those cases just reply in chat and ask what they need. The prompt parameter must carry the full drafting instructions (document type, parties, key facts) — if you don't have those, ask clarifying questions FIRST instead of calling this tool with a guessed prompt. When drafting one document of an agreed packet, the prompt MUST carry the job/process, that document's purpose, its legal basis, and the parties/facts from the conversation — NEVER a bare instruction like 'draft the next document'. In research mode, pass the citations array so they appear in the draft.",
+        description: "Starts drafting a document in the Law Editor. Use this ONLY when the user's CURRENT message explicitly asks you to write/draft/prepare a document, OR the user confirms details you just asked about for a draft THEY already requested, OR the user confirms a document packet you planned with plan_document_packet. NEVER call this for greetings ('hello'), small talk, 'ok'/'thanks', or vague one-word messages — in those cases just reply in chat and ask what they need. The prompt parameter must carry the full drafting instructions (document type, parties, key facts) — if you don't have those, ask clarifying questions FIRST instead of calling this tool with a guessed prompt. When drafting one document of an agreed packet, the prompt MUST carry the job/process, that document's purpose, its legal basis, and the parties/facts from the conversation — NEVER a bare instruction like 'draft the next document'. ALWAYS set documentType to the instrument the user asked for whenever it is a court process or a recognised instrument in the enum (writ_of_summons, statement_of_claim, motions, affidavits, notices, letters, agreements). In research mode, pass the citations array so they appear in the draft.",
         parameters: {
             type: Type.OBJECT,
             properties: {
                 title: { type: Type.STRING, description: "Title of the document" },
+                documentType: { type: Type.STRING, enum: [...DOCUMENT_TYPES], description: "The instrument being drafted, from the DraftPro document-type enum. Set it for every court process or recognised instrument so the editor drafts exactly what was asked — never a document merely mentioned in the prompt's purpose or legal basis." },
                 prompt: { type: Type.STRING, description: "Detailed instructions for the drafting agent: document type, parties, facts, relief sought. Must be substantive — never just a greeting or a document-type word alone." },
                 citations: {
                     type: Type.ARRAY,

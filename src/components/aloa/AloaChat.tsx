@@ -2443,6 +2443,9 @@ export const AloaChat: React.FC<{
                             openedByAloa: true,
                             draftTitle: args.title || 'New Draft',
                             draftPrompt: args.prompt,
+                            // §1.1 structured type: the instrument the user asked for,
+                            // decided here ONCE so tab title and drafted type agree.
+                            documentType: typeof args.documentType === 'string' ? args.documentType : null,
                         };
 
                         // ─── FIRM RESEARCH KNOWLEDGE (2026-09-24) ───────
@@ -2555,6 +2558,7 @@ export const AloaChat: React.FC<{
                                     draftPrompt: draftConfig.draftPrompt || draftConfig.draftTitle,
                                     matterId: draftConfig.matterId || undefined, // FIX 5a: persist matterId
                                     citations: draftConfig.citations || undefined, // FIX 5b: persist citations
+                                    draftDocumentType: draftConfig.documentType || null, // §1.1 structured type survives recovery
                                     updatedAt: new Date().toISOString(),
                                     savedAt: Date.now(),
                                 });
@@ -2572,6 +2576,7 @@ export const AloaChat: React.FC<{
                                 {
                                     citations: draftConfig.citations,
                                     matterId: draftConfig.matterId,
+                                    documentType: draftConfig.documentType || undefined,
                                 }
                             );
 
@@ -2589,7 +2594,7 @@ export const AloaChat: React.FC<{
                                 // gesture — window.open is allowed from it).
                                 draftConfig.__pendingDraftOpen = true;
                                 draftConfig.__draftKey = draftKey;
-                                draftConfig.__draftUrl = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(draftConfig.draftTitle)}${draftConfig.draftPrompt ? `&prompt=${encodeURIComponent(draftConfig.draftPrompt)}` : ''}`;
+                                draftConfig.__draftUrl = `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(draftConfig.draftTitle)}${draftConfig.draftPrompt ? `&prompt=${encodeURIComponent(draftConfig.draftPrompt)}` : ''}${draftConfig.documentType ? `&documentType=${encodeURIComponent(draftConfig.documentType)}` : ''}`;
                                 feedbackMessage = `I prepared **${draftConfig.draftTitle}** but your browser blocked the pop-up. Click the button below to open it — your chat stays intact here.`;
                             }
                         } catch (e: any) {

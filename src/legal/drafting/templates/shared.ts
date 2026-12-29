@@ -50,12 +50,15 @@ export function currentYear(): number {
   return new Date().getFullYear();
 }
 
-/** Today as "19 November 2026" (generation-time stamp for letters). */
+/** Today as "19 November 2026" (generation-time stamp for letters AND the
+ *  court-process date line — owner brief 2026-12-29 §2.3). Server clock in the
+ *  Africa/Lagos zone, so the stamped date is the Nigerian court date. */
 export function todayLong(): string {
   return new Date().toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
     year: "numeric",
+    timeZone: "Africa/Lagos",
   });
 }
 
@@ -176,12 +179,14 @@ export function signatureBlock(ctx: HydratedDraftContext, label: string): Block 
   };
 }
 
-/** "DATED at Lagos this [[DAY]] day of [[MONTH]], {year}" */
+/** "DATED at Lagos this 29 December 2026" — the full date is stamped from the
+ *  server clock (owner brief 2026-12-29 §2.3); the old [[DAY]]/[[MONTH]] split
+ *  left a known value blank. */
 export function dateLineBlock(ctx: HydratedDraftContext): Block {
   const location = ctx.matter?.court.value?.location?.trim() || ctx.jurisdiction.defaultLocation;
   return {
     t: "dateLine",
-    value: lit(`DATED at ${location || "[[REGISTRY LOCATION]]"} this [[DAY]] day of [[MONTH]], ${currentYear()}`),
+    value: lit(`DATED at ${location || "[[REGISTRY LOCATION]]"} this ${todayLong()}`),
   };
 }
 

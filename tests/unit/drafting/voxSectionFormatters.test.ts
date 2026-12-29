@@ -154,7 +154,7 @@ describe("CHUNK 1 — the Writ of Summons backing-sheet convention", () => {
     const faceEnds = html.indexOf('data-type="page-break"');
     // the reverse carries the endorsement, not the appearance command
     const reverse = html.slice(faceEnds);
-    expect(reverse).toContain("INDEORSEMENT OF CLAIM");
+    expect(reverse).toContain("INDORSEMENT OF CLAIM");
     expect(reverse).toContain("REVERSE OF THE WRIT SHEET");
     expect(reverse).not.toContain("cause an appearance to be entered");
   });

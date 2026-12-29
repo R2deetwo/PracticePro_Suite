@@ -98,6 +98,206 @@ export const LITIGATION_SKELETONS: Record<string, LitigationSkeleton> = {
     ],
     neverOmit: ['proof of notice served paragraph', 'mesne profits relief', 'costs relief'],
   },
+
+  // ─── Owner brief 2026-12-29 §2.7 — coverage for every litigation process type
+  // that had no skeleton (D7: 5/25 resolved). STRUCTURE AND DISCIPLINE ONLY: a
+  // skeleton never carries statute text; wherever a rule/order would be cited
+  // the lawyer sees [RULE TO BE CONFIRMED] (DEFERRED-OWNER list in the report).
+  WRIT_OF_SUMMONS: {
+    docType: 'WRIT_OF_SUMMONS',
+    sections: [
+      { heading: 'Face — Court heading', instruction: 'Full court name as the first line (from the jurisdiction profile), then the judicial division line and HOLDEN AT [REGISTRY LOCATION].' },
+      { heading: 'Face — Suit number', instruction: 'Suit number right-aligned ([SUIT NUMBER] when unassigned).' },
+      { heading: 'Face — Parties', instruction: 'Conventional vertical block: party name, address line, role label right-aligned beneath; AND centred between parties.' },
+      { heading: 'Face — Title and command', instruction: 'Title "WRIT OF SUMMONS", then the command to the Defendant to cause an appearance to be entered within the time prescribed by the rules of the court [RULE TO BE CONFIRMED — appearance period].' },
+      { heading: 'Face — Date, issuing solicitor, service', instruction: 'Dated line with the full current date; counsel name, firm name, address, email and phone from the firm record; address for service.' },
+      { heading: 'Reverse — Indorsement of claim', instruction: 'On the reverse of the sheet after a page break: the claim particulars in numbered paragraphs, one fact per paragraph, with one short noun placeholder per missing fact.' },
+    ],
+    neverOmit: ['court name as the first line', 'command to appear', 'dated line', 'indorsement of claim on the reverse'],
+  },
+  INDORSEMENT_OF_CLAIM: {
+    docType: 'INDORSEMENT_OF_CLAIM',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, division, HOLDEN AT, suit number, parties block.' },
+      { heading: 'Title', instruction: 'INDORSEMENT OF CLAIM (the spelling used across this repository).', mandatoryBoilerplate: 'INDORSEMENT OF CLAIM' },
+      { heading: 'Particulars of claim', instruction: 'Numbered paragraphs, facts only, one fact per paragraph; one short noun placeholder per missing fact.' },
+      { heading: 'Signature block', instruction: 'Dated line and issuing solicitor details from the firm record.' },
+    ],
+    neverOmit: ['particulars of claim in numbered paragraphs', 'dated line'],
+  },
+  ORIGINATING_SUMMONS: {
+    docType: 'ORIGINATING_SUMMONS',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, division, HOLDEN AT, suit number, parties block.' },
+      { heading: 'Title and enabling citation', instruction: 'ORIGINATING SUMMONS brought pursuant to [STATUTE AND SECTION — RULE TO BE CONFIRMED].' },
+      { heading: 'Questions for determination', instruction: 'Numbered questions the court is asked to determine.' },
+      { heading: 'Deponent / supporting affidavit', instruction: 'Reference to the supporting affidavit and exhibits.' },
+      { heading: 'Signature block', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['enabling citation placeholder', 'questions for determination', 'supporting affidavit reference'],
+  },
+  PETITION: {
+    docType: 'PETITION',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, division, HOLDEN AT, suit number, parties block.' },
+      { heading: 'Title and enabling citation', instruction: 'PETITION brought pursuant to [STATUTE AND SECTION — RULE TO BE CONFIRMED].' },
+      { heading: 'Petitioner\'s case', instruction: 'Numbered paragraphs, facts only.' },
+      { heading: 'Reliefs', instruction: 'Numbered reliefs sought.' },
+      { heading: 'Signature block', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['enabling citation placeholder', 'reliefs'],
+  },
+  ORIGINATING_MOTION: {
+    docType: 'ORIGINATING_MOTION',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, division, HOLDEN AT, parties block.' },
+      { heading: 'Title and enabling citation', instruction: 'ORIGINATING MOTION brought pursuant to [STATUTE AND SECTION — RULE TO BE CONFIRMED] and under the inherent jurisdiction of the court.' },
+      { heading: 'Prayers', instruction: 'Numbered reliefs.' },
+      { heading: 'Grounds', instruction: 'Numbered grounds.' },
+      { heading: 'Supporting documents and signature', instruction: 'Supporting affidavit, written address, dated line and solicitor details.' },
+    ],
+    neverOmit: ['enabling citation placeholder', 'prayers', 'grounds'],
+  },
+  STATEMENT_OF_DEFENCE_AND_COUNTERCLAIM: {
+    docType: 'STATEMENT_OF_DEFENCE_AND_COUNTERCLAIM',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties block.' },
+      { heading: 'Defence', instruction: 'Paragraph-by-paragraph response to the Statement of Claim: admit, deny, or "not admitted and puts the Claimant to strict proof".' },
+      { heading: 'Counterclaim', instruction: 'A separate section headed COUNTERCLAIM with numbered paragraphs and the counterclaim reliefs.' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['paragraph-by-paragraph response', 'counterclaim section with reliefs'],
+  },
+  REPLY_TO_STATEMENT_OF_DEFENCE: {
+    docType: 'REPLY_TO_STATEMENT_OF_DEFENCE',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties block.' },
+      { heading: 'Reply', instruction: 'Numbered paragraphs confined to matters arising from the Statement of Defence — no new claim without leave.' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['reply confined to matters arising from the defence'],
+  },
+  REPLY_AND_DEFENCE_TO_COUNTERCLAIM: {
+    docType: 'REPLY_AND_DEFENCE_TO_COUNTERCLAIM',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties block.' },
+      { heading: 'Reply to defence', instruction: 'Numbered paragraphs on matters arising from the defence.' },
+      { heading: 'Defence to counterclaim', instruction: 'Paragraph-by-paragraph response to the counterclaim: admit, deny, or "not admitted and puts the Defendant to strict proof".' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['defence to counterclaim paragraph-by-paragraph'],
+  },
+  NOTICE_OF_PRELIMINARY_OBJECTION: {
+    docType: 'NOTICE_OF_PRELIMINARY_OBJECTION',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties block.' },
+      { heading: 'Title and grounds', instruction: 'NOTICE OF PRELIMINARY OBJECTION stating the grounds and the enabling provision [RULE TO BE CONFIRMED].' },
+      { heading: 'Prayers', instruction: 'Reliefs sought by the objection.' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['grounds of the objection', 'prayers'],
+  },
+  COUNTER_AFFIDAVIT: {
+    docType: 'COUNTER_AFFIDAVIT',
+    sections: [
+      { heading: 'Caption and title', instruction: 'Court name first line, suit number, parties, title COUNTER-AFFIDAVIT.' },
+      { heading: 'Numbered facts', instruction: 'First person, facts only, answering the deponent of the opposing affidavit.' },
+      { heading: 'Jurat', instruction: 'Commissioner for Oaths jurat with the full current date.' },
+    ],
+    neverOmit: ['facts-only numbered paragraphs', 'jurat'],
+  },
+  FURTHER_AND_BETTER_AFFIDAVIT: {
+    docType: 'FURTHER_AND_BETTER_AFFIDAVIT',
+    sections: [
+      { heading: 'Caption and title', instruction: 'Court name first line, suit number, parties, title FURTHER AND BETTER AFFIDAVIT.' },
+      { heading: 'Numbered facts', instruction: 'First person, only the further facts needed; no repetition of the earlier affidavit.' },
+      { heading: 'Jurat', instruction: 'Commissioner for Oaths jurat with the full current date.' },
+    ],
+    neverOmit: ['further facts only', 'jurat'],
+  },
+  SUPPORTING_AFFIDAVIT: {
+    docType: 'SUPPORTING_AFFIDAVIT',
+    sections: [
+      { heading: 'Caption and title', instruction: 'Court name first line, suit number, parties, title AFFIDAVIT IN SUPPORT OF [APPLICATION].' },
+      { heading: 'Numbered facts', instruction: 'First person, facts only, one fact per paragraph.' },
+      { heading: 'Exhibits', instruction: 'Every referenced document marked Exhibit [LETTER].' },
+      { heading: 'Jurat', instruction: 'Commissioner for Oaths jurat with the full current date.' },
+    ],
+    neverOmit: ['facts-only paragraphs', 'exhibit marking', 'jurat'],
+  },
+  FINAL_WRITTEN_ADDRESS: {
+    docType: 'FINAL_WRITTEN_ADDRESS',
+    sections: [
+      { heading: 'Cover page', instruction: 'Court name first line, suit number, parties, title FINAL WRITTEN ADDRESS.' },
+      { heading: 'Issues for determination', instruction: 'Numbered issues stated as questions.' },
+      { heading: 'Argument', instruction: 'Issue by issue, with only verified authorities.' },
+      { heading: 'Conclusion', instruction: 'Conclusion tying the argument to the reliefs.' },
+    ],
+    neverOmit: ['issues for determination', 'conclusion'],
+  },
+  WITNESS_STATEMENT_ON_OATH: {
+    docType: 'WITNESS_STATEMENT_ON_OATH',
+    sections: [
+      { heading: 'Caption and opening', instruction: 'Court name first line, suit number, parties; deponent introduction.' },
+      { heading: 'Numbered evidence', instruction: 'First person, evidentiary facts in chronological order.' },
+      { heading: 'Jurat', instruction: 'Commissioner for Oaths jurat with the full current date.' },
+    ],
+    neverOmit: ['first-person evidence', 'jurat'],
+  },
+  LIST_OF_WITNESSES: {
+    docType: 'LIST_OF_WITNESSES',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties.' },
+      { heading: 'List', instruction: 'Numbered witnesses with name, address and a one-line summary of the evidence each will give.' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['numbered witness list with summaries'],
+  },
+  LIST_OF_DOCUMENTS: {
+    docType: 'LIST_OF_DOCUMENTS',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties.' },
+      { heading: 'List', instruction: 'Numbered documents with a short description and the fact each proves.' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['numbered document list'],
+  },
+  PRE_TRIAL_INFORMATION_SHEET: {
+    docType: 'PRE_TRIAL_INFORMATION_SHEET',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties.' },
+      { heading: 'Sheet', instruction: 'Neutral statement of the issues, agreed facts, disputed facts and witnesses; no argument.' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['issues, agreed facts and disputed facts sections'],
+  },
+  SUBPOENA: {
+    docType: 'SUBPOENA',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties.' },
+      { heading: 'Command', instruction: 'Command to the named witness to attend and produce documents; the form of process is [RULE TO BE CONFIRMED].' },
+      { heading: 'Issuing details', instruction: 'Dated line, issuing solicitor and seal.' },
+    ],
+    neverOmit: ['named witness', 'command to attend'],
+  },
+  NOTICE_TO_PRODUCE: {
+    docType: 'NOTICE_TO_PRODUCE',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties.' },
+      { heading: 'Notice', instruction: 'Numbered documents to produce, served on the named party [RULE TO BE CONFIRMED — form of notice].' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['numbered documents to produce'],
+  },
+  NOTICE_TO_ADMIT: {
+    docType: 'NOTICE_TO_ADMIT',
+    sections: [
+      { heading: 'Caption', instruction: 'Court name first line, suit number, parties.' },
+      { heading: 'Notice', instruction: 'Numbered facts or documents the party is required to admit [RULE TO BE CONFIRMED — form of notice].' },
+      { heading: 'Signature', instruction: 'Dated line and solicitor details.' },
+    ],
+    neverOmit: ['numbered facts to admit'],
+  },
 };
 
 export function getSkeleton(docType: string): LitigationSkeleton | undefined {
@@ -117,6 +317,14 @@ export function getCourtTierInstruction(courtTier?: string | null, stateKey?: st
         ? `${j.magistrateCourtCaption}, HOLDEN AT [COURT ADDRESS]`
         : 'IN THE MAGISTRATE COURT OF [STATE], HOLDEN AT [COURT ADDRESS]',
       rulesCitation: `${j.magistrateRules}, and where relevant the Recovery of Premises law of the state where the property is located`,
+    };
+  }
+  if (courtTier === 'federal') {
+    // Owner brief §2.7: Federal High Court variant. The rules citation is NOT
+    // written from memory — the lawyer confirms it (DEFERRED-OWNER).
+    return {
+      caption: 'IN THE FEDERAL HIGH COURT OF NIGERIA\nIN THE [JUDICIAL DIVISION] JUDICIAL DIVISION\nHOLDEN AT [REGISTRY LOCATION]',
+      rulesCitation: 'The Federal High Court (Civil Procedure) Rules — [RULE TO BE CONFIRMED]',
     };
   }
   // Default to High Court (also used when courtTier is unset)

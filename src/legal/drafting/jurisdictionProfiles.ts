@@ -316,6 +316,29 @@ export const NICN: JurisdictionProfile = {
 
 export const DEFAULT_PROFILE = stub("default", "High Court", "Lagos");
 
+/**
+ * Owner brief 2026-12-29 §2.3: when the matter record carries no court, find
+ * the court the lawyer NAMED in the instruction (its head only). Returns a
+ * court STRING for resolveJurisdictionProfile — never a profile from memory.
+ */
+export function detectCourtInText(text: string | null | undefined): string | null {
+  const t = (text || "").slice(0, 400).toLowerCase();
+  if (!t) return null;
+  if (t.includes("supreme court")) return "Supreme Court of Nigeria";
+  if (t.includes("court of appeal") || t.includes("appeal court")) return "Court of Appeal";
+  if (t.includes("federal high court") || /\bfhc\b/.test(t)) return "Federal High Court";
+  if (t.includes("industrial") || t.includes("nicn")) return "National Industrial Court of Nigeria";
+  if (t.includes("federal capital") || t.includes("fct ") || t.includes("abuja")) return "High Court of the Federal Capital Territory, Abuja";
+  if (/(high court|high court of justice)[^.\n]{0,40}\blagos\b|\blagos\b[^.\n]{0,40}(high court|high court of justice)/.test(t)) return "High Court of Lagos State";
+  // "High Court of <State>" / "<State> State High Court" — pass the named
+  // phrase through so the state resolver below can match it.
+  const m = t.match(/high court of (?:justice of )?([a-z][a-z\- ]{2,40}?)(?: state)?(?:[.,;\n]|$)/);
+  if (m) return `High Court of ${m[1].trim()}`;
+  const s = t.match(/([a-z][a-z\- ]{2,40}?) state high court/);
+  if (s) return `High Court of ${s[1].trim()} State`;
+  return null;
+}
+
 // ─── Resolution ─────────────────────────────────────────────────────────────
 
 /** Resolve the jurisdiction profile from a free-text court string. */

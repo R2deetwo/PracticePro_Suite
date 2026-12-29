@@ -63,6 +63,16 @@ function renderSlot(slot: Slot): string {
   }
 }
 
+/** Leading list numerals the model (or a dictated line) may prepend to an
+ *  item. The template's numbered block owns numbering (owner brief 2026-12-29
+ *  §2.5) — applied where an <ol> supplies the numbers, never to plain clauses. */
+export function stripLeadingNumeral(text: string): string {
+  return String(text || "").replace(/^\s*(?:\(?\d{1,3}[.)]|\d{1,3}\s*[-––])\s*/, "");
+}
+
+/** A paragraph that is ONLY a list numeral ("1.", "(2)") carries no content. */
+const BARE_NUMERAL = /^\s*\(?\d{1,3}[.)]\s*$/;
+
 /** Model prose fill → paragraph HTML. Single paragraphs stay unwrapped (the
  *  clause/numbered block supplies the <p>); multi-paragraph fills become real
  *  <p> paragraphs so the editor, DOCX and print output all structure them. */
@@ -73,35 +83,35 @@ function proseToHtml(text: string): string {
     .replace(/<[^>]+>/g, "")
     .split(/\n\s*\n/)
     .map((p) => p.replace(/\s*\n\s*/g, " ").trim())
-    .filter(Boolean);
+    // §2.5: a bare numeral line ("1.") is the empty numbered paragraph the
+    // owner saw — the NEXT line carries the real "1. …" text.
+    .filter((p) => p && !BARE_NUMERAL.test(p));
   if (paragraphs.length === 0) return "";
   if (paragraphs.length === 1) return inlineText(paragraphs[0]);
   return paragraphs.map((p) => `<p>${inlineText(p)}</p>`).join("");
 }
 
 /**
- * One Nigerian court-process party line, as a STRUCTURAL row (2026-11-22
- * owner direction, the DraftPro demo review): the party name sits at the
- * left margin, a single uniform dotted leader spans the middle, and the
- * designation (CLAIMANT / DEFENDANT / APPLICANT …) sits in a right-hand
- * column — aligned under the right-aligned case number above it. The old
- * renderer counted dots per name (`64 - name.length`), so in a proportional
- * font every designation landed mid-page at a different x-position
- * (visually under the centered BETWEEN) and the leaders broke across
- * lines. The row is emitted as a party-row div (the TipTap PartyRow node;
- * the DOCX export maps it to a native right-tab + dot-leader paragraph).
+ * One Nigerian court-process party, as the CONVENTIONAL VERTICAL BLOCK
+ * (owner brief 2026-12-29 §2.2 — replaces the pill-beside-dotted-rule row
+ * the owner rejected): the party name (or its placeholder pill) on its own
+ * line, an address line beneath it, and the role label (CLAIMANT /
+ * DEFENDANT / APPLICANT …) right-aligned BELOW the name. "AND" is centred
+ * between parties by the partiesBlock. The row keeps the party-row /
+ * data-designation contract the TipTap node and the DOCX exporter parse.
  */
 function partyRow(p: { name: string; capacity: string }): string {
   // The name goes through inlineText so [[LABEL]] fallbacks render as
-  // placeholder pills inside the row's name span.
+  // placeholder pills inside the row's name block.
   const name = inlineText(p.name);
   const designation = escapeHtml(p.capacity);
+  const address = inlineText(`[[${p.capacity} ADDRESS]]`);
   return (
     `<div data-type="party-row" data-designation="${designation}"` +
-    ` style="display:flex;align-items:baseline;gap:10px;margin:0 0 0.35em 0;break-inside:avoid;">` +
-    `<span style="white-space:nowrap;">${name}</span>` +
-    `<span aria-hidden="true" style="flex:1 1 auto;border-bottom:1.5pt dotted #111;transform:translateY(-0.22em);min-width:2em;"></span>` +
-    `<span style="white-space:nowrap;font-variant:all-small-caps;letter-spacing:0.06em;">${designation}</span>` +
+    ` style="margin:0 0 0.6em 0;break-inside:avoid;">` +
+    `<div style="font-weight:600;">${name}</div>` +
+    `<div style="font-size:0.95em;">${address}</div>` +
+    `<div style="text-align:right;font-variant:all-small-caps;letter-spacing:0.06em;">${designation}</div>` +
     `</div>`
   );
 }
@@ -132,7 +142,12 @@ function renderBlock(b: Block): string {
     case "clause":
       return `<p>${renderSlot(b.text)}</p>`;
     case "numbered": {
-      const items = b.items.map((s) => `<li><p>${renderSlot(s)}</p></li>`).join("");
+      // §2.5: the <ol> owns the numbers — strip any numeral the model or a
+      // dictated line prepended, and never emit an empty <li>.
+      const items = b.items.map((s) => {
+        const inner = stripLeadingNumeral(renderSlot(s)).trim();
+        return inner ? `<li><p>${inner}</p></li>` : "";
+      }).join("");
       return `<ol>${items}</ol>`;
     }
     case "section": {

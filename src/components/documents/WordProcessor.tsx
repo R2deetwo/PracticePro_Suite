@@ -30,6 +30,7 @@ export const WordProcessor: React.FC = () => {
     const [documentTitle, setDocumentTitle] = useState('Untitled Draft');
     const [initialContent, setInitialContent] = useState('');
     const [draftPrompt, setDraftPrompt] = useState<string | undefined>(undefined);
+    const [draftDocumentType, setDraftDocumentType] = useState<string | undefined>(undefined);
     const [disableAutoDraft, setDisableAutoDraft] = useState(false);
     const [promptWasTrivial, setPromptWasTrivial] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
@@ -95,6 +96,8 @@ export const WordProcessor: React.FC = () => {
         const urlDraftKey = searchParams.get('draftKey');
         const urlTitle = searchParams.get('title');
         const urlPrompt = searchParams.get('prompt');
+        // §1.1 structured document type (ALOA start_drafting → URL fallback).
+        const urlDocumentType = searchParams.get('documentType');
 
         // 2. Hash context (new-tab path for structured data)
         const hashCtx = extractCtx(readHashContext());
@@ -154,6 +157,8 @@ export const WordProcessor: React.FC = () => {
 
         const resolvedTitle = urlTitle || ctx.draftTitle || stored?.title || 'Untitled Draft';
         setDocumentTitle(resolvedTitle);
+        // §1.1: URL param > hash/memory context > stored session (recovery).
+        setDraftDocumentType(urlDocumentType || ctx.documentType || stored?.draftDocumentType || undefined);
 
         // FIX 5a: matterId — read from hash context → memory → localStorage
         const mId = ctx.matterId || hashCtx.matterId || stored?.matterId || undefined;
@@ -436,6 +441,7 @@ export const WordProcessor: React.FC = () => {
                     key={sessionKey || 'editor-root'}
                     initialContent={initialContent}
                     draftPrompt={draftPrompt}
+                    draftDocumentType={draftDocumentType}
                     autoStartDrafting={!disableAutoDraft}
                     onSave={handleSave}
                     title={documentTitle}

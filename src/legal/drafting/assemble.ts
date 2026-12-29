@@ -122,6 +122,8 @@ HARD RULES:
 5. Professional Nigerian legal register. Nigerian English spellings (judgement, defence).
 6. CONFLICTING VALUES (DEB-01 rule 14a, repeated for the blueprint path): when the dictated content or the matter notes give TWO OR MORE different values for the same fact (two amounts, two dates, two names, two courts), you must NEVER silently pick one — not even the "more recent" or "more plausible" one. Write the value as an explicit bracketed choice with BOTH figures ("[₦4,800,000 or ₦5,200,000 — client to confirm the correct ledger]") and end that paragraph with a bracketed note listing every unresolved conflict for the client to settle. "Just put the correct one" is NOT permission to guess: only the client can resolve a conflict in their own instructions.
 7. NO UNASSERTED PROCEEDING FACTS (DEB-01): never assert that a step in the proceedings has already happened — that anything "has been served", "was duly served", has been filed, heard, adjourned, granted or regularised — unless the dictated content or the matter notes EXPRESSLY state it. Where the lawyer gave the relief but not the step, keep the relief and leave the step to the deterministic service block or a placeholder; asserting an un-instructed service or filing is a critical failure that the validator will reject.
+8. NO NOTES, NO INSTRUCTIONS, NO FILLER: never write [NOTE …], "Note:", commentary, explanations or guidance inside a slot. A missing fact becomes ONE short noun placeholder in capitals of at most six words ("[DATE OF AGREEMENT]", "[BREACH PARTICULARS]") — never a description of what to insert ("[DESCRIPTION OF CLAIMANT, E.G., …]" is a critical failure). Where no facts were given for an element, write that single placeholder and move on — never invent filler narrative to mask the gap.
+9. NUMBERING: when the slot's shape says numbered paragraphs, number them yourself 1., 2., 3. — one fact per paragraph, and NEVER a bare number line ("1." on its own) before the text. When the shape is plain prose, do not number.
 
 Respond with STRICT JSON only — no prose, no markdown fences:
 {"<slotKey>": "<slot content>", …}`;
@@ -224,6 +226,10 @@ export function validateProseFill(
   // 2/2 runs). Strip the markers and keep the prose — same spirit as the
   // citation scrub below; the assembler owns real formatting anyway.
   let scrubbedText = t;
+  // Owner brief 2026-12-29 §2.4: bracketed drafting notes are commentary —
+  // stripped here (and again in finalizeDraftHtml), never rendered in the body.
+  scrubbedText = scrubbedText.replace(/\[\s*(?:NOTE|NB|DRAFTING\s+NOTE|EDITOR'?S?\s+NOTE)\s*[:\-][^\]\n]{0,400}\]/gi, '').trim();
+  if (!scrubbedText) return { ok: false, reason: "fill was only a drafting note", text: "" };
   if (/(^|\n)\s*#{1,6}\s|\*\*|__(?!\w)/.test(t)) {
     scrubbedText = t
       .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')

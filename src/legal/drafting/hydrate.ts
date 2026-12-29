@@ -84,6 +84,10 @@ export interface HydrateInputs {
   matter?: MatterLike | null;
   firm?: FirmLike | null;
   user?: UserLike | null;
+  /** Owner brief 2026-12-29 §2.3: the court the lawyer NAMED in the instruction
+   *  (detectCourtInText), used only when the matter record carries no court —
+   *  an unlinked matter must not fall back to the caption-less default stub. */
+  courtHint?: string | null;
   property?: PropertyLike | null;
   /** Structured case notes / endorsements the caller wants in context. */
   caseNotes?: string[];
@@ -268,7 +272,7 @@ export function hydrate(inputs: HydrateInputs): HydratedDraftContext {
   // matter's stored court is the trial court.
   const jurisdiction = isAppellate
     ? COURT_OF_APPEAL
-    : resolveJurisdictionProfile(matter?.court);
+    : resolveJurisdictionProfile(matter?.court || inputs.courtHint || null);
 
   const caseKind: "suit" | "appeal" | "motion" = isAppellate ? "appeal" : "motion";
 
@@ -298,6 +302,10 @@ export function hydrate(inputs: HydrateInputs): HydratedDraftContext {
       }
     : null;
 
+  // Owner brief 2026-12-29 §2.3: the onboarding sentinel "Address Pending" is
+  // written as a REAL address at firm creation (WorkspaceSetupModal.tsx:31,
+  // OnboardingWizard.tsx:393) — it is a missing fact, not a firm address.
+  const firmAddress = firm?.address && !/^(address\s+pending|pending|n\/a|-+)$/i.test(firm.address.trim()) ? firm.address : null;
   const hydratedFirm: HydratedFirm = {
     counselName: fieldValue(user?.name || null, user?.name ? "firm" : "missing"),
     enrollmentNumber: fieldValue(
@@ -305,7 +313,7 @@ export function hydrate(inputs: HydrateInputs): HydratedDraftContext {
       user?.barNumber && user.barNumber !== "N/A" ? "firm" : "missing"
     ),
     firmName: fieldValue(firm?.name || null, firm?.name ? "firm" : "missing"),
-    firmAddress: fieldValue(firm?.address || null, firm?.address ? "firm" : "missing"),
+    firmAddress: fieldValue(firmAddress, firmAddress ? "firm" : "missing"),
     firmEmail: fieldValue(firm?.email || null, firm?.email ? "firm" : "missing"),
     firmPhone: fieldValue(firm?.phone || null, firm?.phone ? "firm" : "missing"),
   };

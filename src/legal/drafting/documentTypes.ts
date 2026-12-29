@@ -394,47 +394,111 @@ export function hasOpinionIntent(spoken: string): boolean {
 
 /** Exact-match alias lookup after normalisation. */
 export function resolveDocumentTypeByAlias(spoken: string): DocumentType | null {
-  const n = aliasNorm(spoken);
-  if (!n) return null;
-  // Longest matching alias wins ("statement of defence and counterclaim"
-  // before "statement of defence").
+  return resolveDocumentTypeWithCompanions(spoken).primary;
+}
+
+/**
+ * The HEAD of a drafting instruction — the opening request (first paragraph),
+ * never the appended playbook / citation / matter-context blocks.
+ *
+ * Owner brief 2026-12-29 (Phase 1 §1.2): type resolution used to run over the
+ * WHOLE instruction string, so a compliant ALOA prompt that merely named the
+ * statement of claim in its purpose clause resolved a WRIT request to
+ * `statement_of_claim` ("statement of claim" is 17 chars, "writ of summons"
+ * 15 — longest-contained-alias won over the whole text). Resolution now runs
+ * on this head only.
+ */
+export function instructionHead(spoken: string): string {
+  const text = String(spoken || '');
+  // Cut at the first appended block (playbook / citation / "---" rules).
+  const beforeBlocks = text.split(/\n\s*---|\n\s*={3,}|CITIGATION_PLACEHOLDER_NEVER_MATCHES|CITATION INSTRUCTIONS|\bEND CITATION\b/i)[0];
+  const paragraphs = beforeBlocks.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  let head = paragraphs[0] || '';
+  // A short opener ("Draft a sample writ of summons") often continues on the
+  // next paragraph — include it when the opener is under 60 chars.
+  if (head.length < 60 && paragraphs[1]) head = `${head}\n${paragraphs[1]}`;
+  if (head.length > 240) head = head.slice(0, 240).replace(/\s+\S*$/, '');
+  return head;
+}
+
+const DRAFTING_VERB = /\b(draft|drafting|prepare|write|generate|compose|produce)\b/i;
+
+export interface DocumentTypeResolution {
+  /** The document the user asked for — the earliest-positioned instrument
+   *  named after the drafting verb. */
+  primary: DocumentType | null;
+  /** Further DISTINCT instruments named in the head, in position order.
+   *  Packet-planning input (§1.2c) — never a silent swap of the primary. */
+  companions: DocumentType[];
+}
+
+/**
+ * Head-intent resolver (owner brief 2026-12-29, §1.2):
+ *  (a) resolution runs on the instruction HEAD only (see instructionHead);
+ *  (b) among contained aliases the EARLIEST-POSITIONED match after the drafting
+ *      verb wins; longest alias is the tie-break only at the same position;
+ *  (c) when two distinct instruments are named ("writ of summons and statement
+ *      of claim") the first is primary and the rest are `companions`.
+ * The letter / review / opinion intent gates from DEB-01 are kept.
+ */
+export function resolveDocumentTypeWithCompanions(spoken: string): DocumentTypeResolution {
+  const full = aliasNorm(spoken);
+  if (!full) return { primary: null, companions: [] };
   const sorted = [...ALIAS_ENTRIES].sort((a, b) => b[0].length - a[0].length);
   for (const [alias, type] of sorted) {
-    if (n === alias) return type;
+    if (full === alias) return { primary: type, companions: [] };
   }
-  // Contained forms: "draft me a motion on notice for stay" contains
-  // "motion on notice".
-  // DEB-01 HEAD-INTENT GUARD (2026-12-25): an entity mentioned in passing
-  // must never hijack a correspondence request. "Draft a letter to the
-  // client confirming receipt of his tenancy agreement" CONTAINS the longer
-  // alias "tenancy agreement" and used to win the longest-first containment
-  // walk — generating a tenancy skeleton instead of the dictated letter
-  // (DEB-01 TEST-01 critical failure). When the HEAD of the request is a
-  // letter, only letter-category types may match by containment; otherwise
-  // return null and let the classifier's letter path handle it.
-  const letterHeadIntent = /\b(draft|write|prepare|send)\b[^.]{0,60}\bletter\b|\bletter (of demand|to)\b|\bformal demand letter\b/i.test(String(spoken || ''));
+  const headText = instructionHead(spoken);
+  const head = aliasNorm(headText);
+  if (!head) return { primary: null, companions: [] };
+  // DEB-01 HEAD-INTENT GUARD (2026-12-25): an entity mentioned in passing must
+  // never hijack a correspondence request — when the HEAD is a letter, only
+  // letter-category types may match by containment.
+  const letterHeadIntent = /\b(draft|write|prepare|send)\b[^.]{0,60}\bletter\b|\bletter (of demand|to)\b|\bformal demand letter\b/i.test(headText);
   if (letterHeadIntent) {
     const letterCategory = DOCUMENT_TYPE_CATEGORIES['formal_demand_letter'];
     for (const [alias, type] of sorted) {
-      if (alias.length >= 5 && n.includes(alias) && DOCUMENT_TYPE_CATEGORIES[type] === letterCategory) return type;
+      if (alias.length >= 5 && head.includes(alias) && DOCUMENT_TYPE_CATEGORIES[type] === letterCategory) return { primary: type, companions: [] };
     }
-    return null;
+    return { primary: null, companions: [] };
   }
   // DEB-01 CF-13 INTENT GATES (2026-12-26): a REVIEW of an existing document
-  // and a legal OPINION are neither of them a drafting request for the
-  // document they mention. "Review … a draft tenancy agreement" used to
-  // contain-match "tenancy agreement" and generate a FULL agreement (TEST-06
-  // critical); "write a legal opinion … Address: (1) whether …" used to
-  // contain-match the bare "address" alias into a court written address
-  // (TEST-08 critical). When the head of the request is a review or an
-  // opinion, no drafting template may match — the pipeline's prose path owns
-  // these with their own skeletons.
-  if (hasReviewIntent(String(spoken || ''))) return null;
-  if (hasOpinionIntent(String(spoken || ''))) return null;
+  // and a legal OPINION are not drafting requests for the document they mention.
+  if (hasReviewIntent(headText) || hasOpinionIntent(headText)) return { primary: null, companions: [] };
+
+  // Every contained alias with its position in the normalised head.
+  const matches: Array<{ index: number; length: number; type: DocumentType }> = [];
   for (const [alias, type] of sorted) {
-    if (alias.length >= 5 && n.includes(alias)) return type;
+    if (alias.length < 5) continue;
+    const index = head.indexOf(alias);
+    if (index >= 0) matches.push({ index, length: alias.length, type });
   }
-  return null;
+  if (!matches.length) return { primary: null, companions: [] };
+  // Position of the drafting verb in the SAME (normalised) coordinate system.
+  const verb = DRAFTING_VERB.exec(headText);
+  const verbAt = verb ? aliasNorm(headText.slice(0, verb.index)).length : -1;
+  const afterVerb = verb ? matches.filter((m) => m.index >= verbAt) : matches;
+  const pool = afterVerb.length ? afterVerb : matches;
+  pool.sort((a, b) => a.index - b.index || b.length - a.length);
+  const primary = pool[0];
+  const primaryEnd = primary.index + primary.length;
+  const companions: DocumentType[] = [];
+  for (const m of pool.slice(1)) {
+    if (m.index < primaryEnd) continue; // shorter alias overlapping the primary span
+    if (m.type !== primary.type && !companions.includes(m.type)) companions.push(m.type);
+    if (companions.length >= 4) break;
+  }
+  return { primary: primary.type, companions };
+}
+
+/** Packet ordering for companions (owner brief §2.9): filing-logic order from
+ *  BUNDLE_ORDER, so "writ of summons and statement of claim" plans the writ
+ *  first. Position order is preserved for ties. */
+export function orderCompanions(companions: readonly DocumentType[]): DocumentType[] {
+  return companions
+    .map((type, i) => ({ type, i }))
+    .sort((a, b) => BUNDLE_ORDER[a.type] - BUNDLE_ORDER[b.type] || a.i - b.i)
+    .map((x) => x.type);
 }
 
 // ─── Bundle dependency order (spec §4.3) ────────────────────────────────────

@@ -140,6 +140,15 @@ export const DraftProRibbon: React.FC<{
     tracking = false, changeCount = 0, commentCount = 0, hasSelection = false,
 }) => {
     const [tab, setTab] = useState<RibbonTab>('Home');
+    // Owner brief 2026-12-29 §3.2: compact by default — the tab strip is the one
+    // persistent row (~30px). Clicking a tab expands its control row; clicking
+    // the active tab again (or the chevron) collapses it; the choice persists.
+    const [expanded, setExpanded] = useState<boolean>(() => {
+        try { return globalThis.localStorage?.getItem('draftpro-ribbon-expanded:v1') === '1'; } catch { return false; }
+    });
+    React.useEffect(() => {
+        try { globalThis.localStorage?.setItem('draftpro-ribbon-expanded:v1', expanded ? '1' : '0'); } catch { /* storage unavailable */ }
+    }, [expanded]);
     const [menu, setMenu] = useState<'watermark' | 'pagenum' | 'moreStyles' | null>(null);
     const watermarkAnchor = useRef<HTMLDivElement | null>(null);
     const pagenumAnchor = useRef<HTMLDivElement | null>(null);
@@ -213,7 +222,9 @@ export const DraftProRibbon: React.FC<{
                         variant="bare"
                         role="tab"
                         aria-selected={tab === t}
-                        onClick={() => setTab(t)}
+                        aria-expanded={expanded && tab === t}
+                        onClick={() => { if (tab === t) setExpanded((e) => !e); else { setTab(t); setExpanded(true); } }}
+                        onDoubleClick={() => setExpanded(true)}
                         className={`px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${
                             tab === t
                                 ? 'border-primary-600 text-primary-600 dark:text-primary-400'
@@ -224,6 +235,15 @@ export const DraftProRibbon: React.FC<{
                     </Button>
                 ))}
                 <div className="flex-1" />
+                <Button
+                    variant="bare"
+                    aria-label={expanded ? 'Collapse ribbon' : 'Expand ribbon'}
+                    aria-expanded={expanded}
+                    onClick={() => setExpanded((e) => !e)}
+                    className="!px-2 !py-1 text-2xs font-bold text-slate-500 dark:text-zinc-400 hover:!text-slate-800 dark:hover:!text-zinc-100"
+                >
+                    {expanded ? '▴' : '▾'}
+                </Button>
                 <span className="hidden md:flex items-center px-2 text-2xs text-slate-400 dark:text-zinc-500">
                     A4 · 25mm margins · Times New Roman 12pt
                 </span>
@@ -233,7 +253,7 @@ export const DraftProRibbon: React.FC<{
                     scrolls on narrow screens rather than crushing controls.
                     TWO-ROW COMPACTION: one control row — 40px controls +
                     py-0.5 + 13px caption + pt/pb-0.5 = 61px floor. ── */}
-            <div className="flex items-stretch gap-0 px-1 py-0.5 overflow-x-auto custom-scrollbar no-scrollbar" style={{ minHeight: 61 }}>
+            <div className={`${expanded ? 'flex' : 'hidden'} items-stretch gap-0 px-1 py-0.5 overflow-x-auto custom-scrollbar no-scrollbar`} style={{ minHeight: 61 }}>
 
                 {tab === 'File' && (
                     <>

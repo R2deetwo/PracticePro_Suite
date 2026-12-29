@@ -6,9 +6,9 @@ domain: drafting
 jurisdiction: NG
 product: vega
 status: tested
-version: 3
-changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger; Skills Upgrade Phase 4 moved motions/applications to the dedicated motions_and_applications skill (trigger boundary: G9/G15/G26/G27).
-triggers: pleading, statement of claim, writ of summons, originating process, originating summons, counterclaim, petition, statement of defence
+version: 4
+changelog: 2026-12-20 initial registry entry (skill-driven architecture Phase 2); Phase 1 (matching engine) added the statement-of-defence trigger; Skills Upgrade Phase 4 moved motions/applications to the dedicated motions_and_applications skill (trigger boundary: G9/G15/G26/G27); 2026-12-29 originating-process triggers moved to litigation_process_drafting (owner brief: writ quality).
+triggers: pleading, statement of claim, counterclaim, statement of defence, reply
 taskTypes: document_production
 requiredContext: 
 references: knowledge-reference

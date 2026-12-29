@@ -119,32 +119,19 @@ const PartyRowComponent: React.FC<any> = ({ node, updateAttributes, selected }) 
     return (
         <NodeViewWrapper
             as="div"
-            className="party-row flex items-baseline gap-2.5 my-1.5 break-inside-avoid"
-            style={{ display: 'flex', alignItems: 'baseline', gap: '10px', margin: '0 0 0.35em 0' }}
+            className="party-row flex flex-col my-1.5 break-inside-avoid"
+            style={{ display: 'flex', flexDirection: 'column', margin: '0 0 0.6em 0' }}
         >
-            {/* The party name — editable document text. */}
-            <NodeViewContent
-                className="outline-none"
-                style={{ whiteSpace: 'nowrap' }}
-            />
-            {/* The uniform dotted leader — one rule, full remaining width. */}
-            <span
-                aria-hidden="true"
-                contentEditable={false}
-                className="flex-1"
-                style={{
-                    borderBottom: '1.5pt dotted #111',
-                    transform: 'translateY(-0.22em)',
-                    minWidth: '2em',
-                }}
-            />
-            {/* The designation — right-hand column, aligned under the
-                right-aligned suit number. Small-caps so it reads as the
-                printed designation line. */}
+            {/* Conventional vertical block (owner brief 2026-12-29 §2.2): the
+                party name (and address line) stack; the role label sits
+                right-aligned BENEATH the name. No dotted leader. */}
+            <NodeViewContent className="outline-none" style={{ fontWeight: 600 }} />
+            {/* The designation — right-aligned beneath the name, small-caps so it
+                reads as the printed designation line. */}
             <span
                 contentEditable={false}
-                className="flex-shrink-0"
-                style={{ display: 'inline-flex', alignItems: 'baseline', gap: '4px' }}
+                className="flex-shrink-0 self-end"
+                style={{ display: 'inline-flex', alignItems: 'baseline', gap: '4px', marginTop: '2px' }}
             >
                 <input
                     autoComplete="off"

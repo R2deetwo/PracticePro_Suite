@@ -126,6 +126,20 @@ export const SKILL_EVAL_SPECS: readonly { skillKey: string; spec: SkillEvalSpec 
     },
   },
   {
+    skillKey: 'litigation_process_drafting',
+    spec: {
+      requiredAnchors: [
+        'Call start_drafting with documentType',
+        'never the instrument you draft',
+        '[RULE TO BE CONFIRMED]',
+        'short noun [BRACKETED PLACEHOLDER]',
+        'no [NOTE',
+        'court_process QC profile',
+      ],
+      forbiddenClaims: [],
+    },
+  },
+  {
     skillKey: 'pleading_drafting',
     spec: {
       requiredAnchors: [

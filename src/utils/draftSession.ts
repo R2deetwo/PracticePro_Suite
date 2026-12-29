@@ -5,6 +5,10 @@ export interface DraftSessionData {
   matterId?: string | null;
   documentId?: string | null;
   documentType?: string | null;
+  /** Structured DraftPro DocumentType from ALOA's start_drafting tool
+   *  (owner brief 2026-12-29 §1.1) — distinct from `documentType`, which is
+   *  the title-slug token used in the draft KEY. Survives tab-close recovery. */
+  draftDocumentType?: string | null;
   // FIX 5b: Persist citations so they survive new-tab navigation and tab-close recovery
   citations?: any[];
   // VOICE → DRAFTPRO PIPELINE (owner spec 2026-11-19): the assembled bundle

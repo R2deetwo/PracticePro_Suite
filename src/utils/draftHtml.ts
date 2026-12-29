@@ -62,7 +62,39 @@ export function cleanDraftHtml(raw: string): string {
         '',
     );
 
+    // Owner brief 2026-12-29 §2.4 — bracketed drafting NOTES and "Note:"
+    // paragraphs are model commentary, never document text. Findings belong
+    // to the self-review issue list; the body never carries them.
+    html = html
+        .replace(/\[\s*(?:NOTE|NB|DRAFTING\s+NOTE|EDITOR'?S?\s+NOTE)\s*[:\-][^\]\n]{0,400}\]/gi, '')
+        .replace(/<p(\s[^>]*)?>\s*(?:<(?:strong|em|b|i)>\s*)*(?:NOTE|DRAFTING\s+NOTE|NB)\s*[:\-][^<]*(?:\s*<\/(?:strong|em|b|i)>)*\s*<\/p>/gi, '');
+
     return html.trim();
+}
+
+/** Instruction-style placeholder detector (owner brief 2026-12-29 §2.4): a
+ *  placeholder is for a MISSING FACT, so it must be a short noun label. A
+ *  bracket that explains what to insert ("E.G.", "describe", "insert",
+ *  "provide", "specific", "NOTE") or runs past six words is a defect. */
+const INSTRUCTION_STYLE_RE = /\b(e\.g\.|i\.e\.|describe|description|insert|provide|specify|specific|example|such as|note|instruction|pending|tbd)/i;
+export function isInstructionStylePlaceholder(label: string): boolean {
+    const words = String(label || '').trim().split(/\s+/).filter(Boolean);
+    return words.length > 6 || (words.length > 0 && INSTRUCTION_STYLE_RE.test(label));
+}
+
+/** Every distinct instruction-style placeholder label in a finalized draft
+ *  (checks both raw [brackets] and converted data-label pills). */
+export function findInstructionStylePlaceholders(html: string): string[] {
+    if (!html) return [];
+    const found = new Set<string>();
+    for (const m of html.matchAll(/\[([^\]\n]{1,200})\]/g)) {
+        if (isInstructionStylePlaceholder(m[1])) found.add(m[1].trim());
+    }
+    for (const m of html.matchAll(/data-label="([^"]{1,200})"/g)) {
+        const label = m[1].replace(/&quot;/g, '"');
+        if (isInstructionStylePlaceholder(label)) found.add(label);
+    }
+    return [...found];
 }
 
 /**

@@ -85,31 +85,31 @@ describe("party rows — the editor HTML geometry", () => {
     expect(html).toContain('data-designation="DEFENDANT"');
   });
 
-  it("one uniform dotted leader per row, spanning the middle (a border rule, not dots)", () => {
-    expect((html.match(/border-bottom:1\.5pt dotted/g) || []).length).toBe(2);
-    expect(html).toContain("flex:1 1 auto");
+  it("no dotted leader: the conventional vertical block right-aligns the role label beneath the name (owner brief §2.2)", () => {
+    expect(html).not.toContain("dotted");
+    expect(html).not.toContain("flex:1 1 auto");
+    expect((html.match(/text-align:right;font-variant:all-small-caps/g) || []).length).toBe(2);
   });
 
-  it("BETWEEN / AND stay centred connectors; the name sits in the row's first span", () => {
+  it("BETWEEN / AND stay centred connectors; the name sits in the row's bold name block", () => {
     expect(html).toMatch(/<p data-align="center"[^>]*>BETWEEN<\/p>/);
     expect(html).toMatch(/<p data-align="center"[^>]*>AND<\/p>/);
-    expect(html).toContain(`<span style="white-space:nowrap;">${LONG_NAME}</span>`);
-    expect(html).toContain(`<span style="white-space:nowrap;">${SHORT_NAME}</span>`);
+    expect(html).toContain(`<div style="font-weight:600;">${LONG_NAME}</div>`);
+    expect(html).toContain(`<div style="font-weight:600;">${SHORT_NAME}</div>`);
   });
 
-  it("the designation column is right-side under the suit number: the row is a flex row and the suit number is right-aligned", () => {
+  it("the role label is right-aligned beneath the name and the address line sits between them", () => {
     // Suit number right-aligned above…
     expect(html).toMatch(/<p data-align="right"[^>]*>SUIT NO: LD\/1234\/2025<\/p>/);
-    // …and the party row lays name | leader | designation out in one line.
-    const row = html.match(/<div data-type="party-row"[^>]*>/)![0];
-    expect(row).toContain("display:flex");
-    expect(row).toContain("align-items:baseline");
+    // …and the party row is a block: name, address pill, right-aligned role label.
+    const row = html.match(/<div data-type="party-row"[^>]*>[\s\S]*?<\/div>\s*<\/div>/)![0];
+    expect(row).not.toContain("display:flex");
+    expect(row).toContain('data-label="CLAIMANT ADDRESS"');
+    expect(row).toMatch(/<div style="text-align:right;font-variant:all-small-caps;letter-spacing:0\.06em;">CLAIMANT<\/div>/);
   });
 
-  it("the designation text appears exactly twice (attr + span) — never mid-page text runs", () => {
-    // Once as the attribute, once as the rendered span — and NOT inside a
-    // plain <p>NAME ..... CLAIMANT</p> paragraph.
-    expect((html.match(/CLAIMANT/g) || []).length).toBe(2);
+  it("the role label renders exactly once as a label div (plus the attribute and the address pill) — never as mid-page text", () => {
+    expect((html.match(/<div style="text-align:right;[^"]*">CLAIMANT<\/div>/g) || []).length).toBe(1);
     expect(html).not.toMatch(/<p>[^<]*CLAIMANT<\/p>/);
   });
 });
@@ -127,11 +127,11 @@ describe("party rows — ordinals and placeholders", () => {
     expect(html).toContain('data-designation="DEFENDANT"');
   });
 
-  it("missing party names render placeholder pills INSIDE the name span", () => {
+  it("missing party names render placeholder pills INSIDE the bold name block", () => {
     const ast = TEMPLATES.statement_of_claim.build(baseCtx([]), {});
     const html = astToHtml(ast);
     expect(html).toMatch(
-      /<span style="white-space:nowrap;"><span data-type="legal-placeholder" data-label="CLAIMANT NAME"><\/span><\/span>/
+      /<div style="font-weight:600;"><span data-type="legal-placeholder" data-label="CLAIMANT NAME"><\/span><\/div>/
     );
   });
 });

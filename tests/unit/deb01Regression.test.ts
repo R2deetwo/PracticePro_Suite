@@ -98,8 +98,9 @@ describe('DEB-01 — skill selection contract (matchSkills on benchmark fixtures
             allowedSkillKeys: [...ALOA_KEYS],
         }).matched.map((s: any) => s.skillKey);
 
-    it('the catalogue still exposes the 16 registered skills', () => {
-        expect(SKILL_CATALOGUE).toHaveLength(16);
+    it('the catalogue still exposes the 17 registered skills', () => {
+        // 2026-12-29: litigation_process_drafting added (originating processes).
+        expect(SKILL_CATALOGUE).toHaveLength(17);
     });
 
     it('TEST-04 written address → written_address (+ verification when authorities are named)', () => {

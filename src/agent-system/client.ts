@@ -72,6 +72,8 @@ export interface DraftProTaskInput {
   /** Client-only facts the server cannot derive (e.g. the client contact name). */
   extraMatterFacts?: string[];
   signer?: { name?: string; title?: string } | null;
+  /** Structured DraftPro document type (owner brief 2026-12-29 §1.1). */
+  documentType?: string | null;
 }
 
 export function buildDraftProTask(input: DraftProTaskInput): DraftTask {
@@ -96,6 +98,7 @@ export function buildDraftProTask(input: DraftProTaskInput): DraftTask {
     product: toPipelineProduct(input.product),
     matterContext: facts.length ? facts.join('\n') : null,
     signer,
+    documentType: input.documentType ?? null,
   };
 }
 

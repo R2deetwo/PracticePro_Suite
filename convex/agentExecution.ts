@@ -12,6 +12,7 @@ import { extractCitationsFromText, unverifiedCitations } from "../src/legal/cita
 import { DOCUMENT_TYPE_CATEGORIES, hasReviewIntent, resolveDocumentTypeByAlias, type DocumentType } from "../src/legal/drafting/documentTypes";
 import { minimalBlueprint } from "../src/legal/drafting/blueprint";
 import { hydrate } from "../src/legal/drafting/hydrate";
+import { detectCourtInText } from "../src/legal/drafting/jurisdictionProfiles";
 import { assembleBundle, buildProseFillPrompt, collectProseSlotSpecs, validateProseFill } from "../src/legal/drafting/assemble";
 import type { ProseSlotSpec } from "../src/legal/drafting/types";
 import { bundleToHtml } from "../src/legal/drafting/astToHtml";
@@ -325,6 +326,8 @@ export const runDraftingPipeline = action({
           firm: inputs.firmDoc ?? null,
           user: task.signer?.name ? { name: task.signer.name, barNumber: null } : null,
           caseNotes: task.matterContext ? [task.matterContext] : [],
+          // §2.3: an unlinked matter still gets the court the lawyer NAMED.
+          courtHint: detectCourtInText(task.instructions),
         });
         const specs = collectProseSlotSpecs(blueprint);
         const prompt = buildProseFillPrompt({
