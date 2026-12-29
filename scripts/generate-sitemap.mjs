@@ -40,7 +40,7 @@ while ((m = indexableRe.exec(body)) !== null) {
 }
 
 const originMatch = source.match(/SITE_CANONICAL_ORIGIN\s*=\s*'([^']+)'/);
-const ORIGIN = originMatch ? originMatch[1] : 'https://practice-pro-vega.vercel.app';
+const ORIGIN = originMatch ? originMatch[1] : 'https://practice-pro-suite.vercel.app';
 
 const lastmod = new Date().toISOString().slice(0, 10);
 const urls = entries

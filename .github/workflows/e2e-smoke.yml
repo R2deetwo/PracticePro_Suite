@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      PUBLIC_BASE_URL: https://practice-pro-vega.vercel.app
+      PUBLIC_BASE_URL: https://practice-pro-suite.vercel.app
       STAGING_URL: ${{ secrets.STAGING_URL }}
     steps:
       - name: Checkout repository

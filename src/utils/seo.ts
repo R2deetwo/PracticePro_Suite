@@ -21,7 +21,7 @@
  *     sitemap generator reuses it (single source of truth for "what is public").
  */
 
-export const SITE_CANONICAL_ORIGIN = 'https://practice-pro-vega.vercel.app';
+export const SITE_CANONICAL_ORIGIN = 'https://practice-pro-suite.vercel.app';
 
 export interface PublicRouteMeta {
   path: string;

@@ -31,6 +31,7 @@ import {
   type CaptureKind,
   type OutputMode,
 } from "./voiceCaptureService";
+import { sanitiseBackendError, withErrorCode } from "../../utils/backendErrors";
 // Vox Session Capture (Mode B, owner spec 2026-11-22) rides the SAME
 // offline queue: kind "session" uploads route to the voxSessions backend
 // (diarized transcription + session finalize) instead of the quick-capture
@@ -600,7 +601,8 @@ export class VoiceSyncManager {
         // Purged mid-flight: the server refused a deleted capture (or the
         // local rows are gone) — abandon without bookkeeping.
         if (this.isPurged(cap.clientLocalId)) return;
-        const msg = String(err?.message || err || "upload failed");
+        const sanitised = sanitiseBackendError(err);
+        const msg = `${withErrorCode(sanitised.userMessage, sanitised.code)} (Ref: ${sanitised.referenceId})`;
         if (isRetryableError(err)) {
           // Network hiccup / rate limit — back off this segment, stop this
           // capture's drain (order matters), let the tick retry later.
@@ -691,7 +693,9 @@ export class VoiceSyncManager {
         await deleteCaptureRow(cap.clientLocalId).catch(() => undefined);
       }
     } catch (err: any) {
-      const msg = String(err?.message || err || "finalize failed");
+      const rawMsg = String(err?.message || err || "finalize failed");
+      const sanitised = sanitiseBackendError(err);
+      const msg = `${withErrorCode(sanitised.userMessage, sanitised.code)} (Ref: ${sanitised.referenceId})`;
       const attempts = (cap.finalizeAttempts ?? 0) + 1;
       // Retry cap (2026-11-20): a capture the server deleted (the no-speech
       // guard, a user delete from another device) or persistently rejected
@@ -699,9 +703,9 @@ export class VoiceSyncManager {
       // and its local rows are swept.
       const giveUp =
         attempts >= 5 ||
-        /no speech was detected/i.test(msg) ||
-        /capture not found/i.test(msg) ||
-        /session not found/i.test(msg);
+        /no speech was detected/i.test(rawMsg) ||
+        /capture not found/i.test(rawMsg) ||
+        /session not found/i.test(rawMsg);
       const fresh = (await getCapture(cap.clientLocalId).catch(() => undefined)) ?? cap;
       if (giveUp) {
         await purgeQueueRecords(cap.clientLocalId);

@@ -672,7 +672,7 @@ export const OrganizationsHub: React.FC = () => {
                                                     sessionToken: bearerToken ?? undefined,
                                                 }
                                             );
-                                            const url = `https://practice-pro-vega.vercel.app/?impersonateToken=${encodeURIComponent(result.token)}`;
+                                            const url = `https://practice-pro-suite.vercel.app/?impersonateToken=${encodeURIComponent(result.token)}`;
                                             window.open(url, '_blank');
                                             addToast(`Opening firm dashboard as ${adminEmail}...`, { type: 'success' });
                                         } catch (err: any) {

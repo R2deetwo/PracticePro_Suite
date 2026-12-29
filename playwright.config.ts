@@ -15,7 +15,7 @@ import { defineConfig, devices } from '@playwright/test';
  *    skipped automatically.
  *
  * Run locally:  npx playwright test
- *   PUBLIC_BASE_URL=https://practice-pro-vega.vercel.app npx playwright test
+ *   PUBLIC_BASE_URL=https://practice-pro-suite.vercel.app npx playwright test
  */
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -38,7 +38,7 @@ export default defineConfig({
     : 'list',
   timeout: 60_000,
   use: {
-    baseURL: process.env.PUBLIC_BASE_URL || process.env.STAGING_URL || 'https://practice-pro-vega.vercel.app',
+    baseURL: process.env.PUBLIC_BASE_URL || process.env.STAGING_URL || 'https://practice-pro-suite.vercel.app',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
