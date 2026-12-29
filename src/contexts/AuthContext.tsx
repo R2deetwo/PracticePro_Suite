@@ -1086,6 +1086,15 @@ export const AuthProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
             courtKeys.forEach(k => sessionStorage.removeItem(k));
         } catch { /* Non-critical */ }
 
+        // ALOA overhaul (defect A6): the Ask composer's unsent-draft mirrors
+        // are conversation-scoped but NOT user-scoped — without this purge a
+        // shared-device sign-out leaves the previous lawyer's half-written
+        // message in sessionStorage for the next user to find.
+        try {
+            const composerKeys = Object.keys(sessionStorage).filter(k => k.startsWith('aloa:composer-draft:'));
+            composerKeys.forEach(k => sessionStorage.removeItem(k));
+        } catch { /* Non-critical */ }
+
         // OFFLINE-FIRST SECURITY (device handover): purge ALL locally
         // persisted application data — the durable IndexedDB stores
         // (snapshots, mutation queue, conflicts, offline documents) AND the

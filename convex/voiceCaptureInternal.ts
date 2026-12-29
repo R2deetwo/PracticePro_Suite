@@ -120,6 +120,70 @@ export const appendSegmentToRow = internalMutation({
   },
 });
 
+/**
+ * setSegmentText — update ONE segment's transcription in place.
+ *
+ * WHY THIS EXISTS (ALOA overhaul, P0 data-loss fix): `appendSegmentToRow` is
+ * append-only and skips any index it has already seen. The old uploadSegment
+ * transcribed FIRST and appended SECOND, so a transcription failure left the
+ * row with zero segment texts while the audio sat archived — finalize then
+ * reported "No audio segments were uploaded for this capture" and the note
+ * was lost. The upload now appends a `pending` segment row BEFORE calling the
+ * provider, then fills the text in through this mutation. A failure updates
+ * the row to `failed:<reason>` instead of erasing it, so the audio, its
+ * offsets and its capture id stay addressable for a retry.
+ *
+ * Idempotent: an unknown index is a no-op (returns updated:false), never an
+ * error — a late provider callback for a segment the user deleted must not
+ * resurrect anything.
+ */
+export const setSegmentText = internalMutation({
+  args: {
+    captureId: v.id("voiceCaptures"),
+    firmId: v.string(),
+    index: v.number(),
+    text: v.string(),
+    provider: v.string(),
+    turns: v.optional(v.array(v.object({ speaker: v.string(), text: v.string() }))),
+    /** Remove a stale diarization for this index (e.g. a failed retry). */
+    clearTurns: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const row: any = await ctx.db.get(args.captureId);
+    if (!row) throw new Error("Capture row vanished mid-upload.");
+    if (row.firmId !== args.firmId) throw new Error("Not authorized.");
+    const texts: any[] = Array.isArray(row.segmentTexts) ? [...row.segmentTexts] : [];
+    const idx = texts.findIndex((t: any) => t.index === args.index);
+    if (idx === -1) return { updated: false, segmentTexts: texts };
+
+    texts[idx] = {
+      index: args.index,
+      text: args.text,
+      provider: args.provider,
+      at: Date.now(),
+    };
+
+    const patch: any = {
+      segmentTexts: texts,
+      updatedAt: new Date().toISOString(),
+    };
+    // Keep the diarization array parallel to segmentTexts by index.
+    if (args.turns && args.turns.length > 0) {
+      const segTurns: any[] = Array.isArray(row.segmentTurns) ? [...row.segmentTurns] : [];
+      const at = segTurns.findIndex((t: any) => t.index === args.index);
+      const entry = { index: args.index, turns: args.turns };
+      if (at === -1) segTurns.push(entry);
+      else segTurns[at] = entry;
+      patch.segmentTurns = segTurns;
+    } else if (args.clearTurns) {
+      const segTurns: any[] = Array.isArray(row.segmentTurns) ? [...row.segmentTurns] : [];
+      patch.segmentTurns = segTurns.filter((t: any) => t.index !== args.index);
+    }
+    await ctx.db.patch(args.captureId, patch);
+    return { updated: true, segmentTexts: texts };
+  },
+});
+
 /** Read one capture, firm-checked. Returns null when missing/foreign. */
 export const getCaptureInternal = internalQuery({
   args: { clientLocalId: v.string(), firmId: v.string() },
