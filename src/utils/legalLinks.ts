@@ -15,7 +15,7 @@
 
 import { Capacitor } from '@capacitor/core';
 
-const PRODUCTION_URL = 'https://practice-pro-vega.vercel.app';
+const PRODUCTION_URL = 'https://practice-pro-suite.vercel.app';
 
 export type LegalDoc = 'terms' | 'privacy' | 'dpa' | 'cookies' | 'usage';
 

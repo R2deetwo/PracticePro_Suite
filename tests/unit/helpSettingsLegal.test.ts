@@ -90,7 +90,7 @@ describe("Updates: What's New + the release endpoint", () => {
 
   it("the APK check reads a named production release endpoint (web+APK)", () => {
     const hook = read("src/hooks/useApkVersionCheck.ts");
-    expect(hook).toContain("const VERSION_CHECK_ENDPOINT = 'https://practice-pro-vega.vercel.app/version.json';");
+    expect(hook).toContain("const VERSION_CHECK_ENDPOINT = 'https://practice-pro-suite.vercel.app/version.json';");
     expect(hook).toContain("${VERSION_CHECK_ENDPOINT}?_=${Date.now()}");
     // Never window.location.origin — releases always come from production.
     expect(hook).not.toMatch(/window\.location\.origin[\s\S]{0,120}version\.json/);

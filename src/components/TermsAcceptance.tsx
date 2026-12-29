@@ -40,7 +40,7 @@ interface TermsAcceptanceProps {
 // terms re-prompt fresh users were hitting on their first create action).
 export const TERMS_VERSION = '2026-07-27-v4';
 const TERMS_KEY = 'practicepro_terms_accepted_version';
-const PRODUCTION_URL = 'https://practice-pro-vega.vercel.app';
+const PRODUCTION_URL = 'https://practice-pro-suite.vercel.app';
 
 // ─── ROLE-BASED TERMS VERSIONING ─────────────────────────────────────────
 // Different user roles see different terms content. Bumping a role-specific

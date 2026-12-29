@@ -175,7 +175,7 @@ export const COMPANY = {
   // Founder identity: the flagged legacy bridge constant (founder AUTH
   // surfaces keep their own lists — this is the legacy published value).
   founderEmail: LEGACY_SENDER_ADDRESS,
-  website: 'https://practice-pro-vega.vercel.app',
+  website: 'https://practice-pro-suite.vercel.app',
   established: '2026',
 };
 

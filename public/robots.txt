@@ -13,4 +13,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://practice-pro-vega.vercel.app/sitemap.xml
+Sitemap: https://practice-pro-suite.vercel.app/sitemap.xml

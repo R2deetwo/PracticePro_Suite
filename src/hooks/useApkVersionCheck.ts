@@ -32,7 +32,7 @@ import { useEffect, useRef, useState } from 'react';
 // which channel this build shipped from; see the comment at the fetch site.
 // 2026-12-15 (updates chunk): extracted to a constant so the endpoint is
 // discoverable and swappable in one place.
-const VERSION_CHECK_ENDPOINT = 'https://practice-pro-vega.vercel.app/version.json';
+const VERSION_CHECK_ENDPOINT = 'https://practice-pro-suite.vercel.app/version.json';
 
 const POLL_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 const INITIAL_DELAY_MS = 5_000; // 5 seconds after launch
