@@ -2,6 +2,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { hasWorkspaceTabHost } from '../../workspace/workspaceTabHost';
 import { useAloa } from '../../contexts/AloaProvider';
+import { useBoundThreadMatter } from './useBoundThreadMatter';
+import { useThreadActions } from './useThreadActions';
+import { ThreadNoticeBar } from './ThreadNoticeBar';
 import { useConvex, useMutation, useAction, useQuery } from 'convex/react';
 import { AloaMessage, ModalType, AppState, AloaHint, InteractiveFormSchema } from '../../types';
 import { AutoExpandingChatInput } from '../ui/AutoExpandingChatInput';
@@ -275,7 +278,7 @@ export const AloaChat: React.FC<{
         preferredModel, setPreferredModel, localFiles, isFirmSearchEnabled, setIsFirmSearchEnabled,
         activeConversationId, setActiveConversationId, activeView, setActiveView,
         activeNoteId, setActiveNoteId,
-        injectedContext, setInjectedContext,
+        injectedContext, setInjectedContext, setInjectedContextSource,
         activity, recentActivity, reportActivity, finishActivity, resetActivity,
     } = useAloa();
     const { matterState } = useMatterState();
@@ -290,6 +293,21 @@ export const AloaChat: React.FC<{
     const convex = useConvex();
     const { confirm, ConfirmDialog } = useConfirm();
 
+    // PHASE 1: opening a thread that is bound to a matter rebuilds its context
+    // from live data (sidebar select AND the 24 h restore). A bound thread
+    // whose matter the caller cannot see reports it so the muted chip below can
+    // say so instead of silently grounding the answer.
+    const { unavailableMatterTitle, deeplinkResumeId } = useBoundThreadMatter(activeConversationId);
+
+    // PHASE 1.4.4: a matter deep-link that could not switch immediately (a turn
+    // streaming, or unsent composer text) is OFFERED as a chip instead of
+    // silently dropped — the user decides, nothing is yanked away.
+    const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
+
+    // PHASE 1: the sidebar's rename / pin / archive / "new thread for this
+    // matter" actions (see useThreadActions for why they live outside this file).
+    const threadActions = useThreadActions();
+
     // Convex Hooks
     const saveMessageMutation = useMutation(api.myFunctions.saveAloaMessage);
     // PHASE R (2026-12-17): persisted turn lifecycle — early-insert assistant rows
@@ -299,6 +317,23 @@ export const AloaChat: React.FC<{
     // makes Regenerate / Edit-and-resend durable (no reload resurrection).
     const updateAloaMessageMutation = useMutation(api.myFunctions.updateAloaMessage);
     const truncateAloaMessagesMutation = useMutation(api.myFunctions.truncateAloaMessages);
+
+    // PHASE 1.4.4: an explicit matter deep-link beats the 24 h restore — it
+    // opens that matter's newest bound thread. It must NOT interrupt a live
+    // turn or discard unsent composer text: in those cases the switch is parked
+    // and offered as a chip. The guard reads the composer once, deliberately —
+    // re-running it on every keystroke would let a cleared composer "confirm" a
+    // switch the user never chose.
+    useEffect(() => {
+        if (!deeplinkResumeId) return;
+        if (isLoading || (textInput || '').trim()) {
+            setPendingSwitchId(deeplinkResumeId);
+            return;
+        }
+        setActiveConversationId(deeplinkResumeId);
+        setPendingSwitchId(null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [deeplinkResumeId, isLoading]);
     // ── AI OUTPUT AUDIT (Item 3) — every finalized AI response is logged to
     // the firm-scoped ai_output_logs table: assistant, model, confidence,
     // citation coverage, bounded preview. Fire-and-forget: auditing must
@@ -3428,10 +3463,23 @@ export const AloaChat: React.FC<{
                     if (!isDemo) {
                         if (!currentConvId) {
                             const title = content.length > 30 ? content.substring(0, 30) + '...' : content;
+                            // PHASE 1: a thread opened on a matter is BORN bound to it.
+                            // Only a matter genuinely in the caller's VISIBLE set is
+                            // passed — the server re-checks firm + private-matter
+                            // visibility and writes the display title from the row.
+                            // A stale or synthetic entity id (the DraftPro
+                            // placeholder-help context declares entityType 'matter'
+                            // with a non-matter id) never reaches the server, so it
+                            // can never fail the send.
+                            const boundMatter = injectedContext?.entityType === 'matter'
+                                ? matterState.matters.find((m) => m.id === injectedContext.entityId)
+                                : undefined;
                             currentConvId = await abortRace(createConversationMutation({
                                 firmId: currentUser?.firmId || coreState.firmDetails?.id || '',
                                 userId: currentUser?.id || '',
                                 title: title,
+                                ...(boundMatter ? { matterId: boundMatter.id, kind: 'matter' as const } : {}),
+                                preview: content.slice(0, 140),
                                 // R16 strict identity: mutations require the bearer
                                 // session token — omitting it throws "Unauthenticated".
                                 sessionToken: (bearerToken ?? undefined) || undefined
@@ -5418,6 +5466,14 @@ export const AloaChat: React.FC<{
                 </div>
             ) : (
                 <>
+                    {/* PHASE 1: one-line, muted, dismissible — an unavailable
+                        matter, or a deferred deep-link switch. */}
+                    <ThreadNoticeBar
+                        unavailableMatterTitle={unavailableMatterTitle}
+                        pendingSwitchId={pendingSwitchId}
+                        onSwitch={() => { setActiveConversationId(pendingSwitchId); setPendingSwitchId(null); }}
+                        onDismiss={() => setPendingSwitchId(null)}
+                    />
                     <div className="flex-1 flex overflow-hidden relative">
                      {/* History sidebar — kept MOUNTED (hidden via CSS) so the
                          reactive useQuery subscription in ConversationList
@@ -5476,6 +5532,16 @@ export const AloaChat: React.FC<{
                                         setShowHistory(false);
                                     }}
                                     onDelete={(id) => void handleDeleteConversation(id)}
+                                    onRename={threadActions.rename}
+                                    onPin={threadActions.setPinned}
+                                    onArchive={threadActions.setArchived}
+                                    matterTitleById={threadActions.matterTitleById}
+                                    onNewThreadForMatter={(matterId) => {
+                                        threadActions.startForMatter(matterId);
+                                        setPendingSwitchId(null);
+                                        setShowHistory(false);
+                                        setActiveView('chat');
+                                    }}
                                 />
                             </section>
 

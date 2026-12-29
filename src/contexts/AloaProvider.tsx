@@ -10,6 +10,12 @@ import { AloaActivity, completeActivity } from '../assistant/core/activity';
 export type UrgencyStatus = 'none' | 'important' | 'urgent';
 export type AloaState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking';
 export type AloaModel = 'auto' | 'flash' | 'pro' | 'research';
+/**
+ * PHASE 1: where the current `injectedContext` came from. A `thread` source is
+ * cleared when the user opens an UNBOUND thread; a `deeplink` source is not —
+ * the resource screen's context belongs to that screen, not to a thread.
+ */
+export type InjectedContextSource = 'thread' | 'deeplink' | null;
 // ROUND 23 (owner spec §1): the redundant quick-notes pencil MODE is gone —
 // Aloa Vox (the Consultation / Note pane) owns voice capture and notes.
 // 'form' (Edit Note) and 'details' (Note Details) remain for notes opened
@@ -96,6 +102,15 @@ interface AloaContextType {
     /** The active deep-context entity injected when opening chat from a resource screen. */
     injectedContext: AriaChatContext | null;
     setInjectedContext: (ctx: AriaChatContext | null) => void;
+    /**
+     * PHASE 1: WHERE the current injectedContext came from. `deeplink` is set
+     * by a resource screen (matter detail, Court Mode); `thread` is set when a
+     * thread's own matter binding rebuilt it. Opening an UNBOUND thread must
+     * clear only what a thread binding set — a deep-link's context is left
+     * alone.
+     */
+    injectedContextSource: InjectedContextSource;
+    setInjectedContextSource: (source: InjectedContextSource) => void;
     /** Opens the chat panel and pre-loads context from a specific entity (property, matter, etc.) */
     openWithContext: (ctx: AriaChatContext) => void;
 
@@ -157,6 +172,8 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     const [activeNoteId, setActiveNoteId] = React.useState<string | null>(null);
     const [liveInsights, setLiveInsights] = React.useState<any[]>([]);
     const [injectedContext, setInjectedContext] = React.useState<AriaChatContext | null>(null);
+    // PHASE 1: the source of the current injected context (see the type).
+    const [injectedContextSource, setInjectedContextSource] = React.useState<InjectedContextSource>(null);
 
     // ─── ALOA ACTIVITY STATUS (shared typed contract) ─────────────────────
     // The activity stage used to be a local string in AloaChat and vanished on
@@ -301,6 +318,7 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         setUrgencyStatus('none');
         setIsUrgencyAcknowledged(false);
         setInjectedContext(null);
+        setInjectedContextSource(null);
     }, []);
 
     // ─── PRODUCT-IDENTITY GUARD (interaction round 2026-12-26) ───────────
@@ -389,6 +407,9 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
     /** Opens the chat panel and eagerly hydrates context from a specific entity. */
     const openWithContext = React.useCallback((ctx: AriaChatContext) => {
         setInjectedContext(ctx);
+        // PHASE 1: a resource screen OWNS this context — opening an unbound
+        // thread later must not clear it.
+        setInjectedContextSource('deeplink');
         setIsPanelOpen(true);
         setMessages([]);               // Fresh conversation for this entity
         setActiveConversationId(null);
@@ -437,6 +458,8 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         setActionResult,
         injectedContext,
         setInjectedContext,
+        injectedContextSource,
+        setInjectedContextSource,
         openWithContext,
         activity,
         recentActivity,

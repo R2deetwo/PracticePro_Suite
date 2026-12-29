@@ -9471,7 +9471,15 @@ export const purgeOldArchiveData = internalMutation({
 });
 
 export const getAloaConversations = query({
-  args: { userId: v.string(), firmId: v.string(), sessionToken: v.optional(v.string()), userEmail: v.optional(v.string()) },
+  args: {
+    userId: v.string(),
+    firmId: v.string(),
+    // ─── PHASE 1: pagination + the archived toggle ──────────────────────
+    limit: v.optional(v.number()),
+    includeArchived: v.optional(v.boolean()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     // V1-A (SEC-4): ownership is derived from the authenticated session.
     // The caller-supplied userId previously listed ANY user's
@@ -9485,11 +9493,19 @@ export const getAloaConversations = query({
       console.error(`[SECURITY] getAloaConversations: userId does not match the session caller — rejected`);
       return [];
     }
-    return await ctx.db
+    // PHASE 1: default limit stays 100 (the pre-phase behaviour), clamped to
+    // 300. Archived rows are EXCLUDED unless the caller asks for them. The
+    // read window is wider than the limit so a page of live threads stays
+    // full when archived rows are filtered out — bounded, never a scan.
+    const limit = Math.max(1, Math.min(300, Math.round(args.limit ?? 100)));
+    const includeArchived = args.includeArchived === true;
+    const rows = await ctx.db
       .query("aloaConversations")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .order("desc")
-      .take(100);
+      .take(includeArchived ? limit : Math.min(300, limit * 3));
+    if (includeArchived) return rows;
+    return rows.filter((r: any) => !r.archivedAt).slice(0, limit);
   },
 });
 
@@ -9538,18 +9554,167 @@ export const getAloaMessages = query({
   },
 });
 
+/**
+ * PHASE 1 (matter-bound threads, 2026-12-29) — the ONE matter check every
+ * thread→matter write goes through.
+ *
+ * Identity is resolved from the session caller (never client-supplied), the
+ * matter must belong to the caller's firm, and the private-matter visibility
+ * helper (`convex/matterVisibility.ts`) must let this caller SEE it. A
+ * same-firm caller can still be barred from a private matter — the firm check
+ * alone is not enough.
+ */
+async function requireBindableMatter(ctx: any, caller: any, matterId: string): Promise<any> {
+  const matter = await ctx.db.get(matterId as any) as any;
+  if (!matter) throw new Error("Matter not found.");
+  if (String(matter.firmId || "") !== String(caller.firmId || "")) {
+    throw new Error("Matter not found in your firm.");
+  }
+  const scope = await loadVisibility(ctx, caller, String(caller.firmId));
+  if (!scope.canSee(matter)) throw new Error("This matter is not available to you.");
+  return matter;
+}
+
+/** The caller's own id aliases and firm set, built the same way everywhere. */
+function callerOwnershipSets(caller: any) {
+  const callerIds = new Set(
+    [String(caller._id), String((caller as any).id || "")].filter(Boolean)
+  );
+  const callerFirms = new Set(
+    [String(caller.firmId || ""), ...(((caller as any).joinedFirmIds || []) as string[]).map(String)].filter(Boolean)
+  );
+  return { callerIds, callerFirms };
+}
+
+/**
+ * PHASE 1: resolve a conversation the caller OWNS (same id-set check as
+ * getAloaConversations) and that belongs to the caller's firm. Throws a
+ * plain error otherwise — the row is not the caller's to change.
+ */
+async function requireOwnedConversation(ctx: any, args: { conversationId: string; sessionToken?: string; userEmail?: string }) {
+  const caller = await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userEmail: args.userEmail });
+  const conversation: any = await ctx.db.get(args.conversationId as any);
+  if (!conversation) throw new Error("Conversation not found.");
+  const { callerIds, callerFirms } = callerOwnershipSets(caller);
+  if (!callerIds.has(String(conversation.userId))) {
+    throw new Error("Conversation not found in your account.");
+  }
+  if (!callerFirms.has(String(conversation.firmId))) {
+    throw new Error("Conversation not found in your firm.");
+  }
+  return { caller, conversation };
+}
+
 export const createAloaConversation = mutation({
-  args: { sessionToken: v.optional(v.string()), firmId: v.string(), userId: v.string(), title: v.string() },
+  args: {
+    sessionToken: v.optional(v.string()),
+    firmId: v.string(),
+    userId: v.string(),
+    title: v.string(),
+    // ─── PHASE 1: a thread may be BORN bound to a matter ────────────────
+    matterId: v.optional(v.string()),
+    kind: v.optional(v.union(v.literal("matter"), v.literal("intake"), v.literal("general"))),
+    preview: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     // Round 8 auth retrofit: resolve the caller, verify firm scope.
-    await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userId: args.userId, firmId: args.firmId });
+    const caller = await requireStaffCaller(ctx, { sessionToken: args.sessionToken, userId: args.userId, firmId: args.firmId });
+
+    // PHASE 1: when a matter is named, it is resolved and checked SERVER-SIDE
+    // (firm + private-matter visibility) and its display copy comes from the
+    // row — the client never supplies `matterTitle`.
+    let matterTitle: string | undefined;
+    let kind = args.kind;
+    if (args.matterId) {
+      const matter = await requireBindableMatter(ctx, caller, String(args.matterId));
+      matterTitle = String(matter.title || "").trim().slice(0, 200) || undefined;
+      if (!kind) kind = "matter";
+    }
+
     return await ctx.db.insert("aloaConversations", {
       firmId: args.firmId,
       userId: args.userId,
       title: args.title,
       createdAt: Date.now(),
       updatedAt: Date.now(),
+      ...(args.matterId ? { matterId: String(args.matterId) } : {}),
+      ...(matterTitle ? { matterTitle } : {}),
+      ...(kind ? { kind } : {}),
+      ...(args.preview ? { preview: String(args.preview).trim().slice(0, 140) } : {}),
     });
+  },
+});
+
+/**
+ * PHASE 1: rename, pin/unpin and archive/restore a thread the caller owns.
+ *
+ * `updatedAt` is deliberately NEVER written here: the history list orders by
+ * it, so bumping it on a pin or an archive would silently reorder the user's
+ * history. `preview` and `matterTitle` are not editable (preview is the
+ * creation snapshot; matterTitle is server-owned).
+ */
+export const updateAloaConversation = mutation({
+  args: {
+    conversationId: v.string(),
+    title: v.optional(v.string()),
+    pinned: v.optional(v.boolean()),
+    archived: v.optional(v.boolean()),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { conversation } = await requireOwnedConversation(ctx, args);
+    const patch: Record<string, any> = {};
+    if (args.title !== undefined) {
+      const trimmed = String(args.title).trim();
+      if (trimmed.length < 1 || trimmed.length > 120) {
+        throw new Error("Title must be 1 to 120 characters.");
+      }
+      patch.title = trimmed;
+    }
+    if (args.pinned !== undefined) patch.pinned = !!args.pinned;
+    if (args.archived !== undefined) {
+      // Convex deletes a field when patched to undefined — that is the
+      // restore path (no tombstone value to keep).
+      patch.archivedAt = args.archived ? Date.now() : undefined;
+    }
+    if (Object.keys(patch).length > 0) {
+      await ctx.db.patch(conversation._id as any, patch);
+    }
+    return { conversationId: args.conversationId };
+  },
+});
+
+/**
+ * PHASE 1: bind a thread to a matter (or unbind with null/undefined).
+ *
+ * Never touches `aloaMessages` — binding is a conversation-row concern.
+ * Unbinding sets `kind: "general"` and clears the stored title.
+ */
+export const bindAloaConversationToMatter = mutation({
+  args: {
+    conversationId: v.string(),
+    matterId: v.optional(v.nullable(v.string())),
+    sessionToken: v.optional(v.string()),
+    userEmail: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { caller, conversation } = await requireOwnedConversation(ctx, args);
+    if (args.matterId) {
+      const matter = await requireBindableMatter(ctx, caller, String(args.matterId));
+      await ctx.db.patch(conversation._id as any, {
+        matterId: String(args.matterId),
+        matterTitle: String(matter.title || "").trim().slice(0, 200) || undefined,
+        kind: "matter",
+      });
+      return { conversationId: args.conversationId, matterId: String(args.matterId) };
+    }
+    await ctx.db.patch(conversation._id as any, {
+      matterId: undefined,
+      matterTitle: undefined,
+      kind: "general",
+    });
+    return { conversationId: args.conversationId, matterId: null };
   },
 });
 

@@ -1965,6 +1965,24 @@ export default defineSchema({
     title: v.string(),
     createdAt: v.number(),
     updatedAt: v.number(),
+    // ─── PHASE 1 (matter-bound threads, 2026-12-29) ────────────────────
+    // ALL OPTIONAL and additive: the repo runs schemaValidation: false, so
+    // shape discipline is on the caller. A row without `kind` reads as
+    // "general"; a row without `matterId` is an unbound thread and behaves
+    // exactly as it did before this phase.
+    /** The matter this thread is bound to. Empty for a general thread. */
+    matterId: v.optional(v.string()),
+    /** Display copy, written SERVER-SIDE from the matter row (never trusted
+     *  from the client). Max 200 chars. */
+    matterTitle: v.optional(v.string()),
+    /** Thread kind. Absent ⇒ "general". */
+    kind: v.optional(v.union(v.literal("matter"), v.literal("intake"), v.literal("general"))),
+    pinned: v.optional(v.boolean()),
+    /** Set when archived; cleared on restore. Archiving never bumps
+     *  `updatedAt` (it would reorder the history list). */
+    archivedAt: v.optional(v.number()),
+    /** First user message, trimmed to 140 chars, written ONCE at creation. */
+    preview: v.optional(v.string()),
   }).index("by_firm", ["firmId"]).index("by_user", ["userId"]),
 
   aloaMessages: defineTable({
