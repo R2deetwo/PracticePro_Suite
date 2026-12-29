@@ -1,135 +1,87 @@
-# ARCHITECTURE — PracticePro (Vega / Atrium / Komplete)
+# ARCHITECTURE — PracticePro Suite (Vega / Atrium / Komplete / Sentry)
 
-**Purpose:** the bus-factor fix. One page (and a map) that lets a new
-engineer — or the founder at 2am — orient in minutes. Written 2026-09-05
-(Round 17). Companion docs: `RUNBOOK.md` (ops), `worklog.md` (decision log).
+**Purpose:** Technical architecture of the running PracticePro system across frontend, Convex backend, AI/ALOA X, DraftPro, and deployment topology.
 
-## 1. What this is
+---
 
-PracticePro is a Nigerian legal-services SaaS with three product skins
-over ONE codebase and ONE backend:
+## 1. Application Entry Points
 
-| Product | Audience | Flagship surface |
-|---|---|---|
-| **Vega** | Law firms / lawyers | Matters, drafting, retainer billing, intake |
-| **Atrium** | Property / estate managers | Properties, tenants, service charges, sentry ledger, VMS |
-| **Komplete** | Combined firms | Both module sets, unified dashboard |
+One Vite + React SPA (`src/main.tsx`, `src/App.tsx`) serves multiple product-scoped HTML shells configured in `vercel.json`:
 
-Plus public-facing surfaces: tenant/client portals, estate resident
-portal, gatehouse (visitor verification), marketing landing pages, and a
-founder/admin console. Distribution: web (Vercel) + Android APK
-(Capacitor wraps the same SPA).
+| Entry / Route | Surface | Purpose |
+| --- | --- | --- |
+| `index.html` (`/`) | Hub + Universal App | Corporate landing + authenticated Vega/Atrium/Komplete workspace |
+| `vega.html` (`/vega`) | PracticePro Vega | Legal practice product landing & workspace entry |
+| `atrium.html` (`/atrium`) | PracticePro Atrium | Property & estate management product landing & workspace entry |
+| `sentry.html` (`/sentry/app`) | Sentry Standalone | Standalone gatehouse / visitor management app |
+| `visitormanagement.html` (`/visitormanagement`) | Visitor Management | Public / portal visitor verification surface |
 
-## 2. System map
+---
 
+## 2. Frontend Structure (`src/`)
+
+- `src/contexts/` — `AuthContext` (session-bearer verification + boot gate), `ProductContext` (Vega / Atrium / Komplete surface switching), `DataContext` / `DataProvider`, `UIContext` (toasts/overlays).
+- `src/components/` — Workspace views (`MattersView`, `MatterDetailView`, `DocumentsView`, `MessagesView`, `SettingsView`, `AgentSystemPanel`), `aloa/` (`AloaChat`), `documents/` (`DraftProEditor`), `portals/` (Client/Resident/Gatehouse), `admin/` (Founder console).
+- `src/legal/` — Deterministic legal engines (`jurisdictionMatrix.ts`, `limitationEngine.ts`, `cprWindows.ts`, `enforcement.ts`, `complianceGate.ts`, `proceduralBundle.ts`, `bundleWorkflow.ts`), `src/legal/drafting/` (DraftPro AST engine), and `src/legal/lagos/` (Lagos Civil Procedure source registry, rule model, and 6 deterministic engines).
+- `src/agent-system/` — Folder taxonomy (`folders.ts`), authority hierarchy (`authority.ts`), knowledge retrieval/sanitisation (`knowledgeContext.ts`), QC profiles (`qcProfiles.ts`), and skill catalogue (`skillCatalogue.ts`).
+- `src/utils/` — Court deadline calculator (`courtCalculator.ts`), DOCX export, error recovery, and session invalidation.
+
+---
+
+## 3. VEGA and ATRIUM Application Boundaries
+
+- **Product Switching:** `ProductContext` resolves `vega`, `atrium`, or `komplete` per user/firm without duplicating the codebase.
+- **Assistant & Engine Isolation:** `ASSISTANT_ENGINE_ACCESS` in `src/constants/loadPrompts.ts` enforces strict separation:
+  - **ALOA (Vega):** Accesses legal engines (`taxEngine.ts`, `affidavits.ts`, `courtRules.ts`, `frep.ts`, `enforcement.ts`, `ethics.ts`, `src/legal/lagos/engines.ts`, `moneyMath.ts`); forbidden from property tax and tenancy notice engines.
+  - **ARIA (Atrium):** Accesses property engines (`propertyTax.ts`, `tenancyNoticePeriods.ts`, `moneyMath.ts`); forbidden from litigation/legal engines.
+
+---
+
+## 4. Convex Backend Structure (`convex/`)
+
+- `convex/schema.ts` — Core tables for identity, Vega matters/documents/tasks/billing, Atrium properties/tenancies/wallets/VMS, AI/knowledge (`knowledgeFolders`, `knowledgeItems`, `agentDirectory`, `agentExecutions`), legal KB (`legal_instruments`, `legal_chunks`, `lagos_legal_sources`, `lagos_source_monitor_runs`), and observability (`error_events`, `system_audit_logs`).
+- `convex/http.ts` — HTTP endpoints for Paystack webhooks, Chakra WhatsApp webhooks, AI streaming, and health/observability probes.
+- `convex/crons.ts` — Scheduled jobs (analytics aggregation, retention purges, overdue service charge checks, wallet auto-deduct, automation engine, deadline scanner, anomaly detector, morning briefing, Lagos legal source weekly watch & monthly reconciliation, hold expiry, stuck packet sweeper).
+
+---
+
+## 5. Authentication, Authorisation & Tenancy Isolation
+
+1. **Session-Bearer Auth:** `verifyLogin` mints an opaque 256-bit session token whose SHA-256 hash is stored in `sessions` (30-day TTL, revocable). Client stores the bearer and sends it on guarded calls.
+2. **Server-Side Identity Derivation:** `authHelpers.requireFirmUser` and `callerAuth.resolveCaller` derive `firmId` and user identity exclusively from the verified session token—never from caller-supplied email/firm arguments. Enforced in CI by `scripts/audit-identity.py`.
+3. **Global vs Firm Knowledge:** Platform-level legal authorities (`firmId: "system"` or global `lagos_legal_sources`) are read-only to firms and writable only by platform admins (`requireAdmin`). Firm precedents and matter records are strictly `firmId`-scoped.
+
+---
+
+## 6. AI / ALOA X & DraftPro Architecture
+
+- **Deterministic Control Plane First:** Jurisdiction routing, limitation checks, CPR windows, SCPA enforcement chains, frontloading, and Lagos procedural compliance run in pure TypeScript (`src/legal/`, `src/legal/lagos/engines.ts`) with explicit statutory/rule citations—never delegated to LLM arithmetic.
+- **DraftPro AST Pipeline (`src/legal/drafting/`):** `blueprint.ts` → `hydrate.ts` → `templates/registry.ts` → `assemble.ts` → `astToHtml.ts`. Templates enforce structural legal requirements; the LLM fills bounded prose slots; `validateProseFill` scrubs unverified citations; firm style preferences cannot override statutory rules.
+
+---
+
+## 7. Deployment Topology & Release Architecture
+
+```mermaid
+flowchart LR
+  GH["GitHub: R2deetwo/PracticePro_Suite (main)"] --> CI["GitHub Actions: tests.yml + e2e-smoke.yml"]
+  GH --> V["Vercel Project: practice-pro-suite (vercel.json)"]
+  V -->|"npx convex deploy"| CVX["Convex Production: curious-warthog-757 (eu-west-1)"]
+  V -->|"npm run build"| FE["Production Frontend: https://practice-pro-suite.vercel.app"]
+  FE <-->|"HTTPS / WebSocket + bundleMeta:getDeployedBundle"| CVX
+  GH -.->|"Best-effort mirror"| CF["Cloudflare Workers: practice-pro-vega.woosh-mail.workers.dev"]
+  GH -.->|"APK builds"| APK["GitHub Releases (Capacitor Android APK)"]
 ```
-                      ┌─────────────────────────────────────────┐
-   Browser / APK      │  React SPA (Vite build → Vercel)        │
-   (same bundle)      │  modules: vega / atrium / komplet       │
-                      │  portals: tenant, client, resident,     │
-                      │           gatehouse, founder/admin      │
-                      │  state: AuthContext (session bearer),   │
-                      │         ProductContext, UIContext, ...  │
-                      │  crash: ConvexErrorBoundary (bounded     │
-                      │         retry per error class),          │
-                      │         GlobalErrorBoundary             │
-                      └───────────────┬─────────────────────────┘
-                                      │ HTTPS (Convex client)
-                                      ▼
-                      ┌─────────────────────────────────────────┐
-                      │  Convex backend (gregarious-malamute-   │
-                      │  537) — convex/*.ts, ~40 modules, 70+   │
-                      │  tables                                 │
-                      │  • functions: queries/mutations/actions │
-                      │  • http routes: /paystack/webhook,      │
-                      │    /chakra/webhook, /ai/stream,         │
-                      │    /api/agent/inspect,                  │
-                      │    /api/observability/drill             │
-                      │  • crons (~30 jobs: dunning, retainer    │
-                      │    billing, wallets, reminders,          │
-                      │    backups, session cleanup, R17 error-  │
-                      │    event purge)                          │
-                      └───────┬─────────────┬───────────────────┘
-                              │             │ fetch (actions only)
-                              ▼             ▼
-                    Paystack / Brevo    Gemini / Chakra (WhatsApp)
-                    (payments/email)    (AI / messaging)
-```
 
-External copies: nightly DB export → GitHub repo + Telegram; weekly
-restore drill in CI. Cloudflare Workers mirror (currently frozen).
+### Deployment Paths Classification
 
-## 3. Identity & security model (the load-bearing wall)
-
-1. **Login gateway** (`verifyLogin` action): password (PBKDF2) + optional
-   email MFA → mints an opaque 256-bit **session token**; SHA-256 hash
-   stored in the `sessions` table (30-day TTL, 10-session cap, revocable).
-   TOFU accounts (no password yet) must claim one via emailed code.
-2. **Client**: stores the bearer (`practicepro_session_bearer`,
-   sessionStorage + localStorage when remember-me) and sends it on every
-   guarded call. A boot-time validity gate (`validateSessionToken`
-   reactive query) retires dead/legacy sessions to the login screen
-   before the app shell renders — the death-loop fix (R17).
-3. **Server**: `authHelpers.requireFirmUser` / `callerAuth.resolveCaller`
-   accept ONLY the bearer; caller-supplied email is ignored. Firm
-   scoping, portal-role blocking, suspension checks all follow.
-   `requireFounder` guards founder surfaces. Impersonation = audited
-   session minting (admin-guarded, portal-only targets).
-4. **Enforcement of the class**: CI identity audit fails the build if a
-   public function trusts caller-supplied identity; probes run live
-   against production after every promotion (forged email must fail).
-
-## 4. Data model (by area, not exhaustive)
-
-- **Identity:** `users` (dual admin/portal records per email are
-  disambiguated at login), `firms`, `sessions`, `securityEvents`,
-  `blockedIps`, `impersonation_tokens`
-- **Vega:** `matters`, `contacts`, `tasks`, `documents`, `drafts`,
-  `invoice_outbox` (retainer billing), `conversations`
-- **Atrium:** `properties`, `tenants`/tenancies, `service_charges`,
-  `wallets`/`wallet_transactions`, `atrium_inbound_messages`,
-  `visitor_tokens`, `automation_logs`
-- **Revenue:** `subscriptionRequests`, `payments`, `paystackEvents`,
-  dunning state on `firms`
-- **Ops (R17):** `error_events` (backend observability), `backup_log`,
-  `proactive_insights`, `broadcasts`
-
-## 5. Frontend structure (src/)
-
-- `contexts/` — AuthContext (identity gate + bearer), ProductContext
-  (vega/atrium/komplete resolution), DataContext/DataProvider, UIContext
-  (toasts w/ hover-hold semantics), OnboardingProvider
-- `components/` — feature views (MattersView, MessagesView, AtriumInbox,
-  …), portals/, tenant/, admin/, auth/ (Login/Signup/ConnectionStatus)
-- `components/ConvexErrorBoundary.tsx` + `GlobalErrorBoundary.tsx` —
-  crash containment; retry policies live in `src/utils/errorRecovery.ts`
-  (bounded, category-aware — auth errors resolve via clean sign-in)
-- `utils/sessionInvalidation.ts` — the single "wipe client auth state"
-  implementation
-- Versioning: `version.json` (sha + health) generated at build; used by
-  the watchdog and the "never trust the deploy step" probes.
-
-## 6. Deploy topology
-
-- **Vercel** — production (auto from promotion pipeline) + preview/staging
-  (from push to main, once staging Convex exists)
-- **Convex** — one production deployment; functions+indexes+crons deploy
-  together in the promotion pipeline (convex tsc = 0 gate)
-- **GitHub Actions** — quality gates (tsc, vitest, identity audit),
-  staging deploy, production promotion (sha-pinned, live probes),
-  APK builds, health watchdog (15 min), backup restore drill (weekly)
-- **Cloudflare Workers** — mirror of the frontend (frozen until token
-  rotation; see RUNBOOK §9)
-
-## 7. Where things fail (and what catches them)
-
-| Failure | Catch |
-|---|---|
-| Frontend render crash | ConvexErrorBoundary (bounded retries) → dark screen with actions |
-| Session expired/revoked | AuthContext validity gate (boot + reactive) → clean login redirect |
-| Strict-mode rejection storm | Same gate — the class that caused the R17 death loop |
-| Cron job failure | `withCronReporting` → `error_events` (+Sentry if DSN) + Convex logs |
-| Paystack webhook failure | http.ts capture → `error_events`, 500 → Paystack retries |
-| Site downtime | `health-watchdog.yml` → email + deduped issue |
-| Backup rot | weekly `backup-restore-drill.yml` export + parse verification |
-| Bad deploy | sha-pinned promotion; rollback = re-promote older sha |
+| Path | Role | Status |
+| --- | --- | --- |
+| **Vercel `practice-pro-suite` (`vercel.json`)** | **Authoritative production writer** (deploys Convex `curious-warthog-757` + frontend together) | Active |
+| **`.github/workflows/tests.yml` & `e2e-smoke.yml`** | Mandatory CI quality gates & public Playwright smoke | Active |
+| **Cloudflare Workers (`practice-pro-vega.woosh-mail.workers.dev`)** | Best-effort static mirror | Secondary / Mirror |
+| **`.github/workflows/deploy-production-frontend.yml`** | Legacy manual frontend deploy (secrets still point to retired `practice-pro-vega` / `gregarious-malamute-537`) | Legacy / Do not use for `practice-pro-suite` until secrets updated |
+| **`practice-pro-vega.vercel.app` & `gregarious-malamute-537`** | Pre-cutover frontend & Convex deployment | Retired |
+| **`grand-starfish-982`** | Pre-cutover continuation deployment | Retired / Migration source |
+| **`shiny-echidna-432` (`staging-deploy.yml`)** | Staging deployment | Degraded (data-plane disabled on free plan) |
+| **`feature/atrium-shortlet-stage1`** | Shortlet stage 1 implementation | Unmerged feature branch (gated behind commercial/legal approvals G1–G6) |

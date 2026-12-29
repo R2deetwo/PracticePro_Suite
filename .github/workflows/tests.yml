@@ -93,5 +93,11 @@ jobs:
       - name: Dark-contrast gate (2026-12-26 — dead text classes, paperless document sheets, unreachable low-contrast patterns)
         run: node scripts/check-dark-contrast.mjs
 
+      - name: ESLint + static writer/primitive gates (P3 release-gate reconciliation)
+        run: npm run lint
+
+      - name: Operational documentation consistency gate (P3)
+        run: node scripts/check-docs-consistency.mjs
+
       - name: Run unit test suite
         run: npx vitest run
