@@ -26,6 +26,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
+import { useFeatureResult } from './useFeatureResult';
 import { useAuth } from '../../contexts/AuthContext';
 import { useDataActions } from '../../contexts/DataContext';
 import { useDocumentState } from '../../contexts/DocumentContext';
@@ -69,6 +70,9 @@ export function useIntakeConfirm(conversationId: string | null): IntakeConfirmAp
     const { setInjectedContext, setInjectedContextSource } = useAloa();
 
     const bindMutation = useMutation(api.myFunctions.bindAloaConversationToMatter);
+    // PHASE 3 producer (intake): once the matter exists and the thread is bound,
+    // the matter gains a next-actions strip (analyse + plan / open matter).
+    const { record: recordFeatureResult } = useFeatureResult();
 
     const [status, setStatus] = useState<IntakeConfirmApi['status']>('idle');
     const [failedStep, setFailedStep] = useState<IntakeConfirmStep | null>(null);
@@ -246,6 +250,14 @@ export function useIntakeConfirm(conversationId: string | null): IntakeConfirmAp
             }
 
             setStatus('done');
+            // PHASE 3 producer — the hook swallows its own failure; the matter
+            // and the binding are already real, so a failed record changes nothing.
+            void recordFeatureResult({
+                matterId: String(created.id),
+                source: 'intake',
+                artifactType: 'matter',
+                artifactId: String(created.id),
+            });
             return { matterId: String(created.id), matterTitle: String(created.title || sheet.matterTitle) };
         },
         [
@@ -258,6 +270,7 @@ export function useIntakeConfirm(conversationId: string | null): IntakeConfirmAp
             setInjectedContext,
             setInjectedContextSource,
             error,
+            recordFeatureResult,
         ],
     );
 

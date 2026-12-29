@@ -1985,6 +1985,31 @@ export default defineSchema({
     preview: v.optional(v.string()),
   }).index("by_firm", ["firmId"]).index("by_user", ["userId"]),
 
+  // ─── PHASE 3 (feature results flow back to the matter, 2026-12-29) ──────
+  // One row per (firm, artifact): a Vox synthesis, a recorded proceeding, a
+  // saved bundle or an intake-created matter reports what it produced on a
+  // matter, and the strip renders up to four next actions for it. Upserted on
+  // (firmId, artifactId) so a retry never duplicates a result.
+  aloaNextActions: defineTable({
+    firmId: v.string(),
+    userId: v.string(),
+    matterId: v.string(),
+    source: v.string(),
+    artifactType: v.string(),
+    artifactId: v.string(),
+    /** Display copy, written SERVER-SIDE from the artifact row. */
+    artifactTitle: v.string(),
+    actions: v.array(v.object({
+      id: v.string(),
+      kind: v.string(),
+      label: v.string(),
+      payload: v.optional(v.any()),
+      status: v.string(),
+    })),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user_matter", ["userId", "matterId"]).index("by_artifact", ["firmId", "artifactId"]),
+
   aloaMessages: defineTable({
     conversationId: v.string(),
     firmId: v.string(),

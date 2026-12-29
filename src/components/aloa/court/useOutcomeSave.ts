@@ -25,6 +25,7 @@ import { useRecordCourtOrder } from "../../../hooks/useCourtOrders";
 // ROUND 2 — D2: the application the firm filed at/for this sitting rides the
 // record too — recordApplication, linked to the landed proceeding row.
 import { useRecordApplication } from "../../../hooks/useApplications";
+import { useFeatureResult } from "../useFeatureResult";
 import { buildOutcomePlan, diaryDayLabel, endorsementBodyOf, OutcomeDraft } from "../courtModeUtils";
 
 export interface SavedNotePlan {
@@ -90,6 +91,15 @@ const serverMessage = (error: unknown): string | null => {
   return null;
 };
 
+/** Add whole days to a Lagos day key ('YYYY-MM-DD') — the same arithmetic the
+ *  order writer uses, so a computed deadline never disagrees with the order. */
+function addDaysKey(dayKey: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dayKey || ""));
+  if (!m || !Number.isFinite(days)) return "";
+  const next = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+}
+
 export function useOutcomeSave(args: UseOutcomeSaveArgs) {
   const { matter, events, viewerId, viewerName, eventTypeNames, nextDate, addToDiary, setAsMatterNextDate, actionItems } = args;
   // PHASE C: read via args (kept out of the destructure so the diff stays
@@ -98,6 +108,9 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
   const notifyEndorsement = useEndorsementNotify();
   const recordProceeding = useRecordProceeding();
   const recordCourtOrder = useRecordCourtOrder();
+  // PHASE 3 producer (court): a recorded outcome puts a next-actions strip on
+  // the matter. The hook swallows its own failure — the sitting already stands.
+  const { record: recordFeatureResult } = useFeatureResult();
   const recordApplication = useRecordApplication();
   const [isSaving, setIsSaving] = useState(false);
 
@@ -134,6 +147,26 @@ export function useOutcomeSave(args: UseOutcomeSaveArgs) {
         source: "court_mode",
         idempotencyKey: crypto.randomUUID(),
       });
+
+      // PHASE 3 producer (court): the outcome is recorded, so the matter gains
+      // "draft the next steps / open the matter" — and a reminder action ONLY
+      // when the order's own inputs give a real computed deadline. The hook
+      // swallows its own failure; the sitting already stands.
+      if (result?.proceedingId) {
+        const order = args.order as any;
+        const madeOn = args.sittingDateISO || lagosToday();
+        const deadline = order?.manualDeadline
+          || (order?.windowDays ? addDaysKey(madeOn, Number(order.windowDays)) : '');
+        void recordFeatureResult({
+          matterId: matter.id,
+          source: 'court',
+          artifactType: 'proceeding',
+          artifactId: String(result.proceedingId),
+          // A reminder is offered ONLY when the order's own inputs give a real
+          // computed deadline — never an invented one.
+          facts: { orderDeadlines: deadline && order ? [deadline] : [] },
+        });
+      }
 
       // ROUND 23 (owner spec §4): the matter's attached users are notified
       // that an endorsement was recorded — best-effort, never blocks.

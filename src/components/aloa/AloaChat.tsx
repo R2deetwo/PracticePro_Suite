@@ -4,6 +4,8 @@ import { hasWorkspaceTabHost } from '../../workspace/workspaceTabHost';
 import { useAloa } from '../../contexts/AloaProvider';
 import { useBoundThreadMatter } from './useBoundThreadMatter';
 import { useThreadActions } from './useThreadActions';
+import { useFeatureResult } from './useFeatureResult';
+import { NextActionsStrip } from './NextActionsStrip';
 import { ThreadNoticeBar } from './ThreadNoticeBar';
 import { IntakeSheetMessage } from './IntakeSheetMessage';
 import { groundIntakeSheet, detectIntakeNarrative } from '../../legal/intake/intakeSheet';
@@ -309,6 +311,8 @@ export const AloaChat: React.FC<{
     // PHASE 1: the sidebar's rename / pin / archive / "new thread for this
     // matter" actions (see useThreadActions for why they live outside this file).
     const threadActions = useThreadActions();
+    // PHASE 3: the one way a feature reports what it produced on a matter.
+    const { record: recordFeatureResult } = useFeatureResult();
 
     // Convex Hooks
     const saveMessageMutation = useMutation(api.myFunctions.saveAloaMessage);
@@ -1774,6 +1778,13 @@ export const AloaChat: React.FC<{
                     });
                 } catch { /* non-fatal — the workflow is openable this session regardless */ }
                 setWorkflowBundleId(bundleId);
+                // PHASE 3 producer (packet): the bundle is saved, so the matter
+                // gains a "schedule it / open it" next-actions strip. The hook
+                // swallows its own failure — the bundle is already saved.
+                void recordFeatureResult({
+                    matterId, source: 'packet', artifactType: 'bundle', artifactId: bundleId,
+                    facts: { bundleId },
+                });
                 addToast('Bundle saved to the matter — leave it incomplete and resume anytime from this card.', { type: 'success' });
             }
         } catch (e: any) {
@@ -5514,14 +5525,9 @@ export const AloaChat: React.FC<{
                 </div>
             ) : (
                 <>
-                    {/* PHASE 1: one-line, muted, dismissible — an unavailable
-                        matter, or a deferred deep-link switch. */}
-                    <ThreadNoticeBar
-                        unavailableMatterTitle={unavailableMatterTitle}
-                        pendingSwitchId={pendingSwitchId}
-                        onSwitch={() => { setActiveConversationId(pendingSwitchId); setPendingSwitchId(null); }}
-                        onDismiss={() => setPendingSwitchId(null)}
-                    />
+                    {/* PHASE 1: one-line, muted, dismissible (renders null when empty). */}
+                    <ThreadNoticeBar unavailableMatterTitle={unavailableMatterTitle} pendingSwitchId={pendingSwitchId}
+                        onSwitch={() => { setActiveConversationId(pendingSwitchId); setPendingSwitchId(null); }} onDismiss={() => setPendingSwitchId(null)} />
                     <div className="flex-1 flex overflow-hidden relative">
                      {/* History sidebar — kept MOUNTED (hidden via CSS) so the
                          reactive useQuery subscription in ConversationList
@@ -6840,6 +6846,10 @@ export const AloaChat: React.FC<{
                             </svg>
                         )}
                     </button>
+                    {/* PHASE 3: one next-actions strip, only on a matter-bound thread. */}
+                    {injectedContext?.entityType === 'matter' && (matterState.matters || []).some((m) => m.id === injectedContext.entityId) ? (
+                        <NextActionsStrip matterId={injectedContext.entityId} onSendFollowUp={(p) => void handleSend(p)} onOpenBundle={setWorkflowBundleId} />
+                    ) : null}
                     <div className={`flex-1 rounded-2xl flex items-end border transition-all duration-150 p-1 bg-slate-50 dark:bg-zinc-900 border-slate-300 dark:border-zinc-700 focus-within:bg-white dark:focus-within:bg-zinc-800 focus-within:border-primary-400 dark:focus-within:border-primary-700 focus-within:ring-2 focus-within:ring-primary-500/20`}>
                         <AutoExpandingChatInput
                             value={textInput}

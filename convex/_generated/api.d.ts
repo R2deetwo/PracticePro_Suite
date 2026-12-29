@@ -35,6 +35,7 @@ import type * as bankReconciliation from "../bankReconciliation.js";
 import type * as brainIngestion from "../brainIngestion.js";
 import type * as broadcasts from "../broadcasts.js";
 import type * as budgets from "../budgets.js";
+import type * as aloaNextActions from "../aloaNextActions.js";
 import type * as bundleMeta from "../bundleMeta.js";
 import type * as bundle_sha from "../bundle_sha.js";
 import type * as callerAuth from "../callerAuth.js";
@@ -251,6 +252,7 @@ declare const fullApi: ApiFromModules<{
   brainIngestion: typeof brainIngestion;
   broadcasts: typeof broadcasts;
   budgets: typeof budgets;
+  aloaNextActions: typeof aloaNextActions;
   bundleMeta: typeof bundleMeta;
   bundle_sha: typeof bundle_sha;
   callerAuth: typeof callerAuth;

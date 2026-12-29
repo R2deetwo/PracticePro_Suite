@@ -1,4 +1,5 @@
 import { AppState, User, HistoryEntry, TaskStatus, AriaChatContext } from '../types';
+import { selectMyHearings } from '../legal/myHearings';
 import { ALOA_PRECISION_PROTOCOL, getAloaProtocol } from '../constants/aloaPrompts';
 import { getIdentityGuardrail } from '../constants/identityGuardrails';
 import { renderFormProtocol, renderAloaIdentity } from '../constants/loadPrompts';
@@ -292,10 +293,31 @@ export const getSystemInstruction = (
                 ];
                 return parts.join(' ');
             });
-            if (rollLines.length > 0) {
+            // PHASE 3.5 (the D5 finding): the roll call above is the FIRM's
+            // institutional memory — it is not "my dates". Before this, Ask
+            // answered "what is on my diary" from that unfiltered list, so a
+            // lawyer was told about hearings on files they are not on. The ONE
+            // "my hearing" rule (src/legal/myHearings.ts — the same predicate
+            // Court Mode's My-diary uses) now supplies the honest answer.
+            const viewerId = String((currentUser as any)?.id || '');
+            const myHearings = viewerId
+                ? selectMyHearings(appState.events || [], appState.matters || [], { id: viewerId }, {}, nowMs)
+                : [];
+            const myHearingLines = myHearings.slice(0, 5).map((e: any) => {
+                const matter = (appState.matters || []).find((m: any) => m.id === e.matterId);
+                const day = String(e.date || '').slice(0, 10);
+                return `- ${matter?.title || 'a matter'}${e.title ? ` — ${e.title}` : ''} on ${day}`;
+            });
+            const myHearingsBlock = myHearingLines.length > 0
+                ? '\n    **MY HEARINGS — the caller\'s OWN upcoming dates (one rule, shared with Court Mode\'s My-diary):**\n    '
+                    + myHearingLines.join('\n    ')
+                    + '\n    Answer "what is on my diary / my dates" from THIS list, never from the firm-wide roll call above.'
+                : '';
+
+            if (rollLines.length > 0 || myHearingLines.length > 0) {
                 institutionalRollCall = `
     **OFFICE ROLL CALL — MATTERS, FILINGS & DATES (your institutional memory of the practice):**
-    ${rollLines.join('\n    ')}
+    ${rollLines.join('\n    ')}${myHearingsBlock}
     Use this to answer filing/assignment/deadline questions directly ("what's pending in the Okafor matter?", "who is on the Adebayo file?", "what dates do we have this month?"). If the answer is not here, say what the record does not show — never invent a filing, date or assignment.
     `;
                 // SECURITY HARDENING: roll-call lines include ALDIA summaries

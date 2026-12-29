@@ -1,4 +1,5 @@
 import { Matter, MatterStatus, MatterType, CalendarEvent, NotePage } from "../../types";
+import { ownsHearing } from "../../legal/myHearings";
 import { extractNewClipText, joinDraftText } from "../../services/voice/draftUtils";
 import { extractDatedMention, formatDatedMention, endorsementTitleFrom } from "../../utils/endorsementDateParser";
 import { isPublicHoliday, isWeekend } from "../../utils/courtCalculator";
@@ -429,9 +430,13 @@ export function getCourtDiary(
 
     for (const hearing of courtMatter.upcomingHearings) {
       const event = eventById.get(hearing.id);
-      const eventIsMine = (event?.assignedUsers || []).includes(ctx.viewerId);
-      const eventCreated = (event as { created_by?: string } | undefined)?.created_by === ctx.viewerId;
-      const isMine = matterIsMine || eventIsMine || eventCreated;
+      // PHASE 3.5: the ONE "my hearing" rule (src/legal/myHearings.ts) — the
+      // same predicate Ask's roll call now uses, so the two can never drift.
+      const isMine = ownsHearing(
+        { id: hearing.id, assignedUsers: event?.assignedUsers || null, created_by: (event as { created_by?: string } | undefined)?.created_by || null, date: hearing.date },
+        matter,
+        ctx.viewerId,
+      );
       if (ctx.scope === "mine" && !isMine) continue;
       const assignedUserIds =
         event?.assignedUsers && event.assignedUsers.length > 0 ? event.assignedUsers : matter.assignedUsers || [];
