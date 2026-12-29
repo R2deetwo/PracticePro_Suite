@@ -5200,6 +5200,64 @@ export default defineSchema({
   legal_instruments: legalInstruments,
   legal_chunks: legalChunks,
   legal_query_cache: legalQueryCache,
+  // ── Lagos Civil Procedure Source Registry & Monitoring (ALOA X) ──────────
+  lagos_legal_sources: defineTable({
+    sourceId: v.string(),
+    instrumentTitle: v.string(),
+    instrumentType: v.string(),
+    issuingAuthority: v.string(),
+    hierarchyLevel: v.number(),
+    jurisdiction: v.string(),
+    applicableCourt: v.string(),
+    instrumentNumber: v.optional(v.string()),
+    publicationDate: v.optional(v.string()),
+    commencementDate: v.optional(v.string()),
+    effectiveFrom: v.optional(v.string()),
+    effectiveTo: v.optional(v.string()),
+    repealStatus: v.string(),
+    repealDate: v.optional(v.string()),
+    supersessionDate: v.optional(v.string()),
+    transitionalProvisions: v.optional(v.string()),
+    officialSourceUrl: v.string(),
+    originalDocumentRef: v.optional(v.string()),
+    retrievalDate: v.string(),
+    fileHash: v.string(),
+    verificationStatus: v.string(),
+    approvalStatus: v.string(),
+    reviewer: v.optional(v.string()),
+    version: v.number(),
+    relatedInstruments: v.array(v.string()),
+    supersededSourceId: v.optional(v.string()),
+    authenticityNotes: v.optional(v.string()),
+    domainFolderKey: v.string(),
+    bindingInstrument: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_sourceId", ["sourceId"])
+    .index("by_approvalStatus", ["approvalStatus"])
+    .index("by_domainFolderKey", ["domainFolderKey"]),
+  lagos_source_monitor_runs: defineTable({
+    runType: v.string(),
+    runKey: v.string(),
+    checkedCount: v.number(),
+    changedCount: v.number(),
+    unavailableCount: v.number(),
+    reviewItemsCreated: v.number(),
+    status: v.string(),
+    summary: v.string(),
+    findings: v.array(
+      v.object({
+        sourceId: v.string(),
+        outcome: v.string(),
+        detail: v.string(),
+      }),
+    ),
+    startedAt: v.number(),
+    completedAt: v.number(),
+  })
+    .index("by_runKey", ["runKey"])
+    .index("by_startedAt", ["startedAt"]),
   // ─────────────────────────────────────────────────────────────────────────────
   // DATA PORTABILITY IMPORT OPERATIONS (2026-12-23)
   // One import = one operation row; every applied row is journalled with

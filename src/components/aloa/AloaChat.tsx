@@ -107,6 +107,14 @@ import { computeFrepTimeline } from '../../legal/frep';
 import { computeGarnisheePlan, computeFifaPlan, computeCommittalPlan, computePostJudgmentInterest } from '../../legal/enforcement';
 import { stripArgumentativeContent } from '../../legal/affidavits';
 import { checkLawyerFilingCompliance } from '../../legal/ethics';
+import {
+    evaluateLagosJurisdiction,
+    selectLagosProcess,
+    getLagosProcessSpecification,
+    computeLagosDeadline,
+    planLagosService,
+    validateLagosCompliance,
+} from '../../legal/lagos/engines';
 import { getTenancyNoticePeriod, type TenancyPeriod } from '../../utils/tenancyNoticePeriods';
 import { verifyCitation } from '../../legal/citations/verificationHarness';
 import { searchPortfolio, toPropertyToolResult } from '../../utils/portfolioContext';
@@ -2319,9 +2327,100 @@ export const AloaChat: React.FC<{
                             }) };
                             feedbackMessage = 'Filing-readiness gate run — stamp, seal, NIN and CPD, each with its rule citation.';
                         } catch (err: any) {
-                            toolOutput = { error: err?.message || 'The filing-readiness check failed.' };
-                            feedbackMessage = 'I could not run the filing-readiness gate — say so and ask for the lawyer\'s records.';
+                            toolOutput = { error: err?.message || 'Filing-readiness check failed.' };
+                            feedbackMessage = 'I could not run the filing-readiness check.';
                         }
+                    }
+                } else if (name === 'evaluate_lagos_jurisdiction') {
+                    if (isAtrium) { toolOutput = { error: 'Lagos Civil Procedure engines are ALOA-only.' }; }
+                    else {
+                        const res = evaluateLagosJurisdiction({
+                            subjectMatter: typeof args.subjectMatter === 'string' ? args.subjectMatter : undefined,
+                            text: typeof args.text === 'string' ? args.text : undefined,
+                            claimValueNaira: typeof args.claimValueNaira === 'number' ? args.claimValueNaira : undefined,
+                            partyIsFederalAgency: args.partyIsFederalAgency === true,
+                            involvesLandTitle: args.involvesLandTitle === true,
+                            involvesEmployment: args.involvesEmployment === true,
+                        });
+                        toolOutput = { jurisdiction: res };
+                        feedbackMessage = res.status === 'INSUFFICIENT_INFORMATION'
+                            ? 'Additional facts needed before recommending a Lagos or Federal court.'
+                            : `Court routing resolved: ${res.courtLabel}.`;
+                    }
+                } else if (name === 'select_lagos_process') {
+                    if (isAtrium) { toolOutput = { error: 'Lagos Civil Procedure engines are ALOA-only.' }; }
+                    else {
+                        const sel = selectLagosProcess({
+                            disputeNature: typeof args.disputeNature === 'string' ? args.disputeNature : undefined,
+                            reliefSought: typeof args.reliefSought === 'string' ? args.reliefSought : undefined,
+                            materialFactsDisputed: typeof args.materialFactsDisputed === 'boolean' ? args.materialFactsDisputed : undefined,
+                            isConstructionOfInstrumentOnly: args.isConstructionOfInstrumentOnly === true,
+                            isFundamentalRightsOrPrerogative: args.isFundamentalRightsOrPrerogative === true,
+                            isInterlocutory: args.isInterlocutory === true,
+                            isUrgentExParte: args.isUrgentExParte === true,
+                            isAppeal: args.isAppeal === true,
+                            isEnforcement: args.isEnforcement === true,
+                        });
+                        const spec = sel.status === 'SELECTED'
+                            ? getLagosProcessSpecification(sel.recommendedProcess, (typeof args.courtId === 'string' ? args.courtId : 'lagos-hc') as any)
+                            : null;
+                        toolOutput = { selection: sel, specification: spec };
+                        feedbackMessage = sel.status === 'INSUFFICIENT_INFORMATION'
+                            ? 'Need clarification on whether material facts are disputed before selecting originating process.'
+                            : `Selected process: ${sel.recommendedProcess}.`;
+                    }
+                } else if (name === 'compute_lagos_deadline') {
+                    if (isAtrium) { toolOutput = { error: 'Lagos Civil Procedure engines are ALOA-only.' }; }
+                    else {
+                        try {
+                            const dl = computeLagosDeadline({
+                                triggerEvent: String(args.triggerEvent || 'Procedural trigger'),
+                                triggerKind: String(args.triggerKind || 'service_date') as any,
+                                triggerDateISO: String(args.triggerDateISO || ''),
+                                ruleId: typeof args.ruleId === 'string' ? args.ruleId : undefined,
+                                counselSuppliedDays: typeof args.counselSuppliedDays === 'number' ? args.counselSuppliedDays : undefined,
+                                counselAuthorityNote: typeof args.counselAuthorityNote === 'string' ? args.counselAuthorityNote : undefined,
+                                serviceMethod: typeof args.serviceMethod === 'string' ? (args.serviceMethod as any) : undefined,
+                            });
+                            toolOutput = { deadline: dl };
+                            feedbackMessage = dl.status === 'NEEDS_LEGAL_REVIEW'
+                                ? 'No verified rule window matched — flagged NEEDS_LEGAL_REVIEW instead of guessing.'
+                                : `Computed deadline: ${dl.finalDeadlineISO}.`;
+                        } catch (err: any) {
+                            toolOutput = { error: err?.message || 'Deadline computation failed.' };
+                            feedbackMessage = 'Could not compute deadline — check trigger date format (YYYY-MM-DD).';
+                        }
+                    }
+                } else if (name === 'plan_lagos_service') {
+                    if (isAtrium) { toolOutput = { error: 'Lagos Civil Procedure engines are ALOA-only.' }; }
+                    else {
+                        const plan = planLagosService({
+                            mode: (typeof args.mode === 'string' ? args.mode : 'personal') as any,
+                            processType: (typeof args.processType === 'string' ? args.processType : 'writ_of_summons') as any,
+                            targetState: typeof args.targetState === 'string' ? args.targetState : undefined,
+                        });
+                        toolOutput = { servicePlan: plan };
+                        feedbackMessage = `Service plan prepared (${plan.mode}).`;
+                    }
+                } else if (name === 'validate_lagos_compliance') {
+                    if (isAtrium) { toolOutput = { error: 'Lagos Civil Procedure engines are ALOA-only.' }; }
+                    else {
+                        const validation = validateLagosCompliance({
+                            subjectMatter: typeof args.subjectMatter === 'string' ? args.subjectMatter : undefined,
+                            text: typeof args.text === 'string' ? args.text : undefined,
+                            courtId: typeof args.courtId === 'string' ? (args.courtId as any) : undefined,
+                            processRoute: typeof args.processRoute === 'string' ? (args.processRoute as any) : undefined,
+                            causeOfAction: typeof args.causeOfAction === 'string' ? args.causeOfAction : undefined,
+                            accrualDate: typeof args.accrualDate === 'string' ? args.accrualDate : undefined,
+                            originatingProcess: typeof args.originatingProcess === 'string' ? args.originatingProcess : undefined,
+                            documentTitles: Array.isArray(args.documentTitles) ? args.documentTitles.map(String) : undefined,
+                            documentText: typeof args.documentText === 'string' ? args.documentText : undefined,
+                            leaveRequired: args.leaveRequired === true,
+                            leaveObtained: args.leaveObtained === true,
+                            sourceId: typeof args.sourceId === 'string' ? args.sourceId : undefined,
+                        });
+                        toolOutput = { compliance: validation };
+                        feedbackMessage = validation.summary;
                     }
                 } else if (name === 'get_tenancy_notice_period') {
                     // Skills Upgrade Phase 5 / DEF-005: the ARIA-only tenancy

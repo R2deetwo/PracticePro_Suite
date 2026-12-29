@@ -634,4 +634,21 @@ crons.interval(
   {}
 );
 
+// ─── LAGOS CIVIL PROCEDURE SOURCE MONITORING (ALOA X) ──────────────────────
+// Weekly source watch (every Monday at 02:15 UTC) & monthly legal currency
+// reconciliation (1st of each month at 02:30 UTC). Idempotent per runKey.
+crons.weekly(
+  "weeklyLagosSourceWatch",
+  { dayOfWeek: "monday", hourUTC: 2, minuteUTC: 15 },
+  internal.legal.lagosSources.internalRunWeeklyLagosSourceWatch,
+  {}
+);
+
+crons.monthly(
+  "monthlyLagosLegalReconciliation",
+  { day: 1, hourUTC: 2, minuteUTC: 30 },
+  internal.legal.lagosSources.internalRunMonthlyLagosLegalReconciliation,
+  {}
+);
+
 export default crons;

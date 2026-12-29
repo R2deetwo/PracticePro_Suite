@@ -153,8 +153,12 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
   // PHASE A (ALOA audit §10 — population path): the firm's folders, so an
   // admin can file new knowledge where the agents actually read it.
   const folders = useQuery(api.knowledgeSystem.listFolders, sessionArgs);
+  const lagosSources = useQuery(api.legal.lagosSources.listLagosSources, sessionArgs);
+  const lagosMonitorRuns = useQuery(api.legal.lagosSources.listMonitorRuns, { ...sessionArgs, limit: 5 });
 
   const seedDirectory = useMutation(api.agentDirectory.seedAgentDirectory);
+  const seedLagosSources = useMutation(api.legal.lagosSources.seedLagosPrioritySources);
+  const transitionLagosSource = useMutation(api.legal.lagosSources.transitionLagosSource);
   const setAgentStatus = useMutation(api.agentDirectory.setAgentStatusForFirm);
   // Skill registry: seed (idempotent, admin-only) + per-firm enable/disable,
   // mirroring the agent directory controls exactly.
@@ -791,6 +795,99 @@ export function AgentSystemPanel({ currentUser }: { currentUser: User }) {
           <p className="text-xs text-muted">
             Seeding is idempotent and admin-only. Skills removed from this build are retired to “deprecated”, never silently deleted.
           </p>
+        </Accordion>
+
+        <Accordion
+          title="Lagos Civil Procedure Sources & Monitoring"
+          lede="Authoritative source registry, verification/approval state machine, and weekly/monthly currency monitoring."
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              Only verified tier 1–3 instruments may become ACTIVE. Detected updates await human legal review.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              loading={busy === 'seed-lagos-sources'}
+              onClick={() => guard('seed-lagos-sources', async () => {
+                const res = await seedLagosSources({ ...sessionArgs });
+                setNotice(`Lagos priority sources: ${res?.inserted ?? 0} inserted, ${res?.skipped ?? 0} already present.`);
+              })}
+            >
+              Seed Lagos priority sources
+            </Button>
+          </div>
+          {Array.isArray(lagosSources) && lagosSources.length > 0 ? (
+            <div className="space-y-2">
+              {lagosSources.map((src: any) => (
+                <div key={src.sourceId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="font-medium text-foreground">{src.instrumentTitle}</div>
+                    <div className="text-muted">
+                      Tier {src.hierarchyLevel} · {src.jurisdiction} · {src.approvalStatus} · {src.verificationStatus}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {src.approvalStatus === 'DETECTED' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => guard(`review-${src.sourceId}`, async () => {
+                          await transitionLagosSource({ sourceId: src.sourceId, nextState: 'UNDER_REVIEW', ...sessionArgs });
+                        }, `Marked ${src.sourceId} UNDER_REVIEW.`)}
+                      >
+                        Start review
+                      </Button>
+                    ) : null}
+                    {src.approvalStatus === 'UNDER_REVIEW' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => guard(`verify-${src.sourceId}`, async () => {
+                          await transitionLagosSource({
+                            sourceId: src.sourceId,
+                            nextState: 'VERIFIED_PENDING_APPROVAL',
+                            verificationStatus: 'verified_official',
+                            ...sessionArgs,
+                          });
+                        }, `Verified ${src.sourceId} pending final approval.`)}
+                      >
+                        Verify official
+                      </Button>
+                    ) : null}
+                    {src.approvalStatus === 'VERIFIED_PENDING_APPROVAL' ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => guard(`activate-${src.sourceId}`, async () => {
+                          await transitionLagosSource({
+                            sourceId: src.sourceId,
+                            nextState: 'ACTIVE',
+                            verificationStatus: 'verified_official',
+                            ...sessionArgs,
+                          });
+                        }, `Activated ${src.sourceId}.`)}
+                      >
+                        Approve & Activate
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-muted">No Lagos source records seeded yet.</p>
+          )}
+          {Array.isArray(lagosMonitorRuns) && lagosMonitorRuns.length > 0 ? (
+            <div className="space-y-1 border-t border-border pt-2 text-xs text-muted">
+              <div className="font-medium text-foreground">Recent source monitoring runs</div>
+              {lagosMonitorRuns.map((run: any) => (
+                <div key={run.runKey}>
+                  {run.runType} ({run.runKey}): {run.summary}
+                </div>
+              ))}
+            </div>
+          ) : null}
         </Accordion>
 
         <Accordion

@@ -92,6 +92,7 @@ import type * as legal_currency from "../legal/currency.js";
 import type * as legal_embed from "../legal/embed.js";
 import type * as legal_engine from "../legal/engine.js";
 import type * as legal_ingest from "../legal/ingest.js";
+import type * as legal_lagosSources from "../legal/lagosSources.js";
 import type * as legal_queue from "../legal/queue.js";
 import type * as legal_search from "../legal/search.js";
 import type * as legal_seedCoreInstruments from "../legal/seedCoreInstruments.js";
@@ -308,6 +309,7 @@ declare const fullApi: ApiFromModules<{
   "legal/embed": typeof legal_embed;
   "legal/engine": typeof legal_engine;
   "legal/ingest": typeof legal_ingest;
+  "legal/lagosSources": typeof legal_lagosSources;
   "legal/queue": typeof legal_queue;
   "legal/search": typeof legal_search;
   "legal/seedCoreInstruments": typeof legal_seedCoreInstruments;

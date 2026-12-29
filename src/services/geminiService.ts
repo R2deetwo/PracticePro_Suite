@@ -589,6 +589,92 @@ export const legalEngineToolDeclarations: FunctionDeclaration[] = [
             required: ["state", "tenancyPeriod"],
         },
     },
+    // ── LAGOS CIVIL PROCEDURE INTELLIGENCE (ALOA X) — 5 ALOA-ONLY DETERMINISTIC TOOLS ──
+    {
+        name: "evaluate_lagos_jurisdiction",
+        description: "Determines the appropriate court in Lagos (Federal High Court, NICN, High Court of Lagos State + specialised division, or Magistrates' Court) with constitutional/statutory legal basis, or returns INSUFFICIENT_INFORMATION when material facts are missing.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                subjectMatter: { type: Type.STRING, description: "Subject matter key or short label (e.g. 'land_dispute', 'commercial_contract', 'labour_employment', 'banking')." },
+                text: { type: Type.STRING, description: "Summary of the dispute and reliefs sought." },
+                claimValueNaira: { type: Type.NUMBER, description: "Monetary value of the claim in Naira, if liquidated." },
+                partyIsFederalAgency: { type: Type.BOOLEAN },
+                involvesLandTitle: { type: Type.BOOLEAN },
+                involvesEmployment: { type: Type.BOOLEAN },
+            },
+        },
+    },
+    {
+        name: "select_lagos_process",
+        description: "Selects the appropriate Lagos civil procedural route (Writ of Summons, Originating Summons, Originating Motion, Petition, Motion on Notice, Ex Parte, Notice of Appeal, or Judgment Enforcement) and returns its structured process specification.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                disputeNature: { type: Type.STRING },
+                reliefSought: { type: Type.STRING },
+                materialFactsDisputed: { type: Type.BOOLEAN },
+                isConstructionOfInstrumentOnly: { type: Type.BOOLEAN },
+                isFundamentalRightsOrPrerogative: { type: Type.BOOLEAN },
+                isInterlocutory: { type: Type.BOOLEAN },
+                isUrgentExParte: { type: Type.BOOLEAN },
+                isAppeal: { type: Type.BOOLEAN },
+                isEnforcement: { type: Type.BOOLEAN },
+                courtId: { type: Type.STRING, description: "'lagos-hc' | 'federal-hc' | 'lagos-mc' | 'nicn'" },
+            },
+        },
+    },
+    {
+        name: "compute_lagos_deadline",
+        description: "Deterministically computes a Lagos civil procedure deadline from a trigger event and verified ruleId (e.g. 'lagos-hc-defence-42', 'scpa-garnishee-14d', 'scpa-committal-2d', 'ca-appeal-final-3m', 'ca-appeal-interlocutory-14') or counsel-supplied days. Returns NEEDS_LEGAL_REVIEW when no verified rule exists.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                triggerEvent: { type: Type.STRING },
+                triggerKind: { type: Type.STRING, enum: ["filing_date", "issuance_date", "service_date", "deemed_service_date", "order_date", "receipt_date", "knowledge_date"] },
+                triggerDateISO: { type: Type.STRING, description: "YYYY-MM-DD" },
+                ruleId: { type: Type.STRING },
+                counselSuppliedDays: { type: Type.NUMBER },
+                counselAuthorityNote: { type: Type.STRING },
+                serviceMethod: { type: Type.STRING, enum: ["personal", "substituted", "electronic", "interstate_scpa"] },
+            },
+            required: ["triggerEvent", "triggerKind", "triggerDateISO"],
+        },
+    },
+    {
+        name: "plan_lagos_service",
+        description: "Returns the legally required steps, authority distinctions (issue vs serve vs execute), and proof-of-service requirements for serving process in or outside Lagos (personal, substituted, interstate SCPA ss. 96-99, corporate CAMA, or electronic).",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                mode: { type: Type.STRING, enum: ["personal", "substituted", "outside_lagos_interstate", "corporate_cama", "electronic"] },
+                processType: { type: Type.STRING },
+                targetState: { type: Type.STRING },
+            },
+            required: ["mode", "processType"],
+        },
+    },
+    {
+        name: "validate_lagos_compliance",
+        description: "Runs the 14-dimension Lagos procedural compliance validator before a process is presented as ready, returning PASS, REVIEW, or BLOCK with itemised legal authorities.",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                subjectMatter: { type: Type.STRING },
+                text: { type: Type.STRING },
+                courtId: { type: Type.STRING },
+                processRoute: { type: Type.STRING },
+                causeOfAction: { type: Type.STRING },
+                accrualDate: { type: Type.STRING },
+                originatingProcess: { type: Type.STRING },
+                documentTitles: { type: Type.ARRAY, items: { type: Type.STRING } },
+                documentText: { type: Type.STRING },
+                leaveRequired: { type: Type.BOOLEAN },
+                leaveObtained: { type: Type.BOOLEAN },
+                sourceId: { type: Type.STRING },
+            },
+        },
+    },
 ];
 
 /** The engine path each gated tool reads — the key into
@@ -602,6 +688,12 @@ export const LEGAL_ENGINE_TOOL_ENGINES: Record<string, string> = {
     compute_post_judgment_interest: 'src/legal/enforcement.ts',
     strip_argumentative_content: 'src/legal/affidavits.ts',
     check_lawyer_filing_readiness: 'src/legal/ethics.ts',
+    // Lagos Civil Procedure 6 deterministic engines (ALOA-only)
+    evaluate_lagos_jurisdiction: 'src/legal/lagos/engines.ts',
+    select_lagos_process: 'src/legal/lagos/engines.ts',
+    compute_lagos_deadline: 'src/legal/lagos/engines.ts',
+    plan_lagos_service: 'src/legal/lagos/engines.ts',
+    validate_lagos_compliance: 'src/legal/lagos/engines.ts',
     // Phase 5 (DEF-003): the tenancy notice engine — ARIA allows this path,
     // ALOA forbids it (see ASSISTANT_ENGINE_ACCESS in loadPrompts.ts).
     get_tenancy_notice_period: 'src/utils/tenancyNoticePeriods.ts',
