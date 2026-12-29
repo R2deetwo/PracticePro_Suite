@@ -1403,6 +1403,28 @@ export async function resolveGeminiKey(
   return apiKey ? { key: apiKey } : null;
 }
 
+/** Provider call deadline. Without it a stalled transcription or completion
+ *  fetch holds the Convex action (and the client's queue) open indefinitely —
+ *  the "stuck at processing" signature. The timeout is a BOUND, not a fix for
+ *  slow work: the surrounding retry/backoff policy decides what happens next. */
+const PROVIDER_TIMEOUT_MS = 45_000;
+
+/** fetch() with a hard deadline and a retryable error message. */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number = PROVIDER_TIMEOUT_MS
+): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err: any) {
+    if (err?.name === "AbortError" || err?.name === "TimeoutError") {
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+    }
+    throw err;
+  }
+}
+
 /** OpenAI Whisper (or compatible) — the dedicated transcription service. */
 async function transcribeWithWhisper(opts: {
   wavBytes: Uint8Array;
@@ -1421,7 +1443,7 @@ async function transcribeWithWhisper(opts: {
   form.append("temperature", "0");
   if (opts.prompt) form.append("prompt", opts.prompt.slice(0, 800));
 
-  const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+  const res = await fetchWithTimeout("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",
     headers: { Authorization: `Bearer ${opts.apiKey}` },
     body: form,
@@ -1455,7 +1477,7 @@ async function transcribeWithGemini(opts: {
     ],
     generationConfig: { temperature: 0, maxOutputTokens: 8192 },
   };
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
     body: JSON.stringify(body),
@@ -1491,7 +1513,7 @@ async function transcribeWithGeminiDiarize(opts: {
     ],
     generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: "application/json" },
   };
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
     body: JSON.stringify(body),
@@ -1605,7 +1627,7 @@ export async function geminiText(opts: {
       maxOutputTokens: opts.maxTokens ?? Math.min(8192, opts.user.length * 4 + 1024),
     },
   };
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
     body: JSON.stringify(body),
@@ -1808,13 +1830,28 @@ export const uploadSegment = action({
     if (row?.deleted === true) {
       throw new ConvexError("This voice note was deleted — the upload was discarded.");
     }
-    // Idempotent replay check — already have this segment's text?
+    // Idempotent replay check — already have this segment's TEXT?
+    // A pending/failed entry (text "") is NOT a completed upload: the client is
+    // retrying a segment whose provider call failed, so the audio archived for
+    // that index is transcribed again instead of being skipped forever.
     const existingTexts: any[] = Array.isArray(row?.segmentTexts) ? row.segmentTexts : [];
-    if (existingTexts.some((t) => t.index === args.segmentIndex)) {
+    const existingText = existingTexts.find((t) => t.index === args.segmentIndex);
+    if (existingText?.text) {
       return {
         captureId,
         skipped: true,
-        provider: existingTexts.find((t) => t.index === args.segmentIndex)?.provider ?? null,
+        provider: existingText.provider ?? null,
+        verbatimSoFar: assembleVerbatim(existingTexts),
+        status: row?.status ?? "transcribing",
+      };
+    }
+    // A frame the silence gate already classified carries no speech — a retry
+    // must not spend a provider call on it.
+    if (existingText?.provider === "skipped-silence") {
+      return {
+        captureId,
+        skipped: true,
+        provider: "skipped-silence",
         verbatimSoFar: assembleVerbatim(existingTexts),
         status: row?.status ?? "transcribing",
       };
@@ -1831,10 +1868,23 @@ export const uploadSegment = action({
 
     const wavBytes = decodeBase64ToBytes(args.audioBase64);
     // Archive FIRST (owner rule: audio is never lost) — then decide whether
-    // the frame is worth a transcription call.
-    const storageId = await ctx.storage.store(
-      new Blob([wavBytes.buffer as ArrayBuffer], { type: "audio/wav" })
-    );
+    // the frame is worth a transcription call. On a retry the audio for this
+    // index is already archived: reuse that storage id instead of storing a
+    // duplicate blob.
+    let storageId: string;
+    if (existingText) {
+      const segIdx = existingTexts.findIndex((t) => t.index === args.segmentIndex);
+      const archived = row?.segments?.[segIdx]?.storageId;
+      storageId = archived
+        ? String(archived)
+        : String(await ctx.storage.store(
+            new Blob([wavBytes.buffer as ArrayBuffer], { type: "audio/wav" })
+          ));
+    } else {
+      storageId = String(await ctx.storage.store(
+        new Blob([wavBytes.buffer as ArrayBuffer], { type: "audio/wav" })
+      ));
+    }
 
     // ── 2026-11-20 (owner spec): near-silent / zero-speech frames are never
     // submitted to the transcription endpoint. Digital silence (codec noise
@@ -1846,44 +1896,99 @@ export const uploadSegment = action({
     const segDurationMs = Math.max(0, args.endMs - args.startMs);
     const rms = wavRmsLevel(wavBytes);
     if (segDurationMs < 400 || (rms > 0 && rms <= SILENT_RMS_THRESHOLD)) {
-      const appendResult: any = await ctx.runMutation(
-        internal.voiceCaptureInternal.appendSegmentToRow,
-        {
-          captureId,
-          firmId: auth.firmId,
-          segment: {
-            storageId: String(storageId),
-            mimeType: "audio/wav",
-            startMs: args.startMs,
-            endMs: args.endMs,
-            bytes: wavBytes.byteLength,
-          },
-          segmentText: {
+      const silentSegment = {
+        storageId,
+        mimeType: "audio/wav",
+        startMs: args.startMs,
+        endMs: args.endMs,
+        bytes: wavBytes.byteLength,
+      };
+      const silentText = {
+        index: args.segmentIndex,
+        text: "",
+        provider: "skipped-silence",
+        at: Date.now(),
+      };
+      // A silent frame carries no speaker turns either.
+      const silentResult: any = existingText
+        ? await ctx.runMutation(internal.voiceCaptureInternal.setSegmentText, {
+            captureId,
+            firmId: auth.firmId,
             index: args.segmentIndex,
             text: "",
             provider: "skipped-silence",
-            at: Date.now(),
-          },
-          // A silent frame carries no speaker turns either.
-        }
-      );
+            clearTurns: true,
+          })
+        : await ctx.runMutation(internal.voiceCaptureInternal.appendSegmentToRow, {
+            captureId,
+            firmId: auth.firmId,
+            segment: silentSegment,
+            segmentText: silentText,
+          });
       return {
         captureId,
-        skipped: appendResult?.skipped ?? false,
+        skipped: silentResult?.skipped ?? false,
         provider: "skipped-silence",
-        verbatimSoFar: assembleVerbatim(appendResult?.segmentTexts ?? []),
+        verbatimSoFar: assembleVerbatim(silentResult?.segmentTexts ?? []),
         status: "transcribing",
       };
     }
 
-    const { text, provider, turns } = await transcribeSegment(ctx, {
-      wavBytes,
-      wavBase64: args.audioBase64,
-      user: auth.user,
-      callerKey: args.callerApiKey,
-      continuationTail,
-      diarize: args.multiSpeaker === true || row?.multiSpeaker === true,
-    });
+    // ── P0 DATA-LOSS FIX (ALOA overhaul): record the segment BEFORE the
+    // provider call. The old order transcribed first and appended second, so
+    // any provider failure (missing key, 429, 5xx, network stall) left the row
+    // with ZERO segment texts while the audio sat archived — finalize then
+    // failed with "No audio segments were uploaded for this capture" and the
+    // note was lost. The pending row keeps the segment addressable; a failure
+    // is recorded on it instead of erasing it.
+    if (!existingText) {
+      await ctx.runMutation(internal.voiceCaptureInternal.appendSegmentToRow, {
+        captureId,
+        firmId: auth.firmId,
+        segment: {
+          storageId,
+          mimeType: "audio/wav",
+          startMs: args.startMs,
+          endMs: args.endMs,
+          bytes: wavBytes.byteLength,
+        },
+        segmentText: {
+          index: args.segmentIndex,
+          text: "",
+          provider: "pending",
+          at: Date.now(),
+        },
+      });
+    }
+
+    let text = "";
+    let provider = "";
+    let turns: { speaker: string; text: string }[] | undefined;
+    try {
+      const out = await transcribeSegment(ctx, {
+        wavBytes,
+        wavBase64: args.audioBase64,
+        user: auth.user,
+        callerKey: args.callerApiKey,
+        continuationTail,
+        diarize: args.multiSpeaker === true || row?.multiSpeaker === true,
+      });
+      text = out.text;
+      provider = out.provider;
+      turns = out.turns;
+    } catch (err: any) {
+      // Never lose the segment: mark it failed and keep the audio + offsets on
+      // the row so finalize can retry it (or the user can retry later).
+      await ctx.runMutation(internal.voiceCaptureInternal.setSegmentText, {
+        captureId,
+        firmId: auth.firmId,
+        index: args.segmentIndex,
+        text: "",
+        provider: `failed:${String(err?.message || "transcription failed").slice(0, 120)}`,
+        clearTurns: true,
+      }).catch(() => undefined);
+      throw err;
+    }
 
     // ── HALLUCINATION FILTER (owner spec 2026-11-20): collapse repeated-token
     // loops ("so so so" → "so") and drop filler-only transcripts BEFORE they
@@ -1894,36 +1999,97 @@ export const uploadSegment = action({
       .filter((t) => t.text.length > 0);
 
     const appendResult: any = await ctx.runMutation(
-      internal.voiceCaptureInternal.appendSegmentToRow,
+      internal.voiceCaptureInternal.setSegmentText,
       {
         captureId,
         firmId: auth.firmId,
-        segment: {
-          storageId: String(storageId),
-          mimeType: "audio/wav",
-          startMs: args.startMs,
-          endMs: args.endMs,
-          bytes: wavBytes.byteLength,
-        },
-        segmentText: {
-          index: args.segmentIndex,
-          text: sanitized.text,
-          provider: sanitized.dropped ? `${provider}+filtered` : provider,
-          at: Date.now(),
-        },
+        index: args.segmentIndex,
+        text: sanitized.text,
+        provider: sanitized.dropped ? `${provider}+filtered` : provider,
         turns: cleanTurns && cleanTurns.length > 0 ? cleanTurns : undefined,
       }
     );
 
     return {
       captureId,
-      skipped: appendResult?.skipped ?? false,
+      skipped: false,
       provider,
       verbatimSoFar: assembleVerbatim(appendResult?.segmentTexts ?? []),
       status: "transcribing",
     };
   },
 });
+
+/**
+ * retryArchivedSegments — transcribe audio that reached storage but never got
+ * a text row (ALOA overhaul, P0 recovery path).
+ *
+ * The upload path now records a `pending`/`failed` segment before calling the
+ * provider, so this is normally only reached for legacy rows (recorded before
+ * that fix) or when every provider call failed. Each archived segment is read
+ * back from Convex storage and transcribed again, bounded by segment count and
+ * elapsed time so a long consultation cannot stall finalize forever.
+ */
+async function retryArchivedSegments(
+  ctx: any,
+  opts: {
+    row: any;
+    user: any;
+    callerApiKey?: string;
+    archived: any[];
+  }
+): Promise<{ texts: any[]; attempted: number }> {
+  const { row, user, callerApiKey, archived } = opts;
+  const texts: any[] = Array.isArray(row.segmentTexts) ? [...row.segmentTexts] : [];
+  let attempted = 0;
+  const started = Date.now();
+  const MAX_SEGMENTS = 24;
+  const MAX_ELAPSED_MS = 60_000;
+
+  for (let i = 0; i < archived.length && i < MAX_SEGMENTS; i++) {
+    if (Date.now() - started > MAX_ELAPSED_MS) break;
+    if (texts.some((t: any) => t.index === i && t.text)) continue;
+    const seg = archived[i];
+    if (!seg?.storageId) continue;
+    try {
+      const blob = await ctx.storage.get(seg.storageId);
+      if (!blob) continue;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (bytes.byteLength === 0) continue;
+      const wavBase64 = Buffer.from(bytes).toString("base64");
+      attempted++;
+      const out = await transcribeSegment(ctx, {
+        wavBytes: bytes,
+        wavBase64,
+        user,
+        callerKey: callerApiKey,
+        continuationTail: undefined,
+        diarize: row.multiSpeaker === true,
+      });
+      const sanitized = sanitizeSegmentText(out.text);
+      if (!sanitized.text) continue;
+      const updated: any = await ctx.runMutation(
+        internal.voiceCaptureInternal.setSegmentText,
+        {
+          captureId: row._id,
+          firmId: row.firmId,
+          index: i,
+          text: sanitized.text,
+          provider: sanitized.dropped ? `${out.provider}+filtered` : out.provider,
+          turns: out.turns && out.turns.length > 0 ? out.turns : undefined,
+        }
+      );
+      if (Array.isArray(updated?.segmentTexts)) {
+        texts.length = 0;
+        texts.push(...updated.segmentTexts);
+      }
+    } catch (err: any) {
+      console.error("[voiceCapture] archived segment retry failed:", i, err?.message);
+      // Keep going — one bad segment must not block the rest of the note.
+    }
+  }
+  return { texts, attempted };
+}
 
 /**
  * finalizeCapture — assemble the verbatim transcript, run the Smart Clean
@@ -1962,14 +2128,41 @@ export const finalizeCapture = action({
     // Tombstoned (deleted) captures cannot finalize — the user deleted them.
     if (!row || row.deleted === true) throw new Error("Capture not found.");
 
-    const texts: any[] = Array.isArray(row.segmentTexts) ? row.segmentTexts : [];
+    let texts: any[] = Array.isArray(row.segmentTexts) ? row.segmentTexts : [];
     if (texts.length === 0) {
-      await ctx.runMutation(internal.voiceCaptureInternal.patchCaptureInternal, {
-        clientLocalId: args.clientLocalId,
-        firmId: auth.firmId,
-        patch: { status: "failed", error: "No audio segments were uploaded for this capture." },
+      const archived: any[] = Array.isArray(row.segments) ? row.segments : [];
+      if (archived.length === 0) {
+        // Nothing ever reached the server — the recording never left the device.
+        await ctx.runMutation(internal.voiceCaptureInternal.patchCaptureInternal, {
+          clientLocalId: args.clientLocalId,
+          firmId: auth.firmId,
+          patch: { status: "failed", error: "No audio segments were uploaded for this capture." },
+        });
+        throw new Error("No audio segments were uploaded for this capture.");
+      }
+      // The audio IS archived but no text was ever produced. Retry from the
+      // stored audio before failing — this path used to be a guaranteed dead
+      // end that reported a missing upload and lost the note.
+      const retry = await retryArchivedSegments(ctx, {
+        row,
+        user: auth.user,
+        callerApiKey: args.callerApiKey,
+        archived,
       });
-      throw new Error("No audio segments were uploaded for this capture.");
+      texts = retry.texts;
+      if (texts.length === 0) {
+        await ctx.runMutation(internal.voiceCaptureInternal.patchCaptureInternal, {
+          clientLocalId: args.clientLocalId,
+          firmId: auth.firmId,
+          patch: {
+            status: "failed",
+            error: "Audio was saved, but transcription failed. Your recording is preserved — tap Retry to try again.",
+          },
+        });
+        throw new ConvexError(
+          "Audio was saved, but transcription failed. Your recording is preserved — tap Retry to try again."
+        );
+      }
     }
 
     const verbatim = assembleVerbatim(texts);
