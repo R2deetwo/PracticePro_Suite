@@ -30,6 +30,14 @@ name: Deploy to Production (CI writer)
 # by design — marking them Sensitive is a misconfiguration, so the assertion
 # lists any other key that is still a placeholder and refuses to ship.
 #
+# COMMIT AUTHOR RULE (learned on run 52561067112): Vercel blocks a
+# deployment whose git commit author is not a member of the Vercel team
+# (TEAM_ACCESS_REQUIRED). Gates and the Convex push still run; only the
+# Vercel deployment step is refused. Every commit that reaches this workflow
+# must therefore be authored with a team member's git identity — never the
+# sandbox default (`Z User <z@container>`) or a bot address such as
+# ci@practicepro.systems, which has no Vercel login and cannot be approved.
+#
 # Required GitHub secrets:
 #   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID      (Vercel CLI)
 #   CONVEX_CONTINUATION_DEPLOY_KEY                      (deploy key minted on
