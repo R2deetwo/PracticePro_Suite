@@ -61,6 +61,10 @@ export interface QueuedSegment {
   nextAttemptAt: number;
   status: "pending" | "dead";
   lastError?: string;
+  /** True once the server acknowledged this segment. A dead-lettered segment
+   *  that was NEVER uploaded still holds the only copy of its audio — it must
+   *  not be swept with the successfully-uploaded rows (ALOA overhaul, P0). */
+  uploaded?: boolean;
 }
 
 export interface QueuedCapture {
@@ -587,6 +591,8 @@ export class VoiceSyncManager {
           };
           await putCapture(cap).catch(() => undefined);
         }
+        // Server acknowledged this segment — only now is the local copy
+        // redundant. (Dead-lettered segments never reach this line.)
         await deleteSegment(seg.key).catch(() => undefined);
         this.emit({
           type: "segment-uploaded",
@@ -685,8 +691,16 @@ export class VoiceSyncManager {
       // strip only when something is still pending. Dead-lettered segments
       // (permanent failures) are swept here too — they can never upload.
       const segs = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
+      // ALOA overhaul (P0 data-loss fix): a dead-lettered segment NEVER
+      // reached the server, so its blob is the only copy of that audio. The
+      // old sweep deleted it here purely because the rest of the capture had
+      // finalized — destroying the recording to tidy a queue. Keep it (and
+      // the capture row that makes it retryable); only a segment the server
+      // actually acknowledged may be removed.
       for (const s of segs) {
-        if (s.status === "dead") await deleteSegment(s.key).catch(() => undefined);
+        if (s.status === "dead" && s.uploaded === true) {
+          await deleteSegment(s.key).catch(() => undefined);
+        }
       }
       const rest = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
       if (rest.length === 0) {
@@ -708,7 +722,22 @@ export class VoiceSyncManager {
         /session not found/i.test(rawMsg);
       const fresh = (await getCapture(cap.clientLocalId).catch(() => undefined)) ?? cap;
       if (giveUp) {
-        await purgeQueueRecords(cap.clientLocalId);
+        // Never purge audio the server never received. When the capture holds
+        // dead-lettered segments (auth lost, payload rejected) their blobs are
+        // the only copy — keep the row so the lawyer can retry after signing
+        // back in, and report the failure truthfully.
+        const survivors = await getSegmentsForCapture(cap.clientLocalId).catch(() => [] as QueuedSegment[]);
+        const hasUnuploadedAudio = survivors.some((s) => s.status === "dead" && s.uploaded !== true);
+        if (hasUnuploadedAudio) {
+          await putCapture({
+            ...fresh,
+            finalizeAttempts: attempts,
+            status: "failed",
+            finalizeError: msg,
+          }).catch(() => undefined);
+        } else {
+          await purgeQueueRecords(cap.clientLocalId);
+        }
         this.emit({ type: "finalize-error", clientLocalId: cap.clientLocalId, error: msg });
         return;
       }
