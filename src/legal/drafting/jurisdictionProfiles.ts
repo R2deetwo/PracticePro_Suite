@@ -90,6 +90,20 @@ export const LAGOS_HIGH_COURT: JurisdictionProfile = {
     "6.0 LIST OF AUTHORITIES",
   ],
   defaultLocation: "Ikeja",
+  // WRIT FIGURES — verified 2026-12-29 against the High Court of Lagos State
+  // (Civil Procedure) Rules 2019 (in force 31 January 2019; they amend the
+  // 2012 Rules): Legal 500 Nigeria Litigation guide — "a Defendant has
+  // forty-two (42) days after being served with the claim"; "the writ of
+  // summons is to be served within six months from the date of the issuance
+  // and ... may be renewed for a further three months on not more than two
+  // occasions. No writ can be valid for more than twelve months from the date
+  // of first issuance." The 2019 order/rule NUMBERS were not obtainable —
+  // the template cites the Rules by title only (no number from memory).
+  writAppearanceDays: 42,
+  writValidityMonths: 6,
+  writRenewalMonths: 3,
+  writMaxValidityMonths: 12,
+  writRulesCitation: "High Court of Lagos State (Civil Procedure) Rules 2019",
 };
 
 // ─── Court of Appeal (populated) ────────────────────────────────────────────

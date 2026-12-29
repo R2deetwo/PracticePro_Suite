@@ -227,6 +227,20 @@ export interface JurisdictionProfile {
   briefHeadings: string[];
   /** Registry location default (HOLDEN AT) when the matter has none. */
   defaultLocation: string;
+  /** WRIT FIGURES (owner authorisation 2026-12-29: rules confirmed online).
+   *  Populated ONLY where the governing Rules were verified; null/absent means
+   *  unverified and the template renders the generic clause + a
+   *  [RULE TO BE CONFIRMED] marker. Never fill these from memory. */
+  /** Days after service for the Defendant to enter an appearance. */
+  writAppearanceDays?: number | null;
+  /** Months a writ may be served from issue before renewal. */
+  writValidityMonths?: number | null;
+  /** Months granted by each renewal. */
+  writRenewalMonths?: number | null;
+  /** Absolute maximum validity from first issuance. */
+  writMaxValidityMonths?: number | null;
+  /** The Rules these figures were verified from (title + year). */
+  writRulesCitation?: string | null;
 }
 
 // ─── The DocumentAST — the only thing templates produce ────────────────────

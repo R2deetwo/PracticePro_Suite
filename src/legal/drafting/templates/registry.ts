@@ -66,6 +66,8 @@ import {
   serviceBlockFromCtx,
   signatureBlock,
   todayLong,
+  writCommandClause,
+  writServiceNoteClause,
 } from "./shared";
 
 // ─── Shared field specs ─────────────────────────────────────────────────────
@@ -590,10 +592,12 @@ export const TEMPLATES: Record<DocumentType, DocumentTemplate> = {
         { t: "processTitle", text: "WRIT OF SUMMONS" },
         {
           t: "clause",
-          text: lit(
-            "LET the Defendant(s) named above cause an appearance to be entered for them within the time prescribed by the rules of this Honourable Court after service of this Writ on them, inclusive of the day of such service, failing which the Claimant may proceed with the claim and judgment may be given in the Defendant's absence."
-          ),
+          // Appearance period from the verified jurisdiction profile (Lagos:
+          // forty-two (42) days, High Court of Lagos State (Civil Procedure)
+          // Rules 2019); generic + [RULE TO BE CONFIRMED] elsewhere.
+          text: writCommandClause(ctx),
         },
+        ...(writServiceNoteClause(ctx) ? [{ t: "clause" as const, text: writServiceNoteClause(ctx)! }] : []),
         dateLineBlock(ctx),
         frankingBlockFromCtx(ctx, "Claimant"),
         serviceBlockFromCtx(ctx, "claim"),

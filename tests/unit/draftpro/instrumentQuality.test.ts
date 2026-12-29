@@ -52,6 +52,11 @@ describe('§2.1 / §2.2 / §2.3 — writ of summons render', () => {
         // §2.3 full current date, no split [DAY]/[MONTH]
         expect(html).toMatch(/DATED at Ikeja this \d{1,2} [A-Z][a-z]+ \d{4}/);
         expect(html).not.toMatch(/data-label="DAY"|data-label="MONTH"/);
+        // Verified Lagos figures (High Court of Lagos State (Civil Procedure) Rules 2019):
+        // 42-day appearance; 6-month service, 3-month renewals, 12-month maximum.
+        expect(html).toContain('within forty-two (42) days after service of this Writ on them, inclusive of the day of such service');
+        expect(html).toContain('NOTE: This Writ is to be served within six (6) months from the date of issue and may be renewed for a further three (3) months on not more than two occasions; no writ is valid for more than twelve (12) months from the date of first issuance (High Court of Lagos State (Civil Procedure) Rules 2019).');
+        expect(html).not.toContain('[RULE TO BE CONFIRMED — appearance period]');
         // §2.3 firm + counsel from the record
         expect(html).toContain('Teeters &amp; Co');
         expect(html).toContain('Teeters');

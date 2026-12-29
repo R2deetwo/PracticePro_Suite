@@ -190,6 +190,44 @@ export function dateLineBlock(ctx: HydratedDraftContext): Block {
   };
 }
 
+// ─── Writ of summons — command and service note (figures from the profile) ──
+
+const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+/** "42" → "forty-two" for the figures a writ recites in words and numerals. */
+export function numberWords(n: number): string {
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : "");
+  return String(n);
+}
+
+function figure(n: number, noun: string): string {
+  return `${numberWords(n)} (${n}) ${noun}`;
+}
+
+/** The command to appear. The appearance period comes from the jurisdiction
+ *  profile when its Rules were verified; otherwise the generic clause with an
+ *  explicit marker — never a figure from memory. */
+export function writCommandClause(ctx: HydratedDraftContext): Slot {
+  const days = ctx.jurisdiction.writAppearanceDays;
+  const period = days
+    ? `within ${figure(days, "days")} after service of this Writ on them, inclusive of the day of such service`
+    : "within the time prescribed by the rules of this Honourable Court [RULE TO BE CONFIRMED — appearance period]";
+  return lit(
+    `LET the Defendant(s) named above cause an appearance to be entered for them ${period}, failing which the Claimant may proceed with the claim and judgment may be given in the Defendant's absence.`
+  );
+}
+
+/** Service/validity note for the writ foot — only when the profile carries
+ *  verified figures; cites the Rules by title (no order/rule number). */
+export function writServiceNoteClause(ctx: HydratedDraftContext): Slot | null {
+  const j = ctx.jurisdiction;
+  if (!j.writValidityMonths || !j.writRenewalMonths || !j.writMaxValidityMonths) return null;
+  return lit(
+    `NOTE: This Writ is to be served within ${figure(j.writValidityMonths, "months")} from the date of issue and may be renewed for a further ${figure(j.writRenewalMonths, "months")} on not more than two occasions; no writ is valid for more than ${figure(j.writMaxValidityMonths, "months")} from the date of first issuance (${j.writRulesCitation || "the rules of this Honourable Court"}).`
+  );
+}
+
 /** Commissioner-for-Oaths jurat (affidavits / witness statements). */
 export function juratBlock(ctx: HydratedDraftContext): Block {
   const location = ctx.matter?.court.value?.location?.trim() || ctx.jurisdiction.defaultLocation;
