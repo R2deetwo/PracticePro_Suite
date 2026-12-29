@@ -37,6 +37,7 @@
     "components/App.tsx": "read \u2014 the Round 4 split compare pane renders the matter's next hearing date as a label row (never writes)",
     "hooks/useFees.ts": "read \u2014 the ClientPortalFeeRow type carries nextAdjournedDate for the portal's hearing context; no write",
     "utils/attentionCentre.ts": "read \u2014 the dashboard attention feed reads the hearing day key for review context; it never writes the field",
+    "components/details/MatterDetailView.tsx": "read - displays matterData.nextAdjournedDate in the four-column matter metadata grid; never writes matters.nextAdjournedDate",
     "utils/demoData.ts": "read - the legacy/backup demo data builder mirrors the last sitting's next-adjourned day key into its demo matter snapshot; it never writes matters.nextAdjournedDate (writes route through useRecordProceeding/writeProceedingCore)"
   }
 }

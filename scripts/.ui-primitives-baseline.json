@@ -1,234 +1,15 @@
 {
-  "generatedAt": "2026-12-26T21:07:36.929Z",
+  "generatedAt": "2026-12-29T18:13:00.416Z",
   "totals": {
-    "button": 1511,
+    "button": 1510,
     "input": 363,
     "select": 141,
     "textarea": 58
   },
-  "total": 2073,
+  "total": 2072,
   "files": {
     "src/components/Accordion.tsx": {
       "button": 1
-    },
-    "src/components/ApkUpdateBanner.tsx": {
-      "button": 2
-    },
-    "src/components/App.tsx": {
-      "button": 8
-    },
-    "src/components/ArchiveView.tsx": {
-      "button": 4,
-      "input": 1,
-      "select": 1
-    },
-    "src/components/BillingMonitorView.tsx": {
-      "button": 10,
-      "input": 3
-    },
-    "src/components/BillingView.tsx": {
-      "button": 11,
-      "input": 1
-    },
-    "src/components/BottomNav.tsx": {
-      "button": 3
-    },
-    "src/components/Breadcrumbs.tsx": {
-      "button": 1
-    },
-    "src/components/BroadcastBanner.tsx": {
-      "button": 9
-    },
-    "src/components/BulkActionBar.tsx": {
-      "button": 5
-    },
-    "src/components/CalendarView.tsx": {
-      "button": 13
-    },
-    "src/components/CommandPalette.tsx": {
-      "button": 2,
-      "input": 1
-    },
-    "src/components/CompleteSetupBanner.tsx": {
-      "button": 2
-    },
-    "src/components/ContactsView.tsx": {
-      "button": 2,
-      "input": 1
-    },
-    "src/components/ContextMenu.tsx": {
-      "button": 1
-    },
-    "src/components/ConvexErrorBoundary.tsx": {
-      "button": 7
-    },
-    "src/components/CookieConsent.tsx": {
-      "button": 1
-    },
-    "src/components/CookiePolicy.tsx": {
-      "button": 1
-    },
-    "src/components/DailyFocusView.tsx": {
-      "button": 2
-    },
-    "src/components/Dashboard.tsx": {
-      "button": 5
-    },
-    "src/components/DataProcessingAgreement.tsx": {
-      "button": 1
-    },
-    "src/components/DocumentPreview.tsx": {
-      "button": 3
-    },
-    "src/components/EmptyState.tsx": {
-      "button": 2
-    },
-    "src/components/ErrorBoundary.tsx": {
-      "button": 1
-    },
-    "src/components/FeedbackButton.tsx": {
-      "button": 1
-    },
-    "src/components/FloatingTestControls.tsx": {
-      "button": 6
-    },
-    "src/components/FounderDashboard.tsx": {
-      "button": 7
-    },
-    "src/components/FullScreenSearch.tsx": {
-      "button": 2,
-      "input": 1
-    },
-    "src/components/GettingStartedChecklist.tsx": {
-      "button": 5
-    },
-    "src/components/GlobalErrorBoundary.tsx": {
-      "button": 4
-    },
-    "src/components/Header.tsx": {
-      "button": 22
-    },
-    "src/components/HelpView.tsx": {
-      "button": 6,
-      "input": 1
-    },
-    "src/components/InlineMatterReview.tsx": {
-      "button": 2,
-      "input": 1
-    },
-    "src/components/LocalDocumentManager.tsx": {
-      "button": 10,
-      "input": 1
-    },
-    "src/components/LockScreen.tsx": {
-      "button": 3,
-      "input": 2
-    },
-    "src/components/MatterList.tsx": {
-      "button": 11,
-      "input": 3,
-      "select": 1
-    },
-    "src/components/MessagesView.tsx": {
-      "button": 29,
-      "input": 4,
-      "select": 2,
-      "textarea": 2
-    },
-    "src/components/MiniCalendar.tsx": {
-      "button": 9
-    },
-    "src/components/NotFoundView.tsx": {
-      "button": 2
-    },
-    "src/components/PortalTermsOfUse.tsx": {
-      "button": 1
-    },
-    "src/components/PracticeProfileSetup.tsx": {
-      "button": 6
-    },
-    "src/components/PriorityPopover.tsx": {
-      "button": 1
-    },
-    "src/components/PrivacyPolicy.tsx": {
-      "button": 1
-    },
-    "src/components/ProTip.tsx": {
-      "button": 4
-    },
-    "src/components/ProductSurfaceGate.tsx": {
-      "button": 1
-    },
-    "src/components/PropertyManagerView.tsx": {
-      "button": 4
-    },
-    "src/components/PwaAuthLanding.tsx": {
-      "button": 4
-    },
-    "src/components/ReportingView.tsx": {
-      "button": 6,
-      "select": 3
-    },
-    "src/components/ResearchView.tsx": {
-      "button": 10
-    },
-    "src/components/RpcGuidanceTip.tsx": {
-      "button": 4
-    },
-    "src/components/ScrollArrows.tsx": {
-      "button": 2
-    },
-    "src/components/SecurityAccessView.tsx": {
-      "button": 1
-    },
-    "src/components/Sidebar.tsx": {
-      "button": 1
-    },
-    "src/components/StatCard.tsx": {
-      "button": 1
-    },
-    "src/components/TaskList.tsx": {
-      "button": 11,
-      "input": 3
-    },
-    "src/components/TasksView.tsx": {
-      "button": 6,
-      "input": 2
-    },
-    "src/components/TaxComplianceConsole.tsx": {
-      "input": 2
-    },
-    "src/components/TermsAcceptance.tsx": {
-      "button": 6
-    },
-    "src/components/TermsOfService.tsx": {
-      "button": 1
-    },
-    "src/components/TimelineView.tsx": {
-      "button": 1,
-      "input": 1
-    },
-    "src/components/TrialNudgeBanner.tsx": {
-      "button": 2
-    },
-    "src/components/UsagePolicy.tsx": {
-      "button": 1
-    },
-    "src/components/UserTaskSummaryPanel.tsx": {
-      "button": 1
-    },
-    "src/components/VersionRefreshBanner.tsx": {
-      "button": 2
-    },
-    "src/components/ViewHeader.tsx": {
-      "button": 1
-    },
-    "src/components/WhatsNew.tsx": {
-      "button": 3
-    },
-    "src/components/WorkflowBuilderView.tsx": {
-      "button": 6,
-      "input": 1
     },
     "src/components/aloa/ActionCard.tsx": {
       "button": 3
@@ -260,6 +41,17 @@
     },
     "src/components/aloa/TrustSignals.tsx": {
       "button": 1
+    },
+    "src/components/ApkUpdateBanner.tsx": {
+      "button": 2
+    },
+    "src/components/App.tsx": {
+      "button": 8
+    },
+    "src/components/ArchiveView.tsx": {
+      "button": 4,
+      "input": 1,
+      "select": 1
     },
     "src/components/atrium/AtriumPublicApplicationForm.tsx": {
       "button": 1,
@@ -321,6 +113,29 @@
       "input": 7,
       "textarea": 1
     },
+    "src/components/BillingMonitorView.tsx": {
+      "button": 10,
+      "input": 3
+    },
+    "src/components/BillingView.tsx": {
+      "button": 11,
+      "input": 1
+    },
+    "src/components/BottomNav.tsx": {
+      "button": 3
+    },
+    "src/components/Breadcrumbs.tsx": {
+      "button": 1
+    },
+    "src/components/BroadcastBanner.tsx": {
+      "button": 9
+    },
+    "src/components/BulkActionBar.tsx": {
+      "button": 5
+    },
+    "src/components/CalendarView.tsx": {
+      "button": 13
+    },
     "src/components/client/ClientBillingTab.tsx": {
       "button": 3
     },
@@ -338,6 +153,32 @@
       "button": 5,
       "input": 2
     },
+    "src/components/CommandPalette.tsx": {
+      "button": 2,
+      "input": 1
+    },
+    "src/components/CompleteSetupBanner.tsx": {
+      "button": 2
+    },
+    "src/components/ContactsView.tsx": {
+      "button": 2,
+      "input": 1
+    },
+    "src/components/ContextMenu.tsx": {
+      "button": 1
+    },
+    "src/components/ConvexErrorBoundary.tsx": {
+      "button": 7
+    },
+    "src/components/CookieConsent.tsx": {
+      "button": 1
+    },
+    "src/components/CookiePolicy.tsx": {
+      "button": 1
+    },
+    "src/components/DailyFocusView.tsx": {
+      "button": 2
+    },
     "src/components/dashboard/FocusMatterWidget.tsx": {
       "button": 4
     },
@@ -349,6 +190,12 @@
     },
     "src/components/dashboard/TasksWidget.tsx": {
       "button": 5
+    },
+    "src/components/Dashboard.tsx": {
+      "button": 5
+    },
+    "src/components/DataProcessingAgreement.tsx": {
+      "button": 1
     },
     "src/components/details/ApplicationsCard.tsx": {
       "button": 1
@@ -420,7 +267,13 @@
     "src/components/details/units/UnitRow.tsx": {
       "button": 1
     },
+    "src/components/DocumentPreview.tsx": {
+      "button": 3
+    },
     "src/components/documents/DocumentPreviewModal.tsx": {
+      "button": 1
+    },
+    "src/components/documents/draftpro/components/ToolbarPrimitives.tsx": {
       "button": 1
     },
     "src/components/documents/HeaderDesigner.tsx": {
@@ -434,23 +287,11 @@
     "src/components/documents/PdfViewer.tsx": {
       "button": 2
     },
-    "src/components/documents/WordProcessor.tsx": {
-      "textarea": 1
-    },
-    "src/components/documents/draftpro/components/ToolbarPrimitives.tsx": {
-      "button": 1
-    },
     "src/components/documents/tiptap/DraftProEditor.tsx": {
       "button": 40,
       "input": 13,
       "select": 3,
       "textarea": 1
-    },
-    "src/components/documents/tiptap/GenerationOverlay.tsx": {
-      "button": 1
-    },
-    "src/components/documents/tiptap/PrintPreviewDrawer.tsx": {
-      "button": 3
     },
     "src/components/documents/tiptap/extensions/LegalPartiesGroup.tsx": {
       "input": 1
@@ -458,8 +299,29 @@
     "src/components/documents/tiptap/extensions/PartyRow.tsx": {
       "input": 1
     },
+    "src/components/documents/tiptap/GenerationOverlay.tsx": {
+      "button": 1
+    },
+    "src/components/documents/tiptap/PrintPreviewDrawer.tsx": {
+      "button": 3
+    },
     "src/components/documents/viewerControls.tsx": {
       "button": 3
+    },
+    "src/components/documents/WordProcessor.tsx": {
+      "textarea": 1
+    },
+    "src/components/EmptyState.tsx": {
+      "button": 2
+    },
+    "src/components/ErrorBoundary.tsx": {
+      "button": 1
+    },
+    "src/components/FeedbackButton.tsx": {
+      "button": 1
+    },
+    "src/components/FloatingTestControls.tsx": {
+      "button": 6
     },
     "src/components/forms/AssignUsersForm.tsx": {
       "button": 2,
@@ -557,12 +419,12 @@
       "input": 2,
       "select": 1
     },
-    "src/components/forms/NotePageForm.tsx": {
-      "button": 2,
-      "input": 1
-    },
     "src/components/forms/NotebookForm.tsx": {
       "button": 5,
+      "input": 1
+    },
+    "src/components/forms/NotePageForm.tsx": {
+      "button": 2,
       "input": 1
     },
     "src/components/forms/PropertyForm.tsx": {
@@ -625,16 +487,59 @@
       "button": 5,
       "input": 3
     },
+    "src/components/FounderDashboard.tsx": {
+      "button": 7
+    },
+    "src/components/FullScreenSearch.tsx": {
+      "button": 2,
+      "input": 1
+    },
+    "src/components/GettingStartedChecklist.tsx": {
+      "button": 5
+    },
+    "src/components/GlobalErrorBoundary.tsx": {
+      "button": 4
+    },
+    "src/components/Header.tsx": {
+      "button": 22
+    },
+    "src/components/HelpView.tsx": {
+      "button": 6,
+      "input": 1
+    },
     "src/components/indexer/AloaXView.tsx": {
       "button": 26,
       "input": 3,
       "textarea": 3
     },
+    "src/components/InlineMatterReview.tsx": {
+      "button": 2,
+      "input": 1
+    },
     "src/components/layout/SplitMasterDetail.tsx": {
       "button": 1
     },
+    "src/components/LocalDocumentManager.tsx": {
+      "button": 10,
+      "input": 1
+    },
     "src/components/location/NigeriaLocationPicker.tsx": {
       "button": 1
+    },
+    "src/components/LockScreen.tsx": {
+      "button": 3,
+      "input": 2
+    },
+    "src/components/MatterList.tsx": {
+      "button": 10,
+      "input": 3,
+      "select": 1
+    },
+    "src/components/MessagesView.tsx": {
+      "button": 29,
+      "input": 4,
+      "select": 2,
+      "textarea": 2
     },
     "src/components/messaging/AutomationWorkflows.tsx": {
       "button": 12,
@@ -663,8 +568,8 @@
       "select": 3,
       "textarea": 1
     },
-    "src/components/modals/AIConsentModal.tsx": {
-      "button": 2
+    "src/components/MiniCalendar.tsx": {
+      "button": 9
     },
     "src/components/modals/AddCaseToNotebookModal.tsx": {
       "button": 4,
@@ -675,6 +580,9 @@
       "button": 4,
       "input": 4,
       "textarea": 1
+    },
+    "src/components/modals/AIConsentModal.tsx": {
+      "button": 2
     },
     "src/components/modals/AloaHelpModal.tsx": {
       "button": 1
@@ -740,13 +648,13 @@
     "src/components/modals/NoTeamMembersModal.tsx": {
       "button": 2
     },
-    "src/components/modals/OnboardUnitLedgerModal.tsx": {
-      "button": 8
-    },
     "src/components/modals/OnboardingWizard.tsx": {
       "button": 33,
       "input": 6,
       "select": 3
+    },
+    "src/components/modals/OnboardUnitLedgerModal.tsx": {
+      "button": 8
     },
     "src/components/modals/PaymentGatewayModal.tsx": {
       "button": 8,
@@ -805,6 +713,9 @@
       "input": 1,
       "select": 1
     },
+    "src/components/NotFoundView.tsx": {
+      "button": 2
+    },
     "src/components/portal/ClientPortalLogin.tsx": {
       "button": 9,
       "input": 7
@@ -833,6 +744,34 @@
       "input": 3,
       "select": 1
     },
+    "src/components/PortalTermsOfUse.tsx": {
+      "button": 1
+    },
+    "src/components/PracticeProfileSetup.tsx": {
+      "button": 6
+    },
+    "src/components/PriorityPopover.tsx": {
+      "button": 1
+    },
+    "src/components/PrivacyPolicy.tsx": {
+      "button": 1
+    },
+    "src/components/ProductSurfaceGate.tsx": {
+      "button": 1
+    },
+    "src/components/PropertyManagerView.tsx": {
+      "button": 4
+    },
+    "src/components/ProTip.tsx": {
+      "button": 4
+    },
+    "src/components/PwaAuthLanding.tsx": {
+      "button": 4
+    },
+    "src/components/ReportingView.tsx": {
+      "button": 6,
+      "select": 3
+    },
     "src/components/reports/BusinessIntelligenceReports.tsx": {
       "button": 1
     },
@@ -860,8 +799,20 @@
     "src/components/research/ResearchStudio.tsx": {
       "button": 11
     },
+    "src/components/ResearchView.tsx": {
+      "button": 10
+    },
     "src/components/resources/ResourcesShell.tsx": {
       "button": 14
+    },
+    "src/components/RpcGuidanceTip.tsx": {
+      "button": 4
+    },
+    "src/components/ScrollArrows.tsx": {
+      "button": 2
+    },
+    "src/components/SecurityAccessView.tsx": {
+      "button": 1
     },
     "src/components/sentry/ExpandablePropertyGroup.tsx": {
       "button": 4
@@ -947,6 +898,23 @@
     "src/components/settings/TemplatesSettings.tsx": {
       "button": 21
     },
+    "src/components/Sidebar.tsx": {
+      "button": 1
+    },
+    "src/components/StatCard.tsx": {
+      "button": 1
+    },
+    "src/components/TaskList.tsx": {
+      "button": 11,
+      "input": 3
+    },
+    "src/components/TasksView.tsx": {
+      "button": 6,
+      "input": 2
+    },
+    "src/components/TaxComplianceConsole.tsx": {
+      "input": 2
+    },
     "src/components/tenant/TenantPortal/DashboardTab.tsx": {
       "button": 11
     },
@@ -986,11 +954,43 @@
     "src/components/tenant/TenantPortal/ReceiptsTab.tsx": {
       "button": 1
     },
+    "src/components/tenant/TenantPortal/shared.tsx": {
+      "button": 1
+    },
     "src/components/tenant/TenantPortal/VisitorDisabledState.tsx": {
       "button": 1
     },
-    "src/components/tenant/TenantPortal/shared.tsx": {
+    "src/components/TermsAcceptance.tsx": {
+      "button": 6
+    },
+    "src/components/TermsOfService.tsx": {
       "button": 1
+    },
+    "src/components/TimelineView.tsx": {
+      "button": 1,
+      "input": 1
+    },
+    "src/components/TrialNudgeBanner.tsx": {
+      "button": 2
+    },
+    "src/components/UsagePolicy.tsx": {
+      "button": 1
+    },
+    "src/components/UserTaskSummaryPanel.tsx": {
+      "button": 1
+    },
+    "src/components/VersionRefreshBanner.tsx": {
+      "button": 2
+    },
+    "src/components/ViewHeader.tsx": {
+      "button": 1
+    },
+    "src/components/WhatsNew.tsx": {
+      "button": 3
+    },
+    "src/components/WorkflowBuilderView.tsx": {
+      "button": 6,
+      "input": 1
     },
     "src/components/workspace/WorkspaceSwitcher.tsx": {
       "button": 3

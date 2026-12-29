@@ -52,6 +52,7 @@ import { appealChainOf, appealChipTier, appealChipIdentifier, appealTierShort, a
 // APPLICATIONS & ORDERS tab on this view.
 import { CourtOrdersCard } from './CourtOrdersCard';
 import { ApplicationsCard } from './ApplicationsCard';
+import { copyToClipboard } from '../../utils/clipboard';
 import { FeesCard } from './FeesCard';
 import { MatterFactsPanel } from './MatterFactsPanel';
 // UI polish round (owner spec): the review-reminder banner — overdue /
@@ -561,6 +562,16 @@ const MatterDetailViewContent: React.FC = () => {
                                     <MenuItem icon={<EditIcon />} onClick={() => { setShowMoreMenu(false); openModal('editMatter', matterData.id); }}>
                                         Edit Matter
                                     </MenuItem>
+                                    <MenuItem
+                                        onClick={async () => {
+                                            setShowMoreMenu(false);
+                                            const refVal = matterData.referenceNumber || matterData.suitNumber || matterData.title;
+                                            const ok = await copyToClipboard(refVal);
+                                            addToast(ok ? `Copied "${refVal}".` : 'Could not copy reference.', { type: ok ? 'success' : 'error' });
+                                        }}
+                                    >
+                                        Copy Reference
+                                    </MenuItem>
                                     {/* V3 (V-MATTER-3/15): the lifecycle menu — Close/Reopen
                                         (validated transitions), Assign Team (single-matter;
                                         the modal path existed but nothing opened it) and
@@ -732,6 +743,53 @@ const MatterDetailViewContent: React.FC = () => {
                         is due within 3 days or lapsed (a distant review stays
                         the quiet list chip). */}
                     <ReviewReminderBanner matter={matterData} />
+                    {/* P5 Phase 3: Four-Column Matter Metadata Grid (responsive: 1 col -> 2 col -> 4 col) */}
+                    <div
+                        data-testid="matter-metadata-grid"
+                        className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-lg border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-800/40 px-3 py-2.5 text-xs"
+                    >
+                        <div className="min-w-0">
+                            <p className="text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Matter ID</p>
+                            <p className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                                {matterData.referenceNumber || 'Unassigned ref'}
+                            </p>
+                            <p className="text-2xs text-slate-500 dark:text-zinc-400 truncate">
+                                {[matterData.type, matterData.subCategory].filter(Boolean).join(' · ') || 'General'}
+                            </p>
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Parties & Client</p>
+                            <p className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                                {client?.name || 'Client not linked'}
+                            </p>
+                            <p className="text-2xs text-slate-500 dark:text-zinc-400 truncate">
+                                {matterData.opposingCounsel ? `vs. ${matterData.opposingCounsel}` : `${(matterData.parties || []).length} party record(s)`}
+                            </p>
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Court & Proceedings</p>
+                            <p className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                                {matterData.court || 'Court not set'}
+                            </p>
+                            <p className="text-2xs text-slate-500 dark:text-zinc-400 truncate">
+                                {matterData.nextAdjournedDate
+                                    ? `Next: ${new Date(matterData.nextAdjournedDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                                    : (matterData.suitNumber || 'No suit no.')}
+                            </p>
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-3xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Counsel & Status</p>
+                            <p className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                                {(matterData.assignedUsers || [])
+                                    .map((uid: string) => users.find((u) => u.id === uid)?.name)
+                                    .filter(Boolean)
+                                    .join(', ') || 'Unassigned'}
+                            </p>
+                            <p className="text-2xs text-slate-500 dark:text-zinc-400 truncate">
+                                {[matterData.stage, matterData.status].filter(Boolean).join(' · ')}
+                            </p>
+                        </div>
+                    </div>
                     {showWorkflow && (
                         <div className="mb-2">
                             {stages && stages.length > 0 ? (

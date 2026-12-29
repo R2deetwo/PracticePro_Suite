@@ -33,6 +33,7 @@ import { whatsappShareUrl } from '../../utils/whatsappShare';
 import { useCoreState } from '../../contexts/CoreContext';
 import { Badge, EmptyState, Input, Select, Button, Pagination } from '../ui';
 import { ResidentProfilePanel } from '../details/ResidentProfilePanel';
+import { SplitMasterDetail } from '../layout/SplitMasterDetail';
 import { formatNaira } from '../../utils/formatting';
 // Owner round 2026-12-18: the "who needs me next?" brain — named flags,
 // deterministic score, display chips (pure module, unit-tested).
@@ -313,121 +314,136 @@ export const ResidentDirectory: React.FC = () => {
                     )}
                 </div>
             ) : (
-                <div className="space-y-2">
-                    {paged.pageRows.map((r) => {
-                        const isOpen = selectedKey !== null && r.key === selectedKey;
-                        const outstanding = r.outstanding;
-                        return (
-                            <div key={r.key ?? r.name ?? 'resident'} className="space-y-1">
-                                <div
-                                    className={`bg-white dark:bg-zinc-800 rounded-lg border p-3 cursor-pointer transition-colors ${
-                                        isOpen
-                                            ? 'border-primary-400 dark:border-primary-900'
-                                            : 'border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600'
-                                    }`}
-                                    onClick={() => setSelectedKey(isOpen ? null : (r.key ?? null))}
-                                >
-                                    <div className="flex items-start justify-between gap-3">
-                                        <div className="min-w-0">
-                                            <p className="text-sm font-bold text-slate-800 dark:text-white truncate">
-                                                {r.name || 'Resident'}
-                                            </p>
-                                            {/* Compact row (2026-12-18): ONE metadata line
-                                                carries unit · lease window · rent (or the
-                                                not-managed truth) and the contact handle —
-                                                the roster scans hundreds of residents without
-                                                per-row paragraphs of meta. */}
-                                            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                                                {r.currentTenancy
-                                                    ? `${r.currentTenancy.unitLabel} · ${day(r.currentTenancy.startDate)} → ${day(r.currentTenancy.endDate)} · ${r.currentTenancy.rentManaged === false ? 'rent not managed' : r.currentTenancy.rentAmount ? formatNaira(r.currentTenancy.rentAmount) + (r.currentTenancy.paymentFrequency ? ` / ${String(r.currentTenancy.paymentFrequency).toLowerCase()}` : '') : 'rent not recorded'}`
-                                                    : `${r.totals.tenancies} past tenanc${r.totals.tenancies === 1 ? 'y' : 'ies'}`}
-                                                {r.phone ? ` · ${r.phone}` : ''}
-                                                {r.email ? ` · ${r.email}` : ''}
-                                                {r.hasPortalAccount ? ' · portal' : ''}
-                                            </p>
-                                            {/* Owner round 2026-12-18: action chips — what to do
-                                                next for THIS resident, colour-coded (red = act now:
-                                                expired lease / balance due / aged ticket; amber = act
-                                                soon: open ticket / renewal window / missing dates). */}
-                                            {(() => {
-                                                const chips = attentionChips(r);
-                                                if (chips.length === 0) return null;
-                                                return (
-                                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                                        {chips.map((c) => (
-                                                            <span
-                                                                key={c.key}
-                                                                className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
-                                                                    c.tone === 'danger'
-                                                                        ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-                                                                        : c.tone === 'warning'
-                                                                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
-                                                                            : 'bg-slate-100 text-slate-600 dark:bg-zinc-700/60 dark:text-zinc-300'
-                                                                }`}
+                <div className="min-h-[520px] rounded-lg border border-slate-200 dark:border-zinc-700 overflow-hidden">
+                    <SplitMasterDetail
+                        title="Resident Profile"
+                        resizable
+                        storageKey="residents-directory"
+                        defaultMaster={420}
+                        minMaster={300}
+                        maxMaster={560}
+                        isDetailVisible={selectedKey !== null}
+                        onCloseDetail={() => setSelectedKey(null)}
+                        sidebarContent={
+                            <div className="p-2 space-y-2">
+                                {paged.pageRows.map((r) => {
+                                    const isOpen = selectedKey !== null && r.key === selectedKey;
+                                    const outstanding = r.outstanding;
+                                    return (
+                                        <div
+                                            key={r.key ?? r.name ?? 'resident'}
+                                            className={`bg-white dark:bg-zinc-800 rounded-lg border p-3 cursor-pointer transition-colors ${
+                                                isOpen
+                                                    ? 'border-primary-400 dark:border-primary-700 bg-primary-50/40 dark:bg-primary-950/20'
+                                                    : 'border-slate-200 dark:border-zinc-700 hover:border-slate-300 dark:hover:border-zinc-600'
+                                            }`}
+                                            onClick={() => setSelectedKey(isOpen ? null : (r.key ?? null))}
+                                        >
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-bold text-slate-800 dark:text-white truncate">
+                                                        {r.name || 'Resident'}
+                                                    </p>
+                                                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                                        {r.currentTenancy
+                                                            ? `${r.currentTenancy.unitLabel} · ${day(r.currentTenancy.startDate)} → ${day(r.currentTenancy.endDate)} · ${r.currentTenancy.rentManaged === false ? 'rent not managed' : r.currentTenancy.rentAmount ? formatNaira(r.currentTenancy.rentAmount) + (r.currentTenancy.paymentFrequency ? ` / ${String(r.currentTenancy.paymentFrequency).toLowerCase()}` : '') : 'rent not recorded'}`
+                                                            : `${r.totals.tenancies} past tenanc${r.totals.tenancies === 1 ? 'y' : 'ies'}`}
+                                                        {r.phone ? ` · ${r.phone}` : ''}
+                                                        {r.email ? ` · ${r.email}` : ''}
+                                                        {r.hasPortalAccount ? ' · portal' : ''}
+                                                    </p>
+                                                    {(() => {
+                                                        const chips = attentionChips(r);
+                                                        if (chips.length === 0) return null;
+                                                        return (
+                                                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                                {chips.map((c) => (
+                                                                    <span
+                                                                        key={c.key}
+                                                                        className={`px-2 py-0.5 rounded-full text-2xs font-bold ${
+                                                                            c.tone === 'danger'
+                                                                                ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                                                                                : c.tone === 'warning'
+                                                                                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                                                                                    : 'bg-slate-100 text-slate-600 dark:bg-zinc-700/60 dark:text-zinc-300'
+                                                                        }`}
+                                                                    >
+                                                                        {c.label}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        );
+                                                    })()}
+                                                    {r.phone ? (
+                                                        <div className="flex items-center gap-1.5 mt-1.5">
+                                                            <a
+                                                                href={whatsappShareUrl(r.phone, `Hello ${r.name || 'resident'}, this is a message from your estate office.`)}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className="px-2.5 py-1 rounded-lg text-3xs font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                                                                title="Open this WhatsApp thread"
                                                             >
-                                                                {c.label}
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                );
- })()}
-                                            {/* ROUND 54 (WhatsApp pipeline): the resident record's
-                                                one-click WhatsApp opt-in / Start Chat. */}
-                                            {r.phone ? (
-                                                <div className="flex items-center gap-1.5 mt-1.5">
-                                                    <a
-                                                        href={whatsappShareUrl(r.phone, `Hello ${r.name || 'resident'}, this is a message from your estate office.`)}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="px-2.5 py-1 rounded-lg text-3xs font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
-                                                        title="Open this WhatsApp thread"
-                                                    >
-                                                        Start Chat
-                                                    </a>
-                                                    {r.contactId ? (
-                                                        <Button
-                                                            variant="bare"
-                                                            disabled={waBusyKey === (r.key || r.name || 'row')}
-                                                            onClick={() => void handleResidentWhatsAppOptIn(r)}
-                                                            className="px-2.5 py-1 rounded-lg text-3xs font-black uppercase tracking-widest bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-                                                        >
-                                                            {waBusyKey === (r.key || r.name || 'row') ? 'Opting in…' : 'WhatsApp Opt-In'}
-                                                        </Button>
+                                                                Start Chat
+                                                            </a>
+                                                            {r.contactId ? (
+                                                                <Button
+                                                                    variant="bare"
+                                                                    disabled={waBusyKey === (r.key || r.name || 'row')}
+                                                                    onClick={(e) => { e.stopPropagation(); void handleResidentWhatsAppOptIn(r); }}
+                                                                    className="px-2.5 py-1 rounded-lg text-3xs font-black uppercase tracking-widest bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+                                                                >
+                                                                    {waBusyKey === (r.key || r.name || 'row') ? 'Opting in…' : 'WhatsApp Opt-In'}
+                                                                </Button>
+                                                            ) : null}
+                                                        </div>
                                                     ) : null}
                                                 </div>
-                                            ) : null}
+                                                <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                                                    {r.active
+                                                        ? (outstanding && outstanding.amount > 0
+                                                            ? <Badge tone="danger">{formatNaira(outstanding.amount)} due</Badge>
+                                                            : <Badge tone="success">Active · no balance</Badge>)
+                                                        : <Badge tone="neutral">Past resident</Badge>}
+                                                    {outstanding && outstanding.defaulters > 0 && (
+                                                        <span className="text-2xs font-bold text-amber-600 dark:text-amber-400">
+                                                            {outstanding.defaulters} defaulter charge{outstanding.defaulters === 1 ? '' : 's'}
+                                                        </span>
+                                                    )}
+                                                    {isOpen
+                                                        ? <ChevronDown className="w-4 h-4 text-slate-400" />
+                                                        : <ChevronRight className="w-4 h-4 text-slate-400" />}
+                                                </div>
+                                            </div>
                                         </div>
-                                        <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                                            {r.active
-                                                ? (outstanding && outstanding.amount > 0
-                                                    ? <Badge tone="danger">{formatNaira(outstanding.amount)} due</Badge>
-                                                    : <Badge tone="success">Active · no balance</Badge>)
-                                                : <Badge tone="neutral">Past resident</Badge>}
-                                            {outstanding && outstanding.defaulters > 0 && (
-                                                <span className="text-2xs font-bold text-amber-600 dark:text-amber-400">
-                                                    {outstanding.defaulters} defaulter charge{outstanding.defaulters === 1 ? '' : 's'}
-                                                </span>
-                                            )}
-                                            {isOpen
-                                                ? <ChevronDown className="w-4 h-4 text-slate-400" />
-                                                : <ChevronRight className="w-4 h-4 text-slate-400" />}
-                                        </div>
-                                    </div>
-                                </div>
-                                {isOpen && (
-                                    <ResidentProfilePanel
-                                        embedded
-                                        firmId={firmId}
-                                        contactId={r.contactId}
-                                        tenantUserId={r.userId}
-                                        contactName={r.name}
-                                        contactEmail={r.email}
-                                        contactPhone={r.phone}
-                                    />
-                                )}
+                                    );
+                                })}
                             </div>
-                        );
-                    })}
+                        }
+                        detailContent={(() => {
+                            const selectedResident = paged.pageRows.find((r) => selectedKey !== null && r.key === selectedKey)
+                                || residents.find((r) => selectedKey !== null && r.key === selectedKey);
+                            if (!selectedResident) {
+                                return (
+                                    <div className="h-full min-h-[320px] flex items-center justify-center p-6 text-center text-sm text-slate-500 dark:text-zinc-400">
+                                        Select a resident from the directory to inspect their consolidated profile, tenancies, and balances.
+                                    </div>
+                                );
+                            }
+                            return (
+                                <div className="p-4">
+                                    <ResidentProfilePanel
+                                        firmId={firmId}
+                                        contactId={selectedResident.contactId}
+                                        tenantUserId={selectedResident.userId}
+                                        contactName={selectedResident.name}
+                                        contactEmail={selectedResident.email}
+                                        contactPhone={selectedResident.phone}
+                                    />
+                                </div>
+                            );
+                        })()}
+                    />
                 </div>
             )}
 

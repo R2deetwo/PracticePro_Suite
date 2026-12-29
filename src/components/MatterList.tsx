@@ -13,7 +13,9 @@ import { useHighlight } from '../hooks/useHighlight';
 import { useAuth } from '../contexts/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { getInitials, getUserColor, formatDueDate, getDueDateColor } from '../utils/colorUtils';
-import { Button } from './ui';
+import { Button, Menu, MenuItem, MenuSeparator } from './ui';
+import { MoreVertical } from 'lucide-react';
+import { copyToClipboard } from '../utils/clipboard';
 import { ShieldCheckIcon, TrashIcon, PlusIcon, CloudArrowUpIcon, SearchIcon, MattersIcon, CalendarIcon } from '../constants';
 import InlineMatterReview from './InlineMatterReview';
 import EmptyState from './EmptyState';
@@ -107,6 +109,9 @@ const MatterCardItem: React.FC<{
     const { openModal, closeModal, navigateTo, addToast } = useUI();
     const { canArchiveMatters } = usePermissions();
 
+    const [menuOpen, setMenuOpen] = useState(false);
+    const menuTriggerRef = React.useRef<HTMLButtonElement>(null);
+
     const client = resolveContactById(matterState.contacts, matter.clientId);
     const matterTasks = executionState.tasks.filter(t => t.matterId === matter.id);
     const assignedUsers = (matter.assignedUsers || []).map(id => coreState.users.find(u => u.id === id)).filter(Boolean) as any[];
@@ -165,12 +170,9 @@ const MatterCardItem: React.FC<{
     return (
         <div
             onClick={() => selectionMode && onSelect ? onSelect(matter.id, !isSelected) : navigateTo('matterDetail', matter.id)}
-            className={`group relative px-3 py-2.5 mb-1.5 rounded-lg border-l-4 cursor-pointer transition-all duration-200 hover:shadow-md hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
-                // UNIFORM SELECTION (owner brief 2026-11-24): selected rows
-                // share the Documents-list treatment (primary highlight +
-                // primary border) — previously Matters used indigo.
-                isActive ? 'border-l-primary-600 bg-primary-50 dark:bg-primary-950/30'
-                : isSelected ? 'border-l-primary-500 bg-primary-50 dark:bg-primary-950/30 ring-1 ring-primary-400/40 dark:ring-primary-700/60'
+            className={`group relative px-3 py-2.5 mb-1.5 rounded-lg border cursor-pointer transition-all duration-200 hover:shadow-md hover:bg-slate-50 dark:hover:bg-zinc-800 overflow-hidden ${
+                isActive ? 'border-primary-400 dark:border-primary-700 bg-primary-50/70 dark:bg-primary-950/30 ring-1 ring-primary-400/30'
+                : isSelected ? 'border-primary-400 dark:border-primary-700 bg-primary-50/60 dark:bg-primary-950/20 ring-1 ring-primary-400/40'
                 : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 shadow-sm'
             }`}
         >
@@ -235,45 +237,77 @@ const MatterCardItem: React.FC<{
                             )}
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
-                            {/* HOVER-REVEAL (2026-12-15, owner brief): row actions
-                                hide at rest and appear on card hover / keyboard
-                                focus — with the touch escape hatch so touch
-                                WebViews and phones always see them (the
-                                TOUCH-VISIBILITY lesson). Each control carries
-                                the reveal itself so InlineMatterReview's ACTIVE
-                                reminder badge can stay visible at rest. */}
-                            {isClosed ? (
-                                <Button
-                                    variant="bare"
-                                    iconOnly
-                                    aria-label="Reopen this closed matter"
-                                    onClick={(e) => { e.stopPropagation(); handleReopenMatter(matter.id).catch(() => {}); }}
-                                    title="Reopen this closed matter"
-                                    className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-emerald-500 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
-                                >
-                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
-                                </Button>
-                            ) : (
-                                <Button
-                                    variant="bare"
-                                    iconOnly
-                                    aria-label="Close this matter (checks for unbilled work first)"
-                                    onClick={(e) => { e.stopPropagation(); openModal('closeMatter', matter.id); }}
-                                    title="Close this matter (checks for unbilled work first)"
-                                    className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
-                                >
-                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
-                                </Button>
-                            )}
                             <InlineMatterReview matter={matter} />
-                            <button
-                                onClick={handleDelete}
-                                title={canArchiveMatters ? 'Delete / archive matter' : 'Requires Administrator role'}
-                                aria-label={canArchiveMatters ? `Delete or archive matter: ${matter.title}` : 'Requires Administrator role'}
-                                className={`p-1.5 rounded-md transition-all duration-200 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 ${canArchiveMatters ? 'text-slate-500 dark:text-zinc-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-zinc-800' : 'text-slate-200 dark:text-zinc-700 cursor-not-allowed'}`}
+                            <Button
+                                ref={menuTriggerRef}
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                icon={MoreVertical}
+                                aria-label={`Actions for ${matter.title}`}
+                                aria-haspopup="menu"
+                                aria-expanded={menuOpen}
+                                title="Matter actions"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMenuOpen((v) => !v);
+                                }}
+                                className="p-1 text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white rounded-md opacity-80 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                            />
+                            <Menu
+                                anchorRef={menuTriggerRef}
+                                open={menuOpen}
+                                onClose={() => setMenuOpen(false)}
+                                align="end"
+                                minWidth={190}
+                                maxWidth={260}
+                                ariaLabel={`Actions for ${matter.title}`}
                             >
-                                <TrashIcon className="w-3.5 h-3.5" />
-                            </button>
+                                <MenuItem onClick={() => { setMenuOpen(false); navigateTo('matterDetail', matter.id); }}>
+                                    Open Matter
+                                </MenuItem>
+                                <MenuItem onClick={() => { setMenuOpen(false); openModal('editMatter', matter.id); }}>
+                                    Edit Matter
+                                </MenuItem>
+                                <MenuItem
+                                    onClick={async () => {
+                                        setMenuOpen(false);
+                                        const refVal = matter.referenceNumber || matter.suitNumber || matter.title;
+                                        const ok = await copyToClipboard(refVal);
+                                        addToast(ok ? `Copied "${refVal}".` : 'Could not copy reference.', { type: ok ? 'success' : 'error' });
+                                    }}
+                                >
+                                    Copy Reference
+                                </MenuItem>
+                                <MenuItem
+                                    onClick={() => {
+                                        setMenuOpen(false);
+                                        openModal('assignUsers', matter.id, { item: matter, itemType: 'Matter', itemTitle: matter.title });
+                                    }}
+                                >
+                                    Assign Team
+                                </MenuItem>
+                                {isClosed ? (
+                                    <MenuItem onClick={() => { setMenuOpen(false); handleReopenMatter(matter.id).catch(() => {}); }}>
+                                        Reopen Matter
+                                    </MenuItem>
+                                ) : (
+                                    <MenuItem onClick={() => { setMenuOpen(false); openModal('closeMatter', matter.id); }}>
+                                        Close Matter
+                                    </MenuItem>
+                                )}
+                                <MenuSeparator />
+                                <MenuItem
+                                    danger
+                                    disabled={!canArchiveMatters}
+                                    onClick={() => {
+                                        setMenuOpen(false);
+                                        handleDelete({ stopPropagation: () => {} } as React.MouseEvent);
+                                    }}
+                                >
+                                    {canArchiveMatters ? 'Archive / Delete Matter' : 'Delete (Admin only)'}
+                                </MenuItem>
+                            </Menu>
                         </div>
                     </div>
                 </div>
