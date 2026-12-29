@@ -1,19 +1,46 @@
-name: Deploy Production Frontend (manual)
+name: Deploy to Production (CI writer)
 
-# Manual production writer for the Vercel frontend.
+# THE production writer for this repository (2026-12-29, owner decision:
+# "Actions stays the single writer").
 #
-# WHY THIS EXISTS: the marketplace Git integration is the normal production
-# writer, but the repository has no GitHub webhook and the integration is not
-# creating deployments for this repository (the last GitHub deployment records
-# are from September 2026). This workflow uses the repository's existing
-# VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID secrets to deploy a gated
-# commit with the Vercel CLI, then verifies the live version manifest.
+# WHY THIS EXISTS: the Vercel Git integration is not creating deployments for
+# this repository (no GitHub webhook; the last GitHub deployment records are
+# from September 2026), and `production-deploy.yml` only VERIFIES a marketplace
+# deployment that never arrives — which is why it is disabled. This workflow is
+# the single writer: it gates the commit, pushes the Convex backend, builds and
+# deploys the frontend with the Vercel CLI, and then verifies the live site
+# from outside. It runs on every push to main and on demand (rollback = pass an
+# older main sha).
 #
-# It is workflow_dispatch only — it never runs on a push, so it cannot deploy
-# an unreviewed commit by accident. The default ref is main; the `sha` input
-# allows a deliberate rollback to an older main commit.
+# Pipeline: quality gates → Convex deploy (freshness marker verified from
+# outside) → Vercel build with the curious-warthog-757 override → artifact
+# assertion → Vercel deploy → live verification of sha + backend.
+#
+# THE SENSITIVE-ENV OVERRIDE (root cause of the ten failed runs on
+# 2026-12-29): the Vercel project's VITE_CONVEX_URL is a *Sensitive*
+# environment variable. Vercel never hands sensitive values to the CLI, so
+# `vercel pull` writes the literal placeholder "[SENSITIVE]" — the previous
+# wiring check failed on that placeholder, and a build would have baked it
+# into the frontend. Sensitive values only exist inside Vercel's own build
+# containers; a CLI build must be given the backend URL explicitly. This
+# workflow therefore overrides VITE_CONVEX_URL with the production backend
+# AFTER the pull, and asserts on the built artifact (never on the pulled
+# file) that the real backend host is present and no "[SENSITIVE]" placeholder
+# leaked into the bundle. VITE_ values are embedded in a public browser bundle
+# by design — marking them Sensitive is a misconfiguration, so the assertion
+# lists any other key that is still a placeholder and refuses to ship.
+#
+# Required GitHub secrets:
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID      (Vercel CLI)
+#   CONVEX_CONTINUATION_DEPLOY_KEY                      (deploy key minted on
+#     curious-warthog-757; CONVEX_PINK_KITE_DEPLOY_KEY is the fallback). The
+#     key must bind to prod:curious-warthog-757 — the run refuses any other
+#     binding, and the post-push freshness check proves the backend accepted
+#     this commit's bundle.
 
 on:
+  push:
+    branches: [ main ]
   workflow_dispatch:
     inputs:
       sha:
@@ -21,21 +48,56 @@ on:
         required: false
         default: ""
 
+# Never cancel a production deploy mid-flight — later runs queue behind it.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
+env:
+  PRODUCTION_URL: https://practice-pro-suite.vercel.app
+  PRODUCTION_BACKEND: curious-warthog-757
+  PRODUCTION_BACKEND_URL: https://curious-warthog-757.eu-west-1.convex.cloud
+
 jobs:
-  deploy:
-    name: Build and deploy the frontend to Vercel production
+  quality-gate:
+    name: Typecheck + identity audit + unit tests (on the deployed commit)
     runs-on: ubuntu-latest
-    env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    timeout-minutes: 20
+    outputs:
+      resolved_sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      - name: Resolve the commit to deploy
+        id: resolve
+        env:
+          INPUT_SHA: ${{ github.event.inputs.sha }}
+        run: |
+          if [ -n "$INPUT_SHA" ]; then
+            RESOLVED="$INPUT_SHA"
+          else
+            RESOLVED="${{ github.sha }}"
+          fi
+          echo "Deploying: $RESOLVED"
+          echo "sha=$RESOLVED" >> "$GITHUB_OUTPUT"
+
       - name: Checkout the commit to deploy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event.inputs.sha || github.ref }}
+          ref: ${{ steps.resolve.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Refuse commits that are not on main
+        env:
+          RESOLVED_SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$RESOLVED_SHA" origin/main; then
+            echo "::error::Refusing to deploy: $RESOLVED_SHA is not part of main's history. Only main commits can be deployed to production."
+            exit 1
+          fi
+          echo "✓ $RESOLVED_SHA is an ancestor of origin/main"
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -46,74 +108,233 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: List Vercel projects, aliases and backend wiring (diagnostic)
+      - name: Typecheck Convex backend (deploy gate — must be 0 errors)
         run: |
-          set -euo pipefail
-          echo "--- projects ---"
-          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "https://api.vercel.com/v9/projects?teamId=$VERCEL_ORG_ID" \
-            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);for(const p of (j.projects||[])){console.log(p.name+"\t"+p.id)}})' | tee /tmp/projects.tsv
-          echo "--- project env wiring ---"
-          while IFS=$'\t' read -r NAME ID; do
-            [ -z "$ID" ] && continue
-            URL="$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$ID/env?teamId=$VERCEL_ORG_ID" \
-              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const e=(j.envs||[]).find(x=>x.key==="VITE_CONVEX_URL");console.log(e?(e.value||"").replace(/^"|"$/g,""):"(unset)")}catch{console.log("(err)")}})')"
-            echo "$NAME	$ID	VITE_CONVEX_URL=$URL"
-          done < /tmp/projects.tsv
-          echo "--- teams ---"
-          npx vercel@latest teams ls --token="$VERCEL_TOKEN" || true
-          echo "--- aliases (page 2) ---"
-          npx vercel@latest alias ls --next 1765552641070 --token="$VERCEL_TOKEN" || true
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
-      - name: Link the Vercel project and pull production environment
-        run: npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
-      - name: Verify the project backend wiring
-        run: |
-          set -euo pipefail
-          echo "project: $(cat .vercel/project.json)"
-          grep -E '^(VITE_CONVEX_URL|CONVEX_DEPLOY_KEY)=' .vercel/.env.production.local | sed -E 's#(CONVEX_DEPLOY_KEY=).*(\|).*#\1***\2***#' || true
-          URL="$(grep -E '^VITE_CONVEX_URL=' .vercel/.env.production.local | cut -d= -f2- | tr -d '"')"
-          if [ "$URL" != "https://curious-warthog-757.eu-west-1.convex.cloud" ]; then
-            echo "Unexpected VITE_CONVEX_URL: $URL"
+          if npx tsc -p convex --noEmit; then
+            echo "✅ Convex typecheck clean (0 errors)"
+          else
+            echo "::error::convex/ typecheck FAILED — refusing to deploy the backend."
             exit 1
           fi
 
-      - name: Build the production bundle
-        run: npx vercel@latest build --prod --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - name: Typecheck app (must be 0 errors)
+        run: |
+          set +e
+          npx tsc --noEmit 2>&1 | tee /tmp/root-tsc.log | tail -5
+          ERRORS=$(grep -c "error TS" /tmp/root-tsc.log)
+          set -e
+          echo "Root tsc errors: $ERRORS (required: 0)"
+          if [ "$ERRORS" -ne 0 ]; then
+            echo "::error::Root tsc reported $ERRORS error(s). Fix all errors before deploy."
+            exit 1
+          fi
+          echo "Root tsc clean (0 errors)"
 
-      - name: Deploy to production
+      - name: Identity audit (R16 — no public function may trust caller-supplied identity)
+        run: |
+          echo "Running: python3 scripts/audit-identity.py"
+          python3 scripts/audit-identity.py
+
+      - name: UI-primitives ratchet gate (ADR-0004 — raw form elements may not grow)
+        run: node scripts/check-ui-primitives.mjs
+
+      - name: Run unit test suite
+        run: npx vitest run
+
+  deploy:
+    name: Push backend, build + deploy frontend, verify live
+    needs: [quality-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      GATED_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
+    steps:
+      - name: Checkout the gated commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.quality-gate.outputs.resolved_sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Resolve the Convex deploy key for the production backend (never echoed)
+        id: convex_key
+        env:
+          CONTINUATION_KEY: ${{ secrets.CONVEX_CONTINUATION_DEPLOY_KEY }}
+          PINK_KITE_KEY: ${{ secrets.CONVEX_PINK_KITE_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          bind() {
+            case "$1" in
+              "prod:${PRODUCTION_BACKEND}|"*|"prod:${PRODUCTION_BACKEND}#"*) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          if [ -n "${CONTINUATION_KEY:-}" ] && bind "$CONTINUATION_KEY"; then
+            echo "Convex deploy key resolved from CONVEX_CONTINUATION_DEPLOY_KEY (binds prod:${PRODUCTION_BACKEND})"
+            SELECTED="$CONTINUATION_KEY"
+          elif [ -n "${PINK_KITE_KEY:-}" ] && bind "$PINK_KITE_KEY"; then
+            echo "Convex deploy key resolved from CONVEX_PINK_KITE_DEPLOY_KEY (binds prod:${PRODUCTION_BACKEND})"
+            SELECTED="$PINK_KITE_KEY"
+          else
+            {
+              echo "## No Convex deploy key binds to prod:${PRODUCTION_BACKEND}"
+              echo ""
+              echo "Owner action (one-time, ~30s): Convex dashboard → team practicepro-systems-nigeria-limited →"
+              echo "project convex-pink-kite (curious-warthog-757) → Settings → Deploy keys → **Deploy to production**."
+              echo "Add the minted key as the repository secret \`CONVEX_CONTINUATION_DEPLOY_KEY\`, then re-run."
+              echo "(A key for any other deployment is refused on purpose — it would push this code to the wrong backend.)"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::No repository secret holds a deploy key that binds to prod:${PRODUCTION_BACKEND}. See the run summary for the one-time fix."
+            exit 1
+          fi
+          # Expose to later steps through the environment, never through the log.
+          echo "CONVEX_DEPLOY_KEY=$SELECTED" >> "$GITHUB_ENV"
+
+      - name: Bake bundle freshness marker (BUNDLE_SHA = the gated commit)
+        run: node scripts/generate-bundle-sha.cjs --sha "$GATED_SHA"
+
+      - name: Push Convex functions + schema to the production backend
+        run: |
+          set -euo pipefail
+          npx convex deploy 2>&1 | tee /tmp/convex-push.log
+          echo "---"
+          if grep -q "Deployed Convex functions" /tmp/convex-push.log; then
+            echo "✅ Backend bundle pushed to ${PRODUCTION_BACKEND} (sha ${GATED_SHA:0:12})"
+          else
+            echo "::error::Convex push did not report success — inspect /tmp/convex-push.log above."
+            exit 1
+          fi
+
+      - name: Verify the pushed bundle from outside (freshness marker)
+        run: |
+          set -euo pipefail
+          MARKER=$(curl -s --max-time 20 -X POST "${PRODUCTION_BACKEND_URL}/api/query" \
+            -H "Content-Type: application/json" \
+            -d '{"path":"bundleMeta:getDeployedBundle","args":{},"format":"json"}')
+          MARKER_SHA=$(echo "$MARKER" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('value',{}).get('sha','unknown') if d.get('status')=='success' else 'unknown')" 2>/dev/null || echo "unknown")
+          echo "backend marker sha: ${MARKER_SHA:0:12} (expected ${GATED_SHA:0:12})"
+          if [ "$MARKER_SHA" != "$GATED_SHA" ]; then
+            echo "::error::Freshness marker mismatch after push — the backend did not accept this commit's bundle (deploy key bound elsewhere, or push landed on a different deployment)."
+            exit 1
+          fi
+          echo "✅ ${PRODUCTION_BACKEND} serves commit ${MARKER_SHA:0:12}"
+
+      - name: Link the Vercel project and pull the production environment
+        run: npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Override the sensitive backend URL for the CLI build (names only, never values)
+        run: |
+          set -euo pipefail
+          ENV_FILE=".vercel/.env.production.local"
+          test -f "$ENV_FILE"
+          # Vercel writes "[SENSITIVE]" for sensitive variables — replace the
+          # backend URL with the production backend explicitly.
+          if grep -q '^VITE_CONVEX_URL=' "$ENV_FILE"; then
+            sed -i -E "s#^VITE_CONVEX_URL=.*\$#VITE_CONVEX_URL=\"${PRODUCTION_BACKEND_URL}\"#" "$ENV_FILE"
+          else
+            printf 'VITE_CONVEX_URL="%s"\n' "$PRODUCTION_BACKEND_URL" >> "$ENV_FILE"
+          fi
+          echo "VITE_CONVEX_URL overridden → ${PRODUCTION_BACKEND_URL}"
+          echo "--- keys still pulled as [SENSITIVE] (names only) ---"
+          grep -E '="\[SENSITIVE\]"$' "$ENV_FILE" | cut -d= -f1 | grep -v '^CONVEX_' || echo "(none besides Convex integration keys)"
+          grep -E '^VITE_CONVEX_URL=' "$ENV_FILE"
+
+      - name: Build the production bundle (buildCommand re-pushes the backend, then runs npm run build)
+        run: npx vercel@latest build --prod --token="$VERCEL_TOKEN"
+
+      - name: Assert the built artifact (backend host present, no placeholder leaked, manifest = gated sha)
+        run: |
+          set -euo pipefail
+          echo "--- backend host baked into the bundle? ---"
+          if grep -rqF "${PRODUCTION_BACKEND}.eu-west-1.convex.cloud" dist/assets/; then
+            echo "✅ ${PRODUCTION_BACKEND_URL} is present in dist/assets"
+          else
+            echo "::error::The production backend host is NOT in the built assets — the frontend would not reach its backend."
+            exit 1
+          fi
+          echo "--- any [SENSITIVE] placeholder leaked into the artifact? ---"
+          if grep -rqF '[SENSITIVE]' dist/; then
+            echo "Files containing the placeholder (names only):"
+            grep -rlF '[SENSITIVE]' dist/ | head -20
+            {
+              echo "## Sensitive Vercel variables cannot be used by a CLI build"
+              echo "VITE_ values are embedded in the public browser bundle by design, so they must NOT be marked"
+              echo "Sensitive in Vercel. Owner fix: Vercel → project practice-pro-suite → Settings → Environment"
+              echo "Variables → for each VITE_ key listed above, recreate it WITHOUT the Sensitive flag, then re-run."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::A '[SENSITIVE]' placeholder was baked into the artifact — refusing to ship it (see run summary)."
+            exit 1
+          fi
+          echo "✅ no placeholder in the artifact"
+          echo "--- manifest ---"
+          MANIFEST=$(node -e 'const m=require("./dist/version.json"); console.log([m.sha,m.backend,m.environment,m.status].join("|"))')
+          echo "dist/version.json → $MANIFEST"
+          [ "$MANIFEST" = "${GATED_SHA}|${PRODUCTION_BACKEND}|production|healthy" ] || {
+            echo "::error::dist/version.json does not describe the gated production build (expected sha|backend|production|healthy)."
+            exit 1
+          }
+          echo "✅ manifest describes the gated commit"
+
+      - name: Deploy to Vercel production
         id: deploy
         run: |
           set -euo pipefail
           OUT="$(npx vercel@latest deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN" 2>&1)"
-          echo "$OUT"
+          echo "$OUT" | sed -E 's/(token|TOKEN)[=: ]+[A-Za-z0-9._-]{8,}/\1=<redacted>/g'
           URL="$(printf '%s\n' "$OUT" | grep -Eo 'https://[a-zA-Z0-9.-]+\.vercel\.app' | tail -1 || true)"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           if [ -z "$URL" ]; then echo "No deployment URL in output"; exit 1; fi
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
-      - name: Verify the live manifest
+      - name: Wait for the live manifest to serve the gated commit
         run: |
           set -euo pipefail
-          URL="${{ steps.deploy.outputs.url }}"
-          echo "Deployment: $URL"
-          for i in $(seq 1 12); do
-            BODY="$(curl -fsSL "https://practice-pro-suite.vercel.app/version.json" || true)"
-            SHA="$(printf '%s' "$BODY" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).sha||"")}catch{console.log("")}})' || true)"
-            echo "attempt $i: live sha=$SHA"
-            if [ -n "$SHA" ] && [ "$SHA" != "7e162e360906ff708e26825bbd1d1b55cbb765cb" ]; then
-              echo "Production manifest advanced to $SHA"
+          echo "Deployment: ${{ steps.deploy.outputs.url }}"
+          for i in $(seq 1 24); do
+            BODY="$(curl -fsSL "${PRODUCTION_URL}/version.json?_=$(date +%s)" || true)"
+            LIVE="$(printf '%s' "$BODY" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const m=JSON.parse(s);console.log([m.sha||"",m.backend||"",m.status||""].join("|"))}catch{console.log("||")}})' || true)"
+            echo "attempt $i: live sha|backend|status = $LIVE"
+            if [ "$LIVE" = "${GATED_SHA}|${PRODUCTION_BACKEND}|healthy" ]; then
+              echo "✅ production serves the gated commit ${GATED_SHA:0:12} wired to ${PRODUCTION_BACKEND}"
               exit 0
             fi
-            sleep 20
+            sleep 15
           done
-          echo "Production manifest did not advance"
+          echo "::error::Production did not serve ${GATED_SHA:0:12} within 6 minutes (last: $LIVE)."
           exit 1
+
+      - name: Verify release identity + backend liveness from outside
+        run: |
+          set -euo pipefail
+          node scripts/verify-release-identity.mjs \
+            --url "$PRODUCTION_URL" \
+            --expect-sha "$GATED_SHA" \
+            --expect-environment production \
+            --probe-backend
+          PING=$(curl -s --max-time 20 -X POST "${PRODUCTION_BACKEND_URL}/api/query" \
+            -H "Content-Type: application/json" \
+            -d '{"path":"myFunctions:ping","args":{},"format":"json"}')
+          echo "myFunctions:ping → $PING"
+          echo "$PING" | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get('status')=='success' else 1)"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Deploy to Production (CI writer)"
+            echo ""
+            echo "- Gated commit: \`${GATED_SHA:0:12}\`"
+            echo "- Backend: ${PRODUCTION_BACKEND} (pushed from CI; freshness marker verified)"
+            echo "- Frontend: ${PRODUCTION_URL}"
+            echo "- Deployment: ${{ steps.deploy.outputs.url || '(not deployed)' }}"
+            echo "- Job result: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
