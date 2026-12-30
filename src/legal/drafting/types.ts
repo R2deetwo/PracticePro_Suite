@@ -72,6 +72,44 @@ export interface PartyLine {
   capacity: string;
   /** 1-based ordinal within the capacity group, or null when sole. */
   ordinal: number | null;
+  /** Side of the caption this party belongs to. */
+  side?: "claim" | "defend";
+  /** The underlying capacity key ("defendant", "claimant", …). */
+  capacityKey?: string;
+  /** The role label without the ordinal ("DEFENDANT"). */
+  roleLabel?: string;
+  /** Auto-filled address from the matter, when present. */
+  address?: string;
+}
+
+/** A representative action: one named party suing/being sued for others.
+ *  The governing wording is DEFERRED-OWNER — the description is a slot. */
+export interface RepresentativeSpec {
+  kind:
+    | "on-behalf-of-class"
+    | "for-himself-and-on-behalf"
+    | "registered-trustees"
+    | "cooperative"
+    | "company";
+  description: Slot;
+  classDescription?: Slot;
+}
+
+export type PartyPresentation = "single" | "brace" | "scheduled" | "representative";
+
+/** A group of parties on one side of a caption, with its presentation. */
+export interface PartyGroup {
+  side: "claim" | "defend";
+  /** "1ST – 5TH DEFENDANTS" (derived; overridable). */
+  label: string;
+  /** Ordered members; ordinals already set. */
+  members: PartyLine[];
+  presentation: PartyPresentation;
+  /** "Schedule 1" when scheduled. */
+  scheduleRef?: string;
+  representative?: RepresentativeSpec;
+  /** True for the compact 16–40 brace treatment. */
+  compact?: boolean;
 }
 
 // ─── Stage 1: the DraftBlueprint (what voice extraction produces) ──────────
@@ -260,7 +298,7 @@ export type Slot =
 export type Block =
   | { t: "courtHeading"; lines: string[] } // centered, bold, caps
   | { t: "caseNumber"; label: string; value: Slot } // right-aligned
-  | { t: "partiesBlock"; parties: PartyLine[]; connectors: "BETWEEN" | "AND" }
+  | { t: "partiesBlock"; parties: PartyLine[]; groups?: PartyGroup[]; schedule?: PartyGroup[]; connectors: "BETWEEN" | "AND"; showAddresses?: boolean }
   | { t: "processTitle"; text: string } // centered, bold, caps, underlined
   | { t: "clause"; text: Slot } // unnumbered operative clause
   | { t: "numbered"; items: Slot[]; style: "arabic" | "roman" | "alpha" }

@@ -22,6 +22,7 @@ import type {
   Slot,
 } from "../types";
 import { renderPartyLines } from "../hydrate";
+import { composeParties } from "../partyLayout";
 import type { ProcessKind, MatterLike } from "../hydrate";
 
 // ─── Slot constructors ──────────────────────────────────────────────────────
@@ -123,7 +124,15 @@ export function partiesBlockFromCtx(
       { name: opts?.fallbackDefendant || "[[DEFENDANT NAME]]", capacity: capacityLabelFor(processKind, "defend"), ordinal: null }
     );
   }
-  return { t: "partiesBlock", parties: lines, connectors: "BETWEEN" };
+  const { groups, schedule } = composeParties(lines);
+  return {
+    t: "partiesBlock",
+    parties: lines,
+    groups,
+    schedule,
+    connectors: "BETWEEN",
+    showAddresses: true,
+  };
 }
 
 function capacityLabelFor(kind: ProcessKind, side: "claim" | "defend"): string {

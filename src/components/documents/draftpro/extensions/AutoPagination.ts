@@ -319,6 +319,19 @@ function collectBlocks(view: any, g: PageGeometry): { blocks: BlockInfo[]; rows:
         if (name === 'commentsStore') return;
         const dom = view.nodeDOM(pos) as HTMLElement | null;
 
+        if (name === 'legalPartiesGroup') {
+            // A caption group is a container of party rows. Paginate the
+            // rows as whole blocks so a 40-party brace group splits at row
+            // boundaries; the brace/designation are decorations (no text line
+            // may enter the gutter).
+            node.forEach((child: any, offset: number) => {
+                const childPos = pos + 1 + offset;
+                const childDom = view.nodeDOM(childPos) as HTMLElement | null;
+                if (childDom) addBlock(child, childPos, childDom);
+            });
+            return;
+        }
+
         if (name === 'table') {
             if (dom) {
                 const metrics = blockMetrics(dom, g);

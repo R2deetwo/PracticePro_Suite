@@ -159,10 +159,14 @@ export function ordinalLabel(n: number): string {
  * Map stored parties to capacities for a given process kind, assigning
  * ordinals within each capacity group in stored order. Pure (AC3.4).
  */
+const DEFEND_CAPACITIES = new Set<PartyCapacity>([
+  "defendant", "respondent", "judgment_debtor", "garnishee", "tenant", "grantee",
+]);
+
 export function mapPartyCapacities(
   parties: NonNullable<MatterLike["parties"]>,
   processKind: ProcessKind
-): Array<{ name: string; capacity: PartyCapacity; ordinal: number }> {
+): Array<{ name: string; capacity: PartyCapacity; ordinal: number; side: "claim" | "defend"; address?: string }> {
   const table = CAPACITY_BY_PROCESS[processKind];
   const counts = new Map<PartyCapacity, number>();
   return (parties || [])
@@ -171,7 +175,13 @@ export function mapPartyCapacities(
       const capacity = table[sideOf(p.role)] ?? "other";
       const n = (counts.get(capacity) || 0) + 1;
       counts.set(capacity, n);
-      return { name: p.name.trim(), capacity, ordinal: n };
+      return {
+        name: p.name.trim(),
+        capacity,
+        ordinal: n,
+        side: DEFEND_CAPACITIES.has(capacity) ? "defend" : "claim",
+        address: ((p as { address?: string })?.address || undefined),
+      };
     });
 }
 
@@ -191,6 +201,10 @@ export function renderPartyLines(
         ? `${ordinalLabel(m.ordinal)} ${CAPACITY_LABELS[m.capacity]}`
         : CAPACITY_LABELS[m.capacity],
     ordinal: (groupSizes.get(m.capacity) || 0) > 1 ? m.ordinal : null,
+    side: m.side,
+    capacityKey: m.capacity,
+    roleLabel: CAPACITY_LABELS[m.capacity],
+    address: m.address,
   }));
 }
 
