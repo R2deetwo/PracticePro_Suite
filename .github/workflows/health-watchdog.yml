@@ -14,6 +14,16 @@ name: Health Watchdog
 #   3. Cloudflare mirror    — checked but report-only (its build still pins
 #      the retired backend until the mirror job is repointed; see RUNBOOK)
 #
+# RELEASE-IDENTITY CHECK (2026-12-30, production-stabilisation A4): the
+# watchdog used to prove only AVAILABILITY (root 200 + a generic backend query
+# round-trip). On 30 December it reported "healthy" while the frontend served a
+# different commit than the backend bundle that had just been pushed — a
+# healthy-but-mismatched release is NOT a good release. The watchdog now also
+# compares the frontend's served sha against the backend's deployed-bundle
+# marker (bundleMeta:getDeployedBundle) and requires the frontend's declared
+# backend to be the serving backend. A mismatch FAILS the run with a message
+# that distinguishes "available but stale" from "down".
+#
 # ALERTING: on any FAILURE the job fails (GitHub emails the repo owner
 # immediately — the zero-config channel) AND a deduplicated issue titled
 # "[WATCHDOG] ..." is opened so the incident has a thread. When the probe
@@ -112,6 +122,40 @@ jobs:
             exit 1
           fi
           echo "backend_ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Release identity — the frontend and the backend must serve the SAME release
+        # A4 (2026-12-30): availability is not release identity. Compare the
+        # live frontend manifest against the backend's deployed-bundle marker;
+        # a mismatch means the surfaces are from different commits.
+        id: release_identity
+        if: env.DRILL != 'true'
+        run: |
+          set -uo pipefail
+          FRONT_MANIFEST=$(curl -sS --max-time 20 "$PROD_TARGET/version.json" 2>/dev/null || echo '{}')
+          FRONT_SHA=$(echo "$FRONT_MANIFEST" | jq -r '.sha // "missing"' 2>/dev/null)
+          FRONT_BACKEND=$(echo "$FRONT_MANIFEST" | jq -r '.backend // "missing"' 2>/dev/null)
+          FRONT_ENV=$(echo "$FRONT_MANIFEST" | jq -r '.environment // "missing"' 2>/dev/null)
+          MARKER=$(curl -sS --max-time 20 -X POST "$CONVEX_URL/api/query" \
+            -H 'Content-Type: application/json' \
+            -d '{"path":"bundleMeta:getDeployedBundle","args":{},"format":"json"}' 2>/dev/null || echo '{}')
+          BACKEND_SHA=$(echo "$MARKER" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('value',{}).get('sha','unknown') if d.get('status')=='success' else 'unknown')" 2>/dev/null || echo unknown)
+          SERVING_HOST=$(echo "$CONVEX_URL" | sed -E 's#https://##; s#\..*##')
+          echo "frontend sha=${FRONT_SHA:0:12} backend-marker sha=${BACKEND_SHA:0:12}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "frontend declares backend=$FRONT_BACKEND (serving host: $SERVING_HOST), environment=$FRONT_ENV" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$FRONT_SHA" != "$BACKEND_SHA" ]; then
+            echo "::error::RELEASE MISMATCH: the frontend serves ${FRONT_SHA:0:12} but the backend bundle is ${BACKEND_SHA:0:12}. Availability is fine but the surfaces are from DIFFERENT commits — a deploy is mid-flight or a release step failed. Do not treat this as healthy; check the last 'Deploy to Production (CI writer)' run."
+            echo "release_ok=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          if [ "$FRONT_ENV" != "production" ]; then
+            echo "::error::The live frontend declares environment '$FRONT_ENV', not 'production'."
+            exit 1
+          fi
+          case "$FRONT_BACKEND" in
+            "$SERVING_HOST"*) echo "✅ frontend wired to the serving backend" ;;
+            *) echo "::error::The live frontend declares backend '$FRONT_BACKEND', which is not the serving backend '$SERVING_HOST'. A stale build is answering."; exit 1 ;;
+          esac
+          echo "release_ok=true" >> "$GITHUB_OUTPUT"
 
       - name: Probe Cloudflare mirror (report-only — build pins the retired backend until repointed)
         if: env.DRILL != 'true'

@@ -11,7 +11,7 @@
 - `gregarious-malamute-537` — retired (free-plan disabled)
 - `grand-starfish-982` — retired pre-cutover backend
 - `shiny-echidna-432` — staging (data-plane disabled on old plan)
-- `https://practice-pro-vega.woosh-mail.workers.dev` — best-effort Cloudflare Workers mirror
+- `https://practice-pro-vega.woosh-mail.workers.dev` — Cloudflare Workers mirror, **availability-only**. Its out-of-band build still pins the retired `grand-starfish-982` backend, so it CANNOT serve current production data — it is not application failover and users must not be directed to it. (Owner action to repoint or retire: the mirror build lives OUTSIDE this repo — in the Cloudflare Workers build config for `practiceprovega`; set its `VITE_CONVEX_URL` to `https://curious-warthog-757.eu-west-1.convex.cloud` and redeploy, or delete the worker.)
 
 ---
 
@@ -71,7 +71,7 @@
 
 ## D. Incident Response
 
-- **Production Unavailable:** Check `https://practice-pro-suite.vercel.app/version.json`, Vercel deployment status, and `health-watchdog.yml`. Check `https://practice-pro-vega.woosh-mail.workers.dev` to see if the mirror is serving while Vercel recovers.
+- **Production Unavailable:** Check `https://practice-pro-suite.vercel.app/version.json`, Vercel deployment status, and `health-watchdog.yml`. Do NOT fail over to the Cloudflare mirror: it pins the retired backend and would serve stale data — its only use is proving whether the problem is Vercel-specific (mirror up + prod down) while Vercel recovers.
 - **Authentication Failure:** Verify `bundleMeta:getDeployedBundle` and `curious-warthog-757` query health; check `error_events` in the Founder console for session/token errors; confirm `SITE_URL` on Convex matches `https://practice-pro-suite.vercel.app`.
 - **Convex Connectivity Failure:** Inspect `VITE_CONVEX_URL` in the built bundle and `https://curious-warthog-757.eu-west-1.convex.cloud` status.
 - **Failed Scheduled Jobs:** Check Convex Dashboard → Logs / Cron Jobs and `error_events` (`withCronReporting`). Re-run idempotent crons manually only after fixing the root error.
