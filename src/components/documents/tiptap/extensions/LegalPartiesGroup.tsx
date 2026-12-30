@@ -1,66 +1,34 @@
 /**
- * LegalPartiesGroup — one side of a Nigerian court-process caption with a
- * real right curly brace and the designation at the cusp.
+ * LegalPartiesGroup — the golden caption group.
  *
- * The serialised HTML (renderHTML) and the editor node view emit the SAME
- * 3-column grid — names | brace | designation — with inline styles and an
- * inline SVG. That is what makes editor, print, PDF and preview match: the
- * print pipeline clones the editor DOM, and the DOCX exporter sees the
- * serialised grid. The brace is drawn as an SVG path with
- * vector-effect="non-scaling-stroke"; it stretches with the names column.
- *
- * The node content is the party rows. The label stays editable in the node
- * view and is stored as the node's `label` attribute.
+ * Names | three-piece brace | designation. The brace is built from two fixed
+ * hooks, a fixed cusp and two flex stems (never a stretched SVG, never JS
+ * measurement). The node view and renderHTML emit the same structure, so the
+ * editor, print, PDF and serialised HTML match. The designation stays editable
+ * in the node view and is stored as the node's `label` attribute.
  */
 import { Node, mergeAttributes } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent } from '@tiptap/react';
 import React from 'react';
 
-const BRACE_PATH =
-    'M2 0 C14 0 14 8 14 18 L14 42 C14 48 18 50 20 50 ' +
-    'C18 50 14 52 14 58 L14 82 C14 92 14 100 2 100';
-
-const GRID_STYLE =
-    'display:grid;grid-template-columns:1fr 14mm auto;align-items:stretch;' +
-    'column-gap:4mm;margin:0 0 0.6em 0;';
-
-const BRACE_SVG = (
-    <svg
-        viewBox="0 0 20 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        style={{ width: '14mm', height: '100%', display: 'block' }}
-    >
-        <path
-            d={BRACE_PATH}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.2}
-            vectorEffect="non-scaling-stroke"
-        />
-    </svg>
+const Brace = () => (
+    <div className="brace" aria-hidden="true">
+        <svg width="16" height="12" viewBox="0 0 16 12"><path d="M0.5 0.5 C6 0.5 8 2.5 8 8 L8 12" fill="none" stroke="currentColor" strokeWidth="1" /></svg>
+        <div className="stem" />
+        <svg width="16" height="24" viewBox="0 0 16 24"><path d="M8 0 L8 5 C8 9 10 12 15.5 12 C10 12 8 15 8 19 L8 24" fill="none" stroke="currentColor" strokeWidth="1" /></svg>
+        <div className="stem" />
+        <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 0 L8 4 C8 9.5 6 11.5 0.5 11.5" fill="none" stroke="currentColor" strokeWidth="1" /></svg>
+    </div>
 );
 
-/** The same brace as a ProseMirror DOMOutputSpec (renderHTML cannot use a
- *  React element). */
-const BRACE_SVG_SPEC = [
-    'svg',
-    {
-        viewBox: '0 0 20 100',
-        preserveAspectRatio: 'none',
-        'aria-hidden': 'true',
-        style: 'width:14mm;height:100%;display:block;',
-    },
-    [
-        'path',
-        {
-            d: BRACE_PATH,
-            fill: 'none',
-            stroke: 'currentColor',
-            'stroke-width': '1.2',
-            'vector-effect': 'non-scaling-stroke',
-        },
-    ],
+const BRACE_SPEC = [
+    'div',
+    { class: 'brace', 'aria-hidden': 'true' },
+    ['svg', { width: '16', height: '12', viewBox: '0 0 16 12' }, ['path', { d: 'M0.5 0.5 C6 0.5 8 2.5 8 8 L8 12', fill: 'none', stroke: 'currentColor', 'stroke-width': '1' }]],
+    ['div', { class: 'stem' }],
+    ['svg', { width: '16', height: '24', viewBox: '0 0 16 24' }, ['path', { d: 'M8 0 L8 5 C8 9 10 12 15.5 12 C10 12 8 15 8 19 L8 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1' }]],
+    ['div', { class: 'stem' }],
+    ['svg', { width: '16', height: '12', viewBox: '0 0 16 12' }, ['path', { d: 'M8 0 L8 4 C8 9.5 6 11.5 0.5 11.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1' }]],
 ] as unknown as Array<unknown>;
 
 export const LegalPartiesGroup = Node.create({
@@ -86,6 +54,11 @@ export const LegalPartiesGroup = Node.create({
                 parseHTML: element => element.getAttribute('data-presentation') || 'brace',
                 renderHTML: attributes => ({ 'data-presentation': attributes.presentation }),
             },
+            subLabel: {
+                default: '',
+                parseHTML: element => element.getAttribute('data-sublabel') || '',
+                renderHTML: attributes => ({ 'data-sublabel': attributes.subLabel }),
+            },
         };
     },
 
@@ -94,21 +67,19 @@ export const LegalPartiesGroup = Node.create({
     },
 
     renderHTML({ HTMLAttributes }) {
+        const label = String(HTMLAttributes['data-label'] || 'CLAIMANTS');
+        const sub = String(HTMLAttributes['data-sublabel'] || '');
         return [
             'div',
             mergeAttributes(HTMLAttributes, {
                 'data-type': 'legal-parties-group',
+                class: 'group',
                 role: 'group',
-                'aria-label': HTMLAttributes['data-label'] || HTMLAttributes.label || 'Party group',
-                style: GRID_STYLE,
+                'aria-label': label,
             }),
-            ['div', { style: 'min-width:0;' }, 0],
-            ['div', { style: 'display:flex;align-items:stretch;justify-content:center;' }, BRACE_SVG_SPEC],
-            [
-                'div',
-                { style: 'align-self:center;font-weight:600;font-variant:all-small-caps;letter-spacing:0.06em;' },
-                HTMLAttributes['data-label'] || HTMLAttributes.label || 'CLAIMANTS',
-            ],
+            ['ol', { class: 'names', style: 'list-style:none' }, 0],
+            ...(String(HTMLAttributes['data-presentation'] || 'brace') === 'brace' ? [BRACE_SPEC] : []),
+            ['div', { class: 'glabel' }, label, sub ? ['span', { class: 'sub' }, sub] : ''],
         ];
     },
 
@@ -119,22 +90,21 @@ export const LegalPartiesGroup = Node.create({
 
 const LegalPartiesGroupComponent: React.FC<any> = ({ node, updateAttributes }) => {
     const label = String(node.attrs.label || '');
-    const presentation = String(node.attrs.presentation || 'brace');
+    const sub = String(node.attrs.subLabel || '');
     return (
         <NodeViewWrapper
-            className="legal-parties-group"
+            className="group"
             data-type="legal-parties-group"
-            data-presentation={presentation}
+            data-presentation={String(node.attrs.presentation || 'brace')}
             data-count={String(node.attrs.count || 0)}
-            style={{ display: 'grid', gridTemplateColumns: '1fr 14mm auto', alignItems: 'stretch', columnGap: '4mm', margin: '0 0 0.6em 0' }}
+            role="group"
+            aria-label={label}
         >
-            <div style={{ minWidth: 0 }}>
+            <ol className="names" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                 <NodeViewContent className="outline-none" />
-            </div>
-            <div style={{ display: 'flex', alignItems: 'stretch', justifyContent: 'center' }}>
-                {BRACE_SVG}
-            </div>
-            <div style={{ alignSelf: 'center' }}>
+            </ol>
+            {String(node.attrs.presentation || 'brace') === 'brace' ? <Brace /> : null}
+            <div className="glabel" style={{ alignSelf: 'center' }}>
                 <input
                     autoComplete="off"
                     data-lpignore="true"
@@ -149,11 +119,11 @@ const LegalPartiesGroupComponent: React.FC<any> = ({ node, updateAttributes }) =
                         border: 'none',
                         outline: 'none',
                         fontWeight: 600,
-                        fontVariant: 'all-small-caps',
-                        letterSpacing: '0.06em',
                         textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
                     }}
                 />
+                {sub ? <span className="sub">{sub}</span> : null}
             </div>
         </NodeViewWrapper>
     );

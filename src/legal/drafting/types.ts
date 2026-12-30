@@ -295,10 +295,12 @@ export type Slot =
   | { kind: "placeholder"; key: string; label: string };
 
 /** Structural building blocks (spec §3 Block union, verbatim). */
+import type { CaptionModel } from "./partyCaption";
+
 export type Block =
   | { t: "courtHeading"; lines: string[] } // centered, bold, caps
   | { t: "caseNumber"; label: string; value: Slot } // right-aligned
-  | { t: "partiesBlock"; parties: PartyLine[]; groups?: PartyGroup[]; schedule?: PartyGroup[]; connectors: "BETWEEN" | "AND"; showAddresses?: boolean }
+  | { t: "partiesBlock"; parties: PartyLine[]; groups?: PartyGroup[]; schedule?: PartyGroup[]; caption?: CaptionModel; connectors: "BETWEEN" | "AND"; showAddresses?: boolean }
   | { t: "processTitle"; text: string } // centered, bold, caps, underlined
   | { t: "clause"; text: Slot } // unnumbered operative clause
   | { t: "numbered"; items: Slot[]; style: "arabic" | "roman" | "alpha" }

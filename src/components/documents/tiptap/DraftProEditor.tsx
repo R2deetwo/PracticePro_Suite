@@ -5615,6 +5615,27 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
         .draftpro-editor-content [data-type="legal-parties-group"] { break-inside: avoid; }
         .draftpro-editor-content .signature-block { break-inside: avoid; }
 
+        /* Golden court-caption layout (partyCaption.ts): names | brace | designation. */
+        .connector { text-align: center; line-height: 1.15; margin: 12pt 0; }
+        .connector.first { margin-top: 0; }
+        .party { break-inside: avoid; margin: 0 0 4pt; }
+        .party .name { font-weight: 700; text-transform: uppercase; line-height: 1.15; }
+        .party .addr, .party .desc { font-size: 11pt; line-height: 1.15; }
+        .party .role { text-align: right; font-variant: all-small-caps; letter-spacing: .06em; font-weight: 700; line-height: 1.15; margin-top: 2pt; }
+        .side { display: grid; grid-template-columns: fit-content(62%) 16px minmax(0, 1fr); column-gap: 6px; }
+        .group { display: grid; grid-template-columns: subgrid; grid-column: 1/-1; align-items: stretch; break-inside: avoid; margin: 0 0 8pt; }
+        .names { margin: 0; padding: 0; list-style: none; line-height: 1.15; }
+        .names li { display: flex; gap: .6em; padding: 2pt 0; font-weight: 700; text-transform: uppercase; }
+        .names .n { flex: none; min-width: 1.6em; }
+        .names .a, .names .d { display: block; font-weight: 400; text-transform: none; font-size: 11pt; line-height: 1.15; }
+        .names .d { font-style: italic; }
+        .brace { display: flex; flex-direction: column; width: 16px; }
+        .brace svg { display: block; flex: none; }
+        .brace .stem { flex: 1 1 0; min-height: 0; background: linear-gradient(currentColor, currentColor) 7.5px 0/1px 100% no-repeat; }
+        .glabel { align-self: center; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-size: 11pt; line-height: 1.15; }
+        .glabel small, .glabel .sub { display: block; font-weight: 400; font-size: 10pt; letter-spacing: .02em; text-transform: none; font-style: italic; }
+        .section { text-align: center; font-weight: 700; text-transform: uppercase; line-height: 1.15; margin: 12pt 0 6pt; font-size: 11pt; letter-spacing: .04em; }
+
         /* ── True Page Break Node ── */
         .page-break-node {
           break-after: page;

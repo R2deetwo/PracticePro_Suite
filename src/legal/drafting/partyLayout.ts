@@ -12,6 +12,9 @@
 import type { PartyGroup, PartyLine, RepresentativeSpec } from "./types";
 import type { PresentationTreatment } from "../procedural/parties";
 
+export const MAX_BRACE_ROWS = 10;
+export const SCHEDULE_THRESHOLD = 40;
+
 export const PARTY_LAYOUT = {
     singleMax: 1,
     braceMax: 15,

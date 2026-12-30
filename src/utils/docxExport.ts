@@ -473,8 +473,18 @@ function emitPartyRow(el: HTMLElement, flags: RunFlags, state: ConvertState): vo
  *  is not a Word shape; the fallback is recorded in the report. */
 function emitPartiesGroup(el: HTMLElement, flags: RunFlags, state: ConvertState): void {
   const label = el.getAttribute('data-label') || '';
-  const rows = Array.from(el.querySelectorAll('[data-type="party-row"]'));
-  rows.forEach((row) => emitPartyRow(row as HTMLElement, flags, state));
+  const names = el.querySelector('.names');
+  if (names) {
+    // Golden caption group: the rows are <li> entries in the names column.
+    Array.from(names.children).forEach((li) => {
+      emitSimpleParagraph(li as HTMLElement, flags, state, {});
+    });
+  } else {
+    // Compat: older party-row groups.
+    Array.from(el.querySelectorAll('[data-type="party-row"]')).forEach((row) =>
+      emitPartyRow(row as HTMLElement, flags, state)
+    );
+  }
   if (label) {
     state.paragraphs.push(
       paraXml([runXml(label, { ...flags, bold: true })], { align: 'right' })

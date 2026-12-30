@@ -75,9 +75,7 @@ describe('§2.1 / §2.2 / §2.3 — writ of summons render', () => {
         expect(html).not.toContain('dotted #111');
         expect(html).toContain('data-type="party-row" data-designation="CLAIMANT"');
         expect(html).toContain('data-designation="DEFENDANT"');
-        expect(html).toMatch(/data-label="CLAIMANT ADDRESS"/);
-        expect(html).toMatch(/data-label="DEFENDANT ADDRESS"/);
-        // "AND" centred between the parties
+        // "AND" centred between the parties (golden caption markup).
         expect(html).toMatch(/text-align: center;">AND</);
     });
 

@@ -23,6 +23,7 @@ import type {
 } from "../types";
 import { renderPartyLines } from "../hydrate";
 import { composeParties } from "../partyLayout";
+import { composeCaption, type CaptionParty } from "../partyCaption";
 import type { ProcessKind, MatterLike } from "../hydrate";
 
 // ─── Slot constructors ──────────────────────────────────────────────────────
@@ -125,11 +126,28 @@ export function partiesBlockFromCtx(
     );
   }
   const { groups, schedule } = composeParties(lines);
+  // The caption composer is the single source for AST captions. The old
+  // groups remain for the compat renderer; new renderers read `caption`.
+  const captionParties: CaptionParty[] = ctx.rawParties.length
+    ? (ctx.rawParties as any[]).map((p, i) => ({
+        id: `p${i}`,
+        name: String(p?.name || ""),
+        address: (p as { address?: string })?.address,
+        suitRole: (p?.role || "claimant") as CaptionParty["suitRole"],
+        status: "existing" as const,
+        capacity: "individual" as const,
+      }))
+    : [
+        { id: "p0", name: opts?.fallbackClaimant || "[[CLAIMANT NAME]]", address: "[[CLAIMANT ADDRESS]]", suitRole: "claimant", status: "existing", capacity: "individual" },
+        { id: "p1", name: opts?.fallbackDefendant || "[[DEFENDANT NAME]]", address: "[[DEFENDANT ADDRESS]]", suitRole: "defendant", status: "existing", capacity: "individual" },
+      ];
+  const caption = composeCaption({ instrument: "originating-process", parties: captionParties });
   return {
     t: "partiesBlock",
     parties: lines,
     groups,
     schedule,
+    caption,
     connectors: "BETWEEN",
     showAddresses: true,
   };

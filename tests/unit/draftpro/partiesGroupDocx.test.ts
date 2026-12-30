@@ -25,4 +25,18 @@ describe('DOCX parties group — fallback keeps rows + designation', () => {
         // The fallback has no drawing/shape; the brace is print/PDF-only.
         expect(xml).not.toContain('<w:drawing');
     });
+
+    it('exports the golden <li> names column and the group label', () => {
+        const html = `
+          <div class="group" data-type="legal-parties-group" data-label="1ST – 3RD DEFENDANTS/RESPONDENTS" data-count="3" data-presentation="brace">
+            <ol class="names"><li><span class="n">1.</span><span>Meridian Agro Processing Ltd.</span></li><li><span class="n">2.</span><span>Sunrise Logistics Ltd.</span></li><li><span class="n">3.</span><span>Kola Adewale</span></li></ol>
+            <div class="brace"></div><div class="glabel">1ST – 3RD DEFENDANTS/RESPONDENTS</div>
+          </div>`;
+        const state = convertHtmlToOoxml(html);
+        const xml = state.paragraphs.join('');
+        expect(xml).toContain('Meridian Agro Processing Ltd.');
+        expect(xml).toContain('Kola Adewale');
+        expect(xml).toContain('1ST – 3RD DEFENDANTS/RESPONDENTS');
+        expect(xml).not.toContain('<w:drawing');
+    });
 });

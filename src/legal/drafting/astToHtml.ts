@@ -26,6 +26,7 @@
  */
 
 import { formatRepresentativeDescription } from "./partyLayout";
+import type { CaptionModel } from "./partyCaption";
 import type { Block, DraftBundle, Slot } from "./types";
 
 /** Convert `[[LABEL]]` markers inside literal text to placeholder pills. */
@@ -198,6 +199,97 @@ function partiesScheduleHtml(groups: Array<{ members: Array<{ name: string; capa
   );
 }
 
+const BRACE_PIECES = `<div class="brace" aria-hidden="true">`
+  + `<svg width="16" height="12" viewBox="0 0 16 12"><path d="M0.5 0.5 C6 0.5 8 2.5 8 8 L8 12" fill="none" stroke="currentColor" stroke-width="1"/></svg>`
+  + `<div class="stem"></div>`
+  + `<svg width="16" height="24" viewBox="0 0 16 24"><path d="M8 0 L8 5 C8 9 10 12 15.5 12 C10 12 8 15 8 19 L8 24" fill="none" stroke="currentColor" stroke-width="1"/></svg>`
+  + `<div class="stem"></div>`
+  + `<svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 0 L8 4 C8 9.5 6 11.5 0.5 11.5" fill="none" stroke="currentColor" stroke-width="1"/></svg>`
+  + `</div>`;
+
+function captionPartyHtml(row: { name: string; address?: string; description?: string; designation: string }): string {
+  const name = inlineText(row.name);
+  const address = row.address ? `<div class="addr">${inlineText(row.address)}</div>` : "";
+  const description = row.description ? `<div class="desc">${inlineText(row.description)}</div>` : "";
+  const designation = escapeHtml(row.designation);
+  return (
+    `<div class="party" data-type="party-row" data-designation="${designation}">` +
+    `<div class="name">${name}</div>${address}${description}` +
+    `<div class="role">${designation}</div></div>`
+  );
+}
+
+function captionGroupHtml(g: {
+  side: "A" | "B" | "C";
+  label: string;
+  subLabel?: string;
+  rows: Array<{ name: string; address?: string; description?: string; designation: string; ordinal: number | null }>;
+  presentation: string;
+}): string {
+  if (g.presentation === "single" || g.presentation === "representative") {
+    return g.rows.map((r) => captionPartyHtml(r)).join("");
+  }
+  if (g.presentation === "scheduled") {
+    const first = g.rows[0];
+    const label = escapeHtml(g.label);
+    return captionPartyHtml(first) + `<div class="glabel" style="text-align:right">${label}</div>`;
+  }
+  const rows = g.rows
+    .map((r) => {
+      const desc = r.description ? `<span class="d">${inlineText(r.description)}</span>` : "";
+      return `<li><span class="n">${r.ordinal ? `${r.ordinal}.` : ""}</span><span>${inlineText(r.name)}${desc}</span></li>`;
+    })
+    .join("");
+  const label = escapeHtml(g.label);
+  return (
+    `<div class="group" role="group" aria-label="${label}" data-type="legal-parties-group"` +
+    ` data-label="${label}" data-count="${g.rows.length}" data-presentation="${g.presentation}"` +
+    ` data-sublabel="${escapeHtml(g.subLabel || "")}">` +
+    `<ol class="names" style="list-style:none">${rows}</ol>` +
+    (g.presentation === "brace" ? BRACE_PIECES : "") +
+    `<div class="glabel">${label}${g.subLabel ? `<span class="sub">${escapeHtml(g.subLabel)}</span>` : ""}</div>` +
+    `</div>`
+  );
+}
+
+function captionSideHtml(groups: CaptionModel["sides"]["A"]): string {
+  if (!groups.length) return "";
+  const scheduled = groups.filter((g) => g.presentation === "scheduled");
+  const normal = groups.filter((g) => g.presentation !== "scheduled");
+  return (
+    scheduled.map(captionGroupHtml).join("") +
+    (normal.length ? `<div class="side">${normal.map(captionGroupHtml).join("")}</div>` : "")
+  );
+}
+
+/** The golden caption markup (classes styled by the editor/print CSS). */
+function captionHtml(c: CaptionModel): string {
+  const parts: string[] = [];
+  parts.push(`<p class="connector first" style="text-align: center;">BETWEEN</p>`);
+  parts.push(captionSideHtml(c.sides.A));
+  if (c.sides.B.length) parts.push(`<p class="connector" style="text-align: center;">AND</p>`, captionSideHtml(c.sides.B));
+  for (const section of c.sections) {
+    if (section.label === "THIRD PARTY") parts.push(`<p class="connector" style="text-align: center;">AND</p>`);
+    parts.push(`<p class="section">${escapeHtml(section.label)}</p>`);
+    parts.push(section.rows.map((r) => captionPartyHtml(r)).join(""));
+  }
+  if (c.schedule?.length) {
+    const rows = c.schedule.flatMap((g) => g.rows);
+    if (rows.length) {
+      parts.push(`<div data-type="page-break"></div>`);
+      parts.push(`<p class="section">${escapeHtml("SCHEDULE OF PARTIES")}</p>`);
+      parts.push(
+        `<table style="width:100%;border-collapse:collapse"><thead><tr><th>S/N</th><th>NAME</th><th>ADDRESS</th><th>DESIGNATION</th></tr></thead><tbody>` +
+        rows
+          .map((r, i) => `<tr><td>${i + 1}</td><td>${inlineText(r.name)}</td><td>${r.address ? inlineText(r.address) : ""}</td><td>${escapeHtml(r.designation)}</td></tr>`)
+          .join("") +
+        `</tbody></table>`
+      );
+    }
+  }
+  return parts.join("");
+}
+
 function renderBlock(b: Block): string {
   switch (b.t) {
     case "courtHeading":
@@ -210,6 +302,7 @@ function renderBlock(b: Block): string {
     case "caseNumber":
       return `<p data-align="right" style="text-align: right;">${renderSlot(b.value)}</p>`;
     case "partiesBlock": {
+      if (b.caption) return captionHtml(b.caption);
       const parts: string[] = [];
       if (b.groups && b.groups.length) {
         b.groups.forEach((g, i) => {
