@@ -71,6 +71,7 @@ import { FontSize } from './extensions/FontSize';
 import { LineHeight } from './extensions/LineHeight';
 import { ParagraphSpacing } from './extensions/ParagraphSpacing';
 import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
+import { guessDocumentProfile } from '../draftpro/documentProfiles';
 import { runCourtProcessPreflight } from '../../../legal/preflight';
 import { PAGE_CSS_PRINT, A4, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
 import { AutoPagination } from '../draftpro/extensions/AutoPagination';
@@ -2972,6 +2973,10 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 title: title || 'Document',
                 author: currentUser?.name || 'PracticePro',
                 firmName: appState?.firmDetails?.name || '',
+                // PART C (C6): the document's family drives Word's spacing so
+                // the DOCX matches the editor/print composition. Conservative
+                // title-based guess; unknown → the registry's 'general'.
+                documentProfile: guessDocumentProfile(title).id,
             });
 
             // Race the generation against a timeout

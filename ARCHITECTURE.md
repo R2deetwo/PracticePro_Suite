@@ -65,22 +65,27 @@ One Vite + React SPA (`src/main.tsx`, `src/App.tsx`) serves multiple product-sco
 ```mermaid
 flowchart LR
   GH["GitHub: R2deetwo/PracticePro_Suite (main)"] --> CI["GitHub Actions: tests.yml + e2e-smoke.yml"]
-  GH --> V["Vercel Project: practice-pro-suite (vercel.json)"]
-  V -->|"npx convex deploy"| CVX["Convex Production: curious-warthog-757 (eu-west-1)"]
-  V -->|"npm run build"| FE["Production Frontend: https://practice-pro-suite.vercel.app"]
+  GH -->|"push to main: THE production writer"| WRITER["deploy-production-frontend.yml (CI writer)"]
+  WRITER -->|"Convex push (deploy key)"| CVX["Convex Production: curious-warthog-757 (eu-west-1)"]
+  WRITER -->|"Vercel CLI build + deploy"| FE["Production Frontend: https://practice-pro-suite.vercel.app"]
   FE <-->|"HTTPS / WebSocket + bundleMeta:getDeployedBundle"| CVX
-  GH -.->|"Best-effort mirror"| CF["Cloudflare Workers: practice-pro-vega.woosh-mail.workers.dev"]
+  WRITER -.->|"release-identity verify"| WATCH["health-watchdog.yml (every 15 min: frontend sha == backend marker sha)"]
+  CF["Cloudflare Workers mirror: pins RETIRED backend — availability-only, not failover"]
   GH -.->|"APK builds"| APK["GitHub Releases (Capacitor Android APK)"]
 ```
+
+> The Vercel Git/marketplace integration is NOT part of this diagram because it
+> is not a writer: it has created no deployments for this repository since
+> September 2026. `production-deploy.yml` is retired (disabled + neutered).
 
 ### Deployment Paths Classification
 
 | Path | Role | Status |
 | --- | --- | --- |
-| **Vercel `practice-pro-suite` (`vercel.json`)** | **Authoritative production writer** (deploys Convex `curious-warthog-757` + frontend together) | Active |
+| **`.github/workflows/deploy-production-frontend.yml` ("CI writer")** | **Authoritative production writer — the ONLY writer** (2026-12-30, per deployment evidence: it runs on every push to main, pushes the Convex bundle, builds and deploys the frontend, verifies release identity) | Active |
 | **`.github/workflows/tests.yml` & `e2e-smoke.yml`** | Mandatory CI quality gates & public Playwright smoke | Active |
-| **Cloudflare Workers (`practice-pro-vega.woosh-mail.workers.dev`)** | Best-effort static mirror | Secondary / Mirror |
-| **`.github/workflows/deploy-production-frontend.yml`** | Legacy manual frontend deploy (secrets still point to retired `practice-pro-vega` / `gregarious-malamute-537`) | Legacy / Do not use for `practice-pro-suite` until secrets updated |
+| **Cloudflare Workers (`practice-pro-vega.woosh-mail.workers.dev`)** | Availability-only mirror. Its out-of-band build pins the retired `grand-starfish-982` backend, so it CANNOT serve current data — not application failover | Secondary / Availability-only |
+| **Vercel Git / marketplace integration (`vercel.json`)** | NOT a writer — has created no deployments for this repository since September 2026 (no GitHub webhook); any doc claiming otherwise is superseded | Inactive |
 | **`practice-pro-vega.vercel.app` & `gregarious-malamute-537`** | Pre-cutover frontend & Convex deployment | Retired |
 | **`grand-starfish-982`** | Pre-cutover continuation deployment | Retired / Migration source |
 | **`shiny-echidna-432` (`staging-deploy.yml`)** | Staging deployment | Degraded (data-plane disabled on free plan) |

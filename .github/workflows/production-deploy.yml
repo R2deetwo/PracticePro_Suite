@@ -1,5 +1,19 @@
-name: Deploy to Production
+name: Deploy to Production (RETIRED — see "Deploy to Production (CI writer)")
 
+# ⛔ RETIRED (2026-12-30, production-stabilisation assignment). This workflow is
+# NO LONGER the production writer and must not be re-enabled. The single
+# authoritative writer is `.github/workflows/deploy-production-frontend.yml`
+# ("Deploy to Production (CI writer)"), per deployment evidence: that workflow
+# runs on every push to main and actually pushes the Convex bundle, builds and
+# deploys the frontend; this workflow's claimed writer — the Vercel
+# Git/marketplace integration — has created no deployments for this repository
+# since September 2026, so a run of this file only ever verified a deployment
+# that never arrived (it is also `disabled_manually` at the repository level).
+# The section below is preserved as clearly labelled history. Rollbacks now use
+# the CI writer's `workflow_dispatch` `sha` input.
+#
+# ─────────────────────────── RETIRED HEADER (history) ───────────────────────
+#
 # PRODUCTION-FIRST DEPLOYMENT (2026-12-22, permanent owner directive:
 # "ALL completed, verified and approved changes must be deployed to
 # PRODUCTION by default... Commit → Quality Gates → Main → Production
@@ -60,13 +74,15 @@ name: Deploy to Production
 # below asserts the exact gated sha AND backend wiring, so a wrong or stale
 # deployment fails this run loudly instead of passing silently.
 
+# RETIRED (2026-12-30): the push trigger is REMOVED so this file can never
+# deploy again by accident. The dispatch below intentionally exits immediately —
+# the working rollback path is deploy-production-frontend.yml (CI writer),
+# workflow_dispatch, `sha` = an older main commit.
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
     inputs:
       sha:
-        description: 'Commit to deploy (blank = latest main; an older main SHA = rollback)'
+        description: '(retired — this workflow no longer deploys; use "Deploy to Production (CI writer)")'
         required: false
         default: ''
 
@@ -90,6 +106,17 @@ env:
   PRODUCTION_FRONTEND_URL: https://practice-pro-suite.vercel.app
 
 jobs:
+  # RETIRED GUARD (2026-12-30): any dispatch of this workflow stops HERE and
+  # explains where the working route is. No deploy, no build, nothing runs.
+  retired:
+    name: Retired — use "Deploy to Production (CI writer)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Explain
+        run: |
+          echo "::error::This workflow is RETIRED and no longer deploys anything. The single production writer is 'Deploy to Production (CI writer)' (.github/workflows/deploy-production-frontend.yml). For a rollback, dispatch THAT workflow with sha = an older main commit. This file is retained as labelled history only."
+
   quality-gate:
     name: Typecheck + identity audit + unit tests (on the deployed commit)
     runs-on: ubuntu-latest
