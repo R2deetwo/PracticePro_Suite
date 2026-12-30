@@ -1,341 +1,684 @@
 /**
- * draftpro/extensions/AutoPagination.ts — the DraftPro in-canvas pagination
- * engine (rebuild Phase 1; line-level continuation added by the DraftPro
- * document-processor upgrade, 2026-12-21).
+ * AutoPagination — DraftPro in-canvas pagination engine (rebuild 2026-12-28).
  *
- * ONE document, ONE editor instance — the content model is never mutated to
- * make pages look right. Two decoration layers do the work:
+ * THE DEFECT THIS REBUILDS FIXES
+ * The old engine compared DOM coordinates from two different origins
+ * (editor-relative offsetTop vs page-sheet-relative content top), read widget
+ * specs from d.type.attrs (widgets keep them in d.spec), mapped line starts
+ * with caretRangeFromPoint (which returns null for off-screen text), and
+ * checked forcePagination on view.state.tr (a fresh, empty transaction).
+ * The result: text ran into the margins and the grey gap between sheets, and
+ * layout-only changes (zoom, webfont load, letterhead) never repaginated.
  *
- *   1. FLOW (pagination/flow.ts — pure): whole-block page assignment. A block
- *      that does not fit the remaining space on its page is pushed to the next
- *      page's content top with a margin-top jump; headings keep with the next
- *      block; the affidavit jurat moves as one unit; explicit page breaks force
- *      the following content onto the next page.
+ * THE NEW ENGINE
+ * One coordinate system: every measurement is converted to the scale
+ * wrapper's unscaled page-sheet space (the wrapper that contains the page
+ * sheets and the editor overlay). A pass:
+ *   1. clears all page-spacer decorations;
+ *   2. measures the natural layout;
+ *   3. finds the FIRST violation in document order and adds ONE decoration;
+ *   4. re-measures and repeats until no violation remains.
+ * All of it runs inside one animation frame, so the browser never paints the
+ * intermediate clear/re-add state (no flicker). The saved document is never
+ * mutated: only ProseMirror decorations (block margin-top jumps and inert
+ * spacer widgets) are used.
  *
- *   2. CONTINUATION (pagination/continuation.ts — pure): a block that is
- *      TALLER than the space left on its page (a long paragraph starting near
- *      the bottom, or a paragraph taller than a whole page) cannot be pushed
- *      whole — the old engine let it flow and its text was sliced into the
- *      inter-page gutter (the defect in the owner's screenshot). A BLOCK-LEVEL
- *      SPACER WIDGET is inserted at the start of the first line that no longer
- *      fits: that line and everything after it continue at the NEXT page's
- *      content top. The paragraph stays a single text block — no text node is
- *      split, no page-break node is inserted, copy/paste and undo/redo are
- *      untouched, and nothing is clipped.
+ * Line positions are found with Range.getClientRects() + a binary search for
+ * the character offset at the start of each rendered line. Range rectangles
+ * are valid off-screen (caretRangeFromPoint is not), so a 10-page document is
+ * paginated from top to bottom, not just the visible viewport.
  *
- * Passes run inside one animation frame: flow jumps dispatch first, then the
- * continuation layer measures the now-real layout and inserts spacers
- * (repeating up to three times so a paragraph spanning several pages produces
- * one spacer per boundary). A pass dispatches only when something changed.
+ * Rules implemented here:
+ *   - no line may enter a page margin or the inter-page gap;
+ *   - a long paragraph/list item splits between lines, with at least 2 lines
+ *     on each side of the break where the block is long enough to allow it;
+ *   - a heading never splits and keeps with its following text;
+ *   - the affidavit jurat (SWORN TO … COMMISSIONER FOR OATHS) stays together;
+ *   - an explicit pageBreak node starts the following content on a new page;
+ *   - a table breaks between rows and repeats its header row on every page;
+ *   - the engine reports the real page count to the editor.
  *
- * All page dimensions come from utils/pageFormat.ts (the single contract).
+ * All dimensions come from utils/pageFormat.ts (the single contract) and from
+ * the editor overlay's computed padding, so the same engine works with and
+ * without a letterhead and at every zoom level.
  */
 
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { A4_SHEET_PX, PAGE_SHEET_GAP_PX } from '../../../../utils/pageFormat';
 
-import {
-    A4_SHEET_PX,
-    PAGE_MARGIN,
-    PAGE_HEADER_RESERVE_PX,
-    PAGE_FOOTER_RESERVE_PX,
-    PAGE_SHEET_GAP_PX,
-} from '../../../../utils/pageFormat';
-import { assignPages, type FlowNode } from '../pagination/flow';
-import { computeContinuations, type LineBox } from '../pagination/continuation';
+// ─── Page-sheet geometry (single contract) ────────────────────────────────
+const SHEET_HEIGHT_PX = A4_SHEET_PX.height; // 1123
+const SHEET_GAP_PX = PAGE_SHEET_GAP_PX; // 40
+const SHEET_STRIDE_PX = SHEET_HEIGHT_PX + SHEET_GAP_PX; // 1163
 
-// ─── Layout numbers — derived from the shared contract, never local. ────────
-const PAGE_HEIGHT_PX = A4_SHEET_PX.height; // 1123
-const PAGE_MARGIN_PX = Math.round(PAGE_MARGIN.px); // 94 (25mm at 96dpi)
-const HEADER_HEIGHT_PX = PAGE_HEADER_RESERVE_PX; // 80
-const FOOTER_HEIGHT_PX = PAGE_FOOTER_RESERVE_PX; // 40
-const PAGE_STRIDE = PAGE_HEIGHT_PX + PAGE_SHEET_GAP_PX;
-const FIRST_CONTENT_TOP = PAGE_MARGIN_PX + HEADER_HEIGHT_PX;
-const USABLE_CONTENT_HEIGHT =
-    PAGE_HEIGHT_PX - PAGE_MARGIN_PX * 2 - HEADER_HEIGHT_PX - FOOTER_HEIGHT_PX;
-
-/** The affidavit jurat runs from "SWORN TO…" to "COMMISSIONER FOR OATHS" —
- *  the same markers astToHtml emits — and must never split across pages. */
+// ─── Keep rules ─────────────────────────────────────────────────────────────
 const KEEP_TOGETHER_START = /^sworn to/i;
 const KEEP_TOGETHER_END = /commissioner for oaths/i;
 
-/** Node types whose content may continue line-by-line across a page. */
-const CONTINUABLE = new Set([
-    'paragraph',
-    'heading',
-    'blockquote',
-    'bulletList',
-    'orderedList',
-    'listItem',
-]);
+const SPLITTABLE_TEXT = new Set(['paragraph', 'blockquote', 'listItem']);
+const HEADING_TYPES = new Set(['heading']);
 
-/** A continuation spacer — block level so it forces the remainder onto a new
- *  line, zero width so alignment is unaffected, inert so it never appears in
- *  the document model, in copy/paste or in exports. */
+// ─── Types ──────────────────────────────────────────────────────────────────
+interface PageGeometry {
+    scale: number;
+    scaleRect: DOMRect;
+    contentTop: number;
+    contentBottom: number;
+    sheetHeight: number;
+    gap: number;
+    stride: number;
+}
+
+interface LineBox {
+    pos: number;
+    top: number;
+    height: number;
+}
+
+interface BlockInfo {
+    pos: number;
+    nodeSize: number;
+    dom: HTMLElement;
+    nodeType: string;
+    top: number;
+    bottom: number;
+    marginTop: number;
+    marginBottom: number;
+    isHeading: boolean;
+    isPageBreak: boolean;
+    keepTogetherStart: boolean;
+    keepTogetherEnd: boolean;
+    firstLineTop: number | null;
+    lines: LineBox[];
+}
+
+interface RowInfo {
+    pos: number;
+    nodeSize: number;
+    dom: HTMLElement;
+    top: number;
+    bottom: number;
+    isHeader: boolean;
+    tablePos: number;
+}
+
+type Violation =
+    | { kind: 'blockJump'; pos: number; nodeSize: number; jump: number }
+    | { kind: 'lineSpacer'; pos: number; push: number }
+    | { kind: 'tableRow'; pos: number; push: number; headerRow: HTMLElement | null; colspan: number };
+
+interface PluginState {
+    set: DecorationSet;
+    force: number;
+}
+
+// ─── Geometry ──────────────────────────────────────────────────────────────
+function getGeometry(view: any): PageGeometry | null {
+    const dom = view.dom as HTMLElement | null;
+    if (!dom) return null;
+    const overlay = dom.closest('[data-dp-editor-overlay]') as HTMLElement | null;
+    const scaleEl = dom.closest('[data-dp-scale]') as HTMLElement | null;
+    if (!overlay || !scaleEl) return null;
+    const scaleRect = scaleEl.getBoundingClientRect();
+    const scale = scaleEl.offsetWidth > 0 ? scaleRect.width / scaleEl.offsetWidth : 1;
+    // The padding lives on the inner pointer-events-auto div, not on the
+    // absolutely-positioned overlay wrapper (whose padding is 0).
+    const padded = dom.closest('[data-dp-editor-padding]') as HTMLElement | null;
+    const cs = getComputedStyle(padded || overlay);
+    const contentTop = parseFloat(cs.paddingTop) || 0;
+    const contentBottom = SHEET_HEIGHT_PX - (parseFloat(cs.paddingBottom) || 0);
+    return {
+        scale: scale > 0 ? scale : 1,
+        scaleRect,
+        contentTop,
+        contentBottom,
+        sheetHeight: SHEET_HEIGHT_PX,
+        gap: SHEET_GAP_PX,
+        stride: SHEET_STRIDE_PX,
+    };
+}
+
+const pageOf = (y: number, g: PageGeometry) => Math.max(0, Math.floor(y / g.stride));
+const pageContentTop = (page: number, g: PageGeometry) => page * g.stride + g.contentTop;
+const pageContentBottom = (page: number, g: PageGeometry) => page * g.stride + g.contentBottom;
+const nextPageContentTop = (page: number, g: PageGeometry) => (page + 1) * g.stride + g.contentTop;
+
+function toPageY(rect: DOMRect, g: PageGeometry): number {
+    return (rect.top - g.scaleRect.top) / g.scale;
+}
+function toPageHeight(rect: DOMRect, g: PageGeometry): number {
+    return rect.height / g.scale;
+}
+
+// ─── DOM builders ──────────────────────────────────────────────────────────
 function spacerDom(push: number): HTMLElement {
     const el = document.createElement('span');
     el.className = 'dp-page-continuation';
     el.setAttribute('contenteditable', 'false');
     el.setAttribute('aria-hidden', 'true');
+    el.setAttribute('data-dp-continuation', String(push));
     el.style.cssText = `display:block;width:0;height:${Math.round(push)}px;pointer-events:none;user-select:none;`;
     return el;
 }
 
+function tableSpacerRowDom(push: number, colspan: number): HTMLElement {
+    const tr = document.createElement('tr');
+    tr.className = 'dp-table-page-spacer';
+    tr.setAttribute('contenteditable', 'false');
+    tr.setAttribute('aria-hidden', 'true');
+    tr.setAttribute('data-dp-table-spacer', String(push));
+    const td = document.createElement('td');
+    td.colSpan = Math.max(1, colspan);
+    td.style.cssText = `height:${Math.round(push)}px;padding:0;border:none;background:transparent;line-height:0;font-size:0;`;
+    tr.appendChild(td);
+    return tr;
+}
+
+function tableHeaderRowDom(source: HTMLElement): HTMLElement | null {
+    if (!source || source.tagName !== 'TR') return null;
+    const clone = source.cloneNode(true) as HTMLElement;
+    clone.setAttribute('contenteditable', 'false');
+    clone.setAttribute('aria-hidden', 'true');
+    clone.setAttribute('data-dp-table-header', 'true');
+    clone.classList.add('dp-table-header-repeat');
+    return clone;
+}
+
+// ─── Line measurement (Range rectangles — valid off-screen) ──────────────
+function charRect(textNode: Text, offset: number): DOMRect | null {
+    const len = textNode.nodeValue?.length ?? 0;
+    if (offset >= len) return null;
+    const range = document.createRange();
+    range.setStart(textNode, offset);
+    range.setEnd(textNode, Math.min(offset + 1, len));
+    const rects = range.getClientRects();
+    if (rects.length) return rects[0];
+    const r = range.getBoundingClientRect();
+    return r.height > 0 ? r : null;
+}
+
+/**
+ * Find the first character offset in this text node whose rendered top is at
+ * or below `lineTop`. Range.getClientRects works off-screen (unlike
+ * caretRangeFromPoint), so this is the off-screen-safe line-start mapper.
+ */
+function offsetAtLineTop(textNode: Text, lineTop: number, g: PageGeometry, startOffset = 0): number | null {
+    const len = textNode.nodeValue?.length ?? 0;
+    let lo = Math.max(0, startOffset);
+    let hi = len;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        const rect = charRect(textNode, mid);
+        const top = rect ? toPageY(rect, g) : Infinity;
+        if (top < lineTop - 0.75) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < len ? lo : null;
+}
+
+function measureLines(view: any, dom: HTMLElement, g: PageGeometry): LineBox[] {
+    const walker = document.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
+    const found: Array<{ pos: number; top: number; height: number }> = [];
+    // The line box, not the glyph ink, is what print paginates on. A 12pt /
+    // 1.5 line is 24px tall while its ink is ~18px; using the ink let the
+    // screen fit one more line than print at the page bottom.
+    const computedLineHeight = parseFloat(getComputedStyle(dom).lineHeight);
+    let textNode: Text | null = null;
+    while ((textNode = walker.nextNode() as Text | null)) {
+        if (!textNode.nodeValue) continue;
+        const parent = textNode.parentElement;
+        if (parent?.closest('.dp-page-continuation, .dp-table-page-spacer, .dp-table-header-repeat')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        const rects = Array.from(range.getClientRects());
+        let searchFrom = 0;
+        for (const rect of rects) {
+            if (rect.height <= 0 || rect.width <= 0) continue;
+            const inkTop = toPageY(rect, g);
+            const inkHeight = toPageHeight(rect, g);
+            const height = Number.isFinite(computedLineHeight) ? Math.max(computedLineHeight, inkHeight) : inkHeight;
+            const top = inkTop - Math.max(0, (height - inkHeight) / 2);
+            const offset = offsetAtLineTop(textNode, inkTop, g, searchFrom);
+            if (offset === null) continue;
+            searchFrom = offset + 1;
+            let pos: number;
+            try {
+                pos = view.posAtDOM(textNode, offset);
+            } catch {
+                continue;
+            }
+            if (!Number.isFinite(pos)) continue;
+            found.push({ pos, top, height });
+        }
+    }
+    // One entry per rendered line: several text nodes can sit on the same
+    // line; keep the earliest document position for the line.
+    found.sort((a, b) => a.pos - b.pos);
+    const lines: LineBox[] = [];
+    for (const line of found) {
+        const prev = lines[lines.length - 1];
+        if (prev && Math.abs(prev.top - line.top) < 1) {
+            // Same visual line — keep the earlier position (already sorted).
+            continue;
+        }
+        lines.push({ pos: line.pos, top: line.top, height: line.height });
+    }
+    return lines;
+}
+
+// ─── Block / row collection ────────────────────────────────────────────────
+function blockMetrics(dom: HTMLElement, g: PageGeometry): { top: number; bottom: number; marginTop: number; marginBottom: number } {
+    const rect = dom.getBoundingClientRect();
+    const cs = getComputedStyle(dom);
+    const top = toPageY(rect, g);
+    const height = toPageHeight(rect, g);
+    return {
+        top,
+        bottom: top + height,
+        marginTop: parseFloat(cs.marginTop) || 0,
+        marginBottom: parseFloat(cs.marginBottom) || 0,
+    };
+}
+
+function collectBlocks(view: any, g: PageGeometry): { blocks: BlockInfo[]; rows: RowInfo[] } {
+    const blocks: BlockInfo[] = [];
+    const rows: RowInfo[] = [];
+    const text = (node: any) => (node?.textContent || '').trim();
+
+    const addBlock = (node: any, pos: number, dom: HTMLElement | null) => {
+        if (!dom) return;
+        const metrics = blockMetrics(dom, g);
+        const nodeType = node.type.name;
+        const block: BlockInfo = {
+            pos,
+            nodeSize: node.nodeSize,
+            dom,
+            nodeType,
+            top: metrics.top,
+            bottom: metrics.bottom,
+            marginTop: metrics.marginTop,
+            marginBottom: metrics.marginBottom,
+            isHeading: HEADING_TYPES.has(nodeType),
+            isPageBreak: nodeType === 'pageBreak',
+            keepTogetherStart: KEEP_TOGETHER_START.test(text(node)),
+            keepTogetherEnd: KEEP_TOGETHER_END.test(text(node)),
+            firstLineTop: null,
+            lines: [],
+        };
+        if (SPLITTABLE_TEXT.has(nodeType) || nodeType === 'paragraph' || nodeType === 'heading') {
+            block.lines = measureLines(view, dom, g);
+            block.firstLineTop = block.lines[0]?.top ?? null;
+        }
+        blocks.push(block);
+    };
+
+    const visit = (node: any, pos: number) => {
+        const name = node.type.name;
+        if (name === 'commentsStore') return;
+        const dom = view.nodeDOM(pos) as HTMLElement | null;
+
+        if (name === 'legalPartiesGroup') {
+            // A caption group is a container of party rows. Paginate the
+            // rows as whole blocks so a 40-party brace group splits at row
+            // boundaries; the brace/designation are decorations (no text line
+            // may enter the gutter).
+            node.forEach((child: any, offset: number) => {
+                const childPos = pos + 1 + offset;
+                const childDom = view.nodeDOM(childPos) as HTMLElement | null;
+                if (childDom) addBlock(child, childPos, childDom);
+            });
+            return;
+        }
+
+        if (name === 'table') {
+            if (dom) {
+                const metrics = blockMetrics(dom, g);
+                const tableBlock = {
+                    pos, nodeSize: node.nodeSize, dom, nodeType: name,
+                    top: metrics.top, bottom: metrics.bottom,
+                    marginTop: metrics.marginTop, marginBottom: metrics.marginBottom,
+                    isHeading: false, isPageBreak: false,
+                    keepTogetherStart: false, keepTogetherEnd: false,
+                    firstLineTop: null as number | null, lines: [] as LineBox[],
+                };
+                blocks.push(tableBlock);
+                const firstRowDom = view.nodeDOM(pos + 1) as HTMLElement | null;
+                if (firstRowDom) tableBlock.firstLineTop = blockMetrics(firstRowDom, g).top;
+            }
+            // Rows: break between rows; repeat the header row.
+            node.forEach((row: any, offset: number) => {
+                const rowPos = pos + 1 + offset;
+                const rowDom = view.nodeDOM(rowPos) as HTMLElement | null;
+                if (!rowDom) return;
+                const m = blockMetrics(rowDom, g);
+                rows.push({
+                    pos: rowPos,
+                    nodeSize: row.nodeSize,
+                    dom: rowDom,
+                    top: m.top,
+                    bottom: m.bottom,
+                    isHeader: !!rowDom.querySelector('th'),
+                    tablePos: pos,
+                });
+            });
+            return;
+        }
+
+        if (name === 'bulletList' || name === 'orderedList' || name === 'blockquote' || name === 'listItem') {
+            node.forEach((child: any, offset: number) => visit(child, pos + 1 + offset));
+            return;
+        }
+
+        addBlock(node, pos, dom);
+    };
+
+    view.state.doc.forEach((node: any, pos: number) => visit(node, pos));
+    return { blocks, rows };
+}
+
+// ─── Violation search ──────────────────────────────────────────────────────
+function findViolation(view: any, g: PageGeometry): Violation | null {
+    const { blocks, rows } = collectBlocks(view, g);
+    let forcedPage: number | null = null;
+
+    for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
+
+        if (block.isPageBreak) {
+            forcedPage = Math.max(forcedPage ?? 0, pageOf(block.top, g) + 1);
+            continue;
+        }
+
+        // A pageBreak forces the NEXT content block onto its next page.
+        if (forcedPage !== null) {
+            const target = pageContentTop(forcedPage, g);
+            if (block.top < target - 1) {
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: target - block.top };
+            }
+            forcedPage = null;
+        }
+
+        const page = pageOf(block.top, g);
+        const contentBottom = pageContentBottom(page, g);
+
+        if (block.isHeading) {
+            // A heading never splits. If it crosses the page bottom, move it
+            // whole to the next page. A heading moved above the content top
+            // (a margin overshoot) must be pushed back down into the page.
+            if (block.firstLineTop !== null && block.firstLineTop < pageContentTop(page, g) - 1) {
+                const line = block.lines[0];
+                return {
+                    kind: 'lineSpacer',
+                    pos: line.pos,
+                    push: pageContentTop(page, g) - line.top,
+                };
+            }
+            if (block.bottom > contentBottom + 1) {
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+            }
+            // Keep-with-next: if the following block's first line lands on a
+            // later page, the heading must travel with it.
+            const next = blocks[i + 1];
+            if (next && !next.isPageBreak && next.firstLineTop !== null) {
+                const nextTop = next.firstLineTop;
+                if (nextTop >= nextPageContentTop(page, g) - 1) {
+                    return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+                }
+            }
+            continue;
+        }
+
+        if (block.keepTogetherStart) {
+            let end = i;
+            while (end < blocks.length - 1 && !blocks[end].keepTogetherEnd) end++;
+            const endBlock = blocks[end];
+            const groupHeight = endBlock.bottom - block.top;
+            if (endBlock.bottom > contentBottom + 1 && groupHeight <= (g.contentBottom - g.contentTop) + 1) {
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+            }
+            // A group taller than a page cannot move whole; allow line breaks.
+        }
+
+        if (block.lines.length > 0) {
+            const crossing = firstCrossingLine(block.lines, g);
+            if (crossing) {
+                const line = crossing.line;
+                const linePage = pageOf(line.top, g);
+                if (crossing.topMargin) {
+                    return {
+                        kind: 'lineSpacer',
+                        pos: line.pos,
+                        push: pageContentTop(linePage, g) - line.top,
+                    };
+                }
+                const beforeOnPage = block.lines.filter(
+                    (l) => l.top >= pageContentTop(linePage, g) && l.top < line.top,
+                ).length;
+                const index = block.lines.indexOf(line);
+                const after = block.lines.length - index;
+                const blockStartPage = block.lines.length ? pageOf(block.lines[0].top, g) : linePage;
+
+                // At least 2 lines on each side where the block allows it.
+                if (blockStartPage === linePage && beforeOnPage < 2) {
+                    // The block starts on this page and only one line fits
+                    // before the boundary — move the whole block to the next
+                    // page (the next pass will split it after the page fills).
+                    if (block.top > pageContentTop(linePage, g) + 1) {
+                        return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(linePage, g) - block.top };
+                    }
+                } else if (after < 2 && index >= 2) {
+                    // Breaking at the crossing line would leave one line after;
+                    // break one line earlier instead.
+                    const earlier = block.lines[index - 1];
+                    if (earlier.top >= pageContentTop(pageOf(earlier.top, g), g)) {
+                        return {
+                            kind: 'lineSpacer',
+                            pos: earlier.pos,
+                            push: nextPageContentTop(pageOf(earlier.top, g), g) - earlier.top,
+                        };
+                    }
+                }
+                return {
+                    kind: 'lineSpacer',
+                    pos: line.pos,
+                    push: nextPageContentTop(linePage, g) - line.top,
+                };
+            }
+        } else if (block.nodeType === 'table') {
+            // A table is never moved whole: it breaks between rows. Check its
+            // rows here, in document order, before any later block.
+            const tableRows = rows.filter((r) => r.tablePos === block.pos);
+            for (const row of tableRows) {
+                const rowPage = pageOf(row.top, g);
+                if (row.top < pageContentTop(rowPage, g) - 1) {
+                    return { kind: 'tableRow', pos: row.pos, push: pageContentTop(rowPage, g) - row.top, headerRow: null, colspan: 1 };
+                }
+                if (row.bottom > pageContentBottom(rowPage, g) + 1) {
+                    const tableDom = view.nodeDOM(row.tablePos) as HTMLElement | null;
+                    const headerRow = tableDom?.querySelector('tr') as HTMLElement | null;
+                    const colspan = headerRow?.children.length || 1;
+                    return {
+                        kind: 'tableRow',
+                        pos: row.pos,
+                        push: nextPageContentTop(rowPage, g) - row.top,
+                        headerRow: headerRow && headerRow.querySelector('th') ? headerRow : null,
+                        colspan,
+                    };
+                }
+            }
+        } else {
+            // Images / atom blocks: push down if a margin overshoot put them
+            // above the content top; move whole if they cross the bottom.
+            if (block.top < pageContentTop(page, g) - 1) {
+                return { kind: 'lineSpacer', pos: block.pos, push: pageContentTop(page, g) - block.top };
+            }
+            if (block.bottom > contentBottom + 1) {
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+            }
+        }
+    }
+
+    return null;
+}
+
+function firstCrossingLine(lines: LineBox[], g: PageGeometry): { line: LineBox; topMargin?: boolean } | null {
+    for (const line of lines) {
+        const page = pageOf(line.top, g);
+        if (line.top < pageContentTop(page, g) - 1) {
+            return { line, topMargin: true };
+        }
+        if (line.top + line.height > pageContentBottom(page, g) + 1) {
+            return { line };
+        }
+    }
+    return null;
+}
+
+// ─── The pass ───────────────────────────────────────────────────────────────
 export const AutoPagination = Extension.create({
     name: 'autoPagination',
 
-    /** LETTERHEAD-AWARE GEOMETRY (2026-12-27, document-gaps round).
-     *
-     *  The engine previously hardcoded FIRST_CONTENT_TOP = margin + header
-     *  reserve (174px) and USABLE_CONTENT_HEIGHT = 815px — correct only when
-     *  a letterhead band actually renders. The canvas is honest (R80): with
-     *  no letterhead configured, content starts at the bare 94px margin and
-     *  the usable column is 895px. The mismatch pushed every page-1 block up
-     *  to 80px early and landed continuation lines 80px BELOW the real top
-     *  of continuation sheets — the irregular page-top rhythm/gaps the owner
-     *  reported.
-     *
-     *  The editor now keeps `firstContentTop` in this storage in sync with
-     *  the REAL rendered geometry (94 with no letterhead, 174 with one) and
-     *  forces a re-pagination pass when it changes. Every number below is
-     *  derived from it per pass — no stale snapshot. */
-    addStorage() {
-        return {
-            /** Sheet-space y of the content column top: PAGE_MARGIN + (letterhead
-             *  band ? HEADER_RESERVE : 0). The editor owns the truth. */
-            firstContentTop: FIRST_CONTENT_TOP as number,
-        };
-    },
-
     addProseMirrorPlugins() {
         const pluginKey = new PluginKey('autoPagination');
+        let running = false;
+        let scheduled = false;
 
-        /** Live geometry — read per pass so a letterhead insert/remove on the
-         *  firm settings reflows the document immediately. */
-        const firstContentTop = (): number => {
-            const stored = (this as any)?.storage?.firstContentTop;
-            return typeof stored === 'number' && stored >= PAGE_MARGIN_PX && stored <= PAGE_HEIGHT_PX
-                ? stored
-                : FIRST_CONTENT_TOP;
-        };
-        const usableContentHeight = (): number =>
-            // usable = sheet − bottom margin − content top − footer reserve
-            PAGE_HEIGHT_PX - PAGE_MARGIN_PX - firstContentTop() - FOOTER_HEIGHT_PX;
-
-        const pageContentTop = (page: number) => page * PAGE_STRIDE + firstContentTop();
-        const pageUsableBottom = (page: number) =>
-            page * PAGE_STRIDE + firstContentTop() + usableContentHeight();
-
-        /** Current margin jumps + continuation widgets keyed by position. */
-        const readState = (state: any) => {
-            const set = pluginKey.getState(state) as DecorationSet;
-            const jumps = new Map<number, number>();
-            const widgets = new Map<number, number>();
-            for (const d of set.find() as any[]) {
-                const style = d.type?.attrs?.style || '';
-                const m = /margin-top:\s*([\d.]+)px/.exec(style);
-                if (m) jumps.set(d.from, parseFloat(m[1]));
-                const w = d.type?.attrs?.['data-dp-continuation'];
-                if (typeof w === 'number') widgets.set(d.from, w);
-            }
-            return { set, jumps, widgets };
-        };
-
-        /** Measure line boxes of one block → LineBox[] (document coords). */
-        const measureLines = (view: any, dom: HTMLElement, naturalTop: number): LineBox[] => {
-            const domRect = dom.getBoundingClientRect();
-            // The effective scale (canvas zoom) — derived from the box itself so
-            // the engine never needs the zoom value passed in.
-            const scale = dom.offsetWidth > 0 ? domRect.width / dom.offsetWidth : 1;
-            const lines: LineBox[] = [];
-            const walker = document.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
-            let seenTop: number | null = null;
-            let textNode: Text | null = null;
-            while ((textNode = walker.nextNode() as Text | null)) {
-                if (!textNode.nodeValue) continue;
-                const range = document.createRange();
-                range.selectNodeContents(textNode);
-                const rects = Array.from(range.getClientRects());
-                for (const rect of rects) {
-                    if (rect.height <= 0 || rect.width <= 0) continue;
-                    const lineTop = naturalTop + (rect.top - domRect.top) / (scale || 1);
-                    // One entry per rendered line: consecutive fragments on the
-                    // same baseline belong to the same line box.
-                    if (seenTop !== null && Math.abs(lineTop - seenTop) < 2) continue;
-                    seenTop = lineTop;
-                    const pos = positionAtPoint(view, rect);
-                    if (pos === null) continue;
-                    lines.push({ pos, top: lineTop, height: rect.height / (scale || 1) });
+        const schedule = (view: any) => {
+            if (scheduled || running || view.isDestroyed) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+                scheduled = false;
+                if (view.isDestroyed) return;
+                running = true;
+                try {
+                    runPass(view);
+                } catch (e) {
+                    console.warn('[AutoPagination] pass failed:', e);
+                } finally {
+                    running = false;
                 }
-            }
-            return lines;
+            });
         };
 
-        /** The ProseMirror position at the start of a rendered line. */
-        const positionAtPoint = (view: any, rect: DOMRect): number | null => {
-            try {
-                const doc = document as any;
-                let node: Node | null = null;
-                let offset = 0;
-                if (typeof doc.caretRangeFromPoint === 'function') {
-                    const r = doc.caretRangeFromPoint(rect.left + 1, rect.top + rect.height / 2);
-                    if (r) { node = r.startContainer; offset = r.startOffset; }
-                } else if (typeof doc.caretPositionFromPoint === 'function') {
-                    const p = doc.caretPositionFromPoint(rect.left + 1, rect.top + rect.height / 2);
-                    if (p) { node = p.offsetNode; offset = p.offset; }
-                }
-                if (!node) return null;
-                const pos = view.posAtDOM(node, offset);
-                return Number.isFinite(pos) ? pos : null;
-            } catch {
-                return null;
-            }
+        const dispatchSet = (view: any, decos: Decoration[]) => {
+            const set = DecorationSet.create(view.state.doc as never, decos);
+            view.dispatch(
+                view.state.tr
+                    .setMeta(pluginKey, set)
+                    .setMeta('addToHistory', false),
+            );
         };
 
         const runPass = (view: any) => {
-            // ── 1. FLOW (whole blocks) ────────────────────────────────────
-            const { set: currentSet, jumps: appliedJump } = readState(view.state);
+            const g = getGeometry(view);
+            if (!g) return;
 
-            const nodes: FlowNode[] = [];
-            view.state.doc.forEach((node: any, offset: number) => {
-                if (node.type.name === 'commentsStore') return;
-                const dom = view.nodeDOM(offset) as HTMLElement | null;
-                if (!dom) return;
-                const jump = appliedJump.get(offset) || 0;
-                const text = (node.textContent || '').trim();
-                nodes.push({
-                    pos: offset,
-                    nodeSize: node.nodeSize,
-                    naturalTop: dom.offsetTop - jump,
-                    height: dom.offsetHeight,
-                    isPageBreak: node.type.name === 'pageBreak',
-                    isHeading: node.type.name === 'heading',
-                    keepTogetherStart: KEEP_TOGETHER_START.test(text),
-                    keepTogetherEnd: KEEP_TOGETHER_END.test(text),
-                });
-            });
+            // 1. Clear every page spacer and measure the natural layout.
+            dispatchSet(view, []);
 
-            const assignments = assignPages(nodes, {
-                pageStride: PAGE_STRIDE,
-                firstContentTop: firstContentTop(),
-                usableHeight: usableContentHeight(),
-            });
+            const applied = new Map<string, Decoration>();
+            let lastPage = 0;
+            let pageBreakCount = 0;
 
-            const decos: Decoration[] = [];
-            for (const a of assignments) {
-                if (a.jump > 0) {
-                    decos.push(
-                        Decoration.node(a.pos, a.pos + a.nodeSize, {
-                            style: `margin-top: ${a.jump}px !important;`,
-                            class: 'auto-paginated-node',
-                        }),
-                    );
+            // 2. Add ONE break at a time and re-measure, inside this frame.
+            for (let iteration = 0; iteration < 1000; iteration++) {
+                const violation = findViolation(view, g);
+                if (!violation) break;
+
+                let deco: Decoration;
+                let key: string;
+                if (violation.kind === 'blockJump') {
+                    deco = Decoration.node(violation.pos, violation.pos + violation.nodeSize, {
+                        style: `margin-top: ${Math.round(violation.jump)}px !important;`,
+                        class: 'auto-paginated-node',
+                    });
+                    key = `jump:${violation.pos}`;
+                } else if (violation.kind === 'lineSpacer') {
+                    deco = Decoration.widget(violation.pos, spacerDom(violation.push), {
+                        side: -1,
+                        key: `cont-${violation.pos}`,
+                        'data-dp-continuation': violation.push,
+                    } as any);
+                    key = `cont:${violation.pos}`;
+                } else {
+                    // Table row: a spacer row + a repeated header row, both
+                    // inert widgets inside the table, at the same position.
+                    const spacer = Decoration.widget(violation.pos, tableSpacerRowDom(violation.push, violation.colspan), {
+                        side: -1,
+                        key: `table-spacer-${violation.pos}`,
+                        'data-dp-table-spacer': violation.push,
+                    } as any);
+                    const headerDom = violation.headerRow ? tableHeaderRowDom(violation.headerRow) : null;
+                    const header = headerDom
+                        ? Decoration.widget(violation.pos, headerDom, {
+                            side: -1,
+                            key: `table-header-${violation.pos}`,
+                            'data-dp-table-header': true,
+                        } as any)
+                        : null;
+                    applied.set(`table-spacer:${violation.pos}`, spacer);
+                    if (header) applied.set(`table-header:${violation.pos}`, header);
+                    dispatchSet(view, [...applied.values()]);
+                    continue;
                 }
+
+                // If this position already has a decoration, update its push
+                // instead of stacking a second spacer on the same line.
+                applied.set(key, deco);
+                dispatchSet(view, [...applied.values()]);
             }
 
-            // ── 2. CONTINUATION (lines) ──────────────────────────────────
-            // Measured against the REAL layout the flow jumps produce. Spacer
-            // widgets join the same decoration set, and the pass repeats (up to
-            // three rounds) so a paragraph spanning several pages gains one
-            // spacer per page boundary.
-            const pageByPos = new Map<number, number>();
-            for (const a of assignments) pageByPos.set(a.pos, a.page);
-
-            for (let round = 0; round < 3; round++) {
-                const { widgets } = readState(view.state);
-                let added = false;
-                for (const node of nodes) {
-                    if (node.isPageBreak) continue;
-                    const docNode = (view.state.doc as any).nodeAt(node.pos);
-                    if (!docNode || !CONTINUABLE.has(docNode.type.name)) continue;
-                    const dom = view.nodeDOM(node.pos) as HTMLElement | null;
-                    if (!dom) continue;
-                    const jump = appliedJump.get(node.pos) || 0;
-                    const naturalTop = dom.offsetTop - jump;
-                    const effectiveTop = jump > 0 ? pageContentTop(pageByPos.get(node.pos) ?? 0) : naturalTop;
-                    const lines = measureLines(view, dom, naturalTop);
-                    if (lines.length === 0) continue;
-                    const shift = effectiveTop - naturalTop;
-                    const insertions = computeContinuations(
-                        lines.map((l) => ({ ...l, top: l.top + shift })),
-                        { pageStride: PAGE_STRIDE, firstContentTop: firstContentTop(), usableHeight: usableContentHeight() },
-                    );
-                    for (const ins of insertions) {
-                        if (widgets.has(ins.pos)) continue;
-                        decos.push(
-                            Decoration.widget(ins.pos, spacerDom(ins.push), {
-                                side: -1,
-                                key: `cont-${ins.pos}`,
-                                'data-dp-continuation': ins.push,
-                            } as any),
-                        );
-                        added = true;
-                    }
-                }
-                if (!added) break;
-                dispatchSet(view, readState(view.state).set, decos);
+            // 3. Report the real page count to the editor.
+            const { blocks, rows } = collectBlocks(view, g);
+            for (const b of blocks) {
+                if (b.isPageBreak) pageBreakCount++;
+                lastPage = Math.max(lastPage, pageOf(b.bottom, g));
             }
-
-            dispatchSet(view, currentSet, decos);
-        };
-
-        const dispatchSet = (view: any, currentSet: DecorationSet, decos: Decoration[]) => {
-            const currentArray = currentSet.find() as any[];
-            let isDifferent = decos.length !== currentArray.length;
-            if (!isDifferent) {
-                for (let i = 0; i < decos.length; i++) {
-                    const d1 = decos[i] as any;
-                    const d2 = currentArray[i] as any;
-                    if (d1.from !== d2.from || d1.to !== d2.to || d1.type.attrs.style !== d2.type.attrs.style) {
-                        isDifferent = true;
-                        break;
-                    }
-                }
-            }
-            if (isDifferent) {
-                view.dispatch(view.state.tr.setMeta(pluginKey, DecorationSet.create(view.state.doc as never, decos)));
-            }
+            for (const r of rows) lastPage = Math.max(lastPage, pageOf(r.bottom, g));
+            const pageCount = Math.max(1, lastPage + 1, pageBreakCount + 1);
+            view.dom.dispatchEvent(
+                new CustomEvent('draftpro:pagination', { detail: { pageCount, lastPage } }),
+            );
         };
 
         return [
             new Plugin({
                 key: pluginKey,
                 state: {
-                    init(): DecorationSet {
-                        return DecorationSet.empty;
+                    init(): PluginState {
+                        return { set: DecorationSet.empty, force: 0 };
                     },
-                    apply(tr: any, set: DecorationSet): DecorationSet {
+                    apply(tr: any, value: PluginState): PluginState {
                         const meta = tr.getMeta(pluginKey);
-                        if (meta) {
-                            return meta;
+                        if (meta) return { set: meta, force: value.force };
+                        let set = value.set;
+                        if (tr.docChanged) set = set.map(tr.mapping, tr.doc as never);
+                        // forcePagination is a layout-only request (zoom, webfont,
+                        // letterhead); keep a counter so view.update can see it.
+                        if (tr.getMeta('forcePagination')) {
+                            return { set, force: value.force + 1 };
                         }
-                        // TS-only shim: prosemirror-transform vendors a nested
-                        // prosemirror-model, so tr.doc's Node type is nominally
-                        // different from the top-level one DecorationSet.map
-                        // expects (runtime-identical shape).
-                        return set.map(tr.mapping, tr.doc as never);
+                        return { set, force: value.force };
                     },
                 },
                 props: {
                     decorations(state: any) {
-                        return pluginKey.getState(state);
+                        return (pluginKey.getState(state) as PluginState).set;
                     },
                 },
                 view() {
                     return {
                         update(view: any, prevState: any) {
-                            if (prevState.doc.eq(view.state.doc) && !view.state.tr.getMeta('forcePagination')) return;
-                            // rAF: measure after the DOM has actually laid the
-                            // new content out.
-                            requestAnimationFrame(() => {
-                                if ((view as any).isDestroyed) return;
-                                try {
-                                    runPass(view);
-                                } catch (e) {
-                                    console.warn('[AutoPagination] pass failed:', e);
-                                }
-                            });
+                            const prev = pluginKey.getState(prevState) as PluginState;
+                            const next = pluginKey.getState(view.state) as PluginState;
+                            if (!prevState.doc.eq(view.state.doc) || prev.force !== next.force) {
+                                schedule(view);
+                            }
+                        },
+                        destroy() {
+                            scheduled = false;
                         },
                     };
                 },

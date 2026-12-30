@@ -243,6 +243,10 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
       // name at the left margin, one dotted leader, the designation in the
       // right-hand column — mapped to the construct real pleadings use in
       // Word: a RIGHT TAB STOP with a DOT LEADER at the text width.
+      // The brace group: DOCX has no reliable stretched right-brace shape;
+      // the fallback keeps every party row and the designation (the brace
+      // itself is documented as the print/PDF-only visual).
+      if (el.getAttribute('data-type') === 'legal-parties-group') { emitPartiesGroup(el, flags, state); return; }
       if (el.getAttribute('data-type') === 'party-row') { emitPartyRow(el, flags, state); return; }
       // divs with block children recurse; plain divs act as paragraphs.
       if (hasBlockChild(el)) { convertChildren(el, flags, state, listCtx); return; }
@@ -462,6 +466,30 @@ function emitPartyRow(el: HTMLElement, flags: RunFlags, state: ConvertState): vo
   if (designation) parts.push(runXml(designation, flags));
   parts.push('</w:p>');
   state.paragraphs.push(parts.join(''));
+}
+
+/** Fallback DOCX form of a brace group: every party row (name + dot
+ *  leader + designation) plus a right-aligned group designation. The brace
+ *  is not a Word shape; the fallback is recorded in the report. */
+function emitPartiesGroup(el: HTMLElement, flags: RunFlags, state: ConvertState): void {
+  const label = el.getAttribute('data-label') || '';
+  const names = el.querySelector('.names');
+  if (names) {
+    // Golden caption group: the rows are <li> entries in the names column.
+    Array.from(names.children).forEach((li) => {
+      emitSimpleParagraph(li as HTMLElement, flags, state, {});
+    });
+  } else {
+    // Compat: older party-row groups.
+    Array.from(el.querySelectorAll('[data-type="party-row"]')).forEach((row) =>
+      emitPartyRow(row as HTMLElement, flags, state)
+    );
+  }
+  if (label) {
+    state.paragraphs.push(
+      paraXml([runXml(label, { ...flags, bold: true })], { align: 'right' })
+    );
+  }
 }
 
 function emitPageBreak(state: ConvertState): void {

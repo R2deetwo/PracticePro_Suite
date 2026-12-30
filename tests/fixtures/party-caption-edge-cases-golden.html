@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Party caption golden: edge cases</title>
+<style>
+/* NORMATIVE REFERENCE. Plain HTML + inline-SVG pieces + flex: no JS, no Tailwind, no stretched SVG.
+   Serialises as-is, prints as-is, and a group can never be taller than its rows. */
+body{margin:0;background:#e5e7eb;font-family:'Times New Roman',serif;font-size:12pt;color:#111}
+.sheet{width:606px;padding:60px 94px;margin:24px auto;background:#fff;box-sizing:content-box}
+.cap-p{margin:0}
+.court{text-align:center;font-weight:700;text-transform:uppercase;line-height:1.15;margin:0 0 2pt}
+.suit{text-align:right;line-height:1.15;margin:8pt 0 14pt}
+.connector{text-align:center;line-height:1.15;margin:12pt 0}
+.connector.first{margin-top:0}
+/* single party: name, designation right-aligned directly beneath */
+.party{break-inside:avoid;margin:0 0 4pt}
+.party .name{font-weight:700;text-transform:uppercase;line-height:1.15}
+.party .addr{font-size:11pt;line-height:1.15}
+.party .role{text-align:right;font-variant:all-small-caps;letter-spacing:.06em;font-weight:700;line-height:1.15;margin-top:2pt}
+/* braced group */
+.side{display:grid;grid-template-columns:fit-content(62%) 16px minmax(0,1fr);column-gap:6px}
+/* All groups of one side share the same columns (subgrid), so every brace of a side sits on one vertical line. */
+.group{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:stretch;break-inside:avoid;margin:0 0 8pt}
+.names{margin:0;padding:0;list-style:none;line-height:1.15}
+.names li{display:flex;gap:.6em;padding:2pt 0;font-weight:700;text-transform:uppercase}
+.names .n{flex:none;min-width:1.6em}
+.names .a{display:block;font-weight:400;text-transform:none;font-size:11pt}
+.brace{display:flex;flex-direction:column;width:16px}
+.brace svg{display:block;flex:none}
+.brace .stem{flex:1 1 0;min-height:0;background:linear-gradient(currentColor,currentColor) 7.5px 0/1px 100% no-repeat}
+.glabel{align-self:center;font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:11pt;line-height:1.15}
+.glabel small{display:block;font-weight:400;font-size:10pt;letter-spacing:.02em;text-transform:none;font-style:italic}
+.rep .desc{font-size:11pt;line-height:1.15;margin-top:1pt}
+.tag{font:11px/1.2 system-ui;color:#6b7280;margin:0 0 6px;text-align:center}
+.section{text-align:center;font-weight:700;text-transform:uppercase;line-height:1.15;margin:12pt 0 6pt;font-size:11pt;letter-spacing:.04em}
+.party .desc,.names .d{display:block;font-weight:400;text-transform:none;font-size:11pt;line-height:1.15}
+.names .d{font-style:italic}
+.glabel .sub{display:block;font-weight:400;font-size:10pt;letter-spacing:.02em;text-transform:none;font-style:italic}
+</style></head><body>
+<template id="top"><svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true"><path d="M0.5 0.5 C6 0.5 8 2.5 8 8 L8 12" fill="none" stroke="currentColor" stroke-width="1"/></svg></template>
+<template id="cusp"><svg width="16" height="24" viewBox="0 0 16 24" aria-hidden="true"><path d="M8 0 L8 5 C8 9 10 12 15.5 12 C10 12 8 15 8 19 L8 24" fill="none" stroke="currentColor" stroke-width="1"/></svg></template>
+<template id="bot"><svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true"><path d="M8 0 L8 4 C8 9.5 6 11.5 0.5 11.5" fill="none" stroke="currentColor" stroke-width="1"/></svg></template>
+<div id="root"></div>
+<script>
+const T=id=>document.getElementById(id).innerHTML;
+const BR=()=>`<div class="brace" aria-hidden="true">${T('top')}<div class="stem"></div>${T('cusp')}<div class="stem"></div>${T('bot')}</div>`;
+const party=(n,role,d)=>`<div class="party"><div class="name">${n}</div>${d?`<div class="desc">${d}</div>`:''}<div class="role">${role}</div></div>`;
+// rows: [name, desc?]; label: designation; sub: optional italic second line
+const group=(rows,from,label,sub)=>`<div class="group" role="group" aria-label="${label}" data-type="legal-parties-group" data-label="${label}" data-count="${rows.length}"><ol class="names" style="list-style:none">${rows.map((r,i)=>`<li><span class="n">${from+i}.</span><span>${r[0]}${r[1]?`<span class="d">${r[1]}</span>`:''}</span></li>`).join('')}</ol>${BR()}<div class="glabel">${label}${sub?`<span class="sub">${sub}</span>`:''}</div></div>`;
+const side=(...parts)=>`<div class="side">${parts.join('')}</div>`;
+const AND='<p class="connector">AND</p>', BETWEEN='<p class="connector first">BETWEEN</p>';
+const sec=t=>`<p class="section">${t}</p>`;
+const S=[
+['E1  Motion in a pending suit: dual designation, 1 v 3',
+ BETWEEN+party('Adebayo Okafor','CLAIMANT/APPLICANT')+AND+side(group([['Meridian Agro Processing Ltd.'],['Sunrise Logistics Ltd.'],['Kola Adewale']],1,'1ST – 3RD DEFENDANTS/RESPONDENTS'))],
+['E2  Appeal with cross-appeal: 3 appellants v 1',
+ BETWEEN+side(group([['Adebayo Okafor'],['Chioma Nwosu'],['Ibrahim Bello']],1,'1ST – 3RD APPELLANTS/CROSS-RESPONDENTS'))+AND+party('Meridian Agro Processing Ltd.','RESPONDENT/CROSS-APPELLANT')],
+['E3  Competing interests: sets (land dispute). Numbering continuous per side, set label above the range',
+ BETWEEN+side(group([['Group B Elder One'],['Group B Elder Two'],['Group B Elder Three']],1,'1ST SET OF CLAIMANTS','(1st – 3rd Claimants)'),group([['Group C Elder One'],['Group C Elder Two']],4,'2ND SET OF CLAIMANTS','(4th – 5th Claimants)'))+AND+side(group([['Group A Vendor One'],['Group A Vendor Two']],1,'1ST SET OF DEFENDANTS','(1st – 2nd Defendants)'))],
+['E4  Mixed designations in one side: never share a brace. A lone member is a plain row (no 1-row brace)',
+ BETWEEN+party('Adebayo Okafor','CLAIMANT/RESPONDENT')+AND+party('Meridian Agro Processing Ltd.','1ST DEFENDANT/APPLICANT')+side(group([['Sunrise Logistics Ltd.'],['Kola Adewale']],2,'2ND – 3RD DEFENDANTS/RESPONDENTS'))],
+['E5  Joinder granted: added party takes the next ordinal; wording line is a placeholder',
+ BETWEEN+party('Adebayo Okafor','CLAIMANT')+AND+side(group([['Meridian Agro Processing Ltd.'],['Sunrise Logistics Ltd.'],['Kola Adewale','[JOINDER ORDER WORDING]']],1,'1ST – 3RD DEFENDANTS'))],
+['E6  Joinder APPLICATION pending: the proposed party is NOT in the substantive caption',
+ BETWEEN+party('Adebayo Okafor','CLAIMANT/RESPONDENT')+AND+party('Meridian Agro Processing Ltd.','DEFENDANT/RESPONDENT')+sec('Party seeking to be joined')+party('Kola Adewale','PROPOSED 2ND DEFENDANT/APPLICANT')],
+['E7  Third-party proceedings and counterclaim designations (wording from rule pack)',
+ BETWEEN+party('Adebayo Okafor','CLAIMANT/DEFENDANT TO THE COUNTERCLAIM')+AND+party('Meridian Agro Processing Ltd.','DEFENDANT/COUNTER-CLAIMANT')+AND+party('Sunrise Logistics Ltd.','THIRD PARTY')],
+['E8  Representative capacity on both sides: one row, description beneath, no brace',
+ BETWEEN+party('Ogbomoso Cassava Growers Cooperative Society Ltd.','CLAIMANT','[REPRESENTATIVE DESCRIPTION: rule-pack wording]')+AND+party('Registered Trustees of Meridian Community Association','DEFENDANT','[REPRESENTATIVE DESCRIPTION: rule-pack wording]')],
+['E9  Estate and next friend descriptions; long corporate name wraps inside the names column',
+ BETWEEN+side(group([['Chioma Nwosu','as Executrix of the Estate of the Late [NAME]'],['Master Emeka Obi','(an infant) suing through his next friend [NAME]']],1,'1ST – 2ND CLAIMANTS'))+AND+party('The Incorporated Trustees of the Federation of Agricultural Produce Processors, Marketers and Exporters of Nigeria','DEFENDANT')],
+];
+document.getElementById('root').innerHTML=S.map(([t,h],i)=>`<div class="sheet" id="s${i}"><p class="tag">${t}</p>${h}</div>`).join('');
+</script></body></html>
