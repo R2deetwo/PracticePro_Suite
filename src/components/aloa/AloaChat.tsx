@@ -44,7 +44,8 @@ import { ReviewRequiredHeader, ConfidenceChip, AiDisclaimerBanner, UnverifiedCit
 import { validateSystemAction } from '../../utils/actionValidation';
 import { AI_CONFIG, stripPII } from '../../utils/aiUtils';
 import { renderSkillCatalogueBlock, inferTaskTypeFromText } from '../../agent-system/skillCatalogue';
-import { classifyRequest, routingFor } from '../../services/aloaIntelligence';
+import { classifyRequest, routingFor, escalateTier } from '../../services/aloaIntelligence';
+import { modelStatusFor, tierLabelForModelId } from '../../utils/aloaModelStatus';
 import type { ChatSkillContext } from '../../services/geminiService';
 import { draftSessionKey, loadDraftSession, saveDraftSession, pruneStaleDrafts } from '../../utils/draftSession';
 import {
@@ -656,6 +657,7 @@ export const AloaChat: React.FC<{
         setIsLoading(false);
         finishActivity('cancelled');
         setReasoningTime(0);
+        setTurnModelBadge(null); // the temporary model status returns to plain Auto
         isGeneratingRef.current = false;
         // Remove any empty model message (the streaming placeholder)
         setMessages(prev => prev.filter(m => m.content || m.attachments || m.toolAction || m.isError));
@@ -700,6 +702,26 @@ export const AloaChat: React.FC<{
             turnRetrievalRef.current.activatedTools,
         ));
     };
+
+    // ─── TEMPORARY MODEL STATUS (owner brief §5, 2026-12-30) ────────────────
+    // While a response is being generated under AUTO, this shows the model
+    // that is ACTUALLY serving the turn — `Auto · Flash`, `Auto · Pro`,
+    // `Auto · Research`, `Auto · Pro + Research` — reflecting the REAL
+    // execution path (classification → escalation → ladder fallback), never
+    // an intended one. The selector keeps reading `Auto`; when processing
+    // finishes (success, failure, stop) this resets to null and the display
+    // returns to plain Auto. Manual selections don't get the badge — the
+    // user's explicit choice is already on the selector and is never
+    // silently overridden.
+    const [turnModelBadge, setTurnModelBadge] = useState<string | null>(null);
+    // PROGRESS TRUTH: maps a concrete provider model id to the tier label the
+    // indicator shows — the ladder may fall back (hydrogen → flash chain), and
+    // the badge must show what is ACTUALLY running, not what was requested.
+    // Pure contract: utils/aloaModelStatus.ts (unit-pinned).
+    const modelTierLabelFor = useCallback(
+        (modelId?: string): string | null => tierLabelForModelId(modelId),
+        [],
+    );
 
     // ─── AI TRUST SIGNALS (Item 3) ───────────────────────────────────────
     // Every finalized AI output is (a) assessed for confidence, (b) scanned
@@ -3293,6 +3315,28 @@ export const AloaChat: React.FC<{
         // While queued, we show a pending indicator to the user.
         setPendingQueueCount(prev => prev + 1);
 
+        // ─── AUTO ROUTING + TIMEOUT COORDINATION (owner brief §4 + §6) ─────
+        // The shared request classifier grades the WORK (not the model):
+        // the tier decides the Auto route (flash / pro / research) AND the
+        // wall-clock budget the queue must honor. Classification lives in
+        // send scope so the queue's per-task deadline is granted BEFORE the
+        // turn is enqueued — a 150 s HIGH_STAKES budget can never be aborted
+        // by the flat 120 s default (the "Failed during: Writing" card was
+        // exactly that abort of a still-valid turn). Manual selections keep
+        // their model and get the same honest budget: the classifier grades
+        // the request either way.
+        const turnClassification = classifyRequest(content, {
+            hasMatterContext: !!injectedContext,
+            hasAttachments: pendingAttachments.length > 0,
+        });
+        const turnRouting = routingFor(turnClassification.tier);
+        // The queue deadline covers the classifier's budget + recovery grace
+        // (ladder hops, tool rounds, finalize persistence) — it stays an
+        // outer bound; genuine stalls are detected INSIDE the execution by
+        // the per-attempt watchdog (geminiService), independently of this
+        // legitimate long-running budget.
+        const turnQueueTimeoutMs = Math.max(120_000, turnRouting.budgetMs + 15_000);
+
         // Capture context values at enqueue time so they don't drift
         // if the user sends another message while this is queued.
         // PHASE R: the payload builds from the MERGED view (server history +
@@ -3380,6 +3424,15 @@ export const AloaChat: React.FC<{
             // as "stuck at checking rules and forms". onStage lets the service
             // report accurate stage transitions back to the activity bar.
             onStage: (label: string) => setAloaStatus(label),
+            // onModel (PROGRESS TRUTH, owner brief §5): the temporary
+            // indicator shows the model ACTUALLY being attempted — ladder
+            // fallbacks and escalations are visible, never assumed. The
+            // service reports one model per attempt.
+            onModel: (modelId: string) => {
+                if (preferredModel !== 'auto') return;
+                const tierLabel = modelTierLabelFor(modelId);
+                if (tierLabel) setTurnModelBadge(`Auto · ${tierLabel}`);
+            },
         };
 
         // The execute function runs inside the queue — it receives an
@@ -3404,8 +3457,7 @@ export const AloaChat: React.FC<{
         let timerInterval: ReturnType<typeof setInterval> | null = null;
         aiQueueRef.current.enqueue({
             id: streamMsgId,
-            execute: async (signal: AbortSignal) => {
-                let currentConvId = capturedActiveConvId;
+            execute: async (signal: AbortSignal) => {                let currentConvId = capturedActiveConvId;
                 // SKILL-DRIVEN ARCHITECTURE (Phase 3): populated after the
                 // per-turn skill fetch below and recorded on the turn's
                 // aloaMessages row (metadata.skills) — which skill versions
@@ -3749,21 +3801,60 @@ export const AloaChat: React.FC<{
 
                     // Determine the effective model (needed for auto web search below).
                     // ── ALOA OVERHAUL (adaptive reasoning): AUTO routes on the
-                    // shared request classifier, not one regex. A short
-                    // high-stakes instruction ("draft the stay application for
-                    // tomorrow") now reaches the Pro tier, while a long
-                    // greeting stays on Flash. The tier also states whether
-                    // retrieval and source verification are required, so the
-                    // choice is observable instead of implied. The chosen
-                    // route is disclosed on the reply (the model badge).
-                    const turnClassification = classifyRequest(content, {
-                        hasMatterContext: !!injectedContext,
-                        hasAttachments: pendingAttachments.length > 0,
-                    });
-                    const turnRouting = routingFor(turnClassification.tier);
-                    const effectiveModel = preferredModel === 'auto'
+                    // shared request classifier (graded once in send scope so
+                    // the queue deadline matched the tier budget). The tier
+                    // also states whether retrieval and source verification
+                    // are required. RESEARCH tiers carry the retrieval
+                    // hierarchy (corpus → decomposed web) — the Auto route
+                    // used to collapse them to plain 'pro', silently skipping
+                    // the research capability. `effectiveModel` is a LET: an
+                    // escalation (below) re-routes the turn in place.
+                    // Manual selections are respected verbatim — never
+                    // silently overridden by Auto routing.
+                    let effectiveModel = preferredModel === 'auto'
                         ? turnRouting.model
                         : preferredModel;
+                    // ESCALATION (owner brief §4): the initial classification is
+                    // never irreversible. When the routed model proves
+                    // demonstrably insufficient (an empty response — the model
+                    // gave up), Auto escalates ONE tier for the recovery path.
+                    // Provider/network failures do NOT escalate (that's the
+                    // ladder's job); only model insufficiency does. Once per
+                    // turn — no repeated switching.
+                    let escalatedThisTurn = false;
+                    const maybeEscalateForInsufficiency = (err: any): void => {
+                        if (preferredModel !== 'auto' || escalatedThisTurn) return;
+                        const msg = String(err?.message || err || '');
+                        if (!/empty response|returned an empty/i.test(msg)) return;
+                        // Climb ONE classifier step at a time until the ROUTE
+                        // actually strengthens (STANDARD→CONTEXTUAL stays flash —
+                        // that is not a real escalation), bounded by the ladder top.
+                        let tier = turnClassification.tier;
+                        let route = routingFor(tier);
+                        for (let hops = 0; hops < 4 && route.model === effectiveModel && tier !== 'HIGH_STAKES'; hops++) {
+                            tier = escalateTier(tier, 'initial model returned an empty response').tier;
+                            route = routingFor(tier);
+                        }
+                        if (route.model === effectiveModel) return;
+                        effectiveModel = route.model;
+                        escalatedThisTurn = true;
+                        turnRetrievalRef.current.lastStage = `Escalated to ${effectiveModel} after an empty first pass`;
+                        setAloaStatus('Escalating to the stronger model…');
+                        // The temporary indicator reflects the REAL path.
+                        setTurnModelBadge(modelStatusFor(preferredModel, effectiveModel));
+                    };
+
+                    // ── TEMPORARY MODEL STATUS (owner brief §5): under Auto the
+                    // indicator names the route BEFORE the first call; the
+                    // service's onModel then reports each ACTUAL attempt
+                    // (ladder fallback included) through the pure contract in
+                    // utils/aloaModelStatus.ts. A pro route running the deep
+                    // retrieval hierarchy reads `Auto · Pro + Research`.
+                    if (preferredModel === 'auto') {
+                        setTurnModelBadge(modelStatusFor(preferredModel, effectiveModel, {
+                            webHierarchyRunning: turnClassification.tier === 'RESEARCH' && effectiveModel === 'pro',
+                        }));
+                    }
 
                     // ── LIVE WEB QUERYING (CLIENT-SIDE — no Convex needed) ──
                     // Detect URLs in the user's message and fetch their content
@@ -4083,6 +4174,13 @@ export const AloaChat: React.FC<{
                             }
                         } catch (streamErr: any) {
                             if (signal.aborted) throw streamErr; // timeout — propagate
+                            // ESCALATION CHECK (owner brief §4): an empty response
+                            // from the routed model is DEMONSTRATED insufficiency —
+                            // Auto escalates one tier for the recovery path below
+                            // (the blocking fallback and every tool round then use
+                            // the stronger model). Network/provider failures don't
+                            // escalate; the ladder already handled them.
+                            maybeEscalateForInsufficiency(streamErr);
                             console.warn('[ALOA] Stream path failed, using tool-capable request:', streamErr);
                         }
 
@@ -4247,6 +4345,8 @@ export const AloaChat: React.FC<{
                             }
                         } catch (roundErr: any) {
                             if (signal.aborted) throw roundErr; // timeout — propagate
+                            // Same escalation contract for tool-round streams.
+                            maybeEscalateForInsufficiency(roundErr);
                             console.warn('[ALOA] Stream round failed, blocking fallback:', roundErr);
                             currentResponse = await aiService.sendMessage(
                                 turnHistory, capturedAiContext, effectiveModel, signal
@@ -4427,6 +4527,9 @@ export const AloaChat: React.FC<{
                     setReasoningTime(0);
                     setIsLoading(false);
                     finishActivity();
+                    // TEMPORARY MODEL STATUS (owner brief §5): processing
+                    // finished — the display returns to plain Auto.
+                    setTurnModelBadge(null);
                     isGeneratingRef.current = false;
                     // Auto-focus back to the chat input after response completes
                     setTimeout(() => chatInputRef.current?.focus(), 100);
@@ -4442,6 +4545,10 @@ export const AloaChat: React.FC<{
                 setPendingQueueCount(prev => Math.max(0, prev - 1));
                 setIsLoading(false);
                 finishActivity('failed');
+                // TEMPORARY MODEL STATUS (owner brief §5): the turn ended —
+                // the display returns to plain Auto on the failure boundary
+                // too (this boundary ALWAYS runs, even when execute hung).
+                setTurnModelBadge(null);
                 // RELIABILITY FIX (2026-12-27): the queue's abort race can
                 // settle while `execute` is still hung (a Convex action that
                 // ignores the abort). `execute`'s own finally never runs in
@@ -4490,6 +4597,15 @@ export const AloaChat: React.FC<{
                         || error.message.toLowerCase().includes('provider unavailable')) {
                         errorMessage = "AI provider temporarily unavailable.";
                         helpText = "Google's service is struggling right now (overloaded or a temporary outage). Your message and key are fine — try again in a few minutes.";
+                    }
+                    else if (/stream ended before completion|interrupted before completion|stalled mid-stream/i.test(error.message)) {
+                        // OWNER BRIEF §2 (2026-12-30): an interrupted response is
+                        // NEVER shown as a success. The card says exactly what
+                        // happened and Retry re-runs the original request — the
+                        // conversation (and any partial text kept on this card)
+                        // is untouched.
+                        errorMessage = "The response was interrupted before it finished.";
+                        helpText = "The connection dropped mid-answer, so what arrived was incomplete. Tap **Retry** — your conversation is intact and the request runs again from the start.";
                     }
                     else if (error.message.toLowerCase().includes('proxy') && !error.message.toLowerCase().includes('api key')) {
                         // Platform-proxy failures resolve per workspace — a
@@ -4616,7 +4732,14 @@ export const AloaChat: React.FC<{
                     })();
                 }
             },
-        }).catch(() => {
+        // TIMEOUT COORDINATION (owner brief §6): the per-task deadline rides
+        // with the task — the classifier's routing budget (+ recovery grace)
+        // governs THIS turn only; every other queue participant keeps the
+        // 120 s default. A 150 s HIGH_STAKES budget is never aborted early,
+        // and a timed-out task still releases its queue slot (the finally in
+        // processNext always runs) so the next conversation is never blocked
+        // by an earlier failure.
+        }, { timeoutMs: turnQueueTimeoutMs }).catch(() => {
             // Silently swallow promise rejection — onError handler already
             // deals with the error. This prevents Safari/iOS from showing
             // "Application Error" due to unhandled promise rejection.
@@ -6482,7 +6605,24 @@ export const AloaChat: React.FC<{
                                 </div>
                             )}
                             <div className="flex-1 min-w-0">
-                                <p className="text-2xs font-medium text-primary-700 dark:text-primary-300 truncate">{activity.label}</p>
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    {/* TEMPORARY MODEL STATUS (owner brief §5): under
+                                        Auto this chip names the model ACTUALLY serving
+                                        the turn (Flash / Pro / Research, + Research
+                                        when the retrieval hierarchy is running) — the
+                                        real execution path, never an assumption. It
+                                        clears the moment processing ends and the
+                                        selector keeps reading `Auto`. */}
+                                    {preferredModel === 'auto' && turnModelBadge ? (
+                                        <span
+                                            className="text-2xs font-bold px-1.5 py-0.5 rounded-full border bg-primary-500/10 text-primary-600 dark:text-primary-300 border-primary-200 dark:border-primary-800 flex-shrink-0"
+                                            title="The model actually serving this request under Auto"
+                                        >
+                                            {turnModelBadge}
+                                        </span>
+                                    ) : null}
+                                    <p className="text-2xs font-medium text-primary-700 dark:text-primary-300 truncate">{activity.label}</p>
+                                </div>
                                 {recentActivity.length > 0 && (
                                     <p className="text-3xs text-primary-500/80 dark:text-primary-400/70 truncate" aria-hidden="true">
                                         {recentActivity.slice(0, 3).map(a => a.label.replace(/…$/, '')).join(' · ')}

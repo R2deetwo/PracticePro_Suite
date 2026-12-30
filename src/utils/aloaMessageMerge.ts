@@ -23,8 +23,19 @@
 
 export type AloaTurnStatus = 'queued' | 'streaming' | 'completed' | 'failed';
 
-/** The AIRequestQueue deadline (120 s) + small network grace. */
-export const STALE_TURN_MS = 130_000;
+/**
+ * Orphan-sweep threshold — TIMEOUT COORDINATION (owner brief §6, 2026-12-30).
+ *
+ * The classifier's routing grants high-complexity tiers up to 150 s of
+ * wall-clock work (routingFor().budgetMs), honored by the queue through a
+ * per-task deadline override (aiRequestQueue.enqueue opts). The stale sweep
+ * must NEVER fire while such a turn is still legitimately running on the
+ * generating device: 150 s budget + queue grace (15 s) + network margin →
+ * 170 s. (Was 130 s, sized to the old flat 120 s queue deadline — a valid
+ * 150 s HIGH_STAKES turn viewed from another device was resolved into a
+ * "didn't arrive" failed card while it was still generating.)
+ */
+export const STALE_TURN_MS = 170_000;
 
 export interface AloaMergeMessage {
     id: string;
