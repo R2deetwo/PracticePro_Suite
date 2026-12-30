@@ -90,6 +90,36 @@ jobs:
           echo "Deploying: $RESOLVED"
           echo "sha=$RESOLVED" >> "$GITHUB_OUTPUT"
 
+      - name: Authorise the gated commit's author (Vercel TEAM_ACCESS gate)
+        # A3 (2026-12-30): run 52681492796 pushed the backend and built the
+        # frontend, then Vercel refused the deployment with TEAM_ACCESS_REQUIRED
+        # because the commit author (the sandbox default identity) is not a
+        # member of the Vercel team — a Hobby team where ONLY the owner's
+        # commits deploy. Failing FAST here (a) names the exact remediation and
+        # (b) does not consume a Convex push + 4-minute Vercel build on a commit
+        # that can never deploy. Authorisation is evidenced by deployment
+        # history: every successful production deploy of this project was
+        # authored by practiceprosystems@gmail.com (Vercel team owner).
+        env:
+          GATED_SHA: ${{ steps.resolve.outputs.sha }}
+          VERCEL_AUTHORISED_EMAIL: practiceprosystems@gmail.com
+        run: |
+          set -euo pipefail
+          AUTHOR_EMAIL=$(git log -1 --format='%ae' "$GATED_SHA" 2>/dev/null || echo "")
+          AUTHOR_NAME=$(git log -1 --format='%an' "$GATED_SHA" 2>/dev/null || echo "")
+          echo "Gated commit ${GATED_SHA:0:12} author: ${AUTHOR_NAME} <${AUTHOR_EMAIL}>"
+          if [ -z "$AUTHOR_EMAIL" ]; then
+            echo "::error::Could not read the gated commit's author. Refusing to deploy unattributable code."
+            exit 1
+          fi
+          if [ "$AUTHOR_EMAIL" != "$VERCEL_AUTHORISED_EMAIL" ]; then
+            echo "::error::The commit author (${AUTHOR_NAME} <${AUTHOR_EMAIL}>) is not the Vercel team owner. Vercel will refuse this deployment (TEAM_ACCESS_REQUIRED — a Hobby team deploys only the owner's commits)."
+            echo ""
+            echo "Remediation: re-create the commit with the owner's git identity (git config user.name 'Chigozie Ubah'; git config user.email practiceprosystems@gmail.com), then push. Do NOT spoof a different person or invent an address."
+            exit 1
+          fi
+          echo "✅ Author is the Vercel team owner — deployment may proceed."
+
       - name: Checkout the commit to deploy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -305,6 +335,9 @@ jobs:
           STATUS=${PIPESTATUS[0]}
           if [ "$STATUS" -ne 0 ]; then
             echo "::error::vercel deploy exited with status $STATUS — the CLI's reason is in the output above."
+            if grep -q "TEAM_ACCESS_REQUIRED" /tmp/vercel-deploy.log; then
+              echo "::error::TEAM_ACCESS_REQUIRED: the gated commit's author is not a member of the Vercel team. Deploy only commits authored by the Vercel team owner (practiceprosystems@gmail.com); re-make the commit with that identity. A blocked deployment cannot be redeployed — a NEW commit is required."
+            fi
             exit 1
           fi
           URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.vercel\.app' /tmp/vercel-deploy.log | tail -1 || true)"

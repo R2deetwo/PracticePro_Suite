@@ -23,7 +23,7 @@ Contributor orientation: [`AGENTS.md`](AGENTS.md) → [`CONTEXT.md`](CONTEXT.md)
 - **Integrations:** Paystack (payments), Brevo (transactional email), Chakra (WhatsApp), Firebase Cloud Messaging (push)
 - **Hosting:**
   - **Production Frontend:** `https://practice-pro-suite.vercel.app` (Vercel project `practice-pro-suite`)
-  - **Production Backend:** Convex `curious-warthog-757.eu-west-1.convex.cloud` (deployed jointly with the frontend via `vercel.json`)
+  - **Production Backend:** Convex `curious-warthog-757.eu-west-1.convex.cloud` (pushed by the CI writer on every deploy to main)
   - **Best-Effort Mirror:** Cloudflare Workers (`https://practice-pro-vega.woosh-mail.workers.dev`)
 
 ---
