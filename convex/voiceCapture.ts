@@ -2703,7 +2703,21 @@ export function projectCapture(row: any, slim: boolean) {
   // The client renders a Retry affordance exactly for these rows; a failed
   // capture whose audio never reached the server is NOT retryable (nothing
   // to re-transcribe — recording again is the only path).
+  //
+  // STALE-TRANSCRIBING rows are retryable too: a capture whose segment
+  // transcription threw (provider outage / rate limit — the owner's
+  // 2026-12-28 failure shape) can sit at `transcribing` forever when the
+  // device queue exhausts its retries before finalize ever runs. Audio
+  // archived + no text + 15 minutes of silence = honest "recoverable":
+  // finalize re-transcribes the stored audio exactly like the failed path.
   const archivedAudio: any[] = Array.isArray(row.segments) ? row.segments : [];
+  const hasArchivedAudio = archivedAudio.some((s) => !!s?.storageId);
+  const hasNoText = texts.every((t: any) => !t?.text);
+  const staleTranscribing =
+    row.status === "transcribing" &&
+    hasNoText &&
+    typeof row.updatedAt === "number" &&
+    Date.now() - row.updatedAt > 15 * 60 * 1000;
   const base: any = {
     captureId: row._id,
     clientLocalId: row.clientLocalId,
@@ -2724,7 +2738,7 @@ export function projectCapture(row: any, slim: boolean) {
     eventId: row.eventId,
     error: row.error,
     retryable:
-      row.status === "failed" && archivedAudio.some((s) => !!s?.storageId),
+      (row.status === "failed" || staleTranscribing) && hasArchivedAudio,
   };
   if (slim) {
     base.snippet = (row.verbatimText || row.smartCleanText || row.mergedSummary || "").slice(0, 180);
