@@ -35,6 +35,7 @@
  */
 
 import { ooxmlSectionProperties } from './pageFormat';
+import { compositionToWordSpacing, roleFromBlockDom, resolveComposition, type CompositionStyle } from '../legal/drafting/documentComposition';
 import {
     decodeDataUrl,
     drawingXml,
@@ -54,6 +55,12 @@ export interface DocxExportOptions {
   title?: string;
   author?: string;
   firmName?: string;
+  /** PART C (C6): the document's DraftPro family. When supplied, every
+   *  paragraph's semantic role resolves against the canonical composition
+   *  registry so Word receives the SAME line/paragraph spacing the editor
+   *  and print pipeline use. Falls back to 'general' (the registry's
+   *  conservative default) when the caller does not know the family. */
+  documentProfile?: string;
   /** Tracked changes (rebuild Phase 5): 'keep' writes real Word revisions
    *  (w:ins / w:del) so the reviewer accepts/rejects in Word; 'accept' and
    *  'reject' flatten the revisions into clean text before export. */
@@ -103,6 +110,11 @@ interface ParaOptions {
   indentLeft?: number;    // twips
   quote?: boolean;
   pageBreakBefore?: boolean;
+  /** PART C (C6): the resolved composition for this block. When present, its
+   *  line-height and paragraph spacing are emitted as real WordprocessingML
+   *  w:spacing / w:ind attributes — closing the known mismatch where the
+   *  editor's 1.5 line-height silently became Word's default spacing. */
+  composition?: CompositionStyle;
   /** Paragraph justification — blueprint documents use right-aligned case
    *  numbers, franking blocks and date lines (voice→draftpro pipeline). */
   align?: 'left' | 'center' | 'right' | 'both';
@@ -118,6 +130,19 @@ function paraXml(runs: string[], opts: ParaOptions = {}): string {
   if (opts.align) pPrParts.push(`<w:jc w:val="${opts.align}"/>`);
   if (opts.indentLeft || opts.quote) {
     pPrParts.push(`<w:ind w:left="${opts.indentLeft ?? 720}" w:hanging="0"/>`);
+  }
+  // PART C (C6): the resolved composition becomes REAL Word paragraph
+  // properties — w:before/w:after in twips, w:line in 240ths with
+  // w:lineRule="auto" — per block, respecting its semantic role. Never a
+  // global value applied to every paragraph.
+  if (opts.composition) {
+    const sp = compositionToWordSpacing(opts.composition);
+    pPrParts.push(`<w:spacing w:before="${sp.wBefore}" w:after="${sp.wAfter}" w:line="${sp.wLine}" w:lineRule="${sp.wLineRule}"/>`);
+    if (sp.wIndLeft || sp.wIndHanging) {
+      pPrParts.push(`<w:ind w:left="${sp.wIndLeft}" w:hanging="${sp.wIndHanging}"/>`);
+    }
+    if (opts.composition.keepWithNext) pPrParts.push('<w:keepNext/>');
+    if (opts.composition.keepTogether) pPrParts.push('<w:keepLines/>');
   }
   if (opts.quote) pPrParts.push('<w:i/>');
   const pPr = pPrParts.length > 0 ? `<w:pPr>${pPrParts.join('')}</w:pPr>` : '';
@@ -143,6 +168,8 @@ interface ListKind { kind: 'ul' | 'ol'; numId: number }
 // ─── Conversion ─────────────────────────────────────────────────────────────
 
 interface ConvertState {
+  /** PART C: the document family every paragraph's composition resolves against. */
+  documentProfile: string;
   paragraphs: string[];
   lists: ListKind[];      // numbering.xml is generated from this at the end
   /** Real hyperlink relationships (rebuild Phase 4). */
@@ -264,7 +291,14 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
       const level = Number(tag[1]);
       const style = `Heading${level}` as 'Heading1' | 'Heading2' | 'Heading3' | 'Heading4' | 'Heading5' | 'Heading6';
       const runs = collectInline(el, { ...flags, bold: true }, state);
-      state.paragraphs.push(paraXml(runs, { style }));
+      // PART C (C6): headings resolve their semantic role through the same
+      // registry, so Word receives the family's heading spacing + keepNext
+      // instead of only the style sheet's defaults.
+      const headingRole = roleFromBlockDom(el);
+      state.paragraphs.push(paraXml(runs, {
+        style,
+        composition: resolveComposition(state.documentProfile as any, headingRole),
+      }));
       return;
     }
     case 'ul':
@@ -437,6 +471,23 @@ function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): str
 function emitSimpleParagraph(el: HTMLElement, flags: RunFlags, state: ConvertState, opts: ParaOptions): void {
   if (isPageBreak(el)) { emitPageBreak(state); return; }
   const runs = collectInline(el, flags, state);
+  // PART C (C6): resolve this block's semantic role from its STRUCTURED
+  // attributes (data-type / tag), then compose it against the document's
+  // family — so Word receives the same spacing the editor shows. The
+  // element's own inline line-height/margin (a manual override the lawyer
+  // set) wins over the registry, preserving lawyer control (C7).
+  if (!opts.composition) {
+    const role = roleFromBlockDom(el);
+    const resolved = resolveComposition(state.documentProfile as any, role);
+    const inlineLineHeight = el.style?.lineHeight || '';
+    const numInline = parseFloat(inlineLineHeight);
+    opts = {
+      ...opts,
+      composition: Number.isFinite(numInline) && inlineLineHeight.endsWith('')
+        ? { ...resolved, lineHeight: numInline || resolved.lineHeight }
+        : resolved,
+    };
+  }
   state.paragraphs.push(paraXml(runs, opts));
 }
 
@@ -717,7 +768,7 @@ ${nums}
  * list numbering allocation, heading styles, page breaks, placeholders)
  * are assertable without building a ZIP.
  */
-export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions, 'trackedChanges'> = {}): {
+export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions, 'trackedChanges' | 'documentProfile'> = {}): {
   paragraphs: string[];
   lists: { kind: 'ul' | 'ol'; numId: number }[];
   /** Real hyperlink relationships registered during conversion (rebuild
@@ -736,7 +787,11 @@ export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions
     : html;
   const container = document.createElement('div');
   container.innerHTML = source;
-  const state: ConvertState = { paragraphs: [], lists: [], links: [], nextRevisionId: 100, hasTrackedChanges: false, images: [], footnotes: [] };
+  const state: ConvertState = {
+    documentProfile: options.documentProfile || 'general',
+    paragraphs: [], lists: [], links: [], nextRevisionId: 100,
+    hasTrackedChanges: false, images: [], footnotes: [],
+  };
   convertChildren(container, {}, state);
   return state;
 }
@@ -748,7 +803,7 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
 
   // V4: conversion is extracted (convertHtmlToOoxml) so the DOCX engine is
   // unit-testable without building a ZIP.
-  const state = convertHtmlToOoxml(html, { trackedChanges: options.trackedChanges });
+  const state = convertHtmlToOoxml(html, { trackedChanges: options.trackedChanges, documentProfile: options.documentProfile });
 
   const numbering = numberingXml(state.lists);
   const hasNumbering = numbering !== '';

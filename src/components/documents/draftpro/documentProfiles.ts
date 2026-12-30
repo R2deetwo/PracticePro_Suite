@@ -17,14 +17,16 @@
  * verify-by-counsel discipline.
  */
 
-export type DocumentProfileId =
-    | 'court_process'
-    | 'affidavit'
-    | 'written_address'
-    | 'legal_opinion'
-    | 'contract'
-    | 'formal_letter'
-    | 'general';
+/** PART C (2026-12-30): each family's typography defaults now come from the
+ *  canonical composition registry (src/legal/drafting/documentComposition.ts)
+ *  — the seven families were effectively IDENTICAL (TNR 12 / 1.5 / justify)
+ *  before it. `bodyComposition` is the resolved body style for the family;
+ *  `defaults` keeps the same fields (font/size/align) for the editor UI. */
+import { FAMILY_BODY_DEFAULTS, type CompositionStyle, type DocumentFamily } from '../../../legal/drafting/documentComposition';
+
+/** The family ids come from the composition registry (its DocumentFamily) —
+ *  the profile IS a named view of one registry family. */
+export type DocumentProfileId = DocumentFamily;
 
 export interface DocumentProfile {
     id: DocumentProfileId;
@@ -38,6 +40,9 @@ export interface DocumentProfile {
         /** Nigerian legal practice default: justified body text. */
         textAlign: 'left' | 'justify';
     };
+    /** PART C: the resolved body composition (line + PARAGRAPH spacing as
+     *  separate fields). One registry drives editor, print and DOCX. */
+    bodyComposition: CompositionStyle;
     /** Which structural snippet tools the Insert tab offers for this profile. */
     structuralTools: Array<'courtCaption' | 'partiesGroup' | 'signatureBlock' | 'juratBlock' | 'schedule'>;
 }
@@ -48,6 +53,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileId, DocumentProfile> = {
         label: 'Court Process',
         description: 'Court caption, parties, suit number, numbered paragraphs, franking and service',
         defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.5, textAlign: 'justify' },
+        bodyComposition: FAMILY_BODY_DEFAULTS.court_process,
         structuralTools: ['courtCaption', 'partiesGroup', 'signatureBlock'],
     },
     affidavit: {
@@ -55,6 +61,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileId, DocumentProfile> = {
         label: 'Affidavit',
         description: 'Deposition paragraphs, jurat and commissioner details',
         defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.5, textAlign: 'justify' },
+        bodyComposition: FAMILY_BODY_DEFAULTS.affidavit,
         structuralTools: ['courtCaption', 'juratBlock'],
     },
     written_address: {
@@ -62,34 +69,45 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileId, DocumentProfile> = {
         label: 'Written Address',
         description: 'Structured headings, numbered issues, arguments and authorities',
         defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.5, textAlign: 'justify' },
+        bodyComposition: FAMILY_BODY_DEFAULTS.written_address,
         structuralTools: ['courtCaption', 'signatureBlock'],
     },
     legal_opinion: {
         id: 'legal_opinion',
         label: 'Legal Opinion',
         description: 'Executive summary, analysis, conclusions and recommendations',
-        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.5, textAlign: 'justify' },
+        // PART C: opinions take the tighter 1.15 commercial rhythm (house
+        // style) — they are not court filings.
+        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.15, textAlign: 'justify' },
+        bodyComposition: FAMILY_BODY_DEFAULTS.legal_opinion,
         structuralTools: ['signatureBlock'],
     },
     contract: {
         id: 'contract',
         label: 'Contract / Agreement',
         description: 'Clauses, subclauses, definitions, schedules, execution blocks',
-        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.5, textAlign: 'justify' },
+        // PART C: contracts take the tighter 1.15 commercial rhythm (house
+        // style) — clause hierarchy, not whitespace, carries the structure.
+        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.15, textAlign: 'justify' },
+        bodyComposition: FAMILY_BODY_DEFAULTS.contract,
         structuralTools: ['signatureBlock', 'schedule'],
     },
     formal_letter: {
         id: 'formal_letter',
         label: 'Formal Letter',
         description: 'Letterhead, recipient, subject, date and signature',
-        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.5, textAlign: 'justify' },
+        // PART C: letters take the tighter 1.15 rhythm and LEFT alignment —
+        // justified text in a one-page letter stretches the last lines.
+        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.15, textAlign: 'left' },
+        bodyComposition: FAMILY_BODY_DEFAULTS.formal_letter,
         structuralTools: ['signatureBlock'],
     },
     general: {
         id: 'general',
         label: 'General Document',
         description: 'Flexible professional word-processing layout',
-        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.5, textAlign: 'justify' },
+        defaults: { fontFamily: "'Times New Roman', serif", fontSizePt: 12, lineHeight: 1.15, textAlign: 'left' },
+        bodyComposition: FAMILY_BODY_DEFAULTS.general,
         structuralTools: ['signatureBlock'],
     },
 };
