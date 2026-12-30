@@ -311,6 +311,67 @@ export const openAIStreamToGeminiSSE = async (response: Response): Promise<Respo
                 toolAcc.clear();
             };
 
+            // STREAM COMPLETION HONESTY (2026-12-30): the converter used to
+            // DROP OpenAI's `finish_reason` entirely, so downstream callers
+            // could never tell a genuine completion from a connection drop —
+            // a truncated answer returned as success. Map the reason into the
+            // Gemini shape the consumers already understand:
+            //   stop → STOP, length → MAX_TOKENS, tool_calls → STOP (a tool
+            //   round is a normal completion for the stream contract),
+            //   anything else (content_filter…) passes through verbatim.
+            const finishReasonFor = (fr: string | null | undefined): string | undefined => {
+                if (!fr) return undefined;
+                const f = String(fr);
+                if (f === 'stop' || f === 'tool_calls' || f === 'function_call') return 'STOP';
+                if (f === 'length') return 'MAX_TOKENS';
+                return f;
+            };
+
+            // One SSE event processor, shared by the loop AND the tail flush —
+            // a final event without a trailing newline used to be dropped
+            // (same tail-loss bug the consumer had).
+            const processLine = (rawLine: string): void => {
+                const line = rawLine.trim();
+                if (!line.startsWith('data:')) return;
+                const dataStr = line.slice(5).trim();
+                if (!dataStr || dataStr === '[DONE]') return;
+                let chunk: any;
+                try { chunk = JSON.parse(dataStr); } catch { return; }
+                const choice = chunk?.choices?.[0];
+                const delta = choice?.delta;
+                if (delta) {
+                    if (typeof delta.content === 'string' && delta.content) {
+                        emit({
+                            candidates: [{ content: { role: 'model', parts: [{ text: delta.content }] } }],
+                        });
+                    }
+                    for (const tc of delta.tool_calls || []) {
+                        const idx = typeof tc.index === 'number' ? tc.index : 0;
+                        const acc = toolAcc.get(idx) || {
+                            id: tc.id || `call_${idx}`,
+                            name: tc.function?.name || '',
+                            args: '',
+                        };
+                        if (tc.function?.name) acc.name = tc.function.name;
+                        if (tc.function?.arguments) acc.args += tc.function.arguments;
+                        toolAcc.set(idx, acc);
+                    }
+                }
+                const finishReason = finishReasonFor(choice?.finish_reason);
+                if (finishReason) {
+                    flushTools();
+                    emit({
+                        candidates: [{ content: { role: 'model', parts: [] }, finishReason }],
+                    });
+                }
+                if (chunk?.error?.message) {
+                    // Provider error events pass through verbatim — the
+                    // consumer treats them as terminal, never as success.
+                    emit({ error: { message: String(chunk.error.message) } });
+                }
+            };
+
+            let sawError = false;
             try {
                 while (true) {
                     const { done, value } = await reader.read();
@@ -319,39 +380,25 @@ export const openAIStreamToGeminiSSE = async (response: Response): Promise<Respo
                     const lines = buffer.split('\n');
                     buffer = lines.pop() || '';
                     for (const rawLine of lines) {
-                        const line = rawLine.trim();
-                        if (!line.startsWith('data:')) continue;
-                        const dataStr = line.slice(5).trim();
-                        if (!dataStr || dataStr === '[DONE]') continue;
-                        let chunk: any;
-                        try { chunk = JSON.parse(dataStr); } catch { continue; }
-                        const delta = chunk?.choices?.[0]?.delta;
-                        if (!delta) continue;
-                        if (typeof delta.content === 'string' && delta.content) {
-                            emit({
-                                candidates: [{ content: { role: 'model', parts: [{ text: delta.content }] } }],
-                            });
-                        }
-                        for (const tc of delta.tool_calls || []) {
-                            const idx = typeof tc.index === 'number' ? tc.index : 0;
-                            const acc = toolAcc.get(idx) || {
-                                id: tc.id || `call_${idx}`,
-                                name: tc.function?.name || '',
-                                args: '',
-                            };
-                            if (tc.function?.name) acc.name = tc.function.name;
-                            if (tc.function?.arguments) acc.args += tc.function.arguments;
-                            toolAcc.set(idx, acc);
-                        }
+                        processLine(rawLine);
                     }
                 }
+                // FINAL FLUSH: the decoder's pending multi-byte tail plus the
+                // buffered last line — the final event of a stream whose body
+                // does not end with a newline now lands instead of vanishing.
+                buffer += decoder.decode();
+                if (buffer.trim()) processLine(buffer);
                 flushTools();
             } catch (e) {
                 // Surface the failure to the reader as a Gemini-style error
                 // chunk — the callers' existing catch handles the rest.
+                sawError = true;
                 emit({ error: { message: e instanceof Error ? e.message : 'Stream failed' } });
             } finally {
-                controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+                // [DONE] is emitted ONLY after a clean stream end — an error
+                // chunk is terminal on its own, and a DONE after an error made
+                // downstream readers treat the failure as a normal completion.
+                if (!sawError) controller.enqueue(encoder.encode('data: [DONE]\n\n'));
                 controller.close();
             }
         },

@@ -698,6 +698,10 @@ export const sendMessage = async (
         // once context building ends and the model call begins — the model call
         // must never display under a stale retrieval label.
         onStage?: (label: string) => void;
+        // PROGRESS TRUTH (owner brief §5, 2026-12-30): reports the model that
+        // is ACTUALLY being attempted — the Auto mode's temporary indicator
+        // reads this (see streamMessage).
+        onModel?: (model: string) => void;
     },
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
     signal?: AbortSignal
@@ -985,6 +989,9 @@ IMPORTANT:
                 // RELIABILITY FIX (2026-12-27): context building has ENDED — the
                 // model call must never display under a stale retrieval label.
                 context.onStage?.('Writing…');
+                // PROGRESS TRUTH (owner brief §5): report the model actually
+                // attempted so the Auto indicator never lies.
+                try { context.onModel?.(modelName); } catch { /* telemetry */ }
                 const directResponse = await providerGenerateContent(providerCfg, modelName, {
                         contents,
                         systemInstruction: { parts: [{ text: stripPII(systemInstructionWithKnowledge + researchSuffix) }] },
@@ -1060,6 +1067,7 @@ IMPORTANT:
         try {
             // RELIABILITY FIX (2026-12-27): accurate stage before the proxy call.
             context.onStage?.('Writing…');
+            try { context.onModel?.(modelName); } catch { /* telemetry */ }
             const actionPromise = convex.action(api.ai.generateContent, {
                 modelName,
                 contents,
@@ -1177,6 +1185,11 @@ export const streamMessage = async (
         skillCatalogue?: string | null;
         // RELIABILITY FIX (2026-12-27): stage reporter — see sendMessage.
         onStage?: (label: string) => void;
+        // PROGRESS TRUTH (owner brief §5, 2026-12-30): reports the model that
+        // is ACTUALLY being attempted right now — the Auto mode's temporary
+        // indicator reads this, so a ladder fallback is visible instead of
+        // assumed. One call per attempt, before the provider call.
+        onModel?: (model: string) => void;
     },
     onChunk: (text: string) => void,
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
@@ -1379,11 +1392,26 @@ You are operating in RESEARCH MODE. Apply these rules:
         const onOuterAbort = () => attemptController.abort(signal?.reason);
         signal?.addEventListener('abort', onOuterAbort, { once: true });
         let receivedOutput = false;
-        const stallTimer = setTimeout(() => {
-            if (!receivedOutput) {
+        // STREAM LIFECYCLE (2026-12-30, owner brief §2): the old guard only
+        // covered the FIRST token — a stream that began successfully and then
+        // stalled hung until the queue's outer deadline killed the whole turn.
+        // The watchdog now runs for the WHOLE attempt: before the first token
+        // it enforces the first-chunk budget; after that it re-arms on every
+        // received chunk and aborts the attempt when no chunk arrives within
+        // the same budget. Stalled streams fall through the ladder instead of
+        // burning the outer timeout — and they are never mistaken for
+        // completions.
+        let lastActivityAt = Date.now();
+        const stallTimer = setInterval(() => {
+            if (!receivedOutput && Date.now() - lastActivityAt >= stallMs) {
                 attemptController.abort(new Error(`${streamModel} stalled before first token`));
+            } else if (receivedOutput && Date.now() - lastActivityAt >= stallMs) {
+                attemptController.abort(new Error(`${streamModel} stalled mid-stream after ${Math.round((Date.now() - lastActivityAt) / 1000)}s of silence`));
             }
-        }, stallMs);
+        }, 2_000);
+        // PROGRESS TRUTH (owner brief §5): the Auto indicator reads the model
+        // ACTUALLY being attempted — one report per attempt.
+        try { context.onModel?.(streamModel); } catch { /* telemetry must not break the turn */ }
 
         try {
             // RELIABILITY FIX (2026-12-27): context building has ENDED — the model
@@ -1414,68 +1442,137 @@ You are operating in RESEARCH MODE. Apply these rules:
             const collectedToolCalls: any[] = [];
             let collectedThoughtSignature: string | undefined;
             let streamBlockReason = '';
+            // STREAM COMPLETION HONESTY (owner brief §2): a response is only
+            // complete when the provider actually said so — finishReason
+            // STOP (or MAX_TOKENS). A reader that ends without it (dropped
+            // connection, proxy cut) is an interrupted response, never a
+            // success, and the partial text is NOT returned as final.
+            let sawFinishReason = false;
             const reader = response.body.getReader();
             const decoder = new TextDecoder('utf-8');
             let buffer = '';
 
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
-                const normalized = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-                const parts = normalized.split('\n\n');
-                buffer = parts.pop() || '';
-                for (const part of parts) {
-                    const line = part.trim();
-                    if (!line.startsWith('data: ')) continue;
-                    const dataStr = line.slice(6).trim();
-                    if (!dataStr || dataStr === '[DONE]') continue;
-                    try {
-                        const data = JSON.parse(dataStr);
-                        if (data?.promptFeedback?.blockReason) {
-                            streamBlockReason = String(data.promptFeedback.blockReason);
-                        }
-                        if (data?.error?.message) {
-                            streamBlockReason = streamBlockReason || String(data.error.message);
-                        }
-                        const chunkParts = data?.candidates?.[0]?.content?.parts || [];
-                        const chunkFinish = data?.candidates?.[0]?.finishReason;
-                        if (chunkFinish && chunkFinish !== 'STOP' && chunkFinish !== 'MAX_TOKENS') {
-                            streamBlockReason = streamBlockReason || String(chunkFinish);
-                        }
-                        for (const p of chunkParts) {
-                            if (p.thought === true) {
-                                if (p.thoughtSignature && !collectedThoughtSignature) {
-                                    collectedThoughtSignature = p.thoughtSignature;
-                                }
-                                continue;
-                            }
-                            if (p.text) {
-                                if (!receivedOutput) {
-                                    receivedOutput = true;
-                                    clearTimeout(stallTimer);
-                                }
-                                fullText += p.text;
-                                onChunk(p.text);
-                            }
-                            if (p.functionCall) {
-                                if (!receivedOutput) {
-                                    receivedOutput = true;
-                                    clearTimeout(stallTimer);
-                                }
-                                collectedToolCalls.push(p.functionCall);
-                            }
+            // One SSE-event processor shared by the read loop AND the final
+            // tail flush, so the LAST event of a stream whose body does not
+            // end with a blank line is parsed instead of dropped. The final
+            // tail of the answer used to vanish exactly this way.
+            const processSseEvent = (rawEvent: string): void => {
+                const line = rawEvent.trim();
+                if (!line.startsWith('data: ')) return;
+                const dataStr = line.slice(6).trim();
+                if (!dataStr || dataStr === '[DONE]') return;
+                try {
+                    const data = JSON.parse(dataStr);
+                    if (data?.promptFeedback?.blockReason) {
+                        streamBlockReason = String(data.promptFeedback.blockReason);
+                    }
+                    // PROVIDER ERROR MID-STREAM (owner brief §2): an in-band
+                    // error event is TERMINAL — the old code recorded it and
+                    // kept reading, so a partial answer collected before the
+                    // error returned as a success. Stop the attempt now; the
+                    // ladder / fallback handles it like any other failure.
+                    if (data?.error?.message) {
+                        throw new Error(String(data.error.message));
+                    }
+                    const chunkParts = data?.candidates?.[0]?.content?.parts || [];
+                    const chunkFinish = data?.candidates?.[0]?.finishReason;
+                    if (chunkFinish === 'STOP' || chunkFinish === 'MAX_TOKENS') {
+                        sawFinishReason = true;
+                    } else if (chunkFinish) {
+                        // SAFETY / RECITATION / other blocks are terminal too —
+                        // record the reason; completion is refused below.
+                        streamBlockReason = streamBlockReason || String(chunkFinish);
+                    }
+                    for (const p of chunkParts) {
+                        if (p.thought === true) {
                             if (p.thoughtSignature && !collectedThoughtSignature) {
                                 collectedThoughtSignature = p.thoughtSignature;
                             }
+                            continue;
                         }
-                    } catch { /* skip */ }
+                        if (p.text) {
+                            if (!receivedOutput) {
+                                receivedOutput = true;
+                            }
+                            lastActivityAt = Date.now();
+                            fullText += p.text;
+                            onChunk(p.text);
+                        }
+                        if (p.functionCall) {
+                            if (!receivedOutput) {
+                                receivedOutput = true;
+                            }
+                            lastActivityAt = Date.now();
+                            collectedToolCalls.push(p.functionCall);
+                        }
+                        if (p.thoughtSignature && !collectedThoughtSignature) {
+                            collectedThoughtSignature = p.thoughtSignature;
+                        }
+                    }
+                } catch (evtErr: any) {
+                    // Provider-error events rethrow on purpose (see above);
+                    // malformed JSON events are skipped safely — one broken
+                    // frame must not kill a healthy stream.
+                    if (evtErr instanceof SyntaxError) return;
+                    throw evtErr;
                 }
-            }
+            };
 
+            try {
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    lastActivityAt = Date.now();
+                    buffer += decoder.decode(value, { stream: true });
+                    const normalized = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                    const parts = normalized.split('\n\n');
+                    buffer = parts.pop() || '';
+                    for (const part of parts) {
+                        processSseEvent(part);
+                    }
+                }
+                // FINAL FLUSH (owner brief §2, item 4): decode the decoder's
+                // pending multi-byte tail and process the residual buffer BEFORE
+                // completion is judged — a provider whose last event arrives
+                // without a trailing blank line (common through proxies) used to
+                // lose exactly that final text fragment, and the missing
+                // finishReason it carried made honest completions look truncated.
+                buffer += decoder.decode();
+                if (buffer.trim()) {
+                    const normalized = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                    for (const part of normalized.split('\n\n')) {
+                        if (part.trim()) processSseEvent(part);
+                    }
+                    buffer = '';
+                }
+            } finally {
+                // An early exit (mid-stream provider error, abort) must release
+                // the underlying connection — a leaked reader held the socket
+                // open until GC on mobile WebViews. cancel() on an ERRORED
+                // stream returns a REJECTED promise carrying the stored error,
+                // so the rejection must be swallowed (a sync try/catch cannot
+                // catch a promise rejection).
+                try { void Promise.resolve(reader.cancel()).catch(() => undefined); } catch { /* reader already released */ }
+            }
+            clearInterval(stallTimer);
+
+            // COMPLETION GATE (owner brief §2): only a genuine provider
+            // completion returns the answer.
+            if (streamBlockReason) {
+                const why = streamBlockReason;
+                throw new Error(
+                    fullText.trim()
+                        ? `The response was interrupted before completion (${why}) — what arrived is shown above and was NOT completed.`
+                        : `The model returned no content${why ? ` (${why})` : ''}.`
+                );
+            }
             if (!fullText.trim() && collectedToolCalls.length === 0) {
-                const why = streamBlockReason ? ` (${streamBlockReason})` : '';
-                throw new Error(`The model returned an empty response${why}.`);
+                throw new Error('The model returned an empty response.');
+            }
+            if (!sawFinishReason) {
+                throw new Error(
+                    'The response stream ended before completion (connection interrupted) — the answer may be truncated.'
+                );
             }
 
             const sanitized = validateAIResponse(fullText, agent === 'ARIA');
@@ -1490,7 +1587,7 @@ You are operating in RESEARCH MODE. Apply these rules:
             lastStreamError = err;
             console.warn(`[AI Stream] ${streamModel} failed:`, err?.message || err);
         } finally {
-            clearTimeout(stallTimer);
+            clearInterval(stallTimer);
             signal?.removeEventListener('abort', onOuterAbort);
         }
     }

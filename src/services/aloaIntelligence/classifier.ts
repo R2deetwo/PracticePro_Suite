@@ -131,17 +131,27 @@ export function escalateTier(
 }
 
 export interface TierRouting {
-  /** Which model class the tier needs. */
-  model: 'flash' | 'pro';
+  /** Which model class the tier needs. RESEARCH carries the retrieval
+   *  hierarchy (corpus → decomposed web → grounded synthesis) — Auto turns
+   *  classified RESEARCH used to route to plain 'pro' and silently skip the
+   *  research capability the mandate grants them. */
+  model: 'flash' | 'pro' | 'research';
   /** Whether firm context should be retrieved before answering. */
   retrieval: 'none' | 'auto' | 'required';
   /** Whether sources must be verified before the answer is shown. */
   verifySources: boolean;
-  /** Hard ceiling on wall-clock work for this tier (ms). */
+  /** Hard ceiling on wall-clock work for this tier (ms). Coordinated with
+   *  the request queue through a per-task deadline override — never killed
+   *  by the flat default before this budget elapses. */
   budgetMs: number;
 }
 
-/** Execution policy per tier. Pure, so it is unit-testable and reviewable. */
+/** Execution policy per tier. Pure, so it is unit-testable and reviewable.
+ *  Budgets are the wall-clock ceilings the QUEUE honors via per-task
+ *  deadline overrides (see aiRequestQueue.enqueue opts) — the largest
+ *  (150 s) must stay below the history-merge stale threshold
+ *  (aloaMessageMerge.STALE_TURN_MS) so a legitimate long turn is never
+ *  swept as an orphan while it is still running. */
 export function routingFor(tier: RequestTier): TierRouting {
   switch (tier) {
     case 'SIMPLE':
@@ -153,7 +163,7 @@ export function routingFor(tier: RequestTier): TierRouting {
     case 'ANALYTICAL':
       return { model: 'pro', retrieval: 'required', verifySources: false, budgetMs: 90_000 };
     case 'RESEARCH':
-      return { model: 'pro', retrieval: 'required', verifySources: true, budgetMs: 120_000 };
+      return { model: 'research', retrieval: 'required', verifySources: true, budgetMs: 120_000 };
     case 'DRAFTING':
       return { model: 'pro', retrieval: 'required', verifySources: false, budgetMs: 120_000 };
     case 'HIGH_STAKES':
