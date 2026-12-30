@@ -34,6 +34,7 @@ import {
 import { voiceSync, type VoiceQueueStats } from "../services/voice/audioQueue";
 import {
   getCaptureByLocalId,
+  retryCapture as retryCaptureService,
   type CaptureKind,
   type CaptureProjection,
   type OutputMode,
@@ -68,6 +69,11 @@ export interface QuickCaptureState {
    *  Drives honest copy — the old single "You're offline" card was wrong for
    *  an online transcribing capture. */
   queuedReason?: "offline" | "pending" | null;
+  /** VOX RECOVERY (2026-12-30): the FAILED capture whose error is on
+   *  display, when its audio is archived server-side (retryable). The
+   *  error surface renders "Retry transcription" exactly when this is
+   *  set — the promise the backend's failure copy makes ("tap Retry"). */
+  retryableCaptureId?: string | null;
 }
 
 export interface UseQuickCaptureOptions {
@@ -231,6 +237,11 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
           queuedReason: null,
           error: restore ? null : (e.error || "Processing failed — please try recording again."),
           clientLocalId: restore ? s.clientLocalId : null,
+          // VOX RECOVERY: a failed finalize keeps the archived audio —
+          // surface the retry affordance alongside the error so the note is
+          // never a dead end (the offline queue rows are stale after a
+          // finalize failure; the retry re-finalizes the SERVER row).
+          retryableCaptureId: restore ? null : (e.clientLocalId ?? null),
         }));
       }
     });
@@ -647,7 +658,7 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
     appendBaseDurationMsRef.current = 0;
     preAppendCaptureRef.current = null;
     if (id) await voiceSync.purgeCapture(id).catch(() => undefined);
-    setState((s) => ({ ...s, phase: "idle", elapsedMs: 0, energy: 0, error: null, transcriptSoFar: "", clientLocalId: null, segmentCount: 0, appending: false }));
+    setState((s) => ({ ...s, phase: "idle", elapsedMs: 0, energy: 0, error: null, transcriptSoFar: "", clientLocalId: null, segmentCount: 0, appending: false, retryableCaptureId: null }));
   }, []);
 
   const reset = useCallback(() => {
@@ -656,7 +667,7 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
     appendOffsetRef.current = 0;
     appendBaseDurationMsRef.current = 0;
     preAppendCaptureRef.current = null;
-    setState((s) => ({ ...s, phase: "idle", elapsedMs: 0, energy: 0, error: null, transcriptSoFar: "", capture: null, clientLocalId: null, segmentCount: 0, appending: false }));
+    setState((s) => ({ ...s, phase: "idle", elapsedMs: 0, energy: 0, error: null, transcriptSoFar: "", capture: null, clientLocalId: null, segmentCount: 0, appending: false, retryableCaptureId: null }));
   }, []);
 
   /** Re-open the triage card for a capture in the recent list. */
@@ -668,7 +679,7 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
     appendOffsetRef.current = 0;
     appendBaseDurationMsRef.current = 0;
     preAppendCaptureRef.current = null;
-    setState((s) => ({ ...s, phase: "processing", queuedReason: null, transcriptSoFar: "", capture: null, clientLocalId, appending: false }));
+    setState((s) => ({ ...s, phase: "processing", queuedReason: null, transcriptSoFar: "", capture: null, clientLocalId, appending: false, retryableCaptureId: null }));
     activeIdRef.current = clientLocalId;
     try {
       const capture = await getCaptureByLocalId(clientLocalId);
@@ -684,6 +695,10 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
           queuedReason: null,
           error: capture.error || "This transcription failed. Please record it again.",
           clientLocalId: null,
+          // VOX RECOVERY: keep the id when the audio is archived — the
+          // banner can then offer "Retry transcription" (re-finalize) and
+          // recover the note instead of dead-ending.
+          retryableCaptureId: capture.retryable ? clientLocalId : null,
         }));
       } else if (!capture) {
         activeIdRef.current = null;
@@ -706,6 +721,69 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
     }
   }, []);
 
+  /**
+   * VOX RECOVERY (2026-12-30, "fix voice notes once and for all"):
+   * re-run the finalize pipeline for a FAILED capture. The server
+   * re-transcribes the ARCHIVED audio — the recording was preserved, only
+   * the transcription attempt failed. On success the normal triage card
+   * opens (same as a fresh capture); on failure the error surface returns
+   * with the (still-retryable) message. The offline queue's stale local
+   * rows for this capture are purged first so a concurrent drain cannot
+   * double-finalize against the retry.
+   */
+  const retryCapture = useCallback(async (clientLocalId: string) => {
+    if (pollRef.current) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    activeIdRef.current = null;
+    appendOffsetRef.current = 0;
+    appendBaseDurationMsRef.current = 0;
+    preAppendCaptureRef.current = null;
+    setState((s) => ({
+      ...s,
+      phase: "processing",
+      error: null,
+      queuedReason: null,
+      capture: null,
+      transcriptSoFar: "",
+      clientLocalId,
+      appending: false,
+      retryableCaptureId: null,
+    }));
+    try {
+      await voiceSync.purgeCapture(clientLocalId).catch(() => undefined);
+      await retryCaptureService(clientLocalId);
+      const capture = await getCaptureByLocalId(clientLocalId);
+      if (capture?.status === "ready") {
+        setState((s) => ({ ...s, phase: "triage", capture, queuedReason: null, transcriptSoFar: capture.verbatimText || "", error: null, clientLocalId: null }));
+        onReadyToastRef.current?.(capture);
+      } else if (capture?.status === "failed") {
+        setState((s) => ({
+          ...s,
+          phase: "error",
+          error: capture.error || "Transcription failed again. The recording stays preserved — you can retry later or record it again.",
+          clientLocalId: null,
+          retryableCaptureId: capture.retryable ? clientLocalId : null,
+        }));
+      } else {
+        // Still processing server-side — poll as "pending".
+        setState((s) => ({ ...s, phase: "queued", queuedReason: "pending", error: null }));
+      }
+    } catch (err: any) {
+      setState((s) => ({
+        ...s,
+        phase: "error",
+        error: String(err?.message || err),
+        clientLocalId: null,
+        // The audio remains archived server-side, so the retry itself
+        // stays available unless the caller has lost Vox entitlement —
+        // then the upsell flow handles it; keep the affordance honest.
+        retryableCaptureId: clientLocalId,
+      }));
+    }
+  }, []);
+
   return {
     ...state,
     supported: recorderSupported(),
@@ -715,5 +793,6 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
     cancelRecording,
     reset,
     openCapture,
+    retryCapture,
   };
 }

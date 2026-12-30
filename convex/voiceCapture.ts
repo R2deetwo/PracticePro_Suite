@@ -2688,13 +2688,22 @@ async function loadOwnedCapture(ctx: any, auth: { firmId: string }, clientLocalI
   return row;
 }
 
-function projectCapture(row: any, slim: boolean) {
+/** projectCapture — the read-path row shape (exported for the recovery
+ *  contract tests: retryable gating is owner-visible behaviour). */
+export function projectCapture(row: any, slim: boolean) {
   const texts: any[] = Array.isArray(row.segmentTexts) ? row.segmentTexts : [];
   // INCREMENTAL DICTATION: the index the NEXT segment must carry so an
   // "Add More" round can never collide with an existing (idempotent-skip)
   // index. Gaps from dead-lettered segments mean max-index+1 ≠ count, so
   // derive it from the indexes themselves.
   const maxIndex = texts.reduce((m: number, t: any) => Math.max(m, t?.index ?? 0), -1);
+  // VOX RECOVERY (2026-12-30, "fix voice notes once and for all"): a failed
+  // capture whose audio was archived server-side is RETRYABLE — the
+  // finalize path re-transcribes stored segments (retryArchivedSegments).
+  // The client renders a Retry affordance exactly for these rows; a failed
+  // capture whose audio never reached the server is NOT retryable (nothing
+  // to re-transcribe — recording again is the only path).
+  const archivedAudio: any[] = Array.isArray(row.segments) ? row.segments : [];
   const base: any = {
     captureId: row._id,
     clientLocalId: row.clientLocalId,
@@ -2714,6 +2723,8 @@ function projectCapture(row: any, slim: boolean) {
     notePageId: row.notePageId,
     eventId: row.eventId,
     error: row.error,
+    retryable:
+      row.status === "failed" && archivedAudio.some((s) => !!s?.storageId),
   };
   if (slim) {
     base.snippet = (row.verbatimText || row.smartCleanText || row.mergedSummary || "").slice(0, 180);
