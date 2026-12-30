@@ -14,6 +14,7 @@
  */
 import React, { useMemo, useRef, useState } from 'react';
 import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
+import { guessDocumentProfile } from '../draftpro/documentProfiles';
 import { PAGE_CSS_PRINT } from '../../../utils/pageFormat';
 import { useUI } from '../../../contexts/UIContext';
 
@@ -106,6 +107,8 @@ ${PAGE_CSS_PRINT}
         title,
         author: authorName || 'PracticePro',
         firmName: firmName || '',
+        // PART C (C6): the document's family drives Word's spacing.
+        documentProfile: guessDocumentProfile(title).id,
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

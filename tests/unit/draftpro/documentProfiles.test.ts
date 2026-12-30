@@ -23,12 +23,30 @@ describe('document profiles — the seven families', () => {
         expect(DOCUMENT_PROFILE_LIST).toHaveLength(7);
     });
 
-    it('every profile carries Nigerian-practice defaults: TNR 12pt, 1.5 line height, justified', () => {
+    it('PART C: every profile keeps the Nigerian-practice FONT (TNR 12pt) — but the families are now DIFFERENTIATED', () => {
+        // PIN CHANGE (2026-12-30, composition registry): the old pin asserted
+        // the defect — all seven families IDENTICAL at 1.5/justified. The
+        // assertion's real meaning (the professional Nigerian-practice base
+        // typeface and size) is kept; the composition differentiation now has
+        // its own suite (documentComposition.test.ts, 28 tests).
         for (const profile of DOCUMENT_PROFILE_LIST) {
             expect(profile.defaults.fontFamily).toContain('Times New Roman');
             expect(profile.defaults.fontSizePt).toBe(12);
-            expect(profile.defaults.lineHeight).toBe(1.5);
-            expect(profile.defaults.textAlign).toBe('justify');
+        }
+        // Court filings keep the conservative 1.5 justified rhythm; commercial
+        // documents take the tighter 1.15 rhythm (contracts justified, letters
+        // left-aligned — the C4 house-style table).
+        expect(DOCUMENT_PROFILES.court_process.defaults.lineHeight).toBe(1.5);
+        expect(DOCUMENT_PROFILES.affidavit.defaults.lineHeight).toBe(1.5);
+        expect(DOCUMENT_PROFILES.written_address.defaults.lineHeight).toBe(1.5);
+        expect(DOCUMENT_PROFILES.contract.defaults.lineHeight).toBe(1.15);
+        expect(DOCUMENT_PROFILES.formal_letter.defaults.lineHeight).toBe(1.15);
+        expect(DOCUMENT_PROFILES.legal_opinion.defaults.lineHeight).toBe(1.15);
+        expect(DOCUMENT_PROFILES.court_process.defaults.textAlign).toBe('justify');
+        expect(DOCUMENT_PROFILES.formal_letter.defaults.textAlign).toBe('left');
+        // Each family resolves from the ONE registry — no second engine.
+        for (const profile of DOCUMENT_PROFILE_LIST) {
+            expect(profile.bodyComposition).toBeTruthy();
         }
     });
 
