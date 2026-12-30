@@ -90,7 +90,29 @@ jobs:
           echo "Deploying: $RESOLVED"
           echo "sha=$RESOLVED" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout the commit to deploy
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Refuse commits that are not on main
+        env:
+          RESOLVED_SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$RESOLVED_SHA" origin/main; then
+            echo "::error::Refusing to deploy: $RESOLVED_SHA is not part of main's history. Only main commits can be deployed to production."
+            exit 1
+          fi
+          echo "✓ $RESOLVED_SHA is an ancestor of origin/main"
+
       - name: Authorise the gated commit's author (Vercel TEAM_ACCESS gate)
+        # ORDER MATTERS (2026-12-30, run 52762136220): this step reads the
+        # gated commit with git, so it must run AFTER the checkout. It was
+        # placed before it and read an empty author — every deploy since
+        # f572faec failed here, including the team owner's own commits.
+        # Needs the repository: runs after 'Refuse commits that are not on main'.
         # A3 (2026-12-30): run 52681492796 pushed the backend and built the
         # frontend, then Vercel refused the deployment with TEAM_ACCESS_REQUIRED
         # because the commit author (the sandbox default identity) is not a
@@ -121,23 +143,6 @@ jobs:
             exit 1
           fi
           echo "✅ Author is the Vercel team owner — deployment may proceed."
-
-      - name: Checkout the commit to deploy
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ steps.resolve.outputs.sha }}
-          fetch-depth: 0
-
-      - name: Refuse commits that are not on main
-        env:
-          RESOLVED_SHA: ${{ steps.resolve.outputs.sha }}
-        run: |
-          git fetch origin main
-          if ! git merge-base --is-ancestor "$RESOLVED_SHA" origin/main; then
-            echo "::error::Refusing to deploy: $RESOLVED_SHA is not part of main's history. Only main commits can be deployed to production."
-            exit 1
-          fi
-          echo "✓ $RESOLVED_SHA is an ancestor of origin/main"
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
