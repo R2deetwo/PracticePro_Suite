@@ -71,14 +71,17 @@ describe('structural snippet builders — AST-shaped, placeholder-driven', () =>
 
     it('jurat block: SWORN TO → COMMISSIONER FOR OATHS (the keep-together group)', () => {
         const html = juratBlockHtml();
-        expect(html).toMatch(/^<p>SWORN TO at /);
+        // The snippet now carries the jurat role (keep-together in the role
+        // registry and the DOCX writer read it).
+        expect(html).toMatch(/^<p data-role="jurat">SWORN TO at /);
+        expect((html.match(/data-role="jurat"/g) || []).length).toBe(4);
         expect(html).toContain('BEFORE ME');
         expect(html).toContain('COMMISSIONER FOR OATHS');
     });
 
     it('schedule: heading + numbered list of placeholder items', () => {
         const html = scheduleHtml();
-        expect(html).toContain('<h3>SCHEDULE</h3>');
+        expect(html).toContain('<h3 data-role="heading">SCHEDULE</h3>');
         expect(html).toContain('<ol>');
         expect(html).toContain('SCHEDULE ITEM');
     });

@@ -126,6 +126,20 @@ describe('court overrides (no invented legal specifics)', () => {
     expect(listCourtOverrides().length).toBeGreaterThan(0);
   });
 
+  it('ships the owner-supplied Court of Appeal rule (Order 18 r3(6))', () => {
+    const override = getCourtOverride('Court of Appeal');
+    expect(override).toBeTruthy();
+    expect(override!.citation).toBe('Court of Appeal Rules 2011, Order 18 r3(6)');
+    const resolved = resolveProfile('written_address', { court: 'Court of Appeal' });
+    // "at least single" — the registry body (1.5) satisfies the floor.
+    expect(resolved.body.lineHeight).toBeGreaterThanOrEqual(1);
+    // 12 point body-class sizes are pinned by the rule.
+    expect(resolved.body.fontSizePt).toBe(12);
+    expect(resolved.heading.fontSizePt).toBe(12);
+    // A court without a verified override keeps the house defaults.
+    expect(resolveProfile('written_address').body.fontSizePt).toBeUndefined();
+  });
+
   it('does not match a different court', () => {
     expect(getCourtOverride('Unrelated High Court')).toBeUndefined();
     expect(resolveProfile('written_address', { court: 'Unrelated High Court' }).body.lineHeight)

@@ -194,6 +194,27 @@ export function listCourtOverrides(): readonly CourtOverride[] {
   return courtOverrides;
 }
 
+/**
+ * Owner-verified court rule (supplied with the typography builder prompt,
+ * 2026-12-29): Court of Appeal Rules 2011, Order 18 r3(6) — briefs on A4 in
+ * a clear typeface (Arial, Times New Roman or Verdana) at 12 point with AT
+ * LEAST single line spacing and a 30-page cap; non-compliant briefs are
+ * refused at the Registry. The registry body (1.5) already satisfies the
+ * floor; this entry pins the 12pt body-class sizes so a written address
+ * routed to the Court of Appeal cannot inherit a larger body size from a
+ * future profile change.
+ */
+registerCourtOverride({
+  court: 'Court of Appeal',
+  citation: 'Court of Appeal Rules 2011, Order 18 r3(6)',
+  styles: {
+    body: { ...ROLE_STYLES.written_address.body, fontSizePt: 12 },
+    subparagraph: { ...ROLE_STYLES.written_address.subparagraph, fontSizePt: 12 },
+    blockQuote: { ...ROLE_STYLES.written_address.blockQuote, fontSizePt: 12 },
+    heading: { ...ROLE_STYLES.written_address.heading, fontSizePt: 12 },
+  },
+});
+
 /** Find an override for a court (and optional state). Never guesses. */
 export function getCourtOverride(court?: string | null, state?: string | null): CourtOverride | undefined {
   if (!court) return undefined;
