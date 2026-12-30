@@ -27,7 +27,7 @@ import { clearPacketActivity, packetCounts, publishPacketActivity, type PacketAc
 import { Button, Select } from '../ui';
 import { ClipboardListIcon, EditIcon, CheckIcon, ChevronDownIcon, ScalesIcon, ArrowPathIcon, ClockIcon, CheckBadgeIcon } from '../../constants';
 
-export type DocStatus = 'idle' | 'opening' | 'queued' | 'drafting' | 'ready' | 'opened' | 'error' | 'blocked';
+export type DocStatus = 'idle' | 'opening' | 'queued' | 'drafting' | 'ready' | 'needs_review' | 'opened' | 'error' | 'blocked';
 
 export interface PacketDraftAllSummary {
     total: number;
@@ -169,6 +169,7 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
             // to 'ready' — the row claimed "Drafted — ready to open" when
             // NOTHING had been drafted. Blocked is its own honest state.
             const finalStatus: DocStatus = result.status === 'error' ? 'error'
+                : result.status === 'needs_review' ? 'needs_review'
                 : result.status === 'blocked' ? 'blocked'
                 : result.status === 'opened' ? 'opened'
                 : 'ready';
@@ -189,7 +190,9 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
             setDocStatus(i, 'queued');
             try {
                 const result = await onRetryDoc(packet, i);
-                setDocStatus(i, result.status === 'error' ? 'error' : result.status === 'blocked' ? 'blocked' : 'ready');
+                setDocStatus(i, result.status === 'error' ? 'error'
+                    : result.status === 'needs_review' ? 'needs_review'
+                    : result.status === 'blocked' ? 'blocked' : 'ready');
             } catch {
                 setDocStatus(i, 'error');
             }
@@ -262,7 +265,9 @@ export const DocumentPacketCard: React.FC<DocumentPacketCardProps> = ({
                     setDocStatus(i, 'drafting');
                     try {
                         const result = await onPreDraftDoc(packet, i);
-                        const finalStatus: DocStatus = result.status === 'error' ? 'error' : result.status === 'blocked' ? 'blocked' : 'ready';
+                        const finalStatus: DocStatus = result.status === 'error' ? 'error'
+                            : result.status === 'needs_review' ? 'needs_review'
+                            : result.status === 'blocked' ? 'blocked' : 'ready';
                         outcomeByIndex.set(i, finalStatus);
                         setDocStatus(i, finalStatus);
                     } catch (err: any) {

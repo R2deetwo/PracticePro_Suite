@@ -82,6 +82,7 @@ import { stripStructuredPayloads, extractDocumentPacketPayload } from '../../uti
 import { augmentPacketWithBundle, annexForPacketDoc, detectCourtId } from '../../agent-system/bundleProduction';
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
 import { buildDraftProTask } from '../../agent-system/client';
+import { deriveProductionStatus, ledgerStatusFor } from '../../legal/drafting/documentProductionStatus';
 import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../../utils/legalPlaybookStore';
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
 import { BundleWorkflowPanel } from './BundleWorkflowPanel';
@@ -120,6 +121,7 @@ import { evaluateStrategicPosition, buildStrategyBrief } from '../../legal/strat
 import {
     createOperationRecord,
     markOperationPersisted,
+    markOperationSessionPrepared,
     markOperationEditorDelivery,
     markOperationAcknowledgement,
     determineRecoveryAction,
@@ -1465,7 +1467,10 @@ export const AloaChat: React.FC<{
                         content: '', // empty — DraftPro auto-drafts from the packet prompt
                         draftPrompt: prompt,
                         matterId: packet.matter?.id ?? null,
-                        documentType: doc.name,
+                        // The document's PERMANENT identity is its taxonomy type,
+                        // never its display title (doc.name is the title; docKey is
+                        // the production-order key — three separate concepts).
+                        documentType: doc.documentType ?? null,
                         updatedAt: new Date().toISOString(),
                         savedAt: Date.now(),
                     });
@@ -1608,7 +1613,21 @@ export const AloaChat: React.FC<{
                 task: buildDraftProTask({
                     instructions: prompt,
                     product: coreState?.firmDetails?.product,
+                    // PHASE B (typed document routing): the packet document's
+                    // taxonomy identity travels WITH the instruction, so the
+                    // pipeline takes the AST blueprint path for this type
+                    // instead of inferring it from a long packet instruction
+                    // (the instruction's head is "You are drafting ONE document
+                    // from an approved document packet" — no alias ever matched).
+                    documentType: doc.documentType,
+                    // PHASE C (matter context): the packet's matter reaches the
+                    // server-side loader, which retrieves the firm's own records
+                    // under the caller's session. Client-supplied text stays text.
+                    matter: packet.matter?.id ? { id: packet.matter.id } as any : undefined,
                 }),
+                // The server resolves the matter through the session (firm-scoped
+                // + authorised); a stale id simply degrades to instructions-only.
+                matterId: packet.matter?.id ?? undefined,
                 userEmail: currentUser?.email || undefined,
                 sessionToken: bearerToken ?? undefined,
             });
@@ -1647,9 +1666,27 @@ export const AloaChat: React.FC<{
                     && draftHasSubstance(storedNow.content);
                 if (userEditedWhileRunning) {
                     console.info(`[preDraftPacketDoc] ${draftKey}: user edited during generation — keeping the user's edits.`);
-                    void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'ready', draftKey });
+                    // The user's own edits are kept, but the quality truth is not
+                    // upgraded to "ready" merely because they typed.
+                    const editedProduction = deriveProductionStatus(result);
+                    void packetJobLedger.recordDoc({
+                        jobId: serverJobId, docKey: ledgerDocKey,
+                        status: ledgerStatusFor(editedProduction.status),
+                        draftKey,
+                        quality: { score: editedProduction.score ?? undefined, summary: editedProduction.summary, findings: editedProduction.findings },
+                    });
                     await recordBundleGeneration(packet, (doc as any).docKey, 'succeeded', draftKey);
-                    return { status: 'ready', draftKey, draftUrl, hadContent: true };
+                    return {
+                        status: editedProduction.status === 'needs_review' || editedProduction.status === 'blocked_by_critical_issue'
+                            ? 'needs_review' : 'ready',
+                        draftKey, draftUrl, hadContent: true,
+                        quality: {
+                            status: editedProduction.status,
+                            summary: editedProduction.summary,
+                            score: editedProduction.score,
+                            findings: editedProduction.findings,
+                        },
+                    };
                 }
                 const saved = fid
                     ? saveDraftSession(fid, draftKey, {
@@ -1657,7 +1694,7 @@ export const AloaChat: React.FC<{
                         content: html,
                         draftPrompt: prompt, // kept so Redraft can re-run it
                         matterId: packet.matter?.id ?? null,
-                        documentType: doc.name,
+                        documentType: doc.documentType ?? null,
                         updatedAt: new Date().toISOString(),
                         savedAt: Date.now(),
                     })
@@ -1676,9 +1713,31 @@ export const AloaChat: React.FC<{
                 void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'failed', error: String((e as Error)?.message || e), draftKey });
                 throw e;
             }
-            void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'ready', draftKey });
+            // PHASE D (QC controls status): the pipeline's quality result is
+            // AUTHORITATIVE. A draft with critical findings is never recorded as
+            // ready; one with major findings is marked for review. The draft is
+            // never discarded — it is saved, editable, and its findings travel
+            // with it so the lawyer can correct and re-run.
+            const production = deriveProductionStatus(result);
+            void packetJobLedger.recordDoc({
+                jobId: serverJobId, docKey: ledgerDocKey,
+                status: ledgerStatusFor(production.status),
+                draftKey,
+                quality: { score: production.score ?? undefined, summary: production.summary, findings: production.findings },
+            });
             await recordBundleGeneration(packet, (doc as any).docKey, 'succeeded', draftKey);
-            return { status: 'ready', draftKey, draftUrl, hadContent: false };
+            return {
+                status: production.status === 'needs_review' || production.status === 'blocked_by_critical_issue'
+                    ? 'needs_review'
+                    : production.status === 'failed' ? 'error' : 'ready',
+                draftKey, draftUrl, hadContent: false,
+                quality: {
+                    status: production.status,
+                    summary: production.summary,
+                    score: production.score,
+                    findings: production.findings,
+                },
+            };
         }).catch(async (e: any): Promise<PacketDraftResult> => {
             if (e instanceof PacketJobCancelledError) {
                 void packetJobLedger.recordDoc({ jobId: serverJobId, docKey: ledgerDocKey, status: 'cancelled' });
@@ -2709,10 +2768,14 @@ export const AloaChat: React.FC<{
                                     updatedAt: new Date().toISOString(),
                                     savedAt: Date.now(),
                                 });
-                                opRecord = markOperationPersisted(opRecord, {
+                                // PHASE F (lifecycle correction): this is a
+                                // PROMPT-ONLY session — the editor will draft on
+                                // open. Recording it as generated+validated was
+                                // the ambiguity that made a blank tab look like a
+                                // finished document.
+                                opRecord = markOperationSessionPrepared(opRecord, {
                                     draftKey,
                                     draftUrl: `/editor?draftKey=${encodeURIComponent(draftKey)}&title=${encodeURIComponent(draftConfig.draftTitle)}`,
-                                    validation: 'passed',
                                 });
                                 activeTurnOpRef.current = opRecord;
                                 saveOperationToStore(opRecord);

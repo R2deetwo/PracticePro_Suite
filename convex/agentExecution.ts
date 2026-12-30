@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { requireFirmContext, loadAssignedFolderIds, loadCandidatesInFolders, loadFoldersForFirm, resolveFirmJurisdictions } from "./agentSystemShared";
 import { resolveMatterAnyId } from "./matterLifecycle";
+import { renderMatterFactsContext } from "../src/legal/matterFactsContext.ts";
 import { runDraftingPipeline as executePipeline, REVIEW_MEMO_SKELETON, type DraftTask, type PipelineResult, type StageRecord } from "../src/agent-system/draftingPipeline.ts";
 import { evaluateDraft } from "../src/agent-system/qualityReview.ts";
 import { DRAFT_QUALITY_BAR, getAloaProtocol } from "../src/constants/aloaPrompts";
@@ -116,7 +117,22 @@ export const loadPipelineInputs = internalQuery({
           `Status: ${matter.status || ""}`,
           Array.isArray(matter.parties) && matter.parties.length ? `Parties: ${JSON.stringify(matter.parties)}` : "",
         ].filter(Boolean);
-        task.matterContext = facts.join("\n");
+        // PHASE C: the MATTER FACTS LEDGER now reaches the drafting engine.
+        // Only this firm's records are read, and the render keeps every fact's
+        // verification status visible so an AI-extracted statement is never
+        // promoted to a verified fact by appearing in a prompt.
+        let ledgerBlock: string | null = null;
+        try {
+          const factRows: any[] = await ctx.db
+            .query("matter_facts")
+            .withIndex("by_matter", (q: any) => q.eq("matterId", String(matter._id ?? args.matterId)))
+            .collect();
+          const authorised = factRows.filter((r: any) => r.firmId === firmId);
+          ledgerBlock = renderMatterFactsContext(authorised as any);
+        } catch {
+          // the ledger is an enhancement — a read failure must never break drafting
+        }
+        task.matterContext = [facts.join("\n"), ledgerBlock || ""].filter(Boolean).join("\n\n");
         if (matter.court) task.jurisdictionHint = matter.judicialDivision || matter.court;
       }
     }
@@ -191,6 +207,10 @@ export const finishPipelineExecution = internalMutation({
     knowledgeItemIds: v.array(v.string()),
     evaluation: v.optional(v.any()),
     errorMessage: v.optional(v.string()),
+    // PHASE C: the specialist skills whose PROCEDURES were supplied to this
+    // generation. A skill is never recorded as activated when its instructions
+    // never reached the model.
+    skillVersions: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
     const execution = await ctx.db.get(args.executionId);
@@ -217,6 +237,7 @@ export const finishPipelineExecution = internalMutation({
       stages: args.stages,
       output: args.output ?? execution.output,
       knowledgeItemIds: args.knowledgeItemIds as any,
+      skillVersions: args.skillVersions ?? execution.skillVersions,
       evaluationId,
       errorMessage: args.errorMessage,
       finishedAt: Date.now(),
@@ -250,6 +271,36 @@ export const runDraftingPipeline = action({
       jurisdictionHint: incoming.jurisdictionHint ?? inputs.task.jurisdictionHint ?? null,
       firmJurisdictions: inputs.task.firmJurisdictions,
     };
+
+    // PHASE C: CONNECT THE EXISTING SPECIALIST SKILLS TO DOCUMENT GENERATION.
+    // Before this the pipeline had NO skill consumption — a skill could be
+    // recorded as active while its instructions never reached the model. The
+    // same architecture the ordinary conversation uses now serves the drafting
+    // path: the firm's bound skills, matched against the document type and the
+    // matter context, with the product isolation the matcher already enforces
+    // (ARIA-only skills stay out of a VEGA draft because they are not bound to
+    // the drafting agent).
+    let specialistProcedures: string | null = null;
+    let specialistSkills: Array<{ skillKey: string; version: number }> = [];
+    try {
+      const skillCtx: any = await ctx.runQuery(api.knowledgeSystem.getSkillContext, {
+        agentKey,
+        product: task.product,
+        // The document type is the strongest signal: a written address should
+        // pull the written-address procedure, not a generic drafting one.
+        topicHint: `${task.documentType || ''} ${String(task.instructions || '').slice(0, 240)}`.trim(),
+        taskType: 'document_production',
+        contextKeys: args.matterId ? ['matter'] : [],
+        sessionToken: args.sessionToken,
+        userEmail: args.userEmail,
+      });
+      specialistProcedures = skillCtx?.procedures ?? null;
+      specialistSkills = Array.isArray(skillCtx?.skillVersions) ? skillCtx.skillVersions : [];
+    } catch {
+      // Skills are an enhancement — a failed selection must never break drafting.
+    }
+    task.specialistProcedures = specialistProcedures;
+    task.specialistSkills = specialistSkills;
 
     const executionId = await ctx.runMutation(internal.agentExecution.startPipelineExecution as any, {
       firmId: inputs.firmId,
@@ -505,6 +556,8 @@ export const runDraftingPipeline = action({
       documentCategory: result.classification?.category ?? task.documentCategory ?? undefined,
       model: result.model,
       knowledgeItemIds: result.knowledge?.selected.map((i) => i.id as string) ?? [],
+      // PHASE C: record the skills whose procedures actually reached the model.
+      skillVersions: specialistSkills,
       evaluation: result.evaluation
         ? {
             category: result.evaluation.category,

@@ -108,6 +108,39 @@ export function markOperationPersisted(
   };
 }
 
+/**
+ * PHASE F (lifecycle correction): a drafting session that carries only a
+ * PROMPT is not a generated document.
+ *
+ * `start_drafting` used to call `markOperationPersisted`, which sets
+ * `generation: 'succeeded'` and defaults `validation: 'passed'` — so opening an
+ * empty editor tab was recorded as a generated, validated document. The two
+ * events are now separate:
+ *
+ *   • this function  — the SESSION exists and the prompt is saved; generation
+ *     has NOT run and validation has NOT passed;
+ *   • `markOperationPersisted` — reserved for a real generated draft that was
+ *     saved, which is the only thing that may claim generation succeeded.
+ *
+ * Recovery reads `generation` to decide whether to regenerate: a prompt-only
+ * session stays `'pending'`, so it is re-run rather than treated as done.
+ */
+export function markOperationSessionPrepared(
+  op: AloaOperationRecord,
+  data: { draftKey: string; draftUrl?: string | null },
+): AloaOperationRecord {
+  return {
+    ...op,
+    // The document does not exist yet — neither of these may claim otherwise.
+    generation: 'pending',
+    validation: 'pending',
+    persistence: 'saved',
+    draftKey: data.draftKey,
+    draftUrl: data.draftUrl ?? op.draftUrl ?? null,
+    updatedAt: Date.now(),
+  };
+}
+
 export function markOperationEditorDelivery(
   op: AloaOperationRecord,
   status: EditorDeliveryStage,

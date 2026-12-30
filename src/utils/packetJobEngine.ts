@@ -137,7 +137,13 @@ export function activePacketDraftKeys(): number {
 
 export interface PacketJobLedger {
     getOrCreate: (args: { jobId: string; jobTitle?: string; product?: string; documents: Array<{ docKey?: string; name: string }> }) => Promise<any>;
-    recordDoc: (args: { jobId: string; docKey: string; status: 'ready' | 'failed' | 'processing' | 'queued' | 'cancelled'; error?: string; draftKey?: string }) => Promise<any>;
+    recordDoc: (args: {
+        jobId: string; docKey: string;
+        status: 'ready' | 'failed' | 'processing' | 'queued' | 'cancelled' | 'needs_review' | 'blocked';
+        error?: string; draftKey?: string;
+        /** PHASE D: the quality outcome, so the findings reach the lawyer. */
+        quality?: { score?: number; summary?: string; findings?: Array<{ severity: string; message: string }> };
+    }) => Promise<any>;
     cancel: (jobId: string) => Promise<any>;
     get: (jobId: string) => Promise<any>;
 }

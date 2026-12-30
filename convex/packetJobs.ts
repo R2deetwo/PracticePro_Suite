@@ -64,6 +64,11 @@ const DOC_STATUS_PROCESSING = "processing";
 const DOC_STATUS_READY = "ready";
 const DOC_STATUS_FAILED = "failed";
 const DOC_STATUS_CANCELLED = "cancelled";
+// PHASE D (QC controls status): a document that GENERATED but whose quality
+// review found problems is neither "ready" nor "failed" — the ledger must carry
+// that truth so the card, the Activity Island and the ledger can never disagree.
+const DOC_STATUS_NEEDS_REVIEW = "needs_review";
+const DOC_STATUS_BLOCKED = "blocked";
 
 type DocRow = {
     docKey: string;
@@ -189,7 +194,20 @@ export const recordPacketDocOutcome = mutation({
     args: {
         jobId: v.string(),
         docKey: v.string(),
-        status: v.union(v.literal("ready"), v.literal("failed"), v.literal("processing"), v.literal("queued"), v.literal("cancelled")),
+        status: v.union(
+            v.literal("ready"), v.literal("failed"), v.literal("processing"), v.literal("queued"), v.literal("cancelled"),
+            v.literal("needs_review"), v.literal("blocked"),
+        ),
+        // PHASE D: the quality outcome rides WITH the status, so the findings
+        // stay available to the lawyer instead of being discarded.
+        quality: v.optional(v.object({
+            score: v.optional(v.number()),
+            summary: v.optional(v.string()),
+            findings: v.optional(v.array(v.object({
+                severity: v.string(),
+                message: v.string(),
+            }))),
+        })),
         error: v.optional(v.string()),
         draftKey: v.optional(v.string()),
         userEmail: v.optional(v.string()),
@@ -209,7 +227,9 @@ export const recordPacketDocOutcome = mutation({
         const idx = rows.findIndex((r) => r.docKey === args.docKey);
         if (idx === -1) throw new Error("Document is not part of this packet job.");
         const current = rows[idx];
-        const terminal = current.status === DOC_STATUS_READY || current.status === DOC_STATUS_FAILED || current.status === DOC_STATUS_CANCELLED;
+        const terminal = current.status === DOC_STATUS_READY || current.status === DOC_STATUS_FAILED
+            || current.status === DOC_STATUS_CANCELLED || current.status === DOC_STATUS_NEEDS_REVIEW
+            || current.status === DOC_STATUS_BLOCKED;
         if (terminal && args.status !== DOC_STATUS_QUEUED && args.status !== DOC_STATUS_CANCELLED && current.status !== args.status) {
             // A terminal outcome cannot be overwritten by a different,
             // non-retry transition (stale callback protection).
@@ -220,7 +240,10 @@ export const recordPacketDocOutcome = mutation({
             status: args.status,
             error: args.error ? String(args.error).slice(0, 400) : current.error,
             draftKey: args.draftKey ? String(args.draftKey).slice(0, 200) : current.draftKey,
+            ...(args.quality ? { quality: args.quality } : {}),
         };
+        // A document that generated WITH findings still counts as produced work —
+        // it is not a failure — but it is never counted as "ready".
         const ready = rows.filter((d) => d.status === DOC_STATUS_READY).length;
         const failed = rows.filter((d) => d.status === DOC_STATUS_FAILED).length;
         const status = jobStatusFromDocs(rows, job.status === "cancelled");

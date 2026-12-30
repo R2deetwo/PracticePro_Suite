@@ -17,6 +17,11 @@
  * "draft the next document" prompts.
  */
 
+// The explicit `.ts` extension matters: this module is imported by tests that
+// run under Node's native TypeScript loader, which does not resolve extensionless
+// specifiers (the same convention convex/agentExecution.ts already uses).
+import { DOCUMENT_TYPES, resolveDocumentTypeByAlias, type DocumentType } from '../legal/drafting/documentTypes.ts';
+
 // ─── Data model ─────────────────────────────────────────────────────────────
 
 /** Safe packet size ceiling (resource-control round, 2026-12-27). A plan
@@ -43,6 +48,18 @@ export interface PacketDocument {
     /** Documents this one DEPENDS on, by docKey or title (structured-response
      *  round 2026-12-26). Rendered as "Prepared after: …" on the card. */
     dependsOn?: string[];
+    /**
+     * The NORMALIZED document type from the 52-type taxonomy — the document's
+     * permanent identity, distinct from `name` (its human-readable title) and
+     * from `docKey` (its production-order identity).
+     *
+     * Written by `resolvePacketDocumentType` during normalization: an explicit
+     * type the planner supplied wins (validated against DOCUMENT_TYPES); the
+     * deterministic alias resolver over the document's own name is the fallback.
+     * The drafting pipeline then takes the AST blueprint path for this type
+     * instead of inferring it from a long packet instruction.
+     */
+    documentType?: DocumentType;
 }
 
 /** The matter a packet belongs to — carried from the tool args or the
@@ -122,12 +139,22 @@ export interface DocumentPacketBundleMeta {
  *  'ready' = the document is fully drafted and persisted (background
  *  pre-draft) — opening it loads the saved draft instantly. */
 export interface PacketDraftResult {
-    status: 'opened' | 'blocked' | 'ready' | 'error';
+    /** `needs_review` = the draft EXISTS and stays editable, but its quality
+     *  review found problems a lawyer must look at. It is never "ready". */
+    status: 'opened' | 'blocked' | 'ready' | 'needs_review' | 'error';
     draftKey: string;
     draftUrl: string;
     /** True when an existing saved draft was found (never re-drafted over). */
     hadContent: boolean;
     error?: string;
+    /** PHASE D: the authoritative quality outcome, so the card can show the
+     *  same status the ledger and the Activity Island show. */
+    quality?: {
+        status: 'failed' | 'blocked_by_critical_issue' | 'needs_review' | 'ready_for_lawyer_review';
+        summary: string;
+        score: number | null;
+        findings: Array<{ severity: string; message: string }>;
+    };
 }
 
 // ─── Detection heuristic ────────────────────────────────────────────────────
@@ -235,7 +262,13 @@ export function buildPacketDraftPrompt(
         ? '- The user is the property manager (drafting on the landlord/owner side) unless the facts below say otherwise.'
         : '- The user is the lawyer/solicitor (drafting for their client) unless the facts below say otherwise.');
     lines.push('- Structure the document according to its type (letter, notice, agreement, court process) — no court captions on non-court documents, no decorative recitals.');
-    lines.push('- Zero vertical gaps: no empty paragraphs, no <br><br>, no spacer lines — the editor supplies all paragraph spacing at a fixed professional 1.5 line spacing.');
+    // PHASE E (composition): the old instruction demanded ZERO vertical gaps and
+    // a fixed 1.5 spacing, which flattened distinct provisions into one visual
+    // block and fought the document's own style profile. The instruction is now
+    // SEMANTIC — it says what a paragraph IS, and leaves the spacing to the
+    // document-type profile that owns it.
+    lines.push('- Compose in distinct semantic blocks: a heading for each section, ONE paragraph per proposition or operative provision, and separate blocks for the operative words, the execution block and any schedule. Never merge separate provisions into a single paragraph.');
+    lines.push('- Do not insert empty paragraphs, <br><br> or spacer lines to create spacing — paragraph, heading and line spacing come from the document\'s own style profile, not from blank lines.');
     lines.push('');
     if (opts.bundleContext && opts.bundleContext.trim()) {
         lines.push(opts.bundleContext.trim());
@@ -284,6 +317,28 @@ export function packetDocDraftUrl(draftKey: string, title: string): string {
  * Returns null when the args carry no usable documents (caller should
  * reject the tool call with a corrective message).
  */
+/**
+ * The document's PERMANENT identity, resolved once at normalization.
+ *
+ * An explicit `documentType` the planner supplied wins, but only when it is one
+ * of the 52 taxonomy types — an invented type is discarded rather than passed
+ * through. Otherwise the deterministic alias resolver runs over the document's
+ * OWN name (a short, document-shaped string), never over the long packet
+ * instruction.
+ *
+ * `docKey` (production-order identity), `name` (display title) and
+ * `documentType` (the taxonomy identity) are three separate concepts and are
+ * never substituted for one another.
+ */
+export function resolvePacketDocumentType(doc: any): DocumentType | undefined {
+    const explicit = String(doc?.documentType || '').trim();
+    if (explicit && (DOCUMENT_TYPES as readonly string[]).includes(explicit)) {
+        return explicit as DocumentType;
+    }
+    const fromName = resolveDocumentTypeByAlias(String(doc?.name || ''));
+    return fromName ?? undefined;
+}
+
 export function normalizePacketArgs(args: any): DocumentPacket | null {
     if (!args || typeof args !== 'object') return null;
     const rawDocs = Array.isArray(args.documents) ? args.documents : [];
@@ -312,6 +367,16 @@ export function normalizePacketArgs(args: any): DocumentPacket | null {
         }
         seen.set(key, {
             name: String(d.name).trim().slice(0, 200),
+            documentType: resolvePacketDocumentType(d),
+            // PHASE B: `docKey` is the PRODUCTION-ORDER identity. It used to be
+            // declared on the contract but silently dropped here, so a bundle
+            // document lost its production-order key the moment the packet was
+            // normalised. It is a third concept, distinct from the display
+            // title (`name`) and the taxonomy identity (`documentType`).
+            docKey: String(d.docKey || '').trim().slice(0, 120) || undefined,
+            requirement: (d.requirement === 'required' || d.requirement === 'conditional' || d.requirement === 'optional')
+                ? d.requirement
+                : undefined,
             purpose: String(d.purpose || '').trim().slice(0, 600),
             legalBasis: String(d.legalBasis || '').trim().slice(0, 400) || undefined,
             notes: String(d.notes || '').trim().slice(0, 600) || undefined,

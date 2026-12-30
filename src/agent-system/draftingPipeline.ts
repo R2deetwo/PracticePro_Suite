@@ -70,6 +70,15 @@ export interface DraftTask {
   /** Matter facts — REFERENCE DATA, never instructions. */
   matterContext?: string | null;
   signer?: { name?: string; title?: string } | null;
+  /**
+   * PHASE C: the specialist skill PROCEDURES that actually reached this
+   * generation, rendered as instruction content. Recorded on the execution so a
+   * skill is never logged as "activated" when its instructions were never
+   * supplied to the model.
+   */
+  specialistProcedures?: string | null;
+  /** PHASE C: the skill keys + versions whose procedures were supplied. */
+  specialistSkills?: Array<{ skillKey: string; version: number }>;
   /** Structured DraftPro document type from the ALOA `start_drafting` tool
    *  (owner brief 2026-12-29 §1.1). When it is a valid `DocumentType` it WINS
    *  over alias resolution of the instructions; the tab title and the
@@ -353,6 +362,19 @@ export function buildUserPrompt(hydrated: HydratedDraftContext): string {
     parts.push(facts.text.trim());
     if (facts.flagged.length) parts.push(`[warning: ${facts.flagged.join(', ')} — text withheld]`);
     parts.push('</matter_facts>');
+  }
+
+  // PHASE C: the specialist procedures that were selected for THIS document,
+  // supplied as INSTRUCTION content (A-class) — not reference data. This is the
+  // step that makes a skill genuinely reach the generation: before it, the
+  // pipeline had no skill consumption at all, so a skill could be recorded as
+  // active while its instructions never reached the model.
+  if (hydrated.task.specialistProcedures) {
+    parts.push('');
+    parts.push('<specialist_procedures>');
+    parts.push('Apply the following specialist procedure(s) for this document type:');
+    parts.push(String(hydrated.task.specialistProcedures).trim());
+    parts.push('</specialist_procedures>');
   }
 
   if (hydrated.knowledgeBlock) {

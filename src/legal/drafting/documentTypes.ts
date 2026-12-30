@@ -320,6 +320,15 @@ const ALIAS_ENTRIES: Array<[string, DocumentType]> = [
   ["notice to quit", "notice_to_quit"],
   ["ntq", "notice_to_quit"],
   ["quit notice", "notice_to_quit"],
+  // PHASE B (document production quality, 2026-12-30): the titles the packet
+  // planner and Nigerian practice actually use. Before these, a packet document
+  // named "Notice of Owner's Intention to Recover Possession" resolved to
+  // NOTHING, so the drafting pipeline silently fell back to free prose instead
+  // of the notice-to-quit blueprint.
+  ["notice of owners intention to recover possession", "notice_to_quit"],
+  ["owners notice to recover possession", "notice_to_quit"],
+  ["notice to recover possession", "notice_to_quit"],
+  ["recover possession", "notice_to_quit"],
   ["7 day notice", "seven_days_notice_of_intention"],
   ["seven day notice", "seven_days_notice_of_intention"],
   ["seven days notice", "seven_days_notice_of_intention"],

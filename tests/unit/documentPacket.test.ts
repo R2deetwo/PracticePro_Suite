@@ -116,9 +116,19 @@ describe('buildPacketDraftPrompt — the anti-weak-draft fix', () => {
         expect(prompt.indexOf('PLAYBOOK 1')).toBeLessThan(prompt.indexOf('FACTS FROM THE CONVERSATION'));
     });
 
-    it('demands zero vertical gaps in every packet draft (2026-09-24)', () => {
+    it('constrains spacing semantically so paragraphs stay distinct (2026-09-24, revised 2026-12-30)', () => {
         const prompt = buildPacketDraftPrompt(basePacket, 0, {});
-        expect(prompt).toContain('Zero vertical gaps');
+        // PIN CHANGE (document production quality, 2026-12-30): the old pin
+        // demanded "Zero vertical gaps … a fixed professional 1.5 line spacing".
+        // That instruction flattened distinct provisions into one visual block and
+        // fought the document's own style profile, so it was replaced by a
+        // SEMANTIC composition instruction. The assertion's MEANING is unchanged —
+        // the prompt still constrains how the document is composed and still
+        // forbids blank-line spacing hacks — it now pins the corrected wording.
+        expect(prompt).toContain('Compose in distinct semantic blocks');
+        expect(prompt).toContain('Do not insert empty paragraphs, <br><br> or spacer lines');
+        // The old zero-gap demand is gone: it contradicted the style profiles.
+        expect(prompt).not.toContain('Zero vertical gaps');
     });
 
     it('throws for an out-of-range index instead of drafting the wrong document', () => {
