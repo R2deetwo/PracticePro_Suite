@@ -50,6 +50,9 @@ import {
 } from './docxImages';
 import { footnoteReferenceXml, footnotesXml, FOOTNOTE_STYLES_XML, type DocxFootnote } from './docxFootnotes';
 
+import type { DocumentProfileId } from '../components/documents/draftpro/documentProfiles';
+import { getRoleStyle, type SpacingRole } from '../legal/drafting/typography';
+
 export interface DocxExportOptions {
   title?: string;
   author?: string;
@@ -58,6 +61,11 @@ export interface DocxExportOptions {
    *  (w:ins / w:del) so the reviewer accepts/rejects in Word; 'accept' and
    *  'reject' flatten the revisions into clean text before export. */
   trackedChanges?: 'keep' | 'accept' | 'reject';
+  /** Document profile whose role styles drive paragraph spacing (default:
+   *  general). The role is also read from each block's `data-role`, so a
+   *  document tagged by the AST or the free-form classifier keeps its
+   *  spacing in Word. */
+  profile?: DocumentProfileId;
 }
 
 // ─── XML helpers ────────────────────────────────────────────────────────────
@@ -100,29 +108,107 @@ interface ParaOptions {
   style?: string;         // pStyle id (Heading1…)
   numbering?: number;     // numId allocated for this list
   ilvl?: number;          // list nesting level (0-3)
-  indentLeft?: number;    // twips
+  indentLeft?: number;    // twips (legacy)
   quote?: boolean;
   pageBreakBefore?: boolean;
   /** Paragraph justification — blueprint documents use right-aligned case
    *  numbers, franking blocks and date lines (voice→draftpro pipeline). */
   align?: 'left' | 'center' | 'right' | 'both';
+  /** Role-derived spacing (DraftPro typography round). Word units:
+   *  line in 240ths (240 = single), before/after in twips (20 = 1pt). */
+  line?: number;
+  before?: number;
+  after?: number;
+  keepNext?: boolean;
+  keepLines?: boolean;
+  indentLeftTwips?: number;
+  hangingTwips?: number;
+  firstLineTwips?: number;
 }
 
 function paraXml(runs: string[], opts: ParaOptions = {}): string {
   const pPrParts: string[] = [];
-  if (opts.pageBreakBefore) pPrParts.push('<w:pageBreakBefore/>');
+  // OOXML pPr child order: pStyle, keepNext, keepLines, pageBreakBefore,
+  // numPr, spacing, ind, jc.
   if (opts.style) pPrParts.push(`<w:pStyle w:val="${opts.style}"/>`);
+  if (opts.keepNext) pPrParts.push('<w:keepNext/>');
+  if (opts.keepLines) pPrParts.push('<w:keepLines/>');
+  if (opts.pageBreakBefore) pPrParts.push('<w:pageBreakBefore/>');
   if (opts.numbering !== undefined) {
     pPrParts.push(`<w:numPr><w:ilvl w:val="${opts.ilvl ?? 0}"/><w:numId w:val="${opts.numbering}"/></w:numPr>`);
   }
-  if (opts.align) pPrParts.push(`<w:jc w:val="${opts.align}"/>`);
-  if (opts.indentLeft || opts.quote) {
-    pPrParts.push(`<w:ind w:left="${opts.indentLeft ?? 720}" w:hanging="0"/>`);
+  if (opts.line !== undefined || opts.before !== undefined || opts.after !== undefined) {
+    pPrParts.push(
+      `<w:spacing w:before="${opts.before ?? 0}" w:after="${opts.after ?? 0}" ` +
+      `w:line="${opts.line ?? 360}" w:lineRule="auto"/>`
+    );
   }
+  const left = opts.indentLeftTwips ?? opts.indentLeft;
+  if (left !== undefined || opts.hangingTwips !== undefined || opts.firstLineTwips !== undefined || opts.quote) {
+    const indParts: string[] = [];
+    indParts.push(`w:left="${left ?? (opts.quote ? 720 : 0)}"`);
+    if (opts.hangingTwips) indParts.push(`w:hanging="${opts.hangingTwips}"`);
+    else if (opts.firstLineTwips) indParts.push(`w:firstLine="${opts.firstLineTwips}"`);
+    else indParts.push('w:hanging="0"');
+    pPrParts.push(`<w:ind ${indParts.join(' ')}/>`);
+  }
+  if (opts.align) pPrParts.push(`<w:jc w:val="${opts.align}"/>`);
   if (opts.quote) pPrParts.push('<w:i/>');
   const pPr = pPrParts.length > 0 ? `<w:pPr>${pPrParts.join('')}</w:pPr>` : '';
   const body = runs.length > 0 ? runs.join('') : '';
   return `<w:p>${pPr}${body}</w:p>`;
+}
+
+/** Parse a pt value from an inline style declaration. */
+function cssPt(style: string, prop: string): number | undefined {
+  const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([0-9.]+)pt`, 'i').exec(style);
+  return m ? Number(m[1]) : undefined;
+}
+
+/** Parse an mm value from an inline style declaration (may be negative). */
+function cssMm(style: string, prop: string): number | undefined {
+  const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*(-?[0-9.]+)mm`, 'i').exec(style);
+  return m ? Number(m[1]) : undefined;
+}
+
+/** Parse line-height: unitless multiple, or pt relative to the 12pt body. */
+function cssLine(style: string): number | undefined {
+  const m = /(?:^|;)\s*line-height\s*:\s*([0-9.]+)(pt)?/i.exec(style);
+  if (!m) return undefined;
+  const value = Number(m[1]);
+  return m[2] ? value / 12 : value;
+}
+
+const mmToTwips = (mm: number) => Math.round((mm / 25.4) * 1440);
+const ptToTwips = (pt: number) => Math.round(pt * 20);
+
+/**
+ * Resolve a paragraph's Word spacing from its role and its inline style.
+ * Role defaults come from typography.ts; an inline declaration (a manual
+ * ribbon adjustment) always wins, so deliberate lawyer formatting survives
+ * the export.
+ */
+function paraSpacing(el: HTMLElement, state: ConvertState, fallbackRole: SpacingRole = 'body'): ParaOptions {
+  const role = (el.getAttribute('data-role') as SpacingRole | null) ?? fallbackRole;
+  const roleStyle = getRoleStyle(state.profile, role);
+  const style = el.getAttribute('style') || '';
+  const line = cssLine(style) ?? roleStyle?.lineHeight;
+  const beforePt = cssPt(style, 'margin-top') ?? roleStyle?.beforePt;
+  const afterPt = cssPt(style, 'margin-bottom') ?? roleStyle?.afterPt;
+  const indentLeftMm = cssMm(style, 'margin-left') ?? roleStyle?.indentLeftMm;
+  const textIndentMm = cssMm(style, 'text-indent');
+  const keepNext = /(?:^|;)\s*break-after\s*:\s*avoid/i.test(style) || !!roleStyle?.keepWithNext;
+  const keepLines = /(?:^|;)\s*break-inside\s*:\s*avoid/i.test(style) || !!roleStyle?.keepTogether;
+  const out: ParaOptions = { keepNext, keepLines };
+  if (line !== undefined) out.line = Math.round(line * 240);
+  if (beforePt !== undefined) out.before = ptToTwips(beforePt);
+  if (afterPt !== undefined) out.after = ptToTwips(afterPt);
+  if (indentLeftMm) out.indentLeftTwips = mmToTwips(indentLeftMm);
+  if (textIndentMm !== undefined && textIndentMm < 0) out.hangingTwips = mmToTwips(Math.abs(textIndentMm));
+  else if (textIndentMm !== undefined && textIndentMm > 0) out.firstLineTwips = mmToTwips(textIndentMm);
+  else if (roleStyle?.hangingMm) out.hangingTwips = mmToTwips(roleStyle.hangingMm);
+  else if (roleStyle?.firstLineMm) out.firstLineTwips = mmToTwips(roleStyle.firstLineMm);
+  return out;
 }
 
 /** Paragraph justification from a block element's inline style or
@@ -144,6 +230,7 @@ interface ListKind { kind: 'ul' | 'ol'; numId: number }
 
 interface ConvertState {
   paragraphs: string[];
+  profile: DocumentProfileId;
   lists: ListKind[];      // numbering.xml is generated from this at the end
   /** Real hyperlink relationships (rebuild Phase 4). */
   links: DocxLink[];
@@ -260,7 +347,7 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
       const level = Number(tag[1]);
       const style = `Heading${level}` as 'Heading1' | 'Heading2' | 'Heading3' | 'Heading4' | 'Heading5' | 'Heading6';
       const runs = collectInline(el, { ...flags, bold: true }, state);
-      state.paragraphs.push(paraXml(runs, { style }));
+      state.paragraphs.push(paraXml(runs, { ...paraSpacing(el, state, 'heading'), style }));
       return;
     }
     case 'ul':
@@ -284,7 +371,7 @@ function convertNode(node: Node, flags: RunFlags, state: ConvertState, listCtx: 
       return;
     case 'blockquote': {
       const runs = collectInline(el, { ...flags, italic: true }, state);
-      state.paragraphs.push(paraXml(runs.length ? runs : [runXml('', {})], { quote: true, indentLeft: 720 }));
+      state.paragraphs.push(paraXml(runs.length ? runs : [runXml('', {})], { ...paraSpacing(el, state), quote: true, indentLeft: 720 }));
       return;
     }
     case 'hr':
@@ -431,6 +518,7 @@ function collectInline(parent: Node, flags: RunFlags, state?: ConvertState): str
 
 /** A plain paragraph (p / text-only div): one w:p with inline runs. */
 function emitSimpleParagraph(el: HTMLElement, flags: RunFlags, state: ConvertState, opts: ParaOptions): void {
+  opts = { ...paraSpacing(el, state), ...opts };
   if (isPageBreak(el)) { emitPageBreak(state); return; }
   const runs = collectInline(el, flags, state);
   state.paragraphs.push(paraXml(runs, opts));
@@ -455,7 +543,7 @@ function emitPartyRow(el: HTMLElement, flags: RunFlags, state: ConvertState): vo
   parts.push('<w:p>');
   parts.push(
     `<w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${TAB_POS}"/></w:tabs>` +
-    '<w:spacing w:after="120"/></w:pPr>'
+    '<w:spacing w:after="120" w:line="240" w:lineRule="auto"/></w:pPr>'
   );
   if (nameRuns.length) parts.push(...nameRuns);
   parts.push('<w:r><w:tab/></w:r>');
@@ -689,7 +777,7 @@ ${nums}
  * list numbering allocation, heading styles, page breaks, placeholders)
  * are assertable without building a ZIP.
  */
-export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions, 'trackedChanges'> = {}): {
+export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions, 'trackedChanges' | 'profile'> = {}): {
   paragraphs: string[];
   lists: { kind: 'ul' | 'ol'; numId: number }[];
   /** Real hyperlink relationships registered during conversion (rebuild
@@ -708,7 +796,7 @@ export function convertHtmlToOoxml(html: string, options: Pick<DocxExportOptions
     : html;
   const container = document.createElement('div');
   container.innerHTML = source;
-  const state: ConvertState = { paragraphs: [], lists: [], links: [], nextRevisionId: 100, hasTrackedChanges: false, images: [], footnotes: [] };
+  const state: ConvertState = { paragraphs: [], lists: [], links: [], nextRevisionId: 100, hasTrackedChanges: false, images: [], footnotes: [], profile: options.profile ?? 'general' };
   convertChildren(container, {}, state);
   return state;
 }
@@ -850,7 +938,7 @@ export async function exportHtmlToDocxBlob(html: string, options: DocxExportOpti
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
-        <w:spacing w:after="160" w:line="259" w:lineRule="auto"/>
+        <w:spacing w:after="160" w:line="360" w:lineRule="auto"/>
       </w:pPr>
     </w:pPrDefault>
   </w:docDefaults>

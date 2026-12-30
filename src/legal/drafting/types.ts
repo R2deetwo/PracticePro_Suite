@@ -17,6 +17,14 @@
  * alike (same convention as src/services/voice/draftUtils.ts).
  */
 
+// ─── Spacing roles (pure type — see typography.ts for the runtime registry) ─
+/** What a paragraph IS DOING. Roles drive line spacing, paragraph spacing,
+ *  indents, keep rules and (for DOCX) the Word paragraph properties. */
+export type SpacingRole =
+  | 'caption' | 'party' | 'processTitle' | 'heading' | 'body' | 'subparagraph'
+  | 'blockQuote' | 'recital' | 'dateLine' | 'signature' | 'franking' | 'service'
+  | 'jurat' | 'letterAddress' | 'tableText' | 'footnote';
+
 // ─── Single source of truth for the document taxonomy ──────────────────────
 // DocumentType is defined exactly once in documentTypes.ts (the const array
 // DOCUMENT_TYPES) and re-exported here so every consumer can import it from
@@ -239,8 +247,10 @@ export type Slot =
   | { kind: "prose"; key: string; text: string; status: "generated" | "dictated" }
   | { kind: "placeholder"; key: string; label: string };
 
-/** Structural building blocks (spec §3 Block union, verbatim). */
-export type Block =
+/** Structural building blocks (spec §3 Block union, verbatim). Every block
+ *  may carry an explicit spacing role; when absent the renderer derives one
+ *  from the block kind (`typography.roleForBlockKind`). */
+export type Block = { role?: SpacingRole } & (
   | { t: "courtHeading"; lines: string[] } // centered, bold, caps
   | { t: "caseNumber"; label: string; value: Slot } // right-aligned
   | { t: "partiesBlock"; parties: PartyLine[]; connectors: "BETWEEN" | "AND" }
@@ -256,7 +266,8 @@ export type Block =
   | { t: "letterhead"; firm: Slot }
   | { t: "recipient"; lines: Slot[] }
   | { t: "subjectLine"; text: Slot } // bold underlined RE:
-  | { t: "pageBreak" };
+  | { t: "pageBreak" }
+);
 
 export interface DocumentAST {
   id: string;
