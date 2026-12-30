@@ -62,6 +62,19 @@ export const SPACING_PRESETS: Record<SpacingPreset, { label: string; bodyLineHei
 export const BODY_CLASS_ROLES: SpacingRole[] = ['body', 'subparagraph', 'recital'];
 
 // ─── Defaults ─────────────────────────────────────────────────────────────
+//
+// OWNER DIRECTIVE (2026-12-30): there are NO court-mandated spacing/font
+// rules for the other Nigerian courts at this time — but Nigerian civil
+// litigation practice carries clear conventions visible across litigation
+// processes (centered single-spaced caption and party blocks with dotted
+// leaders, 1.5-spaced pleading body, single-spaced indented block quotes,
+// cohesive signature/jurat/franking blocks). The profiles below ARE those
+// conventions, encoded as house defaults — they are practice standards,
+// NOT court regulations, and every value remains overridable by the
+// preset selector, inline spacing edits, and (with a citation) court
+// overrides. The ONLY registered court rule is the owner-supplied Court
+// of Appeal Rules 2011 Order 18 r3(6) below; everything else is
+// deliberate house convention (no invented court rules, ever).
 
 const body = (over: Partial<RoleStyle> = {}): RoleStyle => ({
   lineHeight: 1.5,
