@@ -294,8 +294,21 @@ jobs:
           grep -E '="\[SENSITIVE\]"$' "$ENV_FILE" | cut -d= -f1 | grep -v '^CONVEX_' || echo "(none besides Convex integration keys)"
           grep -E '^VITE_CONVEX_URL=' "$ENV_FILE"
 
-      - name: Build the production bundle (buildCommand re-pushes the backend, then runs npm run build)
-        run: npx vercel@latest build --prod --token="$VERCEL_TOKEN"
+      - name: Build the production bundle (backend already pushed above; the build-time push is skipped)
+        # 2026-12-30 (run 52762383001): vercel.json's joint build ran `npx convex
+        # deploy` AGAIN inside the Vercel build and stamped the backend marker with
+        # Vercel's synthetic commit sha (5c15a7e2) — the backend re-deployed after
+        # the writer's verified push and the release identity no longer matched
+        # (frontend 889d65cc vs backend 5c15a7e2). CONVEX_DEPLOYED_BY_CI tells the
+        # build to skip that second push; CONVEX_BUNDLE_SHA pins the marker to the
+        # gated commit in case the stamp is regenerated. Manual Vercel deploys
+        # (dashboard/CLI without the writer) still run the joint build unchanged.
+        env:
+          GATED_SHA: ${{ needs.quality-gate.outputs.resolved_sha }}
+        run: |
+          export CONVEX_DEPLOYED_BY_CI=1
+          export CONVEX_BUNDLE_SHA="$GATED_SHA"
+          npx vercel@latest build --prod --token="$VERCEL_TOKEN"
 
       - name: Assert the built artifact (backend host present, no placeholder leaked, manifest = gated sha)
         run: |

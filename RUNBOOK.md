@@ -37,7 +37,7 @@
 
 ## B. Production Deployment & Verification
 
-1. **How Production Deploys:** The Vercel project `practice-pro-suite` executes `vercel.json`'s `buildCommand`, which stamps `BUNDLE_SHA`, deploys Convex functions/schema/crons to `curious-warthog-757`, and builds/publishes the Vite frontend to `https://practice-pro-suite.vercel.app` in one atomic release.
+1. **How Production Deploys:** GitHub Actions `deploy-production-frontend.yml` is the single writer (every push to `main`; rollback = dispatch with `sha` = an older main commit). It gates the commit, pushes the Convex backend to `curious-warthog-757` and verifies the freshness marker from outside, then builds and deploys the frontend with the Vercel CLI to `https://practice-pro-suite.vercel.app`. The build sets `CONVEX_DEPLOYED_BY_CI=1` so `vercel.json`'s joint build skips its own backend push — a second push stamped Vercel's synthetic sha over the marker on 2026-12-30 and broke the release identity. Manual Vercel deployments (dashboard or CLI without the writer) still run the joint build unchanged.
 2. **Verify Frontend Release Identity:**
    ```bash
    curl -fsSL "https://practice-pro-suite.vercel.app/version.json"

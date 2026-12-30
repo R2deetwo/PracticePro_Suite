@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node scripts/generate-bundle-sha.cjs && npx convex deploy --cmd 'npm run build'",
+  "buildCommand": "node scripts/generate-bundle-sha.cjs && if [ \"$CONVEX_DEPLOYED_BY_CI\" = \"1\" ]; then echo 'backend already pushed and freshness-verified by the production writer; skipping the build-time push'; npm run build; else npx convex deploy --cmd 'npm run build'; fi",
   "installCommand": "npm install",
   "outputDirectory": "dist",
   "framework": "vite",
