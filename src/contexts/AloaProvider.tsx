@@ -4,7 +4,7 @@ import { AloaMessage, AriaChatContext } from '../types';
 import { useLocalFileSystem, LocalFile } from '../hooks/useLocalFileSystem';
 import { useDataState } from './DataContext';
 import { FileText, Building2 } from 'lucide-react';
-import { saveAloaSession, loadAloaSession, deriveAloaContextKey } from '../utils/aloaSession';
+import { saveAloaSession, loadAloaSession, loadGlobalAloaSession, deriveAloaContextKey } from '../utils/aloaSession';
 import { AloaActivity, completeActivity } from '../assistant/core/activity';
 
 export type UrgencyStatus = 'none' | 'important' | 'urgent';
@@ -226,21 +226,32 @@ export const AloaProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
         }
     }, [activeConversationId]);
 
-    // On mount, try to restore the last active conversation
+    // On mount, try to restore the last active conversation.
+    // SESSION RESTORE TIMING FIX (owner brief §7, 2026-12-30): the restore
+    // used to be ONE-SHOT at mount — but the per-product session key needs the
+    // firm's product, which hydrates AFTER mount. The one-shot read then ran
+    // with the literal key 'global:' (empty product), found nothing, and
+    // locked itself out with the restoredRef guard — so a REFRESH silently
+    // restored no conversation even though every message was intact on the
+    // server ("reopening a conversation silently loses completed responses").
+    // The restore now waits for the product to hydrate, then reads the
+    // product-qualified key with the always-maintained 'global' pointer as
+    // fallback, and keeps the recent-session window.
     const restoredRef = React.useRef(false);
     React.useEffect(() => {
         if (restoredRef.current) return;
+        const product = String(appState?.firmDetails?.product ?? '');
+        if (!product) return; // hydration pending — the key is meaningless now
         restoredRef.current = true;
         try {
-            const session = loadAloaSession(`global:${String(appState?.firmDetails?.product ?? '')}`);
+            const session =
+                loadAloaSession(`global:${product}`) || loadGlobalAloaSession();
             // Restore if the session is recent (< 24 hours old).
-            // Previously was 1 hour which was too short — users lost their
-            // conversation history if they navigated away for more than an hour.
             if (session && Date.now() - session.lastMessageAt < 24 * 60 * 60 * 1000) {
                 setActiveConversationId(session.conversationId);
             }
         } catch { /* ignore */ }
-    }, []);
+    }, [appState?.firmDetails?.product]);
 
     const markAsBriefedToday = React.useCallback(() => {
         try {

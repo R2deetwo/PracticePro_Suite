@@ -480,6 +480,22 @@ describe('scenario 12 — history reconciliation honors the coordinated budget',
         expect(merged[0].content).toContain(partial);
         expect(merged[0].content).toContain("didn't arrive");
     });
+
+    it('the session restore is hydration-aware (refresh does not silently lose the conversation)', () => {
+        // FOUND LIVE (owner brief §7): the one-shot mount restore read the
+        // per-product key BEFORE the firm product hydrated (key 'global:'),
+        // found nothing, and locked itself out — a refresh landed on an empty
+        // chat even though every row was intact on the server. The provider
+        // must (a) wait for the product before reading, (b) fall back to the
+        // always-maintained 'global' pointer, and (c) the chat must SAVE under
+        // the same product-qualified key.
+        const { readFileSync } = require('node:fs');
+        const provider = readFileSync('src/contexts/AloaProvider.tsx', 'utf8');
+        expect(provider).toContain("if (!product) return; // hydration pending");
+        expect(provider).toContain('loadAloaSession(`global:${product}`) || loadGlobalAloaSession()');
+        const chat = readFileSync('src/components/aloa/AloaChat.tsx', 'utf8');
+        expect(chat).toContain('saveAloaSession(`global:${String(currentUser?.product ?? coreState.firmDetails?.product');
+    });
 });
 
 // ═══ 13. Prevention of duplicated / lost messages ══════════════════════════

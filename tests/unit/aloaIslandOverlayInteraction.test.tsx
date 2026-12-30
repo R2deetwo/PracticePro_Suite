@@ -411,7 +411,13 @@ describe('ALOA provider — product switch resets stale state (requirement 9)', 
         expect(src).toContain('PRODUCT-IDENTITY GUARD');
         expect(src).toContain("if (!firmProduct || !prev || prev === firmProduct) return;");
         expect(src).toContain("saveAloaSession(`global:${firmProduct || 'unknown'}`");
-        expect(src).toContain("loadAloaSession(`global:${String(appState?.firmDetails?.product ?? '')}`)");
+        // SESSION RESTORE TIMING (owner brief §7, 2026-12-30): the restore is
+        // hydration-aware — it waits for the product before reading the
+        // product-qualified key and falls back to the 'global' pointer, so a
+        // refresh restores the last conversation instead of an empty chat.
+        expect(src).toContain('SESSION RESTORE TIMING FIX');
+        expect(src).toContain("if (!product) return; // hydration pending");
+        expect(src).toContain('loadAloaSession(`global:${product}`) || loadGlobalAloaSession()');
         // The identity comment drift is fixed — docs and code agree.
         const identity = read('src/utils/assistantIdentity.ts');
         expect(identity).toContain('the ALOA voice is the default there');
