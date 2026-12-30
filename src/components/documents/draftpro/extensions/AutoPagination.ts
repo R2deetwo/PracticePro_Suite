@@ -379,6 +379,35 @@ function collectBlocks(view: any, g: PageGeometry): { blocks: BlockInfo[]; rows:
 }
 
 // ─── Violation search ──────────────────────────────────────────────────────
+/**
+ * B2 FIX (2026-12-30, the 150-party defect): a `margin-top` decoration on a
+ * block collapses with the PREVIOUS sibling's margin-bottom (CSS adjacent-
+ * sibling margin collapse: the effective gap is `max(prevMarginBottom, marginTop)`),
+ * so the block moves relative to the previous block's BOTTOM, not its own
+ * border-box top. Computing `jump = target - block.top` therefore loses the
+ * previous sibling's margin every time: the block lands short of the target,
+ * the next pass recomputes a smaller jump, the block falls back, and the pass
+ * oscillates until the 1000-iteration cap — leaving every later violation
+ * (all the table-row splits after an explicit page-break) unfixed. That was
+ * exactly the 28-gutter-hit / 152-overflow-line signature on the 150-party
+ * scheduled form.
+ *
+ * Anchoring the jump at the previous block's bottom makes the collapsed result
+ * land exactly on the target: with `marginTop = target - prevBottom >= prevMB`,
+ * `max(prevMB, marginTop) = marginTop` and the block's top becomes `target`.
+ */
+function blockJumpFor(blocks: BlockInfo[], index: number, target: number): number {
+    const block = blocks[index];
+    const prevBottom = index > 0 ? blocks[index - 1].bottom : null;
+    // Anchor at the previous sibling's bottom only when it is directly above
+    // (normal flow). Overlapping or out-of-order geometry falls back to the
+    // block's own top — the pre-fix behaviour — rather than moving backwards.
+    if (prevBottom !== null && prevBottom <= block.top + 1) {
+        return target - prevBottom;
+    }
+    return target - block.top;
+}
+
 function findViolation(view: any, g: PageGeometry): Violation | null {
     const { blocks, rows } = collectBlocks(view, g);
     let forcedPage: number | null = null;
@@ -395,7 +424,7 @@ function findViolation(view: any, g: PageGeometry): Violation | null {
         if (forcedPage !== null) {
             const target = pageContentTop(forcedPage, g);
             if (block.top < target - 1) {
-                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: target - block.top };
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: blockJumpFor(blocks, i, target) };
             }
             forcedPage = null;
         }
@@ -416,7 +445,7 @@ function findViolation(view: any, g: PageGeometry): Violation | null {
                 };
             }
             if (block.bottom > contentBottom + 1) {
-                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: blockJumpFor(blocks, i, nextPageContentTop(page, g)) };
             }
             // Keep-with-next: if the following block's first line lands on a
             // later page, the heading must travel with it.
@@ -424,7 +453,7 @@ function findViolation(view: any, g: PageGeometry): Violation | null {
             if (next && !next.isPageBreak && next.firstLineTop !== null) {
                 const nextTop = next.firstLineTop;
                 if (nextTop >= nextPageContentTop(page, g) - 1) {
-                    return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+                    return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: blockJumpFor(blocks, i, nextPageContentTop(page, g)) };
                 }
             }
             continue;
@@ -436,7 +465,7 @@ function findViolation(view: any, g: PageGeometry): Violation | null {
             const endBlock = blocks[end];
             const groupHeight = endBlock.bottom - block.top;
             if (endBlock.bottom > contentBottom + 1 && groupHeight <= (g.contentBottom - g.contentTop) + 1) {
-                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: blockJumpFor(blocks, i, nextPageContentTop(page, g)) };
             }
             // A group taller than a page cannot move whole; allow line breaks.
         }
@@ -466,7 +495,7 @@ function findViolation(view: any, g: PageGeometry): Violation | null {
                     // before the boundary — move the whole block to the next
                     // page (the next pass will split it after the page fills).
                     if (block.top > pageContentTop(linePage, g) + 1) {
-                        return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(linePage, g) - block.top };
+                        return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: blockJumpFor(blocks, i, nextPageContentTop(linePage, g)) };
                     }
                 } else if (after < 2 && index >= 2) {
                     // Breaking at the crossing line would leave one line after;
@@ -515,7 +544,7 @@ function findViolation(view: any, g: PageGeometry): Violation | null {
                 return { kind: 'lineSpacer', pos: block.pos, push: pageContentTop(page, g) - block.top };
             }
             if (block.bottom > contentBottom + 1) {
-                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: nextPageContentTop(page, g) - block.top };
+                return { kind: 'blockJump', pos: block.pos, nodeSize: block.nodeSize, jump: blockJumpFor(blocks, i, nextPageContentTop(page, g)) };
             }
         }
     }
@@ -581,11 +610,32 @@ export const AutoPagination = Extension.create({
             const applied = new Map<string, Decoration>();
             let lastPage = 0;
             let pageBreakCount = 0;
+            let lastViolationKey: string | null = null;
+            let lastViolationMag = 0;
 
             // 2. Add ONE break at a time and re-measure, inside this frame.
             for (let iteration = 0; iteration < 1000; iteration++) {
                 const violation = findViolation(view, g);
                 if (!violation) break;
+                // B2 SAFEGUARD: the same fix-point recurring with a different
+                // magnitude means the layout is oscillating (a fix that lands
+                // short, then overcorrects). Spinning to the 1000-iteration cap
+                // leaves every LATER violation unfixed and hides the failure —
+                // this is exactly how the 150-party schedule went half-fixed.
+                // Stop at the first repeat, warn with the oscillating values,
+                // and let the editor show the honest state.
+                const vKey = `${violation.kind}:${violation.pos}`;
+                const vMag = Math.round((violation as any).jump ?? (violation as any).push ?? 0);
+                if (lastViolationKey === vKey && lastViolationMag !== vMag) {
+                    console.warn(
+                        '[AutoPagination] oscillation detected at', vKey,
+                        '(', lastViolationMag, '→', vMag, ') — stopping this pass.',
+                        'The layout is fighting a fix; report this document.',
+                    );
+                    break;
+                }
+                lastViolationKey = vKey;
+                lastViolationMag = vMag;
 
                 let deco: Decoration;
                 let key: string;
