@@ -54,6 +54,7 @@ import { getAssistantName } from '../../../utils/assistantIdentity';
 // packet drafting — previously four slightly-different inline copies, and
 // none of them stripped the "weird gaps" (2026-09-24 user report).
 import { cleanDraftHtml, finalizeDraftHtml } from '../../../utils/draftHtml';
+import { guessDocumentProfile } from '../draftpro/documentProfiles';
 import { safeGetHTML, isEditorLive } from '../../../utils/editorHtml';
 import GenerationOverlay from './GenerationOverlay';
 import { LegalPartiesGroup } from './extensions/LegalPartiesGroup';
@@ -3607,6 +3608,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 <DraftProRibbon
                     editor={editor}
                     title={title || 'Untitled Document'}
+                    documentProfile={guessDocumentProfile(title).id}
                     isSaved={isSaved}
                     isDrafting={isDrafting}
                     isSavingFile={isSavingFile}

@@ -19,6 +19,9 @@
  * `finalizeDraftHtml`.
  */
 
+import type { DocumentProfileId } from '../components/documents/draftpro/documentProfiles';
+import { applyRoleStyles } from '../legal/drafting/roleStyles';
+
 /** Extracted from DraftProEditor's three inline copies + hardened. */
 export function cleanDraftHtml(raw: string): string {
     if (!raw) return '';
@@ -114,11 +117,18 @@ export function guessPlaceholderCategory(label: string): string {
 }
 
 /**
- * Full pipeline: cleanup + placeholder conversion. What every finalized
- * draft goes through before it is handed to an editor or persisted.
+ * Full pipeline: cleanup + placeholder conversion + role typography. What
+ * every finalized draft goes through before it is handed to an editor or
+ * persisted.
+ *
+ * The role pass stamps each block with `data-role` and the role's inline
+ * style (caption/party single-spaced, body 1.5, headings keep-with-next).
+ * It is idempotent: blocks that already carry a role are preserved, so
+ * re-running the pipeline on save/reload/export cannot drift the layout.
+ * `profile` selects the document's role defaults (default: general).
  */
-export function finalizeDraftHtml(raw: string): string {
-    return placeholdersToSpans(cleanDraftHtml(raw));
+export function finalizeDraftHtml(raw: string, profile?: DocumentProfileId): string {
+    return applyRoleStyles(placeholdersToSpans(cleanDraftHtml(raw)), { profile });
 }
 
 /**

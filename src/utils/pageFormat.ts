@@ -65,6 +65,12 @@ export const A4_SHEET_PX = {
     height: Math.round(A4.heightMm / 25.4 * 96), // ≈ 1123
 } as const;
 
+// Role-based typography (DraftPro typography round): the same RoleStyle
+// registry the AST renderer and the DOCX writer use, emitted as CSS so the
+// print/preview surfaces and the editor agree. Inline styles emitted by
+// astToHtml still win for a specific document profile.
+import { getRoleStyleCss } from '../legal/drafting/typography';
+
 // ─── Typography ─────────────────────────────────────────────────────────────
 /** The Vega pleading contract: 12pt Times New Roman, 1.5 line height. */
 export const PAGE_TYPOGRAPHY = {
@@ -134,6 +140,9 @@ export const PAGE_CSS_PRINT = `
     color: rgba(220, 38, 38, 0.08);
     white-space: nowrap; pointer-events: none; z-index: 0;
   }
+  /* Role-based spacing (typography.ts): captions/parties/signatures single,
+     body 1.5, block quotes single+indented, headings keep-with-next. */
+  ${getRoleStyleCss('general', 'body')}
 `;
 
 /**
@@ -164,6 +173,7 @@ export const PAGE_CSS_SHEET = `
   .page-sheet ul, .page-sheet ol { margin: 0 0 8pt; padding-left: 20pt; }
   .page-sheet li { margin-bottom: 4pt; }
   .page-break { page-break-after: always; break-after: page; }
+  ${getRoleStyleCss('general', '.page-sheet')}
 `;
 
 // ─── OOXML fragments (DOCX export) ──────────────────────────────────────────
