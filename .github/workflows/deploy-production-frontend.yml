@@ -116,6 +116,8 @@ jobs:
             echo "::error::The commit author (${AUTHOR_NAME} <${AUTHOR_EMAIL}>) is not the Vercel team owner. Vercel will refuse this deployment (TEAM_ACCESS_REQUIRED — a Hobby team deploys only the owner's commits)."
             echo ""
             echo "Remediation: re-create the commit with the owner's git identity (git config user.name 'Chigozie Ubah'; git config user.email practiceprosystems@gmail.com), then push. Do NOT spoof a different person or invent an address."
+            echo ""
+            echo "Common cause (seen on run 52759579411, 2026-12-30): a pull request merged from the GitHub web UI carries the account's private noreply address (…@users.noreply.github.com) — the same person, but an email Vercel does not know. Fix once: GitHub → Settings → Emails → untick 'Keep my email addresses private' (or set 'Block command line pushes that expose my email' off), or merge from a machine whose git identity is practiceprosystems@gmail.com. Then push a commit authored with that address to redeploy."
             exit 1
           fi
           echo "✅ Author is the Vercel team owner — deployment may proceed."
