@@ -68,6 +68,17 @@ describe('projectCapture.retryable (VOX RECOVERY contract)', () => {
     expect(row.retryable).toBe(true);
   });
 
+  it('the stale rule accepts the ISO-string updatedAt shape the writers actually store', () => {
+    // The capture writers stamp updatedAt with new Date().toISOString() —
+    // a string. (Found live: a 20-minute orphan stayed non-retryable under
+    // the original number-only check.) A stale ISO stamp qualifies; a
+    // missing or unparseable one fails closed.
+    const staleIso = new Date(Date.now() - 16 * 60 * 1000).toISOString();
+    expect(projectCapture({ ...BASE_ROW, status: 'transcribing', updatedAt: staleIso, segmentTexts: [] }, true).retryable).toBe(true);
+    expect(projectCapture({ ...BASE_ROW, status: 'transcribing', updatedAt: undefined, segmentTexts: [] }, true).retryable).toBe(false);
+    expect(projectCapture({ ...BASE_ROW, status: 'transcribing', updatedAt: 'not-a-date', segmentTexts: [] }, true).retryable).toBe(false);
+  });
+
   it('a FRESH transcribing row (touched <15 min ago) is NOT retryable — it may still finish', () => {
     const fresh = Date.now() - 60 * 1000;
     const row = projectCapture(

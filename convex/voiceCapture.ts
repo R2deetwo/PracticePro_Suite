@@ -2713,11 +2713,20 @@ export function projectCapture(row: any, slim: boolean) {
   const archivedAudio: any[] = Array.isArray(row.segments) ? row.segments : [];
   const hasArchivedAudio = archivedAudio.some((s) => !!s?.storageId);
   const hasNoText = texts.every((t: any) => !t?.text);
+  // updatedAt is written as an ISO STRING by the capture writers (and as a
+  // number by legacy rows) — accept both shapes; an unparseable value never
+  // qualifies (fail-closed: no stamp, no stale claim).
+  const updatedMs =
+    typeof row.updatedAt === "number"
+      ? row.updatedAt
+      : typeof row.updatedAt === "string" && row.updatedAt
+        ? Date.parse(row.updatedAt)
+        : NaN;
   const staleTranscribing =
     row.status === "transcribing" &&
     hasNoText &&
-    typeof row.updatedAt === "number" &&
-    Date.now() - row.updatedAt > 15 * 60 * 1000;
+    Number.isFinite(updatedMs) &&
+    Date.now() - updatedMs > 15 * 60 * 1000;
   const base: any = {
     captureId: row._id,
     clientLocalId: row.clientLocalId,
