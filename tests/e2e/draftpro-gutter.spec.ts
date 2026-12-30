@@ -12,7 +12,8 @@ import { mkdirSync } from 'node:fs';
  *   PUBLIC_BASE_URL=http://localhost:5199 npx playwright test draftpro-gutter
  */
 
-const BASE_URL = process.env.PUBLIC_BASE_URL || process.env.STAGING_URL || 'https://practice-pro-vega.vercel.app';
+// 2026-12-30: the retired practice-pro-vega origin is no longer a silent fallback — same default as playwright.config.ts.
+const BASE_URL = process.env.PUBLIC_BASE_URL || process.env.STAGING_URL || 'https://practice-pro-suite.vercel.app';
 test.skip(
     !/localhost|127\.0\.0\.1/.test(BASE_URL),
     'demo bypass is dev-gated — run against the local Vite dev server (PUBLIC_BASE_URL=http://localhost:PORT)',

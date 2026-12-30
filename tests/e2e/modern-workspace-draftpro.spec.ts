@@ -26,7 +26,8 @@ import { test, expect } from '@playwright/test';
  * the demo-bypass boot below only exists on the local Vite dev server —
  *   PUBLIC_BASE_URL=http://localhost:5199 npx playwright test modern-workspace-draftpro
  */
-const BASE_URL = process.env.PUBLIC_BASE_URL || process.env.STAGING_URL || 'https://practice-pro-vega.vercel.app';
+// 2026-12-30: default aligned with playwright.config.ts baseURL — the retired practice-pro-vega.vercel.app origin (HTTP 402) is no longer the fallback.
+const BASE_URL = process.env.PUBLIC_BASE_URL || process.env.STAGING_URL || 'https://practice-pro-suite.vercel.app';
 test.skip(
   !/localhost|127\.0\.0\.1/.test(BASE_URL),
   'demo bypass is dev-gated — run against the local Vite dev server (PUBLIC_BASE_URL=http://localhost:PORT)',
