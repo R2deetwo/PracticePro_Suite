@@ -58,6 +58,34 @@ describe('projectCapture.retryable (VOX RECOVERY contract)', () => {
     expect(projectCapture({ ...BASE_ROW, status: 'transcribing' }, true).retryable).toBe(false);
   });
 
+  it('a STALE transcribing row (archived audio, no text, untouched >15 min) IS retryable', () => {
+    const stale = Date.now() - 16 * 60 * 1000;
+    const row = projectCapture(
+      { ...BASE_ROW, status: 'transcribing', updatedAt: stale, segmentTexts: [] },
+      true,
+    );
+    expect(row.status).toBe('transcribing');
+    expect(row.retryable).toBe(true);
+  });
+
+  it('a FRESH transcribing row (touched <15 min ago) is NOT retryable — it may still finish', () => {
+    const fresh = Date.now() - 60 * 1000;
+    const row = projectCapture(
+      { ...BASE_ROW, status: 'transcribing', updatedAt: fresh, segmentTexts: [] },
+      true,
+    );
+    expect(row.retryable).toBe(false);
+  });
+
+  it('a stale transcribing row that already carries text is NOT retryable', () => {
+    const stale = Date.now() - 16 * 60 * 1000;
+    const row = projectCapture(
+      { ...BASE_ROW, status: 'transcribing', updatedAt: stale, segmentTexts: [{ index: 0, text: 'Hello' }] },
+      true,
+    );
+    expect(row.retryable).toBe(false);
+  });
+
   it('the retryable flag rides the slim (recent-list) projection too', () => {
     const row = projectCapture({ ...BASE_ROW, status: 'failed' }, true);
     expect(row).toHaveProperty('snippet');

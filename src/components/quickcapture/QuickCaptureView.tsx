@@ -1606,6 +1606,26 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                     Your recording is saved and the transcription is still running on the server.
                     It will appear in Recent voice notes when it is ready — you can keep working.
                   </p>
+                  {/* VOX RECOVERY: a reopened row that qualifies as retryable
+                      (archived audio, no text yet — e.g. left behind by a
+                      provider outage) offers an immediate re-finalize instead
+                      of an indefinite wait. */}
+                  {qc.retryableCaptureId ? (
+                    <div className="mt-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={retryingId === qc.retryableCaptureId}
+                        onClick={() => {
+                          if (!qc.retryableCaptureId) return;
+                          setRetryingId(qc.retryableCaptureId);
+                          void qc.retryCapture(qc.retryableCaptureId).finally(() => setRetryingId(null));
+                        }}
+                      >
+                        Retry transcription now
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
               <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
@@ -1773,12 +1793,14 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                       {/* Delete — a first-class, obvious action (owner report:
                           "how do we delete a quick capture?"). Two-tap
                           confirm: trash → "Delete? ✓ / ✕" inline. */}
-                      {/* VOX RECOVERY (2026-12-30): a failed note whose audio
-                          was archived server-side carries an inline Retry —
-                          one tap re-transcribes the preserved recording. The
-                          audio was never lost; without this affordance the
-                          "failed" row was a permanent dead end. */}
-                      {r.status === "failed" && r.retryable && !confirming ? (
+                      {/* VOX RECOVERY (2026-12-30): a note whose audio was
+                          archived server-side but never transcribed carries an
+                          inline Retry — one tap re-finalizes the preserved
+                          recording (covers both status:'failed' rows and the
+                          stale-'transcribing' rows a provider outage leaves
+                          behind; the projection encodes which rows qualify).
+                          Without this affordance the row was a dead end. */}
+                      {r.retryable && !confirming ? (
                         <Button
                           variant="ghost"
                           size="sm"

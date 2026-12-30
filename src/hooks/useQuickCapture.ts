@@ -712,8 +712,11 @@ export function useQuickCapture(opts: UseQuickCaptureOptions = {}) {
         }));
       } else {
         // Still transcribing on the server — honest "pending", not "offline".
+        // VOX RECOVERY: a STALE transcribing row (archived audio, no text —
+        // the provider-outage shape) carries the retry affordance so the
+        // pending card can re-finalize instead of waiting forever.
         activeIdRef.current = null;
-        setState((s) => ({ ...s, phase: "queued", queuedReason: "pending", capture: null, error: null }));
+        setState((s) => ({ ...s, phase: "queued", queuedReason: "pending", capture: null, error: null, retryableCaptureId: capture?.retryable ? clientLocalId : null }));
       }
     } catch (err: any) {
       activeIdRef.current = null;
