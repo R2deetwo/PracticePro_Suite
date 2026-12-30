@@ -122,6 +122,10 @@ export const loadPipelineInputs = internalQuery({
         // verification status visible so an AI-extracted statement is never
         // promoted to a verified fact by appearing in a prompt.
         let ledgerBlock: string | null = null;
+        // D2 (context visibility): the ledger outcome is EXPLICIT — loaded
+        // (with a count), empty, or unavailable — so a draft is never reported
+        // as contextualised when the read failed.
+        let ledgerProvenance = "unavailable";
         try {
           const factRows: any[] = await ctx.db
             .query("matter_facts")
@@ -129,9 +133,14 @@ export const loadPipelineInputs = internalQuery({
             .collect();
           const authorised = factRows.filter((r: any) => r.firmId === firmId);
           ledgerBlock = renderMatterFactsContext(authorised as any);
+          ledgerProvenance = ledgerBlock
+            ? `loaded:${Math.min(authorised.length, 99)}`
+            : "none";
         } catch {
-          // the ledger is an enhancement — a read failure must never break drafting
+          // the ledger is an enhancement — a read failure must never break
+          // drafting. The provenance above records the failure visibly.
         }
+        (task as any).contextProvenance = { matterFacts: ledgerProvenance, matterId: String(matter._id) };
         task.matterContext = [facts.join("\n"), ledgerBlock || ""].filter(Boolean).join("\n\n");
         if (matter.court) task.jurisdictionHint = matter.judicialDivision || matter.court;
       }
@@ -211,6 +220,8 @@ export const finishPipelineExecution = internalMutation({
     // generation. A skill is never recorded as activated when its instructions
     // never reached the model.
     skillVersions: v.optional(v.any()),
+    // D2: what ACTUALLY happened to the context — matter facts and skills.
+    contextProvenance: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
     const execution = await ctx.db.get(args.executionId);
@@ -238,6 +249,7 @@ export const finishPipelineExecution = internalMutation({
       output: args.output ?? execution.output,
       knowledgeItemIds: args.knowledgeItemIds as any,
       skillVersions: args.skillVersions ?? execution.skillVersions,
+      contextProvenance: args.contextProvenance ?? execution.contextProvenance,
       evaluationId,
       errorMessage: args.errorMessage,
       finishedAt: Date.now(),
@@ -282,6 +294,9 @@ export const runDraftingPipeline = action({
     // the drafting agent).
     let specialistProcedures: string | null = null;
     let specialistSkills: Array<{ skillKey: string; version: number }> = [];
+    // D2: what ACTUALLY happened to the context — recorded on the execution
+    // so a "fully contextualised draft" can never be claimed silently.
+    let skillProvenance = "none";
     try {
       const skillCtx: any = await ctx.runQuery(api.knowledgeSystem.getSkillContext, {
         agentKey,
@@ -296,8 +311,21 @@ export const runDraftingPipeline = action({
       });
       specialistProcedures = skillCtx?.procedures ?? null;
       specialistSkills = Array.isArray(skillCtx?.skillVersions) ? skillCtx.skillVersions : [];
-    } catch {
-      // Skills are an enhancement — a failed selection must never break drafting.
+      // D2 (context visibility): a skill was SELECTED but its procedures were
+      // not supplied is a distinct, visible outcome — the model never saw the
+      // procedure text, so it must never be reported as though it had.
+      if (specialistSkills.length > 0 && !specialistProcedures) {
+        skillProvenance = "procedures_missing";
+      } else if (specialistSkills.length > 0) {
+        skillProvenance = `loaded:${specialistSkills.map((sk) => `${sk.skillKey}@v${sk.version}`).join(",")}`;
+      } else {
+        skillProvenance = "none";
+      }
+    } catch (e: any) {
+      // Skills are an enhancement — a failed selection must never break
+      // drafting. But D2 says the failure is VISIBLE, not silent.
+      skillProvenance = "selection_failed";
+      console.warn("[runDraftingPipeline] skill selection failed:", e?.message || e);
     }
     task.specialistProcedures = specialistProcedures;
     task.specialistSkills = specialistSkills;
@@ -552,12 +580,19 @@ export const runDraftingPipeline = action({
       firmId: inputs.firmId,
       status: result.status,
       stages,
-      output: result.draft ?? undefined,
       documentCategory: result.classification?.category ?? task.documentCategory ?? undefined,
       model: result.model,
       knowledgeItemIds: result.knowledge?.selected.map((i) => i.id as string) ?? [],
       // PHASE C: record the skills whose procedures actually reached the model.
       skillVersions: specialistSkills,
+      // D2: the honest context record — matter facts AND skills, with what
+      // actually happened. `output` stays the draft STRING (two consumers
+      // read it as one); the provenance travels in its own field.
+      output: result.draft ?? undefined,
+      contextProvenance: {
+        matterFacts: (inputs.task as any).contextProvenance?.matterFacts ?? (args.matterId ? "unavailable" : "none"),
+        skills: skillProvenance,
+      },
       evaluation: result.evaluation
         ? {
             category: result.evaluation.category,

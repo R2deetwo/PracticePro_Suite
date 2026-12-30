@@ -5846,6 +5846,11 @@ export default defineSchema({
     // ACTIVE for this run — [{ skillKey, version }] from matchSkills. Additive;
     // chat turns record the same on the aloaMessages row's metadata.
     skillVersions: v.optional(v.any()),
+    // D2 (context visibility, 2026-12-30): what ACTUALLY happened to the
+    // drafting context — { matterFacts: 'loaded:N' | 'none' | 'unavailable',
+    // skills: 'loaded:key@vN' | 'none' | 'procedures_missing' | 'selection_failed' }.
+    // A contextualised draft can never be claimed silently.
+    contextProvenance: v.optional(v.any()),
     evaluationId: v.optional(v.id("agentEvaluations")),
     errorMessage: v.optional(v.string()),
     matterId: v.optional(v.id("matters")),
