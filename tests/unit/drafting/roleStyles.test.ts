@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { applyRoleStyles, blockRole } from '../../../src/legal/drafting/roleStyles';
+import { finalizeDraftHtml } from '../../../src/utils/draftHtml';
 
 const WRIT = `
 <p style="text-align: center;"><strong>IN THE HIGH COURT OF LAGOS STATE</strong></p>
@@ -143,6 +144,18 @@ describe('applyRoleStyles — letter fixture', () => {
 
   it('classifies the closing as signature', () => {
     expect(roles).toContain('signature');
+  });
+});
+
+describe('finalizeDraftHtml — profile passthrough', () => {
+  it('applies the court_process body (1.5) when a profile is supplied', () => {
+    const html = finalizeDraftHtml('<p>1. The Claimant is a company.</p>', 'court_process');
+    expect(html).toMatch(/line-height:1\.5/);
+  });
+
+  it('applies the contract body (1.15) for contract documents', () => {
+    const html = finalizeDraftHtml('<p>The parties agree as follows.</p>', 'contract');
+    expect(html).toMatch(/line-height:1\.15/);
   });
 });
 

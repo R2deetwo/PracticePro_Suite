@@ -81,6 +81,7 @@ import { DocumentPacket, PacketDraftResult, normalizePacketArgs, buildPacketDraf
 import { stripStructuredPayloads, extractDocumentPacketPayload } from '../../utils/aloaStructuredResponses';
 import { augmentPacketWithBundle, annexForPacketDoc, detectCourtId } from '../../agent-system/bundleProduction';
 import { finalizeDraftHtml, draftHasSubstance } from '../../utils/draftHtml';
+import { guessDocumentProfile } from '../documents/draftpro/documentProfiles';
 import { buildDraftProTask } from '../../agent-system/client';
 import { savePlaybook, findRelevantPlaybooks, renderPlaybookContext } from '../../utils/legalPlaybookStore';
 import { DocumentPacketCard, DocStatus } from './DocumentPacketCard';
@@ -1604,7 +1605,13 @@ export const AloaChat: React.FC<{
             // Shared deterministic pipeline — the same cleanup + [PLACEHOLDER]
             // conversion the DraftPro editor applies, so background drafts
             // are pixel-identical in quality to in-editor ones.
-            const html = finalizeDraftHtml(String(result.draft || ''));
+            // The packet document carries the registry document type — pass it
+            // through so the role typography matches the document kind, not a
+            // generic 'general' default.
+            const html = finalizeDraftHtml(
+                String(result.draft || ''),
+                guessDocumentProfile((doc as any).documentType || (doc as any).docKey || '').id,
+            );
             if (!draftHasSubstance(html)) {
                 if (ledgerExecutionId) await draftExecutionLedger.fail(ledgerExecutionId, 'The drafting model returned an empty draft.');
                 await recordBundleGeneration(packet, (doc as any).docKey, 'failed', draftKey, 'The drafting model returned an empty draft.');

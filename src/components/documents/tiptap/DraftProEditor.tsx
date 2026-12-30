@@ -2085,7 +2085,10 @@ ${sourceList}
                     // (utils/draftHtml.ts). The pipeline's finalisation already
                     // stripped fences and filler; this pass is the editor's
                     // placeholder-atom ingestion contract.
-                    const processedDraft = finalizeDraftHtml(String(result.draft || ''));
+                    const processedDraft = finalizeDraftHtml(
+                        String(result.draft || ''),
+                        guessDocumentProfile(title || '').id,
+                    );
                     if (processedDraft.trim()) {
                         try {
                             editor.commands.setContent(processedDraft);
