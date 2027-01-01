@@ -1,167 +1,188 @@
 #!/usr/bin/env python3
 """
-Offline-resilience audit script.
+offline_audit — the MUTATION COVERAGE MATRIX (Offline-First Transformation, Part D1).
 
-Scans the src/ tree for useMutation(api.*) call sites NOT covered by the
-offline queue, and for each:
-  - Reports what happens when the mutation fails offline (silent / caught
-    user-visible error / hang)
-  - Flags sites that fail SILENTLY as needing a guard
+WHY THIS REBUILD (2027-01-01): the previous script hard-coded an absolute
+`/home/z/my-project/src` root and an 11-name copy of the queue registry, so it
+reported ZERO call sites on a tree that holds hundreds. This version resolves
+the repository from its own location, reads the queue registry LIVE from
+`src/hooks/useOfflineQueue.ts` (one source of truth — no second list to drift),
+scans every Convex write/read call form in `src/`, and classifies every site
+against the Part D3 operation classes:
 
-Output: a markdown report written to stdout.
+  QUEUED             registered in the outbox AND reached through the offline
+                     write path (useOfflineQueue, or DataProvider's
+                     addItem/updateItem/deleteItem offline helpers)
+  REGISTERED_DIRECT  registered, but THIS call site invokes the mutation
+                     directly and bypasses the queue (highest-value wiring
+                     target; or an explicit online-only decision)
+  PRIVILEGED         founder / admin / identity / entitlement / session writes
+                     — must remain online (never queued without a security design)
+  CONNECTIVITY       uploads, messaging, payments, email/SMS/WhatsApp gateways
+  ONLINE_ONLY        named in scripts/offline_mutation_policy.json (reviewed)
+  UNCLASSIFIED       no decision recorded yet — needs one (count is the to-do)
 
-This is a code-inspection audit (grep + read) — it does NOT execute the
-mutations. The findings should be read as "what the code does today when
-the network is down," not a runtime test.
+It also flags call sites with no visible error handling within a few lines
+(the original "silent failure" concern). This is a code-inspection audit
+(grep + read): it does NOT execute anything. `--json` emits the machine
+record; `--fail-unclassified` exits 1 when any site is UNCLASSIFIED (not
+wired into CI yet — enable once the first matrix is reviewed).
 """
 
-import os
-import re
+import argparse
 import json
-from pathlib import Path
+import re
+import sys
 from collections import defaultdict
+from pathlib import Path
 
-ROOT = Path("/home/z/my-project/src")
-QUEUE_COVERED_MUTATIONS = {
-    # These mutations are now reachable via the offline queue
-    "createItem",
-    "updateItem",
-    "deleteItem",
-    "addLedgerEntry",
-    "markChargeAsPaid",
-    "recordTrustTransaction",
-    # Tier-2 additions:
-    "createTask",
-    "updateTask",
-    "updateTaskStatus",
-    "createMaintenanceTicket",
-    "cancelMaintenanceTicket",
-}
-# Files that explicitly use useOfflineQueue
-QUEUE_USING_FILES = set()
-MUTATION_PATTERN = re.compile(r"useMutation\(api\.(\w+)\.(\w+)\)")
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+REGISTRY_FILE = SRC / "hooks" / "useOfflineQueue.ts"
+POLICY_FILE = Path(__file__).resolve().parent / "offline_mutation_policy.json"
 
-# Files explicitly wired to the offline queue in this pass
-WIRED_FILES = {
-    # Tier-1:
-    "src/components/modals/CollectRentModal.tsx",
-    "src/components/atrium/ServiceChargeMonitor.tsx",
-    "src/components/details/TrustAccountTab.tsx",
-    "src/components/atrium/LedgerManager.tsx",
-    "src/components/details/PropertyTrackingView.tsx",
-    "src/components/forms/PropertyForm.tsx",
-    "src/components/modals/ModalManager.tsx",
-    "src/components/forms/MatterForm.tsx",  # pre-existing
-    # Tier-2:
-    "src/hooks/useTasks.ts",
-    "src/components/tenant/TenantPortal.tsx",
-}
+# ─── Call forms ─────────────────────────────────────────────────────────────
+RE_USEMUTATION = re.compile(r"useMutation\(\s*api\.(\w+)\.(\w+)\s*[,)]")
+RE_USEACTION = re.compile(r"useAction\(\s*api\.(\w+)\.(\w+)\s*[,)]")
+RE_CLIENT_MUTATION = re.compile(r"\.mutation\(\s*api\.(\w+)\.(\w+)")
+RE_CLIENT_ACTION = re.compile(r"\.action\(\s*api\.(\w+)\.(\w+)")
 
-# Flows that fundamentally can't be queued (file uploads, real-time msgs)
-NON_QUEUEABLE = {
-    "generateUploadUrl",
-    "sendChatMessage",
-    "sendPortalMessage",
-    "sendAdminReply",
-    "replyToPortalMessage",
-}
+# DataProvider's offline-aware generic write helpers (they queue when offline).
+RE_PROVIDER_WRITE = re.compile(r"\b(addItem|updateItem|deleteItem)\(")
+RE_OFFLINE_QUEUE_IMPORT = re.compile(r"\buseOfflineQueue\b")
+
+PRIVILEGED_RE = re.compile(
+    r"(founder|admin|impersonat|invite|role|revoke|session|password|permission|"
+    r"entitle|plan|subscription|billing|grant|demote|promote|deactivat|suspend)",
+    re.I,
+)
+CONNECTIVITY_RE = re.compile(
+    r"(upload|storage|sendChatMessage|sendPortalMessage|replyToPortal|sendAdminReply|"
+    r"paystack|flutterwave|initiatePayment|verifyPayment|refund|whatsapp|\bsms\b|"
+    r"sendEmail|brevo|generateUrl|presign)",
+    re.I,
+)
+PRIVILEGED_MODULES = {"sessions", "admin", "founder", "auth", "onboarding", "subscriptions", "plans"}
 
 
-def find_mutation_sites():
-    """Walk src/, return list of {file, line, module, mutation} dicts."""
-    sites = []
-    for ext in ("*.tsx", "*.ts"):
-        for path in ROOT.rglob(ext):
-            rel = str(path.relative_to(Path("/home/z/my-project")))
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except Exception:
-                continue
-            # Mark files that import useOfflineQueue
-            if "useOfflineQueue" in text:
-                QUEUE_USING_FILES.add(rel)
-            for m in MUTATION_PATTERN.finditer(text):
-                line_no = text.count("\n", 0, m.start()) + 1
+def load_registry():
+    """The queue registry, read LIVE from the hook — never a second copy."""
+    text = REGISTRY_FILE.read_text(encoding="utf-8", errors="replace")
+    block = re.search(r"const MUTATION_NAMES\s*=\s*\[(.*?)\];", text, re.S)
+    if not block:
+        raise SystemExit("offline_audit: could not find MUTATION_NAMES in useOfflineQueue.ts")
+    return set(re.findall(r"'([A-Za-z0-9_]+)'", block.group(1)))
+
+
+def load_policy():
+    if POLICY_FILE.exists():
+        return json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+    return {"online_only": [], "notes": {}}
+
+
+def scan_tree(registry, policy):
+    sites, queue_files, provider_files = [], set(), set()
+    for path in sorted(SRC.rglob("*")):
+        if path.suffix not in (".ts", ".tsx") or "node_modules" in path.parts:
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        if RE_OFFLINE_QUEUE_IMPORT.search(text):
+            queue_files.add(rel)
+        if RE_PROVIDER_WRITE.search(text):
+            provider_files.add(rel)
+        lines = text.split("\n")
+        for lineno, line in enumerate(lines, 1):
+            for regex, kind in ((RE_USEMUTATION, "mutation"), (RE_USEACTION, "action"),
+                                (RE_CLIENT_MUTATION, "mutation"), (RE_CLIENT_ACTION, "action")):
+                m = regex.search(line)
+                if not m:
+                    continue
+                module, name = m.group(1), m.group(2)
+                # a visible error handler within the next 6 lines (informational)
+                window = "\n".join(lines[lineno - 1: lineno + 6])
+                handled = bool(re.search(r"\.catch\(|\btry\b|onError|reportSaveFailure|addToast", window))
                 sites.append({
-                    "file": rel,
-                    "line": line_no,
-                    "module": m.group(1),
-                    "mutation": m.group(2),
-                    "queueable": m.group(2) in QUEUE_COVERED_MUTATIONS,
-                    "non_queueable": m.group(2) in NON_QUEUEABLE,
-                    "in_wired_file": rel in WIRED_FILES,
+                    "file": rel, "line": lineno, "module": module, "name": name, "kind": kind,
+                    "registered": name in registry, "via_queue_file": rel in queue_files,
+                    "via_provider": rel in provider_files, "handled": handled,
                 })
     return sites
 
 
-def classify_site(site):
-    """Return a label for what happens when this mutation is called offline."""
-    if site["in_wired_file"] and site["queueable"]:
-        return "QUEUED", "Covered by offline queue (file is wired)"
-    if site["non_queueable"]:
-        return "NON_QUEUEABLE", "Cannot be queued (file upload / real-time msg) — needs offline guard"
-    if site["queueable"] and site["file"] in QUEUE_USING_FILES:
-        # File imports useOfflineQueue but doesn't use it for THIS mutation
-        return "PARTIAL", "Mutation is queueable, file imports useOfflineQueue, but this specific call site doesn't use it"
-    # Default for everything else
-    return "DIRECT", "Calls mutation directly — will throw/hang offline depending on Convex client behavior"
+def classify(site, policy):
+    full = f"{site['module']}.{site['name']}"
+    if site["kind"] == "action":
+        return "ACTION_READ", "Convex action (read/side-effect via action) — connectivity-dependent by nature; listed, not queued"
+    if site["module"] in PRIVILEGED_MODULES or PRIVILEGED_RE.search(site["name"]):
+        return "PRIVILEGED", "Founder/admin/identity/entitlement/session write — must remain online"
+    if CONNECTIVITY_RE.search(site["name"]):
+        return "CONNECTIVITY", "Upload / messaging / payment / email gateway — cannot be replayed offline"
+    if site["name"] in policy.get("online_only", []):
+        return "ONLINE_ONLY", (policy.get("notes") or {}).get(site["name"], "Reviewed: online only")
+    if site["registered"]:
+        if site["via_queue_file"] or site["via_provider"]:
+            return "QUEUED", "Registered in the outbox and reached through the offline write path"
+        return "REGISTERED_DIRECT", "Registered, but this call site bypasses the queue — wire it or record an online-only decision"
+    return "UNCLASSIFIED", "No decision recorded — needs a queue/online-only classification"
+
+
+def build_report():
+    registry = load_registry()
+    policy = load_policy()
+    sites = scan_tree(registry, policy)
+    rows = []
+    for s in sites:
+        label, reason = classify(s, policy)
+        rows.append({**s, "class": label, "reason": reason})
+    counts = defaultdict(int)
+    for r in rows:
+        counts[r["class"]] += 1
+    unhandled = [r for r in rows if r["kind"] == "mutation" and not r["handled"]]
+    return {
+        "registry_size": len(registry), "sites": len(rows), "files": len({r["file"] for r in rows}),
+        "counts": dict(counts), "unhandled_mutation_sites": len(unhandled), "rows": rows,
+    }
+
+
+def render_markdown(rep):
+    out = ["# Offline mutation coverage matrix (generated by scripts/offline_audit.py)", "",
+           f"Queue registry (`src/hooks/useOfflineQueue.ts` `MUTATION_NAMES`): **{rep['registry_size']}** names. "
+           f"Convex call sites in `src/`: **{rep['sites']}** across {rep['files']} files.", "",
+           "## Coverage summary", ""]
+    for label in ("QUEUED", "REGISTERED_DIRECT", "PRIVILEGED", "CONNECTIVITY", "ONLINE_ONLY", "UNCLASSIFIED", "ACTION_READ"):
+        out.append(f"- **{label}**: {rep['counts'].get(label, 0)}")
+    out.append(f"- mutation call sites with no visible error handling within 6 lines: {rep['unhandled_mutation_sites']} (informational)")
+    for label, title in (("REGISTERED_DIRECT", "Registered but called directly (wire these or record an online-only decision)"),
+                        ("UNCLASSIFIED", "No decision recorded (needs one)")):
+        subset = [r for r in rep["rows"] if r["class"] == label]
+        by_name = defaultdict(list)
+        for r in subset:
+            by_name[f"{r['module']}.{r['name']}"].append(f"{r['file']}:{r['line']}")
+        out += ["", f"## {title} — {len(by_name)} names, {len(subset)} sites", ""]
+        for name in sorted(by_name)[:60]:
+            out.append(f"- `{name}` — {len(by_name[name])} site(s), e.g. {by_name[name][0]}")
+        if len(by_name) > 60:
+            out.append(f"- … and {len(by_name) - 60} more names")
+    return "\n".join(out) + "\n"
 
 
 def main():
-    sites = find_mutation_sites()
-    print(f"# Offline Resilience Audit")
-    print(f"")
-    print(f"Total `useMutation(api.*)` call sites: **{len(sites)}** across {len(set(s['file'] for s in sites))} files.")
-    print(f"")
-    print(f"## Coverage Summary")
-    print(f"")
-    counts = defaultdict(int)
-    for s in sites:
-        label, _ = classify_site(s)
-        counts[label] += 1
-    for label in ["QUEUED", "PARTIAL", "NON_QUEUEABLE", "DIRECT"]:
-        print(f"- **{label}**: {counts[label]} sites")
-    print(f"")
-    print(f"## Mutation Names NOT Yet in the Queue Registry")
-    print(f"")
-    not_in_registry = sorted(set(
-        f"{s['module']}.{s['mutation']}" for s in sites
-        if s["mutation"] not in QUEUE_COVERED_MUTATIONS
-        and not s["non_queueable"]
-        and not s["in_wired_file"]
-    ))
-    for m in not_in_registry[:40]:
-        print(f"- `{m}`")
-    if len(not_in_registry) > 40:
-        print(f"- ... and {len(not_in_registry) - 40} more")
-    print(f"")
-    print(f"## DIRECT (highest priority for future wiring)")
-    print(f"")
-    direct = [s for s in sites if classify_site(s)[0] == "DIRECT"]
-    # Group by module.mutation
-    by_mut = defaultdict(list)
-    for s in direct:
-        by_mut[f"{s['module']}.{s['mutation']}"].append(s)
-    # Sort by frequency (most common first)
-    for mut in sorted(by_mut.keys(), key=lambda m: -len(by_mut[m]))[:20]:
-        sites_list = by_mut[mut]
-        print(f"### `{mut}` ({len(sites_list)} sites)")
-        for s in sites_list[:3]:
-            print(f"  - `{s['file']}:{s['line']}`")
-        if len(sites_list) > 3:
-            print(f"  - ... and {len(sites_list) - 3} more")
-        print(f"")
-    print(f"## NON_QUEUEABLE — Sites Needing Offline Guards")
-    print(f"")
-    nq = [s for s in sites if s["non_queueable"]]
-    by_mut = defaultdict(list)
-    for s in nq:
-        by_mut[f"{s['module']}.{s['mutation']}"].append(s)
-    for mut, sites_list in by_mut.items():
-        print(f"### `{mut}` ({len(sites_list)} sites)")
-        for s in sites_list:
-            print(f"  - `{s['file']}:{s['line']}`")
-        print(f"")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--fail-unclassified", action="store_true")
+    args = ap.parse_args()
+    rep = build_report()
+    if args.json:
+        print(json.dumps(rep, indent=1))
+    else:
+        print(render_markdown(rep))
+    if args.fail_unclassified and rep["counts"].get("UNCLASSIFIED", 0):
+        print(f"::error::offline_audit: {rep['counts']['UNCLASSIFIED']} call sites are UNCLASSIFIED", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

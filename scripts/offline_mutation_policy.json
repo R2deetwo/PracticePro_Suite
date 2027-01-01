@@ -1,0 +1,5 @@
+{
+  "_doc": "Reviewed offline operation classifications (Offline-First Part D3). `online_only` names mutations that stay connectivity-dependent even though they are not uploads/messaging/payments; `notes` carries the reason. Keep this list short — the default for a registered name is QUEUED/REGISTERED_DIRECT; everything else is UNCLASSIFIED until reviewed.",
+  "online_only": [],
+  "notes": {}
+}
