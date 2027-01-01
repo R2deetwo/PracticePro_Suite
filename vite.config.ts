@@ -15,6 +15,7 @@ import {
   loosenCspForLocalConvex,
   gitSha,
   buildTimestamp,
+  precacheManifestPlugin,
 } from './vite.plugins'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -34,6 +35,10 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       react(),
       generateVersionManifest(command, env),
+      // Offline-First Part B1: prime the WHOLE shell (hashed + lazy chunks,
+      // entry HTML, fonts, icons) through dist/precachemanifest.js and
+      // mark dist/sw.js per build so the browser installs the fresh worker.
+      precacheManifestPlugin(),
       // R42: parse-time preloads for the above-fold brand fonts (kills the
       // first-visit font swap on /, /vega, /atrium and /sentry/app).
       preloadCriticalFonts(['index.html', 'vega.html', 'atrium.html', 'sentry.html']),

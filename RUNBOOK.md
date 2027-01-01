@@ -51,8 +51,15 @@
    ```
    Confirm `value.sha` matches the frontend `version.json` `sha`.
 4. **Detecting Mismatch or Incomplete Deploy:**
-   - If `version.json` `sha` != `bundleMeta:getDeployedBundle` `value.sha`, the frontend and backend are out of sync—re-run the `practice-pro-suite` Vercel deployment so `npx convex deploy` and `npm run build` execute together.
-   - Do not use `.github/workflows/deploy-production-frontend.yml` unless GitHub Secrets (`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`) have been updated to `practice-pro-suite`.
+   - If `version.json` `sha` != `bundleMeta:getDeployedBundle` `value.sha`, the frontend and backend run different commits. Redeploy through the writer: push a commit authored with the Vercel team-owner identity (`deploy-production-frontend.yml` runs on every push to `main`) or dispatch it with `sha` = the last known-good main commit. The build skips its own backend push (`CONVEX_DEPLOYED_BY_CI=1`) so one release has exactly one backend push and the identities match — verified live on 2026-12-30 (`dbe0d668` frontend = backend bundle).
+   - Never merge a pull request from the GitHub web UI while the account's email privacy is on: the merge commit carries the `…@users.noreply.github.com` address and the writer's author gate refuses it (the one-time fix is named in the gate's own message).
+5. **Offline cold boot (PWA):** against a PRODUCTION build served locally —
+   ```bash
+   VITE_CONVEX_URL=https://offline-probe.invalid.convex.cloud npx vite build --outDir dist-offline-probe
+   npx vite preview --outDir dist-offline-probe --port 5199 --strictPort --host 127.0.0.1 &
+   OFFLINE_PROBE_BASE_URL=http://127.0.0.1:5199 PLAYWRIGHT_CHROMIUM_PATH=<chromium> npx playwright test offline-cold-boot
+   ```
+   Passes when a brand-new browser process with the network dead before its first navigation gets the document from the service worker and renders the provisioned workspace from IndexedDB; an installed but never-provisioned shell must show its signed-out state. A deploy that changes `public/sw.js`, `vite.plugins.ts` or the IndexedDB schema must re-run it. Details and honest limits: `docs/offline-architecture.md` → Verification.
 
 ---
 

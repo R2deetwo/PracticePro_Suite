@@ -313,9 +313,12 @@ const ConnectionStatus: React.FC = () => {
     // network-offline — grey indicator; queued changes (if any) live in the
     // popover ("queued locally"). Attention counts surface too: the user
     // should learn about failed/conflicted work BEFORE reconnecting.
+    // Offline-First Part I1 (2026-12-30): ONE subtle pulse on the dot while
+    // offline — nothing intrusive (no banner, no modal, no second status
+    // component) and none at all under prefers-reduced-motion.
     return (
       <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm bg-slate-100 border border-slate-200 hover:bg-slate-200 transition-colors dark:bg-zinc-800/60 dark:border-zinc-700 dark:hover:bg-zinc-800">
-        <div className="w-2 h-2 bg-slate-400 rounded-full"></div>
+        <div data-testid="connection-offline-dot" className="w-2 h-2 bg-slate-400 rounded-full motion-safe:animate-pulse"></div>
         <span className="text-2xs font-black text-slate-500 dark:text-zinc-400 uppercase tracking-widest hidden sm:inline">
           Offline{pendingCount > 0 ? ` · ${pendingCount} queued` : ''}{attentionCount > 0 ? ` · ${attentionCount} need attention` : ''}
         </span>

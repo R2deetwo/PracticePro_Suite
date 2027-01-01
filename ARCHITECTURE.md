@@ -60,6 +60,13 @@ One Vite + React SPA (`src/main.tsx`, `src/App.tsx`) serves multiple product-sco
 
 ---
 
+### Offline & Local-First (IndexedDB + PWA shell)
+
+- **Durable local workspace:** `practicepro_local` (IndexedDB, schema version 1, additive version-keyed migrations) holds firm-scoped workspace snapshots, the durable mutation queue, conflict records, offline documents and meta. `DataProvider` renders the durable snapshot immediately on every boot and merges Convex data over it; the boot grace serves the cached user (role demoted) when the server cannot answer, and the product surface gate applies the same offline rules on a "connected but dead" network.
+- **PWA shell:** `vite.plugins.ts` emits `dist/precachemanifest.js` (every build asset incl. lazy chunks); `public/sw.js` primes the whole shell at install, serves static assets shell-first, navigations network-first with a cached-shell fallback, and never touches cross-origin traffic or IndexedDB. The APK packages the same `dist/` and registers no worker.
+- **Android:** packaged shell, same boot-grace path; no device test has been run (see `docs/offline-architecture.md` → Android APK).
+- Full contract, verification commands and the mutation-coverage boundary: `docs/offline-architecture.md`.
+
 ## 7. Deployment Topology & Release Architecture
 
 ```mermaid

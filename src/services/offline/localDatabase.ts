@@ -141,6 +141,63 @@ export function localDatabaseBackend(): LocalDatabaseBackend {
     }
 }
 
+// ─── Schema migrations (Offline-First Part H2) ─────────────────────────────
+
+/**
+ * ADDITIVE migration steps, keyed by the TARGET database version they
+ * produce. Step N runs when an upgrade crosses from a version below N up
+ * to N or higher (including a brand-new database, oldVersion 0). Each step
+ * is idempotent on its own objects (guards on objectStoreNames) so an
+ * interrupted upgrade that re-runs it cannot throw on the second pass.
+ *
+ * Rules for every future step:
+ *   - create stores/indexes only; never deleteStore and never lower a version;
+ *   - keep every existing record intact (snapshots, queue rows, conflicts,
+ *     document blobs) — an upgrade is never a reset;
+ *   - handle `onblocked` (another tab holds the old version) at the open
+ *     site: the open rejects and retries once the other tab closes.
+ */
+export type LocalMigrationStep = (db: IDBDatabase, tx: IDBTransaction | null, oldVersion: number) => void;
+
+export const LOCAL_MIGRATIONS: Record<number, LocalMigrationStep> = {
+    // v1 — initial schema.
+    1: (db) => {
+        if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
+            db.createObjectStore(SNAPSHOT_STORE, { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains(QUEUE_STORE)) {
+            const q = db.createObjectStore(QUEUE_STORE, { keyPath: 'id' });
+            q.createIndex('by_status', 'status');
+            q.createIndex('by_firm', 'firmId');
+            q.createIndex('by_timestamp', 'timestamp');
+        }
+        if (!db.objectStoreNames.contains(CONFLICT_STORE)) {
+            const c = db.createObjectStore(CONFLICT_STORE, { keyPath: 'id' });
+            c.createIndex('by_firm', 'firmId');
+            c.createIndex('by_table_record', ['table', 'recordId']);
+        }
+        if (!db.objectStoreNames.contains(DOCUMENT_STORE)) {
+            const d = db.createObjectStore(DOCUMENT_STORE, { keyPath: 'key' });
+            d.createIndex('by_firm', 'firmId');
+        }
+        if (!db.objectStoreNames.contains(META_STORE)) {
+            db.createObjectStore(META_STORE, { keyPath: 'key' });
+        }
+    },
+    // Future versions: add `2: (db) => { … }` here — never a version jump that
+    // skips an intermediate step's objects, and never a delete.
+};
+
+/** Run every migration step from `oldVersion + 1` through `targetVersion`
+ *  in order. Pure over the database handle — exported so the migration
+ *  contract is tested with real IndexedDB semantics (fake-indexeddb). */
+export function applyLocalMigrations(db: IDBDatabase, tx: IDBTransaction | null, oldVersion: number, targetVersion: number = LOCAL_DB_VERSION): void {
+    for (let version = Math.max(1, Math.floor(oldVersion) + 1); version <= targetVersion; version += 1) {
+        const step = LOCAL_MIGRATIONS[version];
+        if (step) step(db, tx, oldVersion);
+    }
+}
+
 // ─── Database handle ───────────────────────────────────────────────────────
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -153,31 +210,15 @@ function openDb(): Promise<IDBDatabase> {
             return;
         }
         const req = indexedDB.open(LOCAL_DB_NAME, LOCAL_DB_VERSION);
-        req.onupgradeneeded = () => {
-            const db = req.result;
-            // v1 — initial schema. Future versions MUST add upgrade blocks
-            // keyed on `oldVersion` and never delete stores here.
-            if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
-                db.createObjectStore(SNAPSHOT_STORE, { keyPath: 'key' });
-            }
-            if (!db.objectStoreNames.contains(QUEUE_STORE)) {
-                const q = db.createObjectStore(QUEUE_STORE, { keyPath: 'id' });
-                q.createIndex('by_status', 'status');
-                q.createIndex('by_firm', 'firmId');
-                q.createIndex('by_timestamp', 'timestamp');
-            }
-            if (!db.objectStoreNames.contains(CONFLICT_STORE)) {
-                const c = db.createObjectStore(CONFLICT_STORE, { keyPath: 'id' });
-                c.createIndex('by_firm', 'firmId');
-                c.createIndex('by_table_record', ['table', 'recordId']);
-            }
-            if (!db.objectStoreNames.contains(DOCUMENT_STORE)) {
-                const d = db.createObjectStore(DOCUMENT_STORE, { keyPath: 'key' });
-                d.createIndex('by_firm', 'firmId');
-            }
-            if (!db.objectStoreNames.contains(META_STORE)) {
-                db.createObjectStore(META_STORE, { keyPath: 'key' });
-            }
+        req.onupgradeneeded = (event) => {
+            // Version-keyed, ADDITIVE migrations only (see LOCAL_MIGRATIONS).
+            // Never delete or recreate a store in an upgrade: pending
+            // operations, conflicts and document blobs live here.
+            // `event.oldVersion` is the standard source for the starting
+            // version (fake-indexeddb does not populate the request property;
+            // a non-finite value can only mean a brand-new database).
+            const fromVersion = Number.isFinite(event.oldVersion) ? event.oldVersion : 0;
+            applyLocalMigrations(req.result, req.transaction, fromVersion, LOCAL_DB_VERSION);
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));

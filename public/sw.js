@@ -36,10 +36,16 @@
 const SHELL_CACHE = 'practicepro-shell-v1';
 const RUNTIME_CACHE = 'practicepro-runtime-v1';
 
-// Precache the minimal boot set. Everything else (hashed bundles) is
-// cached on first fetch — Vite emits content-hashed names we cannot know
-// at hand-write time without a build plugin, and first-load caching covers
-// them exactly once the app has loaded successfully once.
+// SHELL PRIMING (Offline-First Transformation, Part B1): the build emits
+// dist/precachemanifest.js - EVERY emitted asset (hashed bundles AND
+// lazy-loaded chunks, entry HTML, CSS, fonts) plus the public static files -
+// and this worker caches all of it at install. Before this, only the HTML
+// entry and whatever loaded in one session was cached, so a cold offline
+// launch could hit a route whose chunk had never been fetched. The manifest
+// is imported with a cache-busting query so a stale copy can never prime an
+// old shell; sw.js itself carries a per-build marker (appended by the build)
+// so the browser installs the fresh worker on every deployment.
+// The minimal set below stays as the fallback for a build without a manifest.
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -55,6 +61,8 @@ const PRECACHE_URLS = [
 const ASSET_PREFIXES = ['/assets/', '/icons/', '/brand/', '/fonts/', '/vendor/'];
 
 self.addEventListener('install', (event) => {
+  // Synchronous, before any await (importScripts rule — see readPrecacheManifest).
+  const manifestUrls = readPrecacheManifest();
   event.waitUntil(
     (async () => {
       const cache = await caches.open(SHELL_CACHE);
@@ -67,6 +75,13 @@ self.addEventListener('install', (event) => {
           })
         )
       );
+      // THE WHOLE SHELL from the build manifest (hashed + lazy chunks included).
+      let primed = 0;
+      for (const url of manifestUrls) {
+        if (await cache.match(url)) { primed++; continue; }
+        if (await cache.add(new Request(url, { cache: 'reload' })).then(() => true, () => false)) primed++;
+      }
+      if (primed) console.log(`[sw] shell primed from build manifest: ${primed} resources`);
       // FIRST-LOAD GAP FIX: on the very first load the hashed Vite bundles
       // are fetched BEFORE this worker controls the page, so the fetch
       // handler never sees them and an immediate offline reload would miss
@@ -77,6 +92,56 @@ self.addEventListener('install', (event) => {
     })()
   );
 });
+
+/**
+ * The build manifest (vite.plugins precacheManifestPlugin) — loaded fresh
+ * (cache-busting query, never from Cache Storage) through importScripts.
+ * SYNCHRONOUS ONLY: Chromium rejects importScripts() called after an
+ * await inside an event handler ("must be called synchronously"), which
+ * stalled the install with nothing primed (seen 2026-12-30). Call this at
+ * the top of a handler, before any await, and pass the result down.
+ * Empty when the build predates the manifest or the load fails; the
+ * index-parsing and runtime strategies then cover the shell.
+ */
+function readPrecacheManifest() {
+  try {
+    // Reuse what THIS worker primed at install: a second importScripts of
+    // the (cache-busted) manifest at activate returned nothing on 2026-12-30
+    // and the prune deleted 511 freshly primed entries as "stale".
+    if (Array.isArray(self.__PP_PRECACHE_RESOLVED)) return self.__PP_PRECACHE_RESOLVED;
+    importScripts(`/precachemanifest.js?b=${Date.now()}`);
+    const manifest = self.__PP_PRECACHE;
+    if (!manifest || !Array.isArray(manifest.urls)) return [];
+    self.__PP_PRECACHE_RESOLVED = manifest.urls.filter((u) => typeof u === 'string' && u.startsWith('/'));
+    return self.__PP_PRECACHE_RESOLVED;
+  } catch {
+    return Array.isArray(self.__PP_PRECACHE_RESOLVED) ? self.__PP_PRECACHE_RESOLVED : [];
+  }
+}
+
+/** Drop shell entries that belong to an older build (not in the current
+ *  manifest and not the fixed precache set). The runtime cache is trimmed
+ *  separately; IndexedDB is never touched here. */
+async function pruneStaleShellEntries(currentUrls) {
+  // Never prune against an UNKNOWN set: an empty manifest means "we could not
+  // read the build", not "everything is stale" (2026-12-30: 511 primed
+  // entries were evicted this way).
+  if (!Array.isArray(currentUrls) || currentUrls.length === 0) return;
+  try {
+    const keep = new Set([...currentUrls, ...PRECACHE_URLS, '/index.html', '/']);
+    const cache = await caches.open(SHELL_CACHE);
+    const keys = await cache.keys();
+    const stale = keys.filter((req) => {
+      const url = new URL(req.url);
+      if (url.origin !== self.location.origin) return false;
+      return !keep.has(url.pathname) && !currentUrls.some((u) => u.split('?')[0] === url.pathname);
+    });
+    await Promise.all(stale.map((req) => cache.delete(req)));
+    if (stale.length) console.log(`[sw] pruned ${stale.length} stale shell entries`);
+  } catch {
+    /* best effort */
+  }
+}
 
 /** Parse the cached index.html and cache every same-origin static asset it
  *  references (hashed bundles, CSS, icons, fonts). Best-effort by design. */
@@ -118,6 +183,8 @@ async function precacheShellAssetsFromIndex() {
 }
 
 self.addEventListener('activate', (event) => {
+  // Synchronous, before any await (importScripts rule — see readPrecacheManifest).
+  const manifestUrls = readPrecacheManifest();
   event.waitUntil(
     (async () => {
       // Delete obsolete caches OWNED BY THIS WORKER only (old shell
@@ -144,6 +211,9 @@ self.addEventListener('activate', (event) => {
       // Self-heal: make sure the current shell's assets are all cached
       // (covers workers activated from an older incomplete install).
       await precacheShellAssetsFromIndex();
+      // Stale hashed chunks from the previous build no longer exist on the
+      // server; evict them so the shell cache cannot grow across deploys.
+      await pruneStaleShellEntries(manifestUrls);
       await self.clients.claim();
     })()
   );
@@ -180,6 +250,14 @@ async function networkFirstNavigation(request) {
 }
 
 async function cacheFirstAsset(request) {
+  // SHELL CACHE FIRST: the build manifest primes hashed assets (including
+  // lazy chunks) into the shell cache at install; this handler previously
+  // looked only in the runtime cache, so a precached chunk that had never
+  // been fetched at runtime was re-fetched from the network — and failed
+  // offline despite sitting in Cache Storage (cold-boot defect, 2026-12-30).
+  const shell = await caches.open(SHELL_CACHE);
+  const primed = await shell.match(request, { ignoreSearch: true });
+  if (primed) return primed;
   const cache = await caches.open(RUNTIME_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;

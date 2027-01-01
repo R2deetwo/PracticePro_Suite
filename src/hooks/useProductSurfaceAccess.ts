@@ -160,7 +160,14 @@ export function useProductSurfaceAccess(surface: SurfaceId | 'practicepro'): Pro
     // The verdict rides the VALIDATED bearer (the same token every guarded
     // call uses). Without a bearer there is nothing server-side to resolve;
     // the R17 boot gate retires bearer-less sessions before the workspace.
-    const { bearerToken } = useAuth();
+    const { bearerToken, currentUser } = useAuth();
+    // STAGE 1 (Offline-First Transformation, 2026-12-30): true when the auth
+    // layer is serving the OFFLINE-CACHED user (boot grace elapsed, no server
+    // data). The verdict logic below then applies the offline rules even if
+    // the device reports online — a "connected but dead" network used to
+    // escalate to 'unavailable' and lock the cached workspace behind
+    // "Couldn't verify access". Clears the moment real server data arrives.
+    const offlineCacheServed = !!(currentUser as any)?.isOfflineCache;
     const [pendingTooLong, setPendingTooLong] = useState(false);
     const [offlinePendingTooLong, setOfflinePendingTooLong] = useState(false);
 
@@ -196,11 +203,11 @@ export function useProductSurfaceAccess(surface: SurfaceId | 'practicepro'): Pro
             setPendingTooLong(false);
             return;
         }
-        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || offlineCacheServed;
         if (offline) return; // offline pending is legitimate — the offline rules own it
         const timer = setTimeout(() => setPendingTooLong(true), VERDICT_PENDING_GRACE_MS);
         return () => clearTimeout(timer);
-    }, [access, shouldResolve, bearerToken]);
+    }, [access, shouldResolve, bearerToken, offlineCacheServed]);
 
     // Escalate a stuck OFFLINE pending that has nothing to serve from cache
     // (recovery round, 2026-12-27). The cache paths below are synchronous —
@@ -255,7 +262,16 @@ export function useProductSurfaceAccess(surface: SurfaceId | 'practicepro'): Pro
         writeCachedVerdict(bearerToken, surface, kind, product);
     }, [access, bearerToken, surface]);
 
-    const offline = !online;
+    // STAGE 1 (Offline-First Transformation, 2026-12-30): a "connected but dead"
+    // network (the device reports online while every Convex query hangs) made
+    // the auth layer engage its boot grace and serve the OFFLINE-CACHED user,
+    // while THIS hook followed its online path: pending -> 'unavailable' after
+    // 8s, locking the cached workspace behind "Couldn't verify access" on
+    // every cold boot. When the auth layer serves the offline cache, the same
+    // offline rules apply here (cached verdict -> the cached user's product,
+    // role already demoted by the boot grace). The flag clears the moment real
+    // server data arrives, so a live verdict always wins once Convex answers.
+    const offline = !online || offlineCacheServed;
 
     // Offline continuity: a live-resolved verdict survives disconnects via
     // Convex's reactive cache; the localStorage cache covers cold offline

@@ -79,6 +79,17 @@ before writing ANY user-visible name. The model, in one breath:
 - Worklog discipline: append a dated record to `worklog.md` per round.
 - User-facing words: "non-lawyer" (never "layman"); ALOA = Vega's tool,
   ARIA = Atrium's tool (`src/utils/assistantIdentity.ts` is the authority).
+- Offline/local-first (2026-12-30): IndexedDB `practicepro_local` changes go
+  through the version-keyed, ADDITIVE `LOCAL_MIGRATIONS` registry in
+  `src/services/offline/localDatabase.ts` — never a store delete, never a
+  version drop, never a reset (`tests/unit/localDatabaseMigrations.test.ts`).
+  `public/sw.js` is primed from `dist/precachemanifest.js` (build plugin in
+  `vite.plugins.ts`); `importScripts` only synchronously at the top of a
+  handler. Browser tests must use ABSOLUTE URLs — a relative `page.goto`
+  resolves against the config default, which is PRODUCTION. A change to the
+  worker, the manifest plugin or the schema re-runs
+  `tests/e2e/offline-cold-boot.spec.ts` (see RUNBOOK §B.5). Full contract:
+  `docs/offline-architecture.md`.
 
 <!-- BEGIN:convex-agent-rules -->
 

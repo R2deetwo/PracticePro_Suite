@@ -19,12 +19,13 @@ inside the WebView (Capacitor) and skip the service worker entirely.
 
 | Module | Role |
 | --- | --- |
-| `src/services/offline/localDatabase.ts` | General-purpose IndexedDB layer: snapshots, durable mutation queue, conflict records, offline documents, meta. Schema versioned (`LOCAL_DB_VERSION`); firm-scoped keys; sign-out purge. |
+| `src/services/offline/localDatabase.ts` | General-purpose IndexedDB layer: snapshots, durable mutation queue, conflict records, offline documents, meta. Schema versioned (`LOCAL_DB_VERSION`) through the version-keyed, ADDITIVE `LOCAL_MIGRATIONS` registry (see Schema migrations); firm-scoped keys; sign-out purge. |
 | `src/services/offline/syncPolicy.ts` | Pure decision core: op states, error classification (network / unauthenticated / permanent), exponential backoff + dead-letter, credential sanitization, conflict rule, offline-access staleness. All unit-tested without a browser. |
 | `src/hooks/useOfflineQueue.ts` | The durable queue. Same registry + single-flight replay lock as before; now IndexedDB-backed with a localStorage mirror, op states, backoff, dead-letter review, requiresAuth parking, conflict gating, cross-tab Web Lock. |
 | `src/utils/offlineBoot.ts` | Boot grace + cached user (unchanged) + the DURABLE appState snapshot (`writeAppStateCacheDurable` / `readCachedAppStateDurable`): IDB authoritative, localStorage legacy mirror, fresher-wins at hydration. |
 | `src/contexts/DataProvider.tsx` | Offline write path (Task 62, extended): queues with `baseUpdatedAt` + `localBefore`, registers the conflict resolver, writes the durable snapshot online AND offline. |
-| `public/sw.js` + `src/utils/serviceWorkerRegistration.ts` | PWA offline shell. Cache-first static assets, network-first navigations with cached-shell fallback, `version.json` network-first. **Never touches cross-origin traffic** — no authenticated API response is ever cached. |
+| `public/sw.js` + `src/utils/serviceWorkerRegistration.ts` + `vite.plugins.ts` (`precacheManifestPlugin`) | PWA offline shell. The build emits `dist/precachemanifest.js` (EVERY emitted asset incl. lazy chunks + public static files); the worker primes all of it at install and re-primes on every deployment (per-build marker in `sw.js`). Shell cache served first for static assets, network-first navigations with cached-shell fallback, `version.json` network-first. **Never touches cross-origin traffic** — no authenticated API response is ever cached. |
+| `src/hooks/useProductSurfaceAccess.ts` + `src/components/ProductSurfaceGate.tsx` | The product surface gate. While the auth layer serves the offline-cached user (device offline OR a `connected but dead` network — Stage 1, 2026-12-30) the gate applies the offline rules (last server verdict → the cached user's product) instead of escalating to `Couldn't verify access`; a live server verdict always wins once Convex answers. |
 | `src/components/auth/ConnectionStatus.tsx` | The status pill: Online / Syncing (n) / Offline (n queued) / "n need attention" + the compact review popover (conflicts: Apply mine / Keep theirs; dead-letter: Retry / Discard; sign-in-required notice). |
 
 ## Operation states (the honest vocabulary)
@@ -88,12 +89,55 @@ this round (no production database architecture changes).
   intercepted. Verified by `scripts/offline_shell_probe.mjs` (zero
   cross-origin entries in any cache after a full load).
 
+## Schema migrations (IndexedDB `practicepro_local`)
+
+`LOCAL_DB_VERSION` is 1; the five stores are `snapshots`, `queue`, `conflicts`,
+`documents`, `meta` (indexes: queue `by_status`/`by_firm`/`by_timestamp`,
+conflicts `by_firm`/`by_table_record`, documents `by_firm`). Upgrades run
+through `LOCAL_MIGRATIONS` — a registry keyed by the TARGET version: step N
+runs when an upgrade crosses from below N (a brand-new database starts at 0
+and runs every step). Rules: additive only (never `deleteObjectStore`, never
+a lower version), every existing record preserved (snapshots, queue rows,
+conflicts, document blobs — an upgrade is never a reset), each step idempotent
+on its own objects so an interrupted and re-run upgrade cannot throw on the
+second pass. The starting version is read from the version-change EVENT
+(`event.oldVersion`); `onblocked` (another tab holds the old version) rejects
+the open and the next call retries. Pinned with real IndexedDB semantics in
+`tests/unit/localDatabaseMigrations.test.ts` (fresh open, an upgrade across a
+future version with data in every store, re-run idempotency).
+
+## Boot coordinator and the product gate
+
+The order in practice: cached/PWA shell → session + cached user (boot grace,
+14 s web / 8 s native — instant when the device reports offline) → durable
+IndexedDB snapshot rendered immediately (`readCachedAppStateDurable`, merged
+over `EMPTY_APP_STATE` so a partial cache can never crash the shell) → cloud
+connection in the background → merge. Two gates used to defeat this on a
+"connected but dead" network: the product surface gate escalated its online
+pending to `unavailable` after 8 s — before the 14 s boot grace had served the
+cached user — and locked the cached workspace behind "Couldn't verify access".
+Since 2026-12-30 the gate applies the offline rules whenever the auth layer is
+serving the offline cache; the real cold-boot test below proves the sequence
+end to end. The UI vocabulary (booting → restoring → offline workspace →
+connecting → syncing → synced) lives in the existing ConnectionStatus pill;
+offline now adds one reduced-motion-aware pulse on its dot — no banner, no
+modal, no second status component.
+
 ## Service worker update model
 
 A newly downloaded worker WAITS. No `skipWaiting` on our side, no forced
 reload — the running page keeps its assets and the worker takes over on the
 next natural reload. Pending offline work lives in IndexedDB, which cache
 updates never touch. (`SKIP_WAITING` is honoured for future explicit flows.)
+Every deployment installs a FRESH worker: the build appends a per-build marker
+to `dist/sw.js` (otherwise the worker bytes never change and no update fires),
+the install primes the new build's whole shell from the manifest and activate
+prunes shell entries that are not in the current manifest — but never against
+an UNKNOWN manifest (an empty set means "could not read the build", not
+"everything is stale": 511 freshly primed entries were evicted that way on
+2026-12-30 before the guard). `importScripts()` of the manifest is called
+synchronously at the top of the install/activate handlers — Chromium rejects
+it after an `await`, which stalled the install with nothing primed.
 
 ## Android APK
 
@@ -126,3 +170,31 @@ the same code path as web.
   test against the production build: SW activates, shell caches, cold
   offline reload boots, `version.json` survives, zero cross-origin cache
   entries, stable across reloads.
+- `tests/unit/offlineShellPriming.test.ts` — the build-manifest contract
+  (every emitted asset + public static file listed; source maps / the worker
+  excluded; the manifest emitted and the per-build marker appended) and the
+  worker's shell-first lookup, prune guard, conservative GET/same-origin
+  policy; parses `sw.js` as JavaScript.
+- `tests/unit/localDatabaseMigrations.test.ts` — the migration registry
+  and runner with real IndexedDB semantics (see Schema migrations).
+- `tests/unit/offlineColdBootWiring.test.ts` — the gate's offline-cache rule,
+  the single reduced-motion pulse, worker registration and the packaged APK
+  shell (`webDir: dist`, no remote `server.url`).
+- `tests/e2e/offline-cold-boot.spec.ts` — the Stage 1 exit condition in a REAL
+  browser against a PRODUCTION build served by `vite preview`
+  (`OFFLINE_PROBE_BASE_URL=http://127.0.0.1:5199 npx playwright test
+  offline-cold-boot`; the backend baked into the probe build is a
+  non-existent deployment, so nothing can ever be answered by a server):
+  (1) a provisioned profile online primes the WHOLE shell from the build
+  manifest (517/517 resources) and renders the workspace from local state;
+  (2) COLD BOOT — a brand-new browser process with the same profile and the
+  network dead before the first navigation: the document is served by the
+  service worker and the seeded workspace renders; (3) a second cold boot
+  still renders; (4) an installed but never-provisioned shell, offline,
+  honestly shows its signed-out state with no workspace. Honest limits: the
+  provisioned workspace is SEEDED through the app's own storage contracts
+  (scoped cached-user record, bearer, durable snapshot — not a live sign-in:
+  no isolated backend exists), and this Chromium's network emulation leaves
+  `navigator.onLine` true, so the boot-grace path is what is exercised; the
+  device-offline branch (`navigator.onLine === false`) is covered by the unit
+  suites, not by this run.
