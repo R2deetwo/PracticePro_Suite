@@ -871,7 +871,12 @@ describe('V2 — one contract on every surface (mirror equivalence + source cont
         expect(detail).not.toContain('including a receipt');
 
         const offlineQueue = read('src/hooks/useOfflineQueue.ts');
-        expect(offlineQueue).toContain("recordTrustTransaction' && !replayArgs.idempotencyKey");
+        // 2027-01-01 (Parts D2/D4): the trust special case became the idempotency-safe
+        // set — the meaning is unchanged: a trust replay ALWAYS carries a stable
+        // idempotencyKey (the queue item's id) so it can never double-book.
+        expect(offlineQueue).toContain("new Set<string>(['recordTrustTransaction', 'collectRentPayment'])");
+        expect(offlineQueue).toContain("if (IDEMPOTENCY_SAFE_MUTATIONS.has(item.mutationName) && !replayArgs.idempotencyKey) {");
+        expect(offlineQueue).toContain("replayArgs.idempotencyKey = item.idempotencyKey ?? `offline:${item.id}`;");
     });
 
     it('SOURCE CONTRACT — the retainer engine no longer claims sends it did not perform', () => {
