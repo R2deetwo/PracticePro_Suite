@@ -24,6 +24,17 @@ name: Health Watchdog
 # backend to be the serving backend. A mismatch FAILS the run with a message
 # that distinguishes "available but stale" from "down".
 #
+# RELEASE-SOURCE CHECK (2027-01-01, post-A4 gap): consistency is still not
+# identity. On 30 December 14:28 UTC the second writer (the practiceprosystems-
+# ubah pipeline) deployed f6eb8bc (1.0.1265) over this repo's writer deploy of
+# cf044f9 (1.0.1262) — frontend AND backend both at f6eb8bc, so the A4 check
+# stayed GREEN while production served a tree that does not exist in this
+# repository and lacks the Dec-29/30 work. The watchdog now also verifies the
+# served sha IS one of this repo's own recent successful 'Deploy to Production
+# (CI writer)' runs. If production serves anything else, the run FAILS with a
+# message naming the second-writer cause. This closes only when the owner
+# disables the other pipeline (the documented A2 owner action).
+#
 # ALERTING: on any FAILURE the job fails (GitHub emails the repo owner
 # immediately — the zero-config channel) AND a deduplicated issue titled
 # "[WATCHDOG] ..." is opened so the incident has a thread. When the probe
@@ -52,6 +63,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read        # release-source check: read this repo's own workflow run history
 
 concurrency:
   group: health-watchdog
@@ -157,6 +169,45 @@ jobs:
           esac
           echo "release_ok=true" >> "$GITHUB_OUTPUT"
 
+      - name: Release source — the served release must be THIS repo's writer output
+        # Post-A4 gap (2027-01-01): frontend==backend consistency passed while
+        # production served f6eb8bc — a commit from the second writer's repo that
+        # does not exist here and lacks this repo's merged work. The served sha
+        # must be one of this repo's own recent successful CI-writer deploys.
+        id: release_source
+        if: env.DRILL != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          FRONT_SHA=$(curl -sS --max-time 20 "$PROD_TARGET/version.json" 2>/dev/null | jq -r '.sha // "missing"' 2>/dev/null)
+          # The last 10 successful writer runs — the APK bot's [skip ci] bumps
+          # trigger the writer too, so every legitimate served sha appears in
+          # this window (a deploy settles well inside 10 runs / ~15 min polls).
+          RUNS=$(curl -sS --max-time 20 -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy-production-frontend.yml/runs?status=success&per_page=10")
+          if ! echo "$RUNS" | jq -e '.workflow_runs' >/dev/null 2>&1; then
+            echo "::error::RELEASE-SOURCE UNKNOWN: the Actions API did not answer with a runs list — the watchdog cannot verify WHERE the served release came from. Fail-closed by design."
+            exit 1
+          fi
+          COUNT=$(echo "$RUNS" | jq '.workflow_runs | length')
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::RELEASE-SOURCE UNKNOWN: no successful 'Deploy to Production (CI writer)' run exists in this repository, yet production is serving ${FRONT_SHA:0:12}. Nothing from this repo ever deployed that release."
+            exit 1
+          fi
+          echo "$RUNS" | jq -r '.workflow_runs[].head_sha' > /tmp/writer_shas.txt
+          echo "served sha=${FRONT_SHA:0:12}; this repo's last $COUNT successful writer deploys:" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          awk '{print "  " substr($0,1,12)}' /tmp/writer_shas.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -qFx "$FRONT_SHA" /tmp/writer_shas.txt; then
+            echo "✅ the served release was produced by this repository's CI writer" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "source_ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::RELEASE-SOURCE MISMATCH: production serves ${FRONT_SHA:0:12}, which is NOT among this repo's successful writer deploys. The most likely cause is the SECOND WRITER (the practiceprosystems-ubah pipeline / its Vercel marketplace integration) deploying over this repo's release — as it did on 2026-12-30 14:28 UTC with f6eb8bc (1.0.1265), wiping this repo's cf044f9/1.0.1262. Do not trust the deployed build: re-run 'Deploy to Production (CI writer)' on main and disable the other pipeline (see ARCHITECTURE.md 'one production writer' — an owner-level action)."
+            echo "source_ok=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
       - name: Probe Cloudflare mirror (report-only — build pins the retired backend until repointed)
         if: env.DRILL != 'true'
         run: |
@@ -187,6 +238,7 @@ jobs:
           | Frontend root | ${{ steps.frontend.outputs.root_http_code }} (expect 200) |
           | version.json | ${{ steps.frontend.outputs.version_status }} (expect healthy) |
           | Convex backend | ${{ steps.backend.outputs.backend_ok || 'skipped (drill)' }} |
+          | Release source | ${{ steps.release_source.outputs.source_ok || 'skipped (drill)' }} (expect true — served sha from THIS repo's writer) |
 
           **Next steps:** follow RUNBOOK.md → "Incident: site down".
           This issue closes automatically when the watchdog recovers.
