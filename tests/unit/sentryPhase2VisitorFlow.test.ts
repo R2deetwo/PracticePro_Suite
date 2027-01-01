@@ -210,7 +210,11 @@ function baseTables(extra: Partial<Record<string, Row[]>> = {}): Record<string, 
   };
 }
 
-const TODAY = new Date(NOW).toISOString().slice(0, 10);
+// The LAGOS (WAT, UTC+1) day — the day key the visitor flows use (visitDate,
+// walk-in validity, the "not valid yet" window). A UTC day key disagreed with it
+// for one hour every day (23:00–00:00 UTC) and the walk-in acceptance journey
+// failed on CI (run 53214494183, 23:14 UTC) while passing locally.
+const TODAY = new Date(NOW + 60 * 60 * 1000).toISOString().slice(0, 10);
 const ISSUE = {
   firmId: FIRM, propertyId: 'prop_1', hostTenancyId: 'ten_b14',
   visitorName: 'Tunde Visitor', visitorPhone: '08030000007', visitDate: TODAY, expiryWindowHours: 6,
@@ -288,7 +292,9 @@ describe('issueVisitorPass — an administrator pre-authorises a visitor for a d
       ...ISSUE, visitorPhone: '08031111111', expiryWindowHours: 24, visitType: 'business',
       expectedArrival: '14:30', accessNote: 'Gate 2, call on arrival', visitDate: '2099-01-15',
     });
-    expect(business.expiresAt).toBe(new Date('2099-01-15T00:00:00').getTime() + 2 * 60 * 60 * 1000); // vmsBusinessExpiryHours default 2
+    // A future visit date anchors at THAT DAY'S LAGOS MIDNIGHT (the day key is a Lagos day; it was
+    // previously parsed in the server's local zone, which shifted the window by an hour).
+    expect(business.expiresAt).toBe(Date.UTC(2099, 0, 15) - 60 * 60 * 1000 + 2 * 60 * 60 * 1000); // vmsBusinessExpiryHours default 2
     expect(tables.visitor_tokens[0]).toMatchObject({ visitType: 'business', expiryWindowHours: 2, expectedArrival: '14:30', accessNote: 'Gate 2, call on arrival' });
     await expect(h(issueVisitorPass)(ctx, { ...ISSUE, visitorPhone: '08032222222', expectedArrival: '25:00' })).rejects.toThrow(/Invalid expected arrival time/);
     await expect(h(issueVisitorPass)(ctx, { ...ISSUE, visitorPhone: '08032222222', visitDate: 'not-a-date' })).rejects.toThrow(/Invalid visit date/);
@@ -552,6 +558,45 @@ describe('ACCEPTANCE (§14-PH2) — the standalone visitor journey, admin-author
     expect(log[0].checkedOutAt).toBeTypeOf('number');
     // the anonymous terminal (no session) could never have done any of this on a locked estate
     await expect(h(verifyToken)(ctx, { tokenCode: pass.tokenCode, propertyId: 'prop_1' })).rejects.toThrow(/GATEHOUSE_SESSION_REQUIRED/);
+  });
+
+  // 2027-01-01 defect closure (CI run 53214494183): every visitor day key is a
+  // LAGOS day, but its "T00:00:00" was parsed in the SERVER'S LOCAL ZONE (UTC on
+  // CI/Vercel). In the daily 23:00-00:00 UTC window (= 00:00-01:00 Lagos) a
+  // same-day pass read as future-dated (expiry anchored at the next UTC
+  // midnight) and as "not valid yet" at the gate. Day keys now resolve to Lagos
+  // midnight wherever the server runs.
+  it('in the Lagos-midnight hour (23:00-00:00 UTC) a same-day pass is live immediately - no dead zone', async () => {
+    const { ctx, tables } = makeCtx({ ...baseTables(), sentry_estate_settings: [walkInSettings('allowed')] });
+    const realNow = Date.now();
+    // 23:30 UTC of the CURRENT UTC day (always within the admin session's 24h
+    // validity): the Lagos day is already TOMORROW (00:30 WAT).
+    const utcToday = new Date(NOW).toISOString().slice(0, 10);
+    const deadZone = new Date(`${utcToday}T23:30:00Z`).getTime();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(deadZone);
+      const lagosDay = new Date(deadZone + 60 * 60 * 1000).toISOString().slice(0, 10);
+      expect(lagosDay > utcToday).toBe(true); // the premise: Lagos is a day ahead of UTC
+      const staff: any = await h(issueVisitorPass)(ctx, { ...ISSUE, visitDate: lagosDay });
+      expect(staff.expiresAt - deadZone).toBeLessThanOrEqual(6 * 60 * 60 * 1000 + 1000); // same-day anchor = NOW
+      expect(staff.expiresAt - deadZone).toBeGreaterThanOrEqual(6 * 60 * 60 * 1000 - 1000);
+      const walkIn: any = await h(recordWalkInVisitor)(ctx, { propertyId: 'prop_1', stationToken: STATION_TOKEN, visitorName: 'Late Guest', hostTenancyId: 'ten_b14', purpose: 'Parcel' });
+      const verified: any = await h(verifyToken)(ctx, { tokenCode: walkIn.tokenCode, propertyId: 'prop_1', stationToken: STATION_TOKEN });
+      expect(verified.valid).toBe(true);
+      expect((await h(checkInVisitor)(ctx, { tokenCode: walkIn.tokenCode, propertyId: 'prop_1', stationToken: STATION_TOKEN, gatekeeperName: 'Main Gate' }) as any).success).toBe(true);
+      expect(tables.visitor_tokens.find((t: any) => t.tokenCode === walkIn.tokenCode)?.status).toBe('used'); // the staff pass minted first is row 0
+      // the day AFTER the Lagos day is still a future-dated pass: not valid yet
+      const [y, m, d] = lagosDay.split('-').map(Number);
+      const nextDay = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+      const future: any = await h(issueVisitorPass)(ctx, { ...ISSUE, visitDate: nextDay, visitorPhone: '08032222222' });
+      const futureVerify: any = await h(verifyToken)(ctx, { tokenCode: future.tokenCode, propertyId: 'prop_1', stationToken: STATION_TOKEN });
+      expect(futureVerify.valid).toBe(false);
+      expect(String(futureVerify.reason)).toMatch(/not_yet_valid|valid_from|not valid/i);
+    } finally {
+      vi.useRealTimers();
+      void realNow;
+    }
   });
 
   // 2026-12-25 defect closure (found in LIVE production verification): the

@@ -143,8 +143,10 @@ function makeCtx(tables: Record<string, Row[]>) {
 
 const NOW = Date.now();
 const DAY = 24 * 60 * 60 * 1000;
-const TODAY = new Date(NOW).toISOString().split('T')[0];
-const isoDay = (offsetDays: number) => new Date(NOW + offsetDays * DAY).toISOString().split('T')[0];
+// Lagos (WAT, UTC+1) day keys — the visitor flows' own calendar; a UTC key
+// disagreed with them for one hour a day (23:00-00:00 UTC).
+const TODAY = new Date(NOW + 60 * 60 * 1000).toISOString().split('T')[0];
+const isoDay = (offsetDays: number) => new Date(NOW + 60 * 60 * 1000 + offsetDays * DAY).toISOString().split('T')[0];
 
 // ─── Shared fixtures ────────────────────────────────────────────────────────
 const RESIDENT_ID = 'users_1_resA';
@@ -287,7 +289,10 @@ describe('roundSentry §1 — registration & pass generation (acceptance 2)', ()
       visitorName: 'F', visitorPhone: '08012345678', visitDate: isoDay(2), expiryWindowHours: 6,
       deliveryMethod: 'client_share', sessionToken: SESSION_PLAIN_RESIDENT,
     });
-    expect(future.expiresAt).toBe(new Date(isoDay(2) + 'T00:00:00').getTime() + 6 * 60 * 60 * 1000);
+    // 2027-01-01: the day key is a LAGOS day, so "visitDate 00:00" is Lagos midnight
+    // (UTC+1) wherever the server runs — never the server's local zone.
+    const [fy, fm, fd] = isoDay(2).split('-').map(Number);
+    expect(future.expiresAt).toBe(Date.UTC(fy, fm - 1, fd) - 60 * 60 * 1000 + 6 * 60 * 60 * 1000);
     expect(tables.visitor_tokens.length).toBe(2);
   });
 

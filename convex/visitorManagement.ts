@@ -1039,8 +1039,8 @@ async function mintVisitorPass(ctx: any, args: VisitorPassMintInput): Promise<an
   //   • same-day pass  → NOW + window (a fresh 6h pass is live for 6h)
   //   • future-dated pass → visitDate 00:00 + window (unchanged: a pass
   //     for Friday is still not_yet_valid until Friday's grace opens)
-  const visitStart = new Date(args.visitDate + "T00:00:00");
-  if (isNaN(visitStart.getTime())) {
+  const visitStartMs = visitDayStartMs(args.visitDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(args.visitDate || "")) || Number.isNaN(visitStartMs)) {
     throw new Error("Invalid visit date — use YYYY-MM-DD.");
   }
 
@@ -1061,7 +1061,7 @@ async function mintVisitorPass(ctx: any, args: VisitorPassMintInput): Promise<an
     ? Math.min(Math.max(args.expiryWindowHours, 1), businessWindowHours)
     : Math.min(Math.max(args.expiryWindowHours, 1), 24);
 
-  const anchor = Math.max(visitStart.getTime(), Date.now());
+  const anchor = Math.max(visitStartMs, Date.now());
   const expiresAt = anchor + windowHours * 60 * 60 * 1000;
 
   // ─── DUPLICATE-PASS GUARD (owner report 2026-12-08: the gatehouse kept
@@ -1303,6 +1303,28 @@ export const WALK_IN_WINDOW_HOURS = 4;
 /** Lagos operational date for a walk-in (WAT = UTC+1, no DST). */
 function walkInToday(): string {
   return new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * The LAGOS (WAT, UTC+1) midnight of a YYYY-MM-DD day key, in epoch ms.
+ *
+ * WHY (2027-01-01, CI run 53214494183 + the Sentry acceptance journey): every
+ * visitor day key here is a LAGOS day (walkInToday, visitDate keys), but
+ * `new Date(key + "T00:00:00")` parses it in the SERVER'S LOCAL ZONE — UTC on
+ * CI and Vercel. That shifted every window by one hour and left a daily dead
+ * zone (23:00–00:00 UTC = 00:00–01:00 Lagos) in which a freshly minted
+ * same-day pass read as "future-dated" (its expiry anchored at tomorrow's
+ * UTC midnight) and as "not valid yet" at the gate. Day keys are Lagos days;
+ * their midnight is Lagos midnight, wherever the server runs.
+ */
+export function visitDayStartMs(dayKey: string): number {
+  const [y, m, d] = String(dayKey).slice(0, 10).split("-").map(Number);
+  return Date.UTC(y, m - 1, d) - 60 * 60 * 1000;
+}
+
+/** The gate-log default day: the Lagos day (the estate's own calendar). */
+function gateLogToday(): string {
+  return walkInToday();
 }
 
 /** Does the estate allow walk-in recording at the gate? (pure over the row) */
@@ -1783,7 +1805,7 @@ export const verifyToken = mutation({
 
     // Check expiry with grace period
     const graceMs = (token.gracePeriodMinutes || 30) * 60 * 1000;
-    const visitStart = new Date(token.visitDate + "T00:00:00").getTime();
+    const visitStart = visitDayStartMs(token.visitDate);
     const validFrom = visitStart - graceMs; // grace before visit date
     const validUntil = token.expiresAt + graceMs; // grace after expiry
 
@@ -1939,7 +1961,7 @@ export const checkInVisitor = mutation({
     // security event exactly like the other denied paths.
     {
       const graceMs = (token.gracePeriodMinutes || 30) * 60 * 1000;
-      const visitStart = new Date(`${String(token.visitDate).slice(0, 10)}T00:00:00`).getTime();
+      const visitStart = visitDayStartMs(token.visitDate);
       const validFrom = visitStart - graceMs;
       const validUntil = Number(token.expiresAt) + graceMs;
       const checkMs = Date.now();
@@ -2404,8 +2426,8 @@ export const getGatehouseLogs = mutation({
     //    properties goes through the rate-limited verifyVisitorToken path.
     const accessMode = await gatehouseAccessState(ctx, args.propertyId, args.stationToken);
     const codesVisible = accessMode === "station";
-    const targetDate = args.date || new Date().toISOString().split("T")[0];
-    const dayStart = new Date(targetDate + "T00:00:00").getTime();
+    const targetDate = args.date || gateLogToday();
+    const dayStart = visitDayStartMs(targetDate);
     const dayEnd = dayStart + 24 * 60 * 60 * 1000;
 
     const tokens = await ctx.db
@@ -2960,9 +2982,9 @@ export const issueStaffPass = mutation({
     // ── EXPIRY ANCHOR (Unified Pass fix, 2026-12-15): same-day staff
     // passes anchor at NOW (see generateVisitorToken); future-dated staff
     // passes keep the visitDate 00:00 anchor.
-    const visitStart = new Date(args.visitDate + "T00:00:00");
-    if (isNaN(visitStart.getTime())) throw new Error("Invalid visit date — use YYYY-MM-DD.");
-    const expiresAt = Math.max(visitStart.getTime(), Date.now()) + window * 60 * 60 * 1000;
+    const visitStartMs = visitDayStartMs(args.visitDate);
+    if (Number.isNaN(visitStartMs)) throw new Error("Invalid visit date — use YYYY-MM-DD.");
+    const expiresAt = Math.max(visitStartMs, Date.now()) + window * 60 * 60 * 1000;
 
     const portalSettings = await ctx.db
       .query("portal_settings")
