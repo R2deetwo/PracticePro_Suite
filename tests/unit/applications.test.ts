@@ -127,7 +127,15 @@ const COUNSEL: Row = { _id: "u-1", id: "u-1", email: "counsel@d2.ng", name: "Cue
 const PARALEGAL: Row = { _id: "u-2", id: "u-2", email: "para@d2.ng", name: "Pal Bola", role: "Paralegal", firmId: "f1" };
 const OTHER_FIRM_USER: Row = { _id: "u-3", id: "u-3", email: "other@x.ng", name: "Oth Chidi", role: "Lawyer", firmId: "f2" };
 
-const FILED = "2026-01-14";
+// TIME-BOMB REPAIR (2026-12-30): these fixtures pinned January 2026 as "the recent
+// past". By December 2026 those dates had drifted far enough that date validation
+// failed on a DIFFERENT field first (e.g. a January return date read as past), and
+// the suite failed on main with nothing having changed in the code under test.
+// The baseline is now derived from TODAY so every assertion keeps its meaning.
+const iso = (offsetDays: number): string => { const d = new Date(); d.setUTCDate(d.getUTCDate() + offsetDays); return d.toISOString().slice(0, 10); };
+const FILED = iso(-5); // filed five days ago
+const RETURN = iso(20); // the court's return date, three weeks out
+const DECIDED = iso(-1); // a ruling already delivered (a future decision date is refused)
 
 function world() {
   return makeCtx({
@@ -167,7 +175,7 @@ const APP = (over: Row = {}) => ({
   applicationType: "Motion on Notice",
   description: "Motion on notice brought pursuant to Order 39 Rule 4(1) seeking an order extending the time to file the defence.",
   filedOn: FILED,
-  returnDate: "2026-02-11",
+  returnDate: RETURN,
   source: "court_mode",
   note: "Filed at the registry this morning",
   idempotencyKey: "app-key-1",
@@ -207,7 +215,7 @@ describe("D2: recordApplication — the three-write transaction", () => {
     expect(a.applicationType).toBe("Motion on Notice");
     expect(a.description).toBe(APP().description); // verbatim — never re-worded
     expect(a.filedOn).toBe(FILED);
-    expect(a.returnDate).toBe("2026-02-11");
+    expect(a.returnDate).toBe(RETURN);
     expect(a.status).toBe("pending");
     expect(a.decidedOn).toBe(null);
     expect(a.outcome).toBe(null);
@@ -299,7 +307,7 @@ describe("D2: recordApplication — the three-write transaction", () => {
 
   it("refuses a future filing date — an unfiled application cannot be recorded", async () => {
     const { ctx } = world();
-    await expect(call(recordApplication, ctx, APP({ filedOn: "2027-01-01" }))).rejects.toThrow(/in the future/i);
+    await expect(call(recordApplication, ctx, APP({ filedOn: iso(30) }))).rejects.toThrow(/in the future/i);
   });
 
   it("refuses a malformed return date", async () => {
@@ -309,7 +317,7 @@ describe("D2: recordApplication — the three-write transaction", () => {
 
   it("refuses a return date before the filing", async () => {
     const { ctx } = world();
-    await expect(call(recordApplication, ctx, APP({ returnDate: "2026-01-13" }))).rejects.toThrow(/cannot precede the day the application was filed/i);
+    await expect(call(recordApplication, ctx, APP({ returnDate: iso(-6) }))).rejects.toThrow(/cannot precede the day the application was filed/i);
   });
 
   it("accepts a return date far in the future — the court's own date, recorded as given", async () => {
@@ -348,23 +356,23 @@ describe("D2: updateApplicationStatus — the only path a status changes", () =>
       sessionToken: "tok-counsel", firmId: "f1", matterId: "m-1",
       applicationId: id, fromStatus: "pending", toStatus: "decided",
       reason: "Court granted the extension as prayed",
-      decidedOn: "2026-02-11",
+      decidedOn: DECIDED,
       outcome: "Application granted; time extended to 2026-03-01.",
     });
     expect(res.success).toBe(true);
     expect(res.status).toBe("decided");
-    expect(res.decidedOn).toBe("2026-02-11");
+    expect(res.decidedOn).toBe(DECIDED);
 
     expect(tables.application_events).toHaveLength(2);
     const e = tables.application_events[1];
     expect(e.fromStatus).toBe("pending");
     expect(e.toStatus).toBe("decided");
     expect(e.reason).toBe("Court granted the extension as prayed");
-    expect(e.decidedOn).toBe("2026-02-11");
+    expect(e.decidedOn).toBe(DECIDED);
 
     const a = tables.matter_applications.find((r: any) => String(r._id) === id)!;
     expect(a.status).toBe("decided");
-    expect(a.decidedOn).toBe("2026-02-11");
+    expect(a.decidedOn).toBe(DECIDED);
     expect(a.outcome).toBe("Application granted; time extended to 2026-03-01.");
   });
 
@@ -421,7 +429,7 @@ describe("D2: updateApplicationStatus — the only path a status changes", () =>
     await expect(call(updateApplicationStatus, w.ctx, {
       sessionToken: "tok-counsel", firmId: "f1", matterId: "m-1",
       applicationId: id, fromStatus: "pending", toStatus: "withdrawn",
-      reason: "withdrawing", decidedOn: "2026-02-11",
+      reason: "withdrawing", decidedOn: DECIDED,
     })).rejects.toThrow(/only carried on a 'decided' change/i);
   });
 
@@ -512,14 +520,14 @@ describe("D2: updateApplicationStatus — the only path a status changes", () =>
 describe("D2: getApplicationsForMatter — the visibility-filtered read", () => {
   it("returns the matter's applications newest-filed first with their chains riding", async () => {
     const { ctx } = world();
-    await call(recordApplication, ctx, APP({ filedOn: "2026-01-10", idempotencyKey: "k1" }));
-    await call(recordApplication, ctx, APP({ filedOn: "2026-01-20", idempotencyKey: "k2" }));
+    await call(recordApplication, ctx, APP({ filedOn: iso(-10), idempotencyKey: "k1" }));
+    await call(recordApplication, ctx, APP({ filedOn: iso(-2), idempotencyKey: "k2" }));
     const res = await call(getApplicationsForMatter, ctx, {
       sessionToken: "tok-counsel", firmId: "f1", matterId: "m-1",
     });
     expect(res.applications).toHaveLength(2);
-    expect(res.applications[0].filedOn).toBe("2026-01-20");
-    expect(res.applications[1].filedOn).toBe("2026-01-10");
+    expect(res.applications[0].filedOn).toBe(iso(-2));
+    expect(res.applications[1].filedOn).toBe(iso(-10));
     expect(res.events).toHaveLength(2);
     expect(res.overflow).toBe(false);
   });
@@ -546,7 +554,7 @@ describe("D2: getApplicationsForMatter — the visibility-filtered read", () => 
     for (let i = 0; i < 501; i++) {
       await ctx.db.insert("matter_applications", {
         firmId: "f1", matterId: "m-1", description: `app ${i}`,
-        filedOn: "2026-01-14", status: "pending",
+        filedOn: FILED, status: "pending",
         id: `a-${i}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       });
     }

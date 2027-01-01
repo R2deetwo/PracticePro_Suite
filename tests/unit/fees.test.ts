@@ -125,7 +125,14 @@ const COUNSEL: Row = { _id: "u-1", id: "u-1", email: "counsel@d3.ng", name: "Cue
 const PARALEGAL: Row = { _id: "u-2", id: "u-2", email: "para@d3.ng", name: "Pal Bola", role: "Paralegal", firmId: "f1" };
 const OTHER_FIRM_USER: Row = { _id: "u-3", id: "u-3", email: "other@x.ng", name: "Oth Chidi", role: "Lawyer", firmId: "f2" };
 
-const INCURRED = "2026-01-14";
+// TIME-BOMB REPAIR (2026-12-30): these fixtures pinned January 2026 as "the recent
+// past". By December 2026 those dates had drifted far enough that date validation
+// failed on a DIFFERENT field first (e.g. a January return date read as past), and
+// the suite failed on main with nothing having changed in the code under test.
+// The baseline is now derived from TODAY so every assertion keeps its meaning.
+const iso = (offsetDays: number): string => { const d = new Date(); d.setUTCDate(d.getUTCDate() + offsetDays); return d.toISOString().slice(0, 10); };
+const INCURRED = iso(-5); // incurred five days ago
+const PAID = iso(-1); // paid yesterday, after incurred, not in the future
 
 function world() {
   return makeCtx({
@@ -173,7 +180,7 @@ const ENTRY = (over: Row = {}) => ({
   label: "Filing fee — originating process",
   amountKobo: 5_000_000,
   incurredOn: INCURRED,
-  paidOn: "2026-01-20",
+  paidOn: PAID,
   notes: "Paid at the registry",
   idempotencyKey: "fee-key-1",
   ...over,
@@ -306,7 +313,7 @@ describe("D3: recordFeeEntry — the per-matter record", () => {
     expect(e.label).toBe("Filing fee — originating process");
     expect(e.amountKobo).toBe(5_000_000);
     expect(e.incurredOn).toBe(INCURRED);
-    expect(e.paidOn).toBe("2026-01-20");
+    expect(e.paidOn).toBe(PAID);
     expect(e.recordedByName).toBe("Cue Ada");
     expect(tables.firmActivity[0].action).toBe("Recorded a fee");
   });
@@ -358,10 +365,10 @@ describe("D3: recordFeeEntry — the per-matter record", () => {
   it("date discipline: real calendar dates, incurred today-or-past, paid ≥ incurred and today-or-past", async () => {
     const { ctx } = world();
     await expect(call(recordFeeEntry, ctx, ENTRY({ incurredOn: "2026-02-30" }))).rejects.toThrow(/real calendar date/i);
-    await expect(call(recordFeeEntry, ctx, ENTRY({ incurredOn: "2027-01-01" }))).rejects.toThrow(/in the future/i);
+    await expect(call(recordFeeEntry, ctx, ENTRY({ incurredOn: iso(30) }))).rejects.toThrow(/in the future/i);
     await expect(call(recordFeeEntry, ctx, ENTRY({ paidOn: "junk" }))).rejects.toThrow(/real calendar date/i);
-    await expect(call(recordFeeEntry, ctx, ENTRY({ paidOn: "2027-06-01" }))).rejects.toThrow(/in the future/i);
-    await expect(call(recordFeeEntry, ctx, ENTRY({ paidOn: "2026-01-13" }))).rejects.toThrow(/cannot precede the day the fee was incurred/i);
+    await expect(call(recordFeeEntry, ctx, ENTRY({ paidOn: iso(60) }))).rejects.toThrow(/in the future/i);
+    await expect(call(recordFeeEntry, ctx, ENTRY({ paidOn: iso(-6) }))).rejects.toThrow(/cannot precede the day the fee was incurred/i);
   });
 
   it("a cross-firm template linkage is refused", async () => {
@@ -389,11 +396,11 @@ describe("D3: recordFeeEntry — the per-matter record", () => {
 describe("D3: getFeeEntriesForMatter — the visibility-filtered read", () => {
   it("returns the matter's entries newest-incurred first", async () => {
     const { ctx } = world();
-    await call(recordFeeEntry, ctx, ENTRY({ incurredOn: "2026-01-10", idempotencyKey: "k1" }));
-    await call(recordFeeEntry, ctx, ENTRY({ incurredOn: "2026-01-25", paidOn: "2026-01-26", idempotencyKey: "k2" }));
+    await call(recordFeeEntry, ctx, ENTRY({ incurredOn: iso(-10), idempotencyKey: "k1" }));
+    await call(recordFeeEntry, ctx, ENTRY({ incurredOn: iso(-3), paidOn: iso(-2), idempotencyKey: "k2" }));
     const res = await call(getFeeEntriesForMatter, ctx, { sessionToken: "tok-counsel", firmId: "f1", matterId: "m-1" });
     expect(res.entries).toHaveLength(2);
-    expect(res.entries[0].incurredOn).toBe("2026-01-25");
+    expect(res.entries[0].incurredOn).toBe(iso(-3));
     expect(res.overflow).toBe(false);
   });
 

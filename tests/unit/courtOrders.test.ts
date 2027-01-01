@@ -131,8 +131,19 @@ const COUNSEL: Row = { _id: "u-1", id: "u-1", email: "counsel@c1.ng", name: "Cue
 const PARALEGAL: Row = { _id: "u-2", id: "u-2", email: "para@c1.ng", name: "Pal Bola", role: "Paralegal", firmId: "f1" };
 const OTHER_FIRM_USER: Row = { _id: "u-3", id: "u-3", email: "other@x.ng", name: "Oth Chidi", role: "Lawyer", firmId: "f2" };
 
-const PAST_SITTING = "2026-01-14";
-const DEADLINE = "2026-02-13";
+// TIME-BOMB REPAIR (2026-12-30): these fixtures pinned January 2026 as "the recent
+// past". By December 2026 those dates had drifted far enough that date validation
+// failed on a DIFFERENT field first (e.g. a January return date read as past), and
+// the suite failed on main with nothing having changed in the code under test.
+// The baseline is now derived from TODAY so every assertion keeps its meaning.
+const iso = (offsetDays: number): string => { const d = new Date(); d.setUTCDate(d.getUTCDate() + offsetDays); return d.toISOString().slice(0, 10); };
+const PAST_SITTING = iso(-5); // the order was made five days ago
+// The deadline must be the verified calculator's own output for that sitting
+// (+30 days with the weekend/public-holiday rollover) — the server recomputes and
+// rejects a deadline that does not match (the old fixture hard-coded a pair whose
+// day-of-week alignment held only for its original dates).
+const DEADLINE_ROW = computeOrderComplianceDeadline({ madeOn: PAST_SITTING, windowDays: 30, counting: "days" });
+const DEADLINE = (DEADLINE_ROW as any).deadlineDayKey as string;
 
 function world() {
   return makeCtx({
@@ -236,7 +247,7 @@ describe("C1: recordCourtOrder — the three-write transaction", () => {
 
   it("rolls back EVERY table when validation fails (atomicity)", async () => {
     const { ctx, tables } = world();
-    await expect(call(recordCourtOrder, ctx, ORD({ madeOn: "2027-01-01" }))).rejects.toThrow(
+    await expect(call(recordCourtOrder, ctx, ORD({ madeOn: iso(30) }))).rejects.toThrow(
       /future/
     );
     // nothing landed anywhere
@@ -304,7 +315,7 @@ describe("C1: recordCourtOrder — deterministic date discipline", () => {
   it("refuses a compliance deadline that precedes the order's own day", async () => {
     const { ctx } = world();
     await expect(
-      call(recordCourtOrder, ctx, ORD({ complianceDeadline: "2026-01-13" }))
+      call(recordCourtOrder, ctx, ORD({ complianceDeadline: iso(-6) }))
     ).rejects.toThrow(/cannot precede the day the order was made/i);
   });
 
@@ -376,7 +387,7 @@ describe("C1: recordCourtOrder — the proceeding linkage", () => {
     const { ctx, tables } = world();
     tables.proceedings.push({
       _id: "p-1", firmId: "f1", matterId: "m-1", kind: "sitting",
-      sittingDate: PAST_SITTING, recordedAt: "2026-01-14T10:00:00.000Z",
+      sittingDate: PAST_SITTING, recordedAt: `${PAST_SITTING}T10:00:00.000Z`,
     });
     const res = await call(recordCourtOrder, ctx, ORD({ proceedingId: "p-1" }));
     expect(res.success).toBe(true);
@@ -387,7 +398,7 @@ describe("C1: recordCourtOrder — the proceeding linkage", () => {
     const { ctx, tables } = world();
     tables.proceedings.push({
       _id: "p-2", firmId: "f1", matterId: "m-3", kind: "sitting",
-      sittingDate: PAST_SITTING, recordedAt: "2026-01-14T10:00:00.000Z",
+      sittingDate: PAST_SITTING, recordedAt: `${PAST_SITTING}T10:00:00.000Z`,
     });
     await expect(call(recordCourtOrder, ctx, ORD({ proceedingId: "p-2" }))).rejects.toThrow(
       /cannot cite a sitting that did not happen/i
@@ -585,16 +596,16 @@ describe("C1: getOrdersForMatter — the visibility-filtered read", () => {
     // C2: the deadlines are computed by the SAME engine the mutation verifies with.
     const deadlineFor = (madeOn: string) =>
       computeOrderComplianceDeadline({ madeOn, windowDays: 30, counting: "days" });
-    const first = deadlineFor("2026-01-10");
-    const second = deadlineFor("2026-01-20");
+    const first = deadlineFor(iso(-10));
+    const second = deadlineFor(iso(-4));
     expect(first.status).toBe("computed");
     expect(second.status).toBe("computed");
     const a = await call(recordCourtOrder, ctx, ORD({
-      madeOn: "2026-01-10",
+      madeOn: iso(-10),
       complianceDeadline: (first as { deadlineDayKey: string }).deadlineDayKey,
     }));
     await call(recordCourtOrder, ctx, ORD({
-      idempotencyKey: "k2", madeOn: "2026-01-20",
+      idempotencyKey: "k2", madeOn: iso(-4),
       complianceDeadline: (second as { deadlineDayKey: string }).deadlineDayKey,
     }));
     await call(updateOrderStatus, ctx, {
@@ -607,8 +618,8 @@ describe("C1: getOrdersForMatter — the visibility-filtered read", () => {
     });
     expect(res.orders).toHaveLength(2);
     // deterministic order: newest madeOn first
-    expect(res.orders[0].madeOn).toBe("2026-01-20");
-    expect(res.orders[1].madeOn).toBe("2026-01-10");
+    expect(res.orders[0].madeOn).toBe(iso(-4));
+    expect(res.orders[1].madeOn).toBe(iso(-10));
     // the event chains ride along, chronological
     expect(res.events).toHaveLength(3);
     expect(res.events[0].toStatus).toBe("active");

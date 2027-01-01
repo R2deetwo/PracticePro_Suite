@@ -111,7 +111,7 @@ export const VoiceEditPanel: React.FC<{
         <p className="text-xs font-bold uppercase tracking-wide text-violet-700 dark:text-violet-300">
           Voice edit — “{proposal.instruction}”
         </p>
-        <Button variant="ghost" size="sm" iconOnly icon={XMarkIcon} aria-label="Reject voice edit" onClick={onReject} className="!text-slate-400" />
+        <Button variant="ghost" size="sm" iconOnly icon={XMarkIcon} aria-label="Reject voice edit" onClick={onReject} className="text-subtle hover:text-strong" />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 p-2">
