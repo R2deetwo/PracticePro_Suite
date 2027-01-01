@@ -78,7 +78,7 @@
  */
 
 import { useEffect, useRef, useCallback } from 'react';
-import { useMutation } from 'convex/react';
+import { useMutation, useConvex } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useUI } from '../contexts/UIContext';
 import { isManualSync } from '../services/offline/syncPreferences';
@@ -105,6 +105,8 @@ import {
     isReplayableStatus,
     isConcurrentServerWrite,
     toEpochMs,
+    dependencyVerdict,
+    orderReplayable,
     type QueueStatus,
 } from '../services/offline/syncPolicy';
 
@@ -142,6 +144,16 @@ export function markSyncedAt(now = Date.now()): void {
 
 // All mutations this hook knows how to replay.
 // Add new entries here when extending offline coverage to new flows.
+/**
+ * IDEMPOTENCY-SAFE MUTATIONS (Part D4): server functions that dedupe on
+ * `idempotencyKey` (recordTrustTransaction: a trust ledger row;
+ * collectRentPayment: the M6 atomic rent collection). Replay carries a stable
+ * key for these so a mid-replay reload or a reconnect can never double-book.
+ * Add a name here ONLY when the server function rejects a repeated key by
+ * returning the original transaction (never when it would silently double-apply).
+ */
+const IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>(['recordTrustTransaction', 'collectRentPayment']);
+
 const MUTATION_NAMES = [
     'createItem',
     'updateItem',
@@ -175,6 +187,10 @@ type QueueInput =
         /** Conflict-detection metadata (queued updates of consequential rows). */
         baseUpdatedAt?: number;
         localBefore?: unknown;
+        /** Replay waits for this queue item to be done first (Part D2). */
+        dependsOn?: string;
+        /** Stable idempotency key for consequential operations (Part D4). */
+        idempotencyKey?: string;
       }
     | { table: string; data: any; itemName: string; userEmail?: string; sessionToken?: string | null };
 
@@ -473,6 +489,8 @@ export async function resolveConflictKeepTheirs(conflictId: string): Promise<voi
 // replays read the same queue and DOUBLE-EXECUTED every queued mutation.
 // In a trust-accounting app that is a data-integrity bug, not a nuisance.
 let globalReplayLock = false;
+// Reachability back-off: at most one deferred replay while the backend is unreachable.
+let unreachableRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Cross-tab lock (Web Locks API when available): two TABS replaying the
 // same durable queue would double-execute consequential mutations. The
@@ -488,6 +506,7 @@ async function runWithCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
 
 export function useOfflineQueue() {
     const { isOnline, addToast } = useUI();
+    const convex = useConvex();
     // R16 strict identity: queued mutations may replay long after they were
     // created — the queued args can hold a stale (or missing) session token.
     // At replay time we overwrite it with the CURRENT bearer so identity is
@@ -582,6 +601,8 @@ export function useOfflineQueue() {
                 attempts: 0,
                 baseUpdatedAt: mutation.baseUpdatedAt,
                 localBefore: mutation.localBefore,
+                dependsOn: mutation.dependsOn,
+                idempotencyKey: mutation.idempotencyKey,
             };
         } else {
             // Legacy shape — map to createItem. The sessionToken is NOT stored
@@ -618,6 +639,29 @@ export function useOfflineQueue() {
 
         await ensureQueueLoaded();
 
+        // RECONNECT REACHABILITY (Part E1): `navigator.onLine` and the `online`
+        // event fire before the Convex WebSocket has re-established — and on
+        // "connected but dead" networks they lie. One cheap public query with a
+        // hard budget decides whether to spend attempts on queued items at all.
+        let reachable = false;
+        try {
+            reachable = await Promise.race([
+                convex.query(api.bundleMeta.getDeployedBundle, {}).then(() => true, () => false),
+                new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 6000)),
+            ]);
+        } catch {
+            reachable = false;
+        }
+        if (!reachable) {
+            // One deferred retry at a time; the tick/visibility/online triggers
+            // still apply. Nothing here is user-facing (no banner, per I1).
+            if (unreachableRetryTimer) clearTimeout(unreachableRetryTimer);
+            unreachableRetryTimer = setTimeout(() => { unreachableRetryTimer = null; void replayQueue(); }, 15_000);
+            console.warn('[OfflineQueue] backend unreachable — replay deferred 15s (no attempts spent)');
+            return;
+        }
+        if (unreachableRetryTimer) { clearTimeout(unreachableRetryTimer); unreachableRetryTimer = null; }
+
         const started = runWithCrossTabLock(async () => {
             if (isReplaying.current) return;
             if (globalReplayLock) return;
@@ -641,10 +685,26 @@ export function useOfflineQueue() {
             // (try/finally: an unexpected exception mid-replay must never wedge
             // the global lock — that would silently stop all future syncs.)
 
-            for (const item of replayable) {
+            // DEPENDENCY ORDER (Part D2): FIFO by creation, and an item whose
+            // `dependsOn` is still replayable waits for a later pass — it is
+            // never attempted before the item it relies on has succeeded, and
+            // it never burns an attempt while it waits. A dependency that
+            // dead-lettered or conflicted parks the dependent for attention.
+            const replayableSorted = orderReplayable(replayable);
+            for (const item of replayableSorted) {
                 // Backoff gate: tick-triggered replays respect the retry
                 // schedule; the user's explicit "Sync now" (force) does not.
                 if (!force && item.nextAttemptAt && Date.now() < item.nextAttemptAt) continue;
+                if (item.dependsOn) {
+                    const dependency = patched.get(item.dependsOn) ?? queue.find((q) => q.id === item.dependsOn) ?? null;
+                    const verdict = dependencyVerdict(item.dependsOn, dependency ? (dependency.status as string | undefined) : null);
+                    if (verdict === 'park') {
+                        patched.set(item.id, { ...item, status: 'failed', lastError: 'A change it depends on needs attention first', nextAttemptAt: undefined });
+                        attemptedIds.add(item.id);
+                        continue;
+                    }
+                    if (verdict === 'wait') continue; // a later pass replays it once its dependency is done
+                }
 
                 processed += 1;
                 progress.update(processed, replayable.length, 'Syncing offline changes');
@@ -706,8 +766,12 @@ export function useOfflineQueue() {
                     // replay after a mid-replay reload — can never double-book
                     // the trust ledger.
                     const replayArgs: Record<string, any> = { ...item.args, sessionToken: bearerToken ?? undefined };
-                    if (item.mutationName === 'recordTrustTransaction' && !replayArgs.idempotencyKey) {
-                        replayArgs.idempotencyKey = `offline:${item.id}`;
+                    // STABLE IDEMPOTENCY (Part D4): the queue item's stable id — or
+                    // the caller's key, generated before the first submission —
+                    // rides every retry, so the server dedupes a replayed
+                    // financial operation and it can never double-book.
+                    if (IDEMPOTENCY_SAFE_MUTATIONS.has(item.mutationName) && !replayArgs.idempotencyKey) {
+                        replayArgs.idempotencyKey = item.idempotencyKey ?? `offline:${item.id}`;
                     }
                     // Server-side revision check: the queue stored the row's
                     // updatedAt when the edit was made; updateItem refuses to

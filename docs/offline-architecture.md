@@ -43,6 +43,54 @@ short dedup window) — or:
 The user-facing labels live in `QUEUE_STATUS_LABEL` — the pill and the
 popover speak only those words.
 
+## Synchronisation lifecycle (reconnect → replay)
+
+The replay loop lives in `src/hooks/useOfflineQueue.ts` and is driven by the
+browser `online` event, a 30 s tick, visibility changes and the user's **Sync
+Now** (manual / low-data modes wait for it). Single-flight in-tab lock, a
+cross-tab Web Lock, and a merge-back that preserves items appended mid-replay.
+
+1. **Reachability before attempts (Part E1, 2027-01-01).** `navigator.onLine`
+   and the `online` event fire before the Convex WebSocket has re-established
+   — and on a "connected but dead" network they lie. Every replay first awaits
+   one cheap public query (`bundleMeta:getDeployedBundle`, 6 s budget). While
+   the backend is unreachable NO queued item spends an attempt: one deferred
+   retry is scheduled after 15 s and the regular triggers keep applying.
+2. **Dependency order (Part D2).** Items replay FIFO by creation time
+   (`orderReplayable`). An item carrying `dependsOn` (a queue item id) waits —
+   without burning an attempt — until its dependency is done; a dependency
+   that dead-lettered or conflicted parks the dependent for attention
+   (`dependencyVerdict`: go / wait / park). The durable rows carry
+   `dependsOn` and `idempotencyKey` (additive fields; schema version 1).
+3. **Stable idempotency keys (Part D4).** `recordTrustTransaction` and
+   `collectRentPayment` — the server functions that dedupe on
+   `idempotencyKey` by returning the original transaction — replay with the
+   caller's key or `offline:<item id>`, reused across every retry, so a
+   mid-replay reload or a reconnect can never double-book. Add a name to
+   `IDEMPOTENCY_SAFE_MUTATIONS` only when the server function rejects a
+   repeated key by returning the original.
+4. **States.** pending → syncing → done (purged after a short dedup window);
+   network failure → failed with exponential backoff, 8 attempts → dead-letter
+   for review; expired session → parked (`requiresAuth`) until sign-in;
+   a concurrent server write → conflict (both versions preserved for review).
+   `applyServerVerdict` keeps the earlier attempt from overwriting the latest
+   outcome.
+
+## Storage management (Part H1)
+
+`practicepro_local` is a cache, not a backup (Convex is authoritative; the
+independent backup strategy is unchanged). `listDocumentUsage()` reports every
+cached document with its size, last-access time and protection reason;
+`evictDisposableDocuments({ maxBytes | fraction, protect })` performs
+least-recently-used eviction over DISPOSABLE documents only. Never evicted:
+pending mutations, conflicts, snapshots, a document with unsynchronised local
+edits (`pendingEdits`), a document referenced by a still-pending queue
+operation, and anything in the caller's `protect` set. `touchOfflineDocument`
+is the LRU signal (advisory); `countLocalRecords()` is the honest per-store
+record picture. The eviction policy is a library function today — no automatic
+eviction runs yet (a product decision on cache limits is still open); the
+`documents` store has no binary files staged in the current flows.
+
 ## Conflict policy
 
 A queued `updateItem` replays only when the server row has not been written
@@ -177,6 +225,13 @@ the same code path as web.
   policy; parses `sw.js` as JavaScript.
 - `tests/unit/localDatabaseMigrations.test.ts` — the migration registry
   and runner with real IndexedDB semantics (see Schema migrations).
+- `tests/unit/offlineReplayOrdering.test.ts` — dependency verdicts and FIFO
+  order (pure) plus the hook's wiring pins for reachability, idempotency keys
+  and the parked-dependent path.
+- `tests/unit/offlineStorageEviction.test.ts` — protection reasons and LRU
+  eviction with real IndexedDB semantics (fake-indexeddb).
+- `tests/unit/offlineMutationAudit.test.ts` — the mutation coverage matrix
+  (`scripts/offline_audit.py`, artifact `docs/offline-mutation-coverage.md`).
 - `tests/unit/offlineColdBootWiring.test.ts` — the gate's offline-cache rule,
   the single reduced-motion pulse, worker registration and the packaged APK
   shell (`webDir: dist`, no remote `server.url`).

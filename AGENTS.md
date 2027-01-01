@@ -90,6 +90,13 @@ before writing ANY user-visible name. The model, in one breath:
   worker, the manifest plugin or the schema re-runs
   `tests/e2e/offline-cold-boot.spec.ts` (see RUNBOOK §B.5). Full contract:
   `docs/offline-architecture.md`.
+- Replay (2027-01-01): every replay first verifies backend reachability
+  (`bundleMeta:getDeployedBundle`); items with `dependsOn` wait for their
+  dependency (never burn attempts); `idempotencyKey` is carried on the queue
+  row and reused across retries — add names to `IDEMPOTENCY_SAFE_MUTATIONS`
+  ONLY when the server function dedupes by key. Run
+  `python3 scripts/offline_audit.py` whenever a write path changes; the matrix
+  artifact `docs/offline-mutation-coverage.md` must stay current (pinned).
 
 <!-- BEGIN:convex-agent-rules -->
 

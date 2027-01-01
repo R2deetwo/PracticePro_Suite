@@ -88,6 +88,13 @@ export interface QueueRecord {
     localBefore?: unknown;
     /** Set when the item synchronized — kept briefly, then purged. */
     doneAt?: number;
+    /** DEPENDENCY ORDER (Part D2): the queue item this operation depends on;
+     *  replay waits until that item is done before this one is attempted. */
+    dependsOn?: string;
+    /** STABLE IDEMPOTENCY KEY (Part D4): generated before the first submission
+     *  and reused across every retry, so a server that dedupes by key can never
+     *  double-book a replayed financial operation. */
+    idempotencyKey?: string;
 }
 
 export interface ConflictRecord {
@@ -114,6 +121,11 @@ export interface OfflineDocumentRecord {
     content?: string;
     file?: { name?: string; type?: string; data?: Blob | ArrayBuffer } | null;
     savedAt: number;
+    /** LRU signal for cache eviction (H1); written by touchOfflineDocument / on save. */
+    lastAccessedAt?: number;
+    /** STORAGE PROTECTION (H1): a document with unsynchronised local edits is
+     *  never evicted — set by the document edit path until the change syncs. */
+    pendingEdits?: boolean;
 }
 
 export interface MetaRecord {
@@ -411,6 +423,134 @@ export async function estimateLocalUsage(): Promise<LocalUsageEstimate> {
         }
     } catch { /* estimate unsupported — report nulls, never throw */ }
     return { usageBytes: null, quotaBytes: null };
+}
+
+// ─── Storage management (Offline-First Part H1) ───────────────────────
+
+/** Approximate bytes of a document body (text length in UTF-16 ≈ 2 bytes/char; binary exact). */
+function documentSizeBytes(record: OfflineDocumentRecord): number {
+    const text = record.content ? record.content.length * 2 : 0;
+    const file = record.file?.data;
+    const binary = file instanceof ArrayBuffer ? file.byteLength : (file && typeof (file as Blob).size === 'number' ? (file as Blob).size : 0);
+    return text + binary + (record.title?.length ?? 0) * 2;
+}
+
+export interface DocumentUsageRow {
+    key: string;
+    firmId: string;
+    documentId: string;
+    title: string;
+    sizeBytes: number;
+    lastAccessedAt: number;
+    protected: boolean;
+    /** Why the row is protected (empty when disposable). */
+    protectedReason?: 'pending_edits' | 'queued_operation' | 'caller' ;
+}
+
+export interface EvictionResult {
+    evicted: Array<{ documentId: string; title: string; sizeBytes: number }>;
+    freedBytes: number;
+    protectedCount: number;
+    remainingBytes: number;
+}
+
+/** Every document id referenced by a still-pending queue item's arguments. */
+async function documentIdsReferencedByQueue(): Promise<Set<string>> {
+    const refs = new Set<string>();
+    try {
+        const items = await getAllQueueItems();
+        for (const item of items) {
+            if (item.status === 'done' || item.status === 'dead') continue;
+            const args = item.args as any;
+            for (const key of ['documentId', 'document_id', 'attachmentId']) {
+                const v = args?.[key] ?? args?.data?.[key];
+                if (typeof v === 'string' && v) refs.add(v);
+            }
+        }
+    } catch { /* queue unavailable → nothing referenced */ }
+    return refs;
+}
+
+/** Read-only usage report over the document store, with protection reasons. */
+export async function listDocumentUsage(protect: Iterable<string> = []): Promise<DocumentUsageRow[]> {
+    const queuedRefs = await documentIdsReferencedByQueue();
+    const protectSet = new Set([...protect]);
+    const rows: DocumentUsageRow[] = [];
+    try {
+        const stores = await listStoreKeys();
+        for (const key of stores) {
+            const rec = await tx<OfflineDocumentRecord | undefined>(DOCUMENT_STORE, 'readonly', (s) => s.get(key));
+            if (!rec) continue;
+            let protectedReason: DocumentUsageRow['protectedReason'];
+            if (rec.pendingEdits) protectedReason = 'pending_edits';
+            else if (queuedRefs.has(rec.documentId)) protectedReason = 'queued_operation';
+            else if (protectSet.has(rec.documentId)) protectedReason = 'caller';
+            rows.push({
+                key: rec.key, firmId: rec.firmId, documentId: rec.documentId, title: rec.title,
+                sizeBytes: documentSizeBytes(rec), lastAccessedAt: rec.lastAccessedAt ?? rec.savedAt,
+                protected: Boolean(protectedReason), protectedReason,
+            });
+        }
+    } catch { /* store unavailable → empty report, never throw */ }
+    return rows;
+}
+
+/**
+ * Least-recently-used eviction over DISPOSABLE cached documents only (H1).
+ * Never touches pending mutations, conflicts, snapshots, or documents with
+ * unsynchronised edits / referenced by a queued operation / named in
+ * `protect`. `maxBytes` keeps the document cache under a budget; `fraction`
+ * (0 < f < 1) evicts the oldest share of the DISPOSABLE set when no budget
+ * is given. Returns what was evicted and what was protected.
+ */
+export async function evictDisposableDocuments(opts: { maxBytes?: number; fraction?: number; protect?: Iterable<string> } = {}): Promise<EvictionResult> {
+    const rows = await listDocumentUsage(opts.protect);
+    const disposable = rows.filter((r) => !r.protected).sort((a, b) => a.lastAccessedAt - b.lastAccessedAt);
+    const protectedCount = rows.length - disposable.length;
+    const total = rows.reduce((a, r) => a + r.sizeBytes, 0);
+    let target: number;
+    if (typeof opts.maxBytes === 'number' && opts.maxBytes >= 0) target = opts.maxBytes;
+    else {
+        const fraction = Math.min(Math.max(opts.fraction ?? 0.25, 0.01), 1);
+        target = total - disposable.reduce((a, r) => a + r.sizeBytes, 0) * (1 - fraction);
+    }
+    const evicted: EvictionResult['evicted'] = [];
+    let freedBytes = 0;
+    let current = total;
+    for (const row of disposable) {
+        if (current <= target) break;
+        await deleteOfflineDocument(row.firmId, row.documentId);
+        evicted.push({ documentId: row.documentId, title: row.title, sizeBytes: row.sizeBytes });
+        freedBytes += row.sizeBytes;
+        current -= row.sizeBytes;
+    }
+    return { evicted, freedBytes, protectedCount, remainingBytes: current };
+}
+
+/** Mark a cached document as opened (LRU) — a no-op for unknown documents. */
+export async function touchOfflineDocument(firmId: string | null | undefined, documentId: string, at: number = Date.now()): Promise<void> {
+    const key = documentKey(firmId, documentId);
+    try {
+        const rec = await tx<OfflineDocumentRecord | undefined>(DOCUMENT_STORE, 'readonly', (s) => s.get(key));
+        if (!rec) return;
+        await tx(DOCUMENT_STORE, 'readwrite', (s) => s.put({ ...rec, lastAccessedAt: at } as OfflineDocumentRecord));
+    } catch { /* best effort — the LRU signal is advisory */ }
+}
+
+/** Record counts per store (the storage panel's honest usage picture). */
+export async function countLocalRecords(): Promise<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    for (const store of [SNAPSHOT_STORE, QUEUE_STORE, CONFLICT_STORE, DOCUMENT_STORE, META_STORE]) {
+        try {
+            const keys = await tx<IDBValidKey[]>(store, 'readonly', (s) => s.getAllKeys());
+            counts[store] = keys.length;
+        } catch { counts[store] = -1; }
+    }
+    return counts;
+}
+
+async function listStoreKeys(): Promise<IDBValidKey[]> {
+    return tx<IDBValidKey[]>(DOCUMENT_STORE, 'readonly', (s) => s.getAllKeys());
 }
 
 // ─── Sign-out / device-handover purge ──────────────────────────────────────

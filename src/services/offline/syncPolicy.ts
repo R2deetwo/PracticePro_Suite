@@ -255,3 +255,41 @@ export function isOfflineAccessExpired(cachedAt: number | undefined | null, now:
     if (!cachedAt || cachedAt <= 0) return true;
     return now - cachedAt > OFFLINE_ACCESS_MAX_AGE_MS;
 }
+
+// ─── Dependency-aware replay ordering (Offline-First Part D2) ──────────────
+
+export type DependencyVerdict = 'go' | 'wait' | 'park';
+
+/**
+ * Pure: may an item whose `dependsOn` points at `dependencyStatus` replay now?
+ *   go   — no dependency, unknown dependency (already purged after success),
+ *          or the dependency is done.
+ *   wait — the dependency is still replayable in this or a later pass; the
+ *          dependent neither attempts nor burns an attempt.
+ *   park — the dependency dead-lettered or conflicted: the dependent needs
+ *          attention too (it can never succeed as queued).
+ */
+export function dependencyVerdict(dependsOn: string | undefined, dependencyStatus: string | undefined | null): DependencyVerdict {
+    if (!dependsOn) return 'go';
+    if (dependencyStatus === undefined || dependencyStatus === null) return 'go';
+    if (dependencyStatus === 'done') return 'go';
+    if (dependencyStatus === 'dead' || dependencyStatus === 'conflict') return 'park';
+    return 'wait'; // pending / failed-retryable / syncing
+}
+
+export interface ReplayItemLike {
+    id: string;
+    timestamp?: number;
+    dependsOn?: string;
+    status?: string;
+}
+
+/**
+ * Pure: replay order. FIFO by creation time so a parent record queued before
+ * its dependents is attempted first; the caller applies `dependencyVerdict`
+ * against the dependency's CURRENT status (including this pass's outcomes).
+ */
+export function orderReplayable<T extends ReplayItemLike>(items: T[]): T[] {
+    const time = (item: ReplayItemLike) => (typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : Number.MAX_SAFE_INTEGER);
+    return [...items].sort((a, b) => time(a) - time(b) || a.id.localeCompare(b.id));
+}

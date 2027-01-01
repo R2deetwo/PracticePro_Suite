@@ -17,8 +17,11 @@ import { join } from 'node:path';
 const ROOT = join(__dirname, '..', '..');
 const run = (args: string[]) => execFileSync('python3', ['scripts/offline_audit.py', ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
+interface AuditRow { file: string; line: number; module: string; name: string; kind: string; registered: boolean; via_queue_file: boolean; via_provider: boolean; handled: boolean; class: string; reason: string }
+interface AuditReport { registry_size: number; sites: number; files: number; counts: Record<string, number>; unhandled_mutation_sites: number; rows: AuditRow[] }
+
 describe('offline_audit — the mutation coverage matrix', () => {
-    const rep = JSON.parse(run(['--json']));
+    const rep: AuditReport = JSON.parse(run(['--json']));
     const registryFromSource = [...readFileSync(join(ROOT, 'src/hooks/useOfflineQueue.ts'), 'utf8').match(/const MUTATION_NAMES\s*=\s*\[([\s\S]*?)\];/)![1].matchAll(/'([A-Za-z0-9_]+)'/g)].map((m) => m[1]);
 
     it('reads the queue registry LIVE from the hook — never a second copy', () => {

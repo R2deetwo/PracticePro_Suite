@@ -1,0 +1,95 @@
+/**
+ * Offline-First Parts D2 / D4 / E1 — dependency-aware replay ordering,
+ * stable idempotency keys and backend reachability before replay.
+ *
+ * The pure decision helpers are exercised directly; the hook's wiring is
+ * pinned on its source (the replay loop lives inside a React hook with a
+ * Convex client and cannot be driven headlessly here — the browser cold-boot
+ * test and the existing durability suite cover the surrounding path).
+ */
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { dependencyVerdict, orderReplayable } from '../../src/services/offline/syncPolicy';
+
+const ROOT = join(__dirname, '..', '..');
+const HOOK = readFileSync(join(ROOT, 'src/hooks/useOfflineQueue.ts'), 'utf8');
+const DB = readFileSync(join(ROOT, 'src/services/offline/localDatabase.ts'), 'utf8');
+
+describe('dependencyVerdict — when a dependent item may replay (Part D2)', () => {
+    it('no dependency, or an already-purged (successful) dependency → go', () => {
+        expect(dependencyVerdict(undefined, 'pending')).toBe('go');
+        expect(dependencyVerdict(undefined, undefined)).toBe('go');
+        expect(dependencyVerdict('op-1', null)).toBe('go');
+        expect(dependencyVerdict('op-1', undefined)).toBe('go');
+    });
+
+    it('a done dependency → go; a still-replayable one → wait (no attempt is burned)', () => {
+        expect(dependencyVerdict('op-1', 'done')).toBe('go');
+        for (const s of ['pending', 'failed', 'syncing', 'queued']) expect(dependencyVerdict('op-1', s)).toBe('wait');
+    });
+
+    it('a dead-lettered or conflicted dependency → park the dependent for attention', () => {
+        expect(dependencyVerdict('op-1', 'dead')).toBe('park');
+        expect(dependencyVerdict('op-1', 'conflict')).toBe('park');
+    });
+});
+
+describe('orderReplayable — FIFO by creation, deterministic on ties', () => {
+    it('orders by timestamp ascending, breaks ties by id, and puts an item of unknown creation time LAST', () => {
+        const items = [
+            { id: 'b', timestamp: 20, dependsOn: 'a' },
+            { id: 'a', timestamp: 10 },
+            { id: 'c', timestamp: 20 },
+            { id: 'd' },
+        ];
+        expect(orderReplayable(items).map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']); // 'd' has no timestamp → after every known one
+        // input untouched
+        expect(items[0].id).toBe('b');
+    });
+});
+
+describe('useOfflineQueue — the replay wiring', () => {
+    it('orders replay through the pure helpers and parks a dependent whose dependency needs attention', () => {
+        expect(HOOK).toContain("import { useMutation, useConvex } from 'convex/react';");
+        expect(HOOK).toContain('const replayableSorted = orderReplayable(replayable);');
+        expect(HOOK).toContain('dependencyVerdict(item.dependsOn, dependency ? (dependency.status as string | undefined) : null)');
+        expect(HOOK).toContain("if (verdict === 'park') {");
+        expect(HOOK).toContain("if (verdict === 'wait') continue; // a later pass replays it once its dependency is done");
+        expect(HOOK).toContain("lastError: 'A change it depends on needs attention first'");
+    });
+
+    it('carries dependsOn and idempotencyKey from the enqueue API to the durable row', () => {
+        expect(HOOK).toContain('dependsOn: mutation.dependsOn,\n                idempotencyKey: mutation.idempotencyKey,');
+        expect(DB).toContain('dependsOn?: string;');
+        expect(DB).toContain('idempotencyKey?: string;');
+    });
+
+    it('gives every idempotency-safe mutation a stable key reused across retries — only names whose server function dedupes', () => {
+        expect(HOOK).toContain("const IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>(['recordTrustTransaction', 'collectRentPayment']);");
+        expect(HOOK).toContain('if (IDEMPOTENCY_SAFE_MUTATIONS.has(item.mutationName) && !replayArgs.idempotencyKey) {');
+        expect(HOOK).toContain("replayArgs.idempotencyKey = item.idempotencyKey ?? `offline:${item.id}`;");
+        // the old trust-only special case is gone
+        expect(HOOK).not.toContain("item.mutationName === 'recordTrustTransaction' && !replayArgs.idempotencyKey");
+        // the server side dedupes by key for both names
+        const trust = readFileSync(join(ROOT, 'convex/trustAccount.ts'), 'utf8');
+        expect(trust).toMatch(/idempotencyKey/);
+        const sentry = readFileSync(join(ROOT, 'convex/sentry.ts'), 'utf8');
+        expect(sentry).toMatch(/idempotencyKey/);
+    });
+
+    it('verifies real backend reachability before spending any attempt, with one deferred retry while unreachable', () => {
+        expect(HOOK).toContain('convex.query(api.bundleMeta.getDeployedBundle, {}).then(() => true, () => false)');
+        expect(HOOK).toContain('setTimeout(() => resolve(false), 6000)');
+        expect(HOOK).toContain('unreachableRetryTimer = setTimeout(() => { unreachableRetryTimer = null; void replayQueue(); }, 15_000);');
+        expect(HOOK).toContain("console.warn('[OfflineQueue] backend unreachable — replay deferred 15s (no attempts spent)');");
+        // the probe sits before the batch loop — nothing is attempted before it
+        expect(HOOK.indexOf('api.bundleMeta.getDeployedBundle')).toBeLessThan(HOOK.indexOf('const replayableSorted = orderReplayable(replayable);'));
+    });
+
+    it('the existing single-flight and cross-tab locks are still in place', () => {
+        expect(HOOK).toContain('if (isReplaying.current) return;');
+        expect(HOOK).toContain('if (globalReplayLock) return; // another instance is mid-replay');
+        expect(HOOK).toContain('const started = runWithCrossTabLock(async () => {');
+    });
+});
