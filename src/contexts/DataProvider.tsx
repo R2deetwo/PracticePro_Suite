@@ -8,7 +8,8 @@ import { AppState, EMPTY_APP_STATE } from '../types';
 import { ExtendedDataActions, DataActionsContext, DataStateContext } from './DataContext';
 import { v4 as uuidv4 } from 'uuid';
 import { readCachedAppState, writeAppStateCache, writeAppStateCacheDurable, readCachedAppStateDurable } from '../utils/offlineBoot';
-import { useOfflineQueue, registerConflictResolver } from '../hooks/useOfflineQueue';
+import { useOfflineQueue, registerConflictResolver, getPendingQueueSnapshot } from '../hooks/useOfflineQueue';
+import { findPendingCreateDependency } from '../services/offline/syncPolicy';
 import { toEpochMs } from '../services/offline/syncPolicy';
 import { uploadBlobToConvex, surfaceUploadError } from '../utils/convexUpload';
 import { downloadPortabilityZip, downloadEntityCsv, getPortabilityEntity } from '../utils/dataPortabilityExport';
@@ -327,6 +328,10 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                     label: itemName || table,
                     baseUpdatedAt: toEpochMs(previousItem?.updatedAt),
                     localBefore: previousItem ?? null,
+                    // PART D2: an edit of a record whose own create is still in the
+                    // outbox waits for that create — it can never dead-letter on a
+                    // row the server has not received yet.
+                    dependsOn: findPendingCreateDependency(getPendingQueueSnapshot(), { table, recordId: mutationId }),
                 });
                 addToast(`Saved offline — ${itemName || 'item'} will sync when you reconnect.`, { type: 'info' });
                 return;
@@ -383,6 +388,8 @@ export const DataProvider: React.FC<{ children?: React.ReactNode }> = ({ childre
                     mutationName: 'deleteItem',
                     args: { table, id, userEmail: currentUser?.email },
                     label: itemName || table,
+                    // PART D2: deleting a record whose create is still pending waits for it.
+                    dependsOn: findPendingCreateDependency(getPendingQueueSnapshot(), { table, recordId: id }),
                 });
                 addToast(`${itemName || 'Item'} removed — deletion will sync when you reconnect.`, { type: 'info' });
                 return;

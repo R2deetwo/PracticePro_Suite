@@ -95,8 +95,17 @@ before writing ANY user-visible name. The model, in one breath:
   dependency (never burn attempts); `idempotencyKey` is carried on the queue
   row and reused across retries — add names to `IDEMPOTENCY_SAFE_MUTATIONS`
   ONLY when the server function dedupes by key. Run
-  `python3 scripts/offline_audit.py` whenever a write path changes; the matrix
-  artifact `docs/offline-mutation-coverage.md` must stay current (pinned).
+""  `python3 scripts/offline_audit.py` whenever a write path changes; the matrix
+  artifact `docs/offline-mutation-coverage.md` must stay current (pinned) and
+  `npm run lint` FAILS on an unclassified write site — record the decision in
+  `scripts/offline_mutation_policy.json` with a reason.
+- Consequential updates (2027-01-02): server functions that can overwrite a
+  record take `expectedUpdatedAt` and call the revision guard before patching
+  (`convex/taskRevision.ts` pattern); the queue passes `baseUpdatedAt` for
+  names in `REVISION_CHECKED_MUTATIONS` and the hook carries the row's
+  revision + `localBefore`. Staged document uploads live in
+  `src/services/offline/offlineDocuments.ts` — never delete a non-synced
+  staged upload; the upload replay is NOT wired yet.
 
 <!-- BEGIN:convex-agent-rules -->
 

@@ -4,61 +4,28 @@ Queue registry (`src/hooks/useOfflineQueue.ts` `MUTATION_NAMES`): **13** names. 
 
 ## Coverage summary
 
-- **QUEUED**: 34
-- **REGISTERED_DIRECT**: 2
+- **QUEUED**: 35
+- **REGISTERED_DIRECT**: 0
+- **CONDITIONAL**: 147
 - **PRIVILEGED**: 48
-- **CONNECTIVITY**: 34
-- **ONLINE_ONLY**: 0
-- **UNCLASSIFIED**: 389
+- **CONNECTIVITY**: 84
+- **ONLINE_ONLY**: 193
+- **UNCLASSIFIED**: 0
 - **ACTION_READ**: 84
-- mutation call sites with no visible error handling within 6 lines: 441 (informational)
+- mutation call sites with no visible error handling within 6 lines: 442 (informational)
 
-## Registered but called directly (wire these or record an online-only decision) — 2 names, 2 sites
+## Registered but called directly (wire these or record an online-only decision) — 0 names, 0 sites
 
-- `myFunctions.updateItem` — 1 site(s), e.g. src/components/shortlet/ShortletOnboarding.tsx:25
-- `myFunctions.updateTaskStatus` — 1 site(s), e.g. src/components/Dashboard.tsx:554
 
-## No decision recorded (needs one) — 319 names, 389 sites
+## Conditionally queueable core records — the Stage-3 wiring backlog (idempotency key / base updatedAt + conflict detection required) — 120 names, 147 sites
 
-- `agentDirectory.seedAgentDirectory` — 1 site(s), e.g. src/components/settings/AgentSystemPanel.tsx:159
-- `agentDirectory.setAgentStatusForFirm` — 1 site(s), e.g. src/components/settings/AgentSystemPanel.tsx:162
-- `agentExecution.completeExecution` — 1 site(s), e.g. src/components/aloa/AloaChat.tsx:463
-- `agentExecution.failExecution` — 1 site(s), e.g. src/components/aloa/AloaChat.tsx:473
-- `agentExecution.startExecution` — 1 site(s), e.g. src/components/aloa/AloaChat.tsx:450
-- `agentImprovement.approveProposal` — 1 site(s), e.g. src/components/settings/AgentSystemPanel.tsx:174
-- `agentImprovement.createProposal` — 1 site(s), e.g. src/components/settings/AgentSystemPanel.tsx:172
-- `agentImprovement.rejectProposal` — 1 site(s), e.g. src/components/settings/AgentSystemPanel.tsx:175
-- `agentImprovement.startReview` — 1 site(s), e.g. src/components/settings/AgentSystemPanel.tsx:173
-- `aiAudit.logAiOutput` — 1 site(s), e.g. src/components/aloa/AloaChat.tsx:334
-- `alox.sendAloxTestAlert` — 1 site(s), e.g. src/admin/views/AloaX.tsx:182
-- `analytics.trackEvent` — 1 site(s), e.g. src/contexts/AuthContext.tsx:300
 - `applications.recordApplication` — 1 site(s), e.g. src/hooks/useApplications.ts:113
 - `applications.updateApplicationStatus` — 1 site(s), e.g. src/hooks/useApplications.ts:157
-- `authorityLibrary.addAuthority` — 1 site(s), e.g. src/services/draftProBlueprintService.ts:83
-- `automationEngine.pauseScheduledAutomation` — 1 site(s), e.g. src/components/messaging/ScheduledTab.tsx:139
-- `automationEngine.resumeScheduledAutomation` — 1 site(s), e.g. src/components/messaging/ScheduledTab.tsx:140
-- `automationEngine.setContactAutomationOptOut` — 1 site(s), e.g. src/components/messaging/OutboxTab.tsx:363
-- `automationEngine.setUnitAutomationOptOut` — 1 site(s), e.g. src/components/messaging/AutomationWorkflows.tsx:135
-- `automationEngine.setWorkflowEnabled` — 1 site(s), e.g. src/components/messaging/AutomationWorkflows.tsx:133
-- `automationEngine.updateWorkflowStep` — 1 site(s), e.g. src/components/messaging/AutomationWorkflows.tsx:134
-- `bankReconciliation.addBankAccount` — 1 site(s), e.g. src/components/atrium/BankRecConsole.tsx:56
-- `bankReconciliation.autoMatchExact` — 1 site(s), e.g. src/components/atrium/BankRecConsole.tsx:58
-- `bankReconciliation.completeReconciliation` — 1 site(s), e.g. src/components/atrium/BankRecConsole.tsx:61
-- `bankReconciliation.importStatement` — 1 site(s), e.g. src/components/atrium/BankRecConsole.tsx:57
-- `bankReconciliation.matchTransaction` — 1 site(s), e.g. src/components/atrium/BankRecConsole.tsx:59
-- `bankReconciliation.recordBankAdjustment` — 1 site(s), e.g. src/components/atrium/BankRecConsole.tsx:60
-- `bankReconciliation.reopenReconciliation` — 1 site(s), e.g. src/components/atrium/BankRecConsole.tsx:62
-- `broadcasts.archiveBroadcast` — 1 site(s), e.g. src/admin/views/BroadcastConsole.tsx:90
-- `broadcasts.bulkArchiveBroadcasts` — 1 site(s), e.g. src/admin/views/BroadcastConsole.tsx:91
-- `broadcasts.cleanupDuplicateBroadcasts` — 1 site(s), e.g. src/admin/views/BroadcastConsole.tsx:92
-- `broadcasts.purgeAllBroadcasts` — 1 site(s), e.g. src/admin/views/BroadcastConsole.tsx:93
 - `chargeTypes.createChargeType` — 1 site(s), e.g. src/components/atrium/ServiceChargeMonitor.tsx:180
-- `conflictCheck.recordConflictCheck` — 2 site(s), e.g. src/components/modals/ConflictReviewDialog.tsx:54
 - `contactIntegrity.mergeContacts` — 1 site(s), e.g. src/hooks/useMatters.ts:24
 - `courtOrders.recordCourtOrder` — 1 site(s), e.g. src/hooks/useCourtOrders.ts:130
 - `courtOrders.updateOrderStatus` — 1 site(s), e.g. src/hooks/useCourtOrders.ts:194
 - `creditNotes.issueCreditNote` — 2 site(s), e.g. src/components/modals/FinancialFollowUpModals.tsx:174
-- `demoProvisioning.resetDemoStationPin` — 1 site(s), e.g. src/components/founder/DemoEnvironmentsPanel.tsx:108
 - `estateCommunity.archiveBulletin` — 1 site(s), e.g. src/components/settings/EstateCommunityAdminPanel.tsx:202
 - `estateCommunity.cancelMyBooking` — 1 site(s), e.g. src/components/tenant/EstateCommunityResidentView.tsx:116
 - `estateCommunity.createAmenity` — 1 site(s), e.g. src/components/settings/EstateCommunityAdminPanel.tsx:114
@@ -75,10 +42,45 @@ Queue registry (`src/hooks/useOfflineQueue.ts` `MUTATION_NAMES`): **13** names. 
 - `estateOperations.saveEstateCadenceTemplate` — 1 site(s), e.g. src/components/atrium/OperationsCadenceView.tsx:203
 - `estateOperations.saveEstateOperatingModel` — 1 site(s), e.g. src/components/atrium/OperationsCadenceView.tsx:200
 - `estateOperations.setCadenceItemDone` — 1 site(s), e.g. src/components/atrium/OperationsCadenceView.tsx:202
-- `feedback.deleteFeedbackMessage` — 1 site(s), e.g. src/components/MessagesView.tsx:547
-- `feedback.deleteFeedbackThread` — 1 site(s), e.g. src/components/MessagesView.tsx:537
-- `feedback.purgeLeakedAloaEchoes` — 1 site(s), e.g. src/admin/views/FeedbackInbox.tsx:105
-- `feedback.submitDataRestoreRequest` — 2 site(s), e.g. src/components/auth/Signup.tsx:92
-- `feedback.submitFeedback` — 2 site(s), e.g. src/components/MessagesView.tsx:572
-- … and 259 more names
+- `fees.markFeeEntryPaid` — 1 site(s), e.g. src/hooks/useFees.ts:245
+- `fees.recordFeeEntry` — 1 site(s), e.g. src/hooks/useFees.ts:210
+- `fees.saveFeeTemplate` — 1 site(s), e.g. src/hooks/useFees.ts:144
+- `fees.setFeeTemplateActive` — 1 site(s), e.g. src/hooks/useFees.ts:171
+- `indexer.saveAloaDocument` — 1 site(s), e.g. src/components/indexer/AloaXView.tsx:545
+- `invoiceFollowUps.setFollowUpStatus` — 2 site(s), e.g. src/components/modals/FinancialFollowUpModals.tsx:43
+- `leadConversion.convertLeadToMatter` — 1 site(s), e.g. src/hooks/useMatters.ts:25
+- `matterFacts.correctOrSupersedeFact` — 1 site(s), e.g. src/components/details/MatterFactsPanel.tsx:69
+- `matterFacts.extractMatterFactsFromInput` — 1 site(s), e.g. src/components/details/MatterFactsPanel.tsx:67
+- `matterFacts.reviewMatterFact` — 1 site(s), e.g. src/components/details/MatterFactsPanel.tsx:68
+- `matterLifecycle.archiveMatter` — 2 site(s), e.g. src/components/aloa/AloaChat.tsx:5388
+- `matterLifecycle.assignUsersToMatters` — 1 site(s), e.g. src/hooks/useMatters.ts:22
+- `matterLifecycle.closeMatter` — 1 site(s), e.g. src/hooks/useMatters.ts:18
+- `matterLifecycle.reopenMatter` — 1 site(s), e.g. src/hooks/useMatters.ts:19
+- `matterLifecycle.restoreMatter` — 1 site(s), e.g. src/hooks/useMatters.ts:21
+- `matterLifecycle.setMatterAssociatedContacts` — 1 site(s), e.g. src/hooks/useMatters.ts:23
+- `myFunctions.addUnitToProperty` — 1 site(s), e.g. src/contexts/DataProvider.tsx:171
+- `myFunctions.deleteMatterCascade` — 1 site(s), e.g. src/hooks/useMatters.ts:17
+- `myFunctions.deletePropertyCascade` — 1 site(s), e.g. src/hooks/useProperties.ts:17
+- `myFunctions.deleteTask` — 1 site(s), e.g. src/hooks/useTasks.ts:36
+- `myFunctions.diagnoseConnectivity` — 3 site(s), e.g. src/components/auth/ConnectionStatus.tsx:45
+- `myFunctions.fixProductMode` — 1 site(s), e.g. src/components/settings/SubscriptionSettings.tsx:634
+- `myFunctions.forceDeleteItem` — 1 site(s), e.g. src/components/settings/DataManagementSettings.tsx:228
+- `myFunctions.getSecureFileLink` — 3 site(s), e.g. src/components/details/DocumentDetailView.tsx:49
+- `myFunctions.joinFirm` — 1 site(s), e.g. src/hooks/useFirm.ts:19
+- `myFunctions.leaveFirm` — 1 site(s), e.g. src/contexts/AuthContext.tsx:305
+- `myFunctions.manageBankAccount` — 2 site(s), e.g. src/components/modals/DockedModal.tsx:90
+- `myFunctions.markAloaActionCompleted` — 2 site(s), e.g. src/components/aloa/AloaChat.tsx:5408
+- `myFunctions.markConversationNotificationsRead` — 1 site(s), e.g. src/components/MessagesView.tsx:1038
+- `myFunctions.markNotificationsAsRead` — 2 site(s), e.g. src/components/BroadcastBanner.tsx:328
+- `myFunctions.notifyMatterEndorsement` — 1 site(s), e.g. src/hooks/useEndorsementNotify.ts:31
+- `myFunctions.purgeFirmData` — 1 site(s), e.g. src/contexts/DataProvider.tsx:170
+- `myFunctions.reactivateTeamMember` — 1 site(s), e.g. src/components/settings/FirmSettings.tsx:169
+- `myFunctions.recordConsent` — 1 site(s), e.g. src/overlays/layers/ModalLayer.tsx:150
+- `myFunctions.recordTermsAcceptance` — 2 site(s), e.g. src/components/TermsAcceptance.tsx:174
+- `myFunctions.removeUnitFromProperty` — 1 site(s), e.g. src/contexts/DataProvider.tsx:172
+- `myFunctions.repairAccountConnection` — 5 site(s), e.g. src/components/auth/ConnectionStatus.tsx:46
+- … and 60 more names
+
+## No decision recorded (needs one) — 0 names, 0 sites
+
 

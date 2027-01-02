@@ -36,6 +36,7 @@ import { normalizeCode, isCodeExpired, codeHint, wrongCodeMessage } from "./code
 // Task 21: shared user-record resolution + NDPA privacy projection
 import { pickUserRecord, stripAuthFields, userLookupArgs } from "./userResolution";
 import { requireFirmUser, requireAdmin } from "./authHelpers";
+import { assertTaskRevision } from "./taskRevision";
 import { requireStaffCaller, requirePortalCaller, requireFounderCaller, assertSameFirm, resolveCaller } from "./callerAuth";
 import { isAppNotificationDoc, markAppNotificationRead } from "./notificationCounters";
 import { upsertCadenceDispatch } from "./estateOperations";
@@ -7717,6 +7718,9 @@ export const updateTaskStatus = mutation({
     // ATRIUM §1.3 — optional completion note, recorded with the completion
     // audit stamps when the new status is a DONE status.
     completionNote: v.optional(v.string()),
+    // PART E2 (2027-01-02): the revision the caller edited against — refuses
+    // to overwrite a concurrent server change (same contract as updateItem).
+    expectedUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
@@ -7759,6 +7763,10 @@ export const updateTaskStatus = mutation({
     if (!firmId || (task.firmId && task.firmId !== firmId)) {
       throw new Error("Unauthorized. This task belongs to another organization.");
     }
+
+    // SERVER-SIDE REVISION CHECK (Part E2): a queued offline change must never
+    // clobber a colleague's newer edit of the same task.
+    assertTaskRevision(task, args.expectedUpdatedAt);
 
     // Patch ONLY the status field — never touch `id` or other fields.
     // ATRIUM §1.3: a DONE transition also stamps the completion audit —
@@ -7816,6 +7824,8 @@ export const updateTask = mutation({
     sessionToken: v.optional(v.string()),
     patch: v.any(), // Partial task fields to update
     userEmail: v.optional(v.string()),
+    // PART E2 (2027-01-02): the revision the caller edited against.
+    expectedUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const { firmId } = await requireFirmUser(ctx, args.userEmail, args.sessionToken);
@@ -7856,6 +7866,11 @@ export const updateTask = mutation({
     if (!firmId || (task.firmId && task.firmId !== firmId)) {
       throw new Error("Unauthorized. This task belongs to another organization.");
     }
+
+    // SERVER-SIDE REVISION CHECK (Part E2) — before any field is patched: a
+    // queued offline edit must never clobber a colleague's newer edit of the
+    // same task.
+    assertTaskRevision(task, args.expectedUpdatedAt);
 
     // Strip internal fields from the patch
     const { _id, _creationTime, id, ...patchData } = args.patch;

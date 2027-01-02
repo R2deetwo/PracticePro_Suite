@@ -43,6 +43,29 @@ short dedup window) — or:
 The user-facing labels live in `QUEUE_STATUS_LABEL` — the pill and the
 popover speak only those words.
 
+## Mutation coverage (Part D1/D3) — the matrix
+
+`scripts/offline_audit.py` reads the queue registry live and classifies EVERY
+Convex call site in `src/` against the Part-D3 classes; the matrix is
+regenerated into `docs/offline-mutation-coverage.md` and the gate
+(`--fail-unclassified`) runs inside `npm run lint`, so a new write path cannot
+land without a reviewed decision. Current state: **591 sites in 177 files** —
+QUEUED 35 (registered and reached through the offline write path),
+REGISTERED_DIRECT 0, CONDITIONAL 147 (core domain records — queueable ONLY with
+a stable idempotency key for creates or the base `updatedAt` for updates plus
+conflict detection: the explicit wiring backlog), PRIVILEGED 48, CONNECTIVITY
+84, ONLINE_ONLY 193 (reviewed in `scripts/offline_mutation_policy.json` with a
+reason per module/name/site — operator actions, identity, telemetry,
+time-windowed visitor passes, financial workflow), UNCLASSIFIED 0, ACTION_READ
+84. Two former direct sites: the dashboard's task completion is now queued
+through `useOfflineQueue`; the shortlet onboarding's `updateItem` is a reviewed
+online-only SITE decision (a connected onboarding flow).
+
+What this does NOT say: a CONDITIONAL name is not queueable yet. Wiring one
+means: a stable idempotency key (creates) or `baseUpdatedAt` + `localBefore`
+(updates), the conflict resolver, a test, and registration in
+`MUTATION_NAMES` — and the server must dedupe/revision-check accordingly.
+
 ## Synchronisation lifecycle (reconnect → replay)
 
 The replay loop lives in `src/hooks/useOfflineQueue.ts` and is driven by the
@@ -62,6 +85,10 @@ cross-tab Web Lock, and a merge-back that preserves items appended mid-replay.
    that dead-lettered or conflicted parks the dependent for attention
    (`dependencyVerdict`: go / wait / park). The durable rows carry
    `dependsOn` and `idempotencyKey` (additive fields; schema version 1).
+   **The first producer:** DataProvider's offline `updateItem`/`deleteItem`
+   look up the still-pending `createItem` of the same record
+   (`findPendingCreateDependency`) and depend on it — an edit of a record
+   the server has not yet received can never dead-letter on a missing row.
 3. **Stable idempotency keys (Part D4).** `recordTrustTransaction` and
    `collectRentPayment` — the server functions that dedupe on
    `idempotencyKey` by returning the original transaction — replay with the
@@ -69,12 +96,40 @@ cross-tab Web Lock, and a merge-back that preserves items appended mid-replay.
    mid-replay reload or a reconnect can never double-book. Add a name to
    `IDEMPOTENCY_SAFE_MUTATIONS` only when the server function rejects a
    repeated key by returning the original.
-4. **States.** pending → syncing → done (purged after a short dedup window);
+4. **Server-side conditional writes (Part E2).** `updateItem` always refused
+   to overwrite a newer revision when the caller stated `expectedUpdatedAt`;
+   the two dedicated task mutations now run the same guard
+   (`convex/taskRevision.ts → assertTaskRevision`) before patching, and the
+   queue passes `baseUpdatedAt` for every revision-checked name
+   (`REVISION_CHECKED_MUTATIONS`); `useTasks` and the dashboard attach the
+   row's revision + pre-edit row to queued task writes. A concurrent change
+   is a CONFLICT error for review — never a silent last-write-wins. OTHER
+   consequential updates (ledger entries, tenancies, properties…) still
+   have NO server-side guard — they are the Stage-4 remainder.
+5. **States.** pending → syncing → done (purged after a short dedup window);
    network failure → failed with exponential backoff, 8 attempts → dead-letter
    for review; expired session → parked (`requiresAuth`) until sign-in;
    a concurrent server write → conflict (both versions preserved for review).
    `applyServerVerdict` keeps the earlier attempt from overwriting the latest
    outcome.
+
+## Documents and attachments (Part F)
+
+A document is offline-available only when its bytes are on the device.
+`src/services/offline/offlineDocuments.ts` stages a binary for upload:
+`stageDocumentForUpload` persists the bytes with a SHA-256 checksum, size,
+MIME type and the PARENT record it belongs to (duplicate prevention by
+documentId — re-staging replaces the body); `verifyStagedDocument` reports
+integrity AND presence honestly (missing body / missing record / checksum
+mismatch / no checksum); `markStagedUploadStatus` persists every transition
+(staged → uploading → failed | synced, with attempts and the error) so a
+restart resumes the recorded truth; `removeStagedUpload` only ever removes a
+SYNCED upload. Anything not yet `synced` is protected from cache eviction
+(`pending_upload`). NOT DONE: the upload replay itself (storage URL → PUT →
+record mutation) — a staged document shows as "waiting to upload" and
+survives restarts; Capacitor Filesystem for native attachment storage was not
+adopted (no measured need; one store, no redundant systems). The existing
+`putOfflineDocument` text-document cache (DraftPro/indexer bodies) is unchanged.
 
 ## Storage management (Part H1)
 
@@ -231,7 +286,13 @@ the same code path as web.
 - `tests/unit/offlineStorageEviction.test.ts` — protection reasons and LRU
   eviction with real IndexedDB semantics (fake-indexeddb).
 - `tests/unit/offlineMutationAudit.test.ts` — the mutation coverage matrix
-  (`scripts/offline_audit.py`, artifact `docs/offline-mutation-coverage.md`).
+  (`scripts/offline_audit.py`, artifact `docs/offline-mutation-coverage.md`):
+  fully classified, gate exits 0, every decision carries a reason.
+- `tests/unit/taskRevisionGuard.test.ts` — the server-side revision guard for
+  task writes and the client's base-revision wiring.
+- `tests/unit/offlineDocuments.test.ts` — staged uploads: checksum
+  integrity, tamper/missing-body detection, persisted transitions, eviction
+  protection and the synced-only removal rule (fake-indexeddb, Web Crypto).
 - `tests/unit/offlineColdBootWiring.test.ts` — the gate's offline-cache rule,
   the single reduced-motion pulse, worker registration and the packaged APK
   shell (`webDir: dist`, no remote `server.url`).

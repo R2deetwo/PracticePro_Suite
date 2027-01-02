@@ -6,6 +6,7 @@ import { TaskStatus, AppState } from '../types';
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useOfflineQueue } from './useOfflineQueue';
+import { toEpochMs } from '../services/offline/syncPolicy';
 
 /**
  * Hook for managing tasks and checklists.
@@ -40,6 +41,10 @@ export const useTasks = (appState: AppState, actions: any) => {
         // are common mobile field-use actions. Queue when offline so the
         // user's intent is preserved; status will sync when they reconnect.
         if (!isOnline) {
+            // PART E2: the task row's server revision + the pre-edit row ride
+            // the queue so the server can refuse to clobber a newer edit and the
+            // conflict resolver can preserve both versions.
+            const row: any = (appState.tasks as any[] | undefined)?.find((t) => t.id === id || t._id === id);
             queueMutation({
                 mutationName: 'updateTaskStatus',
                 args: {
@@ -48,6 +53,8 @@ export const useTasks = (appState: AppState, actions: any) => {
                     userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
                 },
                 label: `Task status → ${status}`,
+                baseUpdatedAt: toEpochMs(row?.updatedAt ?? row?._updatedAt),
+                localBefore: row ?? null,
             });
             addToast(`Task status saved offline. Will sync when you reconnect.`, { type: 'info', duration: 5000 });
             return;
@@ -98,6 +105,9 @@ export const useTasks = (appState: AppState, actions: any) => {
                     userEmail: currentUser?.email, sessionToken: (bearerToken ?? undefined),
                 },
                 label: `Task edit — ${task.title || taskId}`,
+                // PART E2: revision + pre-edit row (see updateTaskStatus above)
+                baseUpdatedAt: toEpochMs(task.updatedAt ?? task._updatedAt),
+                localBefore: task ?? null,
             });
             addToast(`Task edit saved offline. Will sync when you reconnect.`, { type: 'info', duration: 5000 });
             return;

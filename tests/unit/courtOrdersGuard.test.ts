@@ -46,13 +46,16 @@ describe("C5: the static sole-writer guard", () => {
     expect(out).toContain("5 convex + 1 src files"); // 5 = courtOrders.ts + schema.ts + +2 registered readers + demoVegaLitigation.ts (routed through the canonical cores)
   });
 
+  // Offline-First Part D3 (2027-01-02): the lint chain gained a NINTH gate (the
+  // mutation coverage matrix — no unclassified write site). The meaning of this
+  // pin is unchanged: the writer guard runs inside `npm run lint`, in order.
   it("npm run lint wires it after checkProceedingsWriters (CI-enforced)", () => {
     const pkg = JSON.parse(read("package.json"));
     // ROUND 2 — D2: the chain gained checkApplicationWriters.mjs (the
     // applications sole-writer guard) after checkCourtOrderWriters; D3:
     // checkFeeWriters.mjs (the money domain's guard).
     expect(pkg.scripts.lint).toBe(
-      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs && node scripts/checkPartiesWriters.mjs && node scripts/checkConvexFallbacks.mjs"
+      "eslint . && node scripts/check-ui-primitives.mjs && node scripts/checkMatterVisibilityAllowlist.mjs && node scripts/checkProceedingsWriters.mjs && node scripts/checkCourtOrderWriters.mjs && node scripts/checkApplicationWriters.mjs && node scripts/checkFeeWriters.mjs && node scripts/checkPartiesWriters.mjs && node scripts/checkConvexFallbacks.mjs && python3 scripts/offline_audit.py --fail-unclassified --json > /dev/null"
     );
   });
 

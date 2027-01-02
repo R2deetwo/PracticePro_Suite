@@ -154,6 +154,14 @@ export function markSyncedAt(now = Date.now()): void {
  */
 const IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>(['recordTrustTransaction', 'collectRentPayment']);
 
+/**
+ * REVISION-CHECKED MUTATIONS (Part E2): server functions that refuse to
+ * overwrite a newer row when the caller states `expectedUpdatedAt`. Replay
+ * passes the queue row's `baseUpdatedAt` for these; add a name ONLY when the
+ * server function runs the equivalent check (see convex/taskRevision.ts).
+ */
+const REVISION_CHECKED_MUTATIONS = new Set<string>(['updateItem', 'updateTask', 'updateTaskStatus']);
+
 const MUTATION_NAMES = [
     'createItem',
     'updateItem',
@@ -383,6 +391,12 @@ async function removeQueueItem(id: string): Promise<void> {
 /** Current number of locally-queued mutations (cheap synchronous read). */
 export function getOfflineQueueLength(): number {
     return readQueue().filter((i) => i.status !== 'done').length;
+}
+
+/** Synchronous snapshot of the still-pending queue (the durable mirror) — for
+ *  dependency lookup at queue time (Part D2). Callers must not mutate it. */
+export function getPendingQueueSnapshot(): QueuedMutation[] {
+    return readQueue().filter((i) => i.status !== 'done');
 }
 
 export interface QueueStats {
@@ -773,11 +787,12 @@ export function useOfflineQueue() {
                     if (IDEMPOTENCY_SAFE_MUTATIONS.has(item.mutationName) && !replayArgs.idempotencyKey) {
                         replayArgs.idempotencyKey = item.idempotencyKey ?? `offline:${item.id}`;
                     }
-                    // Server-side revision check: the queue stored the row's
-                    // updatedAt when the edit was made; updateItem refuses to
-                    // overwrite a newer server revision (closes the client-side
-                    // conflict-detection race).
-                    if (item.mutationName === 'updateItem' && typeof item.baseUpdatedAt === 'number') {
+                    // SERVER-SIDE REVISION CHECK: the queue stored the row's
+                    // updatedAt when the edit was made; the server refuses to
+                    // overwrite a newer revision (closes the client-side
+                    // conflict-detection race). updateItem always had it; the
+                    // two task mutations gained the same contract (Part E2).
+                    if (REVISION_CHECKED_MUTATIONS.has(item.mutationName) && typeof item.baseUpdatedAt === 'number') {
                         replayArgs.expectedUpdatedAt = item.baseUpdatedAt;
                     }
                     await mutationFn(replayArgs);

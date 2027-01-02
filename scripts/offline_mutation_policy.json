@@ -1,5 +1,348 @@
 {
-  "_doc": "Reviewed offline operation classifications (Offline-First Part D3). `online_only` names mutations that stay connectivity-dependent even though they are not uploads/messaging/payments; `notes` carries the reason. Keep this list short — the default for a registered name is QUEUED/REGISTERED_DIRECT; everything else is UNCLASSIFIED until reviewed.",
+  "_doc": "Reviewed offline operation classifications (Offline-First Part D3). Order of application in scripts/offline_audit.py: PRIVILEGED regex → CONNECTIVITY regex → `online_only` (names) → `module_rules` → `site_overrides` → registered-name rules. Classes: ONLINE_ONLY (must stay connected), CONDITIONAL (queueable ONLY with an idempotency key for creates or a base updatedAt for updates + conflict detection), CONNECTIVITY (cannot be replayed offline). Every entry carries a reason so the matrix says WHY, not just WHAT. Keep names here only with that reason; add a name to the queue registry only when the server function is safe to replay (dedupe by key / revision-checked).",
   "online_only": [],
+  "module_rules": {
+    "agentDirectory": {
+      "class": "ONLINE_ONLY",
+      "reason": "operator configuration of the agent system — requires live confirmation"
+    },
+    "agentImprovement": {
+      "class": "ONLINE_ONLY",
+      "reason": "operator review workflow (proposals/approvals) — never queued"
+    },
+    "skillDirectory": {
+      "class": "ONLINE_ONLY",
+      "reason": "operator configuration of the skill registry — requires live confirmation"
+    },
+    "automationEngine": {
+      "class": "ONLINE_ONLY",
+      "reason": "automation configuration and opt-outs — operator settings"
+    },
+    "knowledgeSystem": {
+      "class": "ONLINE_ONLY",
+      "reason": "knowledge-item approval is an operator action; items themselves are online content"
+    },
+    "financialIntegrity": {
+      "class": "ONLINE_ONLY",
+      "reason": "void/reinstate/reconciliation are privileged accounting operations — never queued"
+    },
+    "bankReconciliation": {
+      "class": "ONLINE_ONLY",
+      "reason": "reconciliation runs read live bank/ledger state — requires connectivity"
+    },
+    "portability": {
+      "class": "ONLINE_ONLY",
+      "reason": "import/export/rollback runs are operator actions over live data"
+    },
+    "seedLegalKnowledge": {
+      "class": "ONLINE_ONLY",
+      "reason": "seeding is an operator action"
+    },
+    "legalKnowledge": {
+      "class": "ONLINE_ONLY",
+      "reason": "embedding writes are operator/content actions"
+    },
+    "generalLedger": {
+      "class": "ONLINE_ONLY",
+      "reason": "chart seeding is an operator action"
+    },
+    "voiceTools": {
+      "class": "ONLINE_ONLY",
+      "reason": "dictionary/snippet management — settings-like, low field value"
+    },
+    "analytics": {
+      "class": "ONLINE_ONLY",
+      "reason": "telemetry — best-effort, dropped offline by design"
+    },
+    "aiAudit": {
+      "class": "ONLINE_ONLY",
+      "reason": "audit log — best-effort telemetry"
+    },
+    "sentryPrivacy": {
+      "class": "ONLINE_ONLY",
+      "reason": "data-subject erasure is a security/compliance action"
+    },
+    "securityHelpers": {
+      "class": "ONLINE_ONLY",
+      "reason": "IP blocking is a security action"
+    },
+    "gatehouseAccounts": {
+      "class": "ONLINE_ONLY",
+      "reason": "identity/session management — never queued"
+    },
+    "sentryPortal": {
+      "class": "ONLINE_ONLY",
+      "reason": "identity/session management — never queued"
+    },
+    "wooshGatehouse": {
+      "class": "ONLINE_ONLY",
+      "reason": "identity/credential management — never queued"
+    },
+    "demoProvisioning": {
+      "class": "ONLINE_ONLY",
+      "reason": "operator provisioning"
+    },
+    "proactive": {
+      "class": "ONLINE_ONLY",
+      "reason": "insight dismissal is device UI state"
+    },
+    "feedback": {
+      "class": "ONLINE_ONLY",
+      "reason": "feedback threads are a support channel — connectivity-dependent"
+    },
+    "visitorManagement": {
+      "class": "ONLINE_ONLY",
+      "reason": "visitor passes and gate check-ins are time-windowed — minting/recording offline would produce stale windows; the gate must be online"
+    },
+    "sentryOnboarding": {
+      "class": "ONLINE_ONLY",
+      "reason": "organisation onboarding — operator action"
+    },
+    "retainerBilling": {
+      "class": "ONLINE_ONLY",
+      "reason": "billing runs and outbox state — live financial workflow"
+    },
+    "financialApprovals": {
+      "class": "ONLINE_ONLY",
+      "reason": "approval workflow — live financial decision"
+    },
+    "pushNotifications": {
+      "class": "ONLINE_ONLY",
+      "reason": "device push registration / read-state — connectivity-bound"
+    },
+    "broadcasts": {
+      "class": "ONLINE_ONLY",
+      "reason": "bulk broadcast housekeeping — operator action"
+    },
+    "portals": {
+      "class": "CONNECTIVITY",
+      "reason": "portal messaging/notices/scheduled messages and portal service requests — connectivity-dependent"
+    },
+    "shortletPublicBooking": {
+      "class": "CONNECTIVITY",
+      "reason": "public booking endpoints — public/unauthenticated traffic"
+    },
+    "salesInquiries": {
+      "class": "CONNECTIVITY",
+      "reason": "public inquiry endpoints"
+    },
+    "locations": {
+      "class": "CONNECTIVITY",
+      "reason": "public suggestion endpoint"
+    },
+    "sentryAutomationLogs": {
+      "class": "ONLINE_ONLY",
+      "reason": "automation log housekeeping"
+    },
+    "reconciliationWorkflow": {
+      "class": "ONLINE_ONLY",
+      "reason": "proof matching is a live reconciliation action"
+    },
+    "agentExecution": {
+      "class": "ONLINE_ONLY",
+      "reason": "execution ledger bookkeeping — live telemetry"
+    },
+    "alox": {
+      "class": "ONLINE_ONLY",
+      "reason": "watchdog test alert — operator action"
+    },
+    "wallets": {
+      "class": "ONLINE_ONLY",
+      "reason": "auto-deduct is a wallet setting"
+    },
+    "voxSessions": {
+      "class": "ONLINE_ONLY",
+      "reason": "session transcript edits over live session state"
+    },
+    "shortletPortal": {
+      "class": "ONLINE_ONLY",
+      "reason": "portal token issuance is identity-bound"
+    },
+    "sentryOnboardingSettings": {
+      "class": "ONLINE_ONLY",
+      "reason": "estate policy settings — operator configuration"
+    },
+    "tenancyLifecycle": {
+      "class": "CONDITIONAL",
+      "reason": "core Atrium records — queue only with a base updatedAt (updates) or idempotency key (creates) and conflict detection"
+    },
+    "propertyRelationships": {
+      "class": "CONDITIONAL",
+      "reason": "core Atrium records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "matterLifecycle": {
+      "class": "CONDITIONAL",
+      "reason": "core Vega records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "contactIntegrity": {
+      "class": "CONDITIONAL",
+      "reason": "core Vega records (merge) — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "leadConversion": {
+      "class": "CONDITIONAL",
+      "reason": "core Vega records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "proceedings": {
+      "class": "CONDITIONAL",
+      "reason": "core Vega records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "applications": {
+      "class": "CONDITIONAL",
+      "reason": "core Vega records; the server dedupes creates on idempotencyKey — queue with a stable key"
+    },
+    "courtOrders": {
+      "class": "CONDITIONAL",
+      "reason": "core Vega records; the server dedupes creates on idempotencyKey — queue with a stable key"
+    },
+    "fees": {
+      "class": "CONDITIONAL",
+      "reason": "core Vega fee records; creates dedupe on idempotencyKey — payment proofs/reminders are connectivity-dependent"
+    },
+    "practiceNotes": {
+      "class": "CONDITIONAL",
+      "reason": "notebook sections/pages are core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "matterFacts": {
+      "class": "CONDITIONAL",
+      "reason": "fact corrections/reviews are core records with a ledger — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "indexer": {
+      "class": "CONDITIONAL",
+      "reason": "ALOA document saves are core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "estateCommunity": {
+      "class": "CONDITIONAL",
+      "reason": "community records (bulletins, amenities, bookings, providers) — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "estateOperations": {
+      "class": "CONDITIONAL",
+      "reason": "operating model/cadence templates — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "utilityBilling": {
+      "class": "CONDITIONAL",
+      "reason": "meters/readings/tariffs are core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection; billing runs are online"
+    },
+    "serviceChargePlans": {
+      "class": "CONDITIONAL",
+      "reason": "addon plans/selections — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "shortletReservations": {
+      "class": "CONDITIONAL",
+      "reason": "reservations are core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "shortletListings": {
+      "class": "CONDITIONAL",
+      "reason": "listings are core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "shortletHolds": {
+      "class": "CONDITIONAL",
+      "reason": "holds are core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "shortletConsole": {
+      "class": "CONDITIONAL",
+      "reason": "console ticket/flag actions over core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "shortletOps": {
+      "class": "CONDITIONAL",
+      "reason": "turnover completion over core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "shortletPayments": {
+      "class": "ONLINE_ONLY",
+      "reason": "manual payment recording is a live financial action (idempotency design pending)"
+    },
+    "sentry": {
+      "class": "CONDITIONAL",
+      "reason": "Sentry leads/directory are core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection; message/automation-log housekeeping is online"
+    },
+    "sentryDirectory": {
+      "class": "CONDITIONAL",
+      "reason": "Sentry host records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "sentryEstateSettings": {
+      "class": "ONLINE_ONLY",
+      "reason": "estate policy settings — operator configuration"
+    },
+    "voiceCapture": {
+      "class": "ONLINE_ONLY",
+      "reason": "capture deletion/linking is device pipeline state with its own guarantee"
+    },
+    "taxCompliance": {
+      "class": "ONLINE_ONLY",
+      "reason": "tax profile/rules and worksheets are compliance records over live data"
+    },
+    "conflictCheck": {
+      "class": "ONLINE_ONLY",
+      "reason": "conflict check is an audit record of a live check"
+    },
+    "receipts": {
+      "class": "CONDITIONAL",
+      "reason": "receipt issuance is financial — queue only with a stable idempotency key"
+    },
+    "creditNotes": {
+      "class": "CONDITIONAL",
+      "reason": "credit note issuance is financial — stable idempotency key required"
+    },
+    "whtLedger": {
+      "class": "CONDITIONAL",
+      "reason": "WHT credit notes are financial — stable idempotency key required"
+    },
+    "chargeTypes": {
+      "class": "CONDITIONAL",
+      "reason": "charge types are configuration records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "trustAccount": {
+      "class": "ONLINE_ONLY",
+      "reason": "delete/reverse of trust transactions are destructive financial actions (recordTrustTransaction is registered)"
+    },
+    "invoiceFollowUps": {
+      "class": "CONDITIONAL",
+      "reason": "follow-up status over core records — queue only with a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection"
+    },
+    "noteDictation": {
+      "class": "ONLINE_ONLY",
+      "reason": "transcript saves ride the dictation pipeline with its own guarantee"
+    },
+    "authorityLibrary": {
+      "class": "ONLINE_ONLY",
+      "reason": "authority records are verified legal content — operator action"
+    },
+    "myFunctions": {
+      "class": "CONDITIONAL",
+      "reason": "generic records — queue only through DataProvider's offline write path (createItem/updateItem/deleteItem carry the base updatedAt for updates); other names are conditional on a stable idempotency key (creates) or the base updatedAt (updates) + conflict detection; firm/account/addon/notification mutations are online-only by name"
+    }
+  },
+  "name_overrides": {
+    "myFunctions.createFirm": "ONLINE_ONLY: onboarding — operator action",
+    "myFunctions.deleteFirm": "ONLINE_ONLY: destructive account action",
+    "myFunctions.deleteAccount": "ONLINE_ONLY: destructive account action",
+    "myFunctions.cancelAddon": "ONLINE_ONLY: subscription action",
+    "myFunctions.cancelEstateCommunityAddon": "ONLINE_ONLY: subscription action",
+    "myFunctions.cancelVmsAddon": "ONLINE_ONLY: subscription action",
+    "myFunctions.createAddonRequest": "ONLINE_ONLY: subscription request",
+    "myFunctions.decideVmsAccessRequest": "ONLINE_ONLY: privileged access decision",
+    "myFunctions.clearAllNotifications": "ONLINE_ONLY: device UI state",
+    "myFunctions.createAloaConversation": "ONLINE_ONLY: chat history bookkeeping over a live thread",
+    "myFunctions.deleteAloaConversation": "ONLINE_ONLY: chat history bookkeeping over a live thread",
+    "tenancyLifecycle.backfillTenanciesFromUnits": "ONLINE_ONLY: bulk backfill over live data",
+    "tenancyLifecycle.bulkUpdateProperties": "ONLINE_ONLY: bulk update over live data",
+    "utilityBilling.billUtilityPeriod": "ONLINE_ONLY: billing run over live data",
+    "sentry.applyLatePenalty": "ONLINE_ONLY: live financial action (idempotency design pending)",
+    "sentry.logAutomation": "ONLINE_ONLY: telemetry",
+    "sentry.archiveAutomationLog": "ONLINE_ONLY: telemetry housekeeping",
+    "sentry.archiveAutomationLogsByRecipient": "ONLINE_ONLY: telemetry housekeeping",
+    "sentry.deleteAutomationLog": "ONLINE_ONLY: telemetry housekeeping",
+    "sentry.deleteAutomationLogsByRecipient": "ONLINE_ONLY: telemetry housekeeping",
+    "sentry.deleteInboundMessage": "ONLINE_ONLY: message store — connectivity-dependent",
+    "sentry.markMessageAsRead": "ONLINE_ONLY: message store — connectivity-dependent",
+    "sentry.submitPublicInboundMessage": "CONNECTIVITY: public inbound message",
+    "fees.submitFeePaymentProof": "CONNECTIVITY: payment proof upload/verification",
+    "fees.validateFeePaymentProof": "CONNECTIVITY: payment proof verification",
+    "fees.sendFeePaymentReminder": "CONNECTIVITY: outbound reminder",
+    "knowledgeSystem.approveKnowledgeItem": "ONLINE_ONLY: approval is an operator action",
+    "legal.engine": "CONNECTIVITY: model-bound drafting execution — cannot run offline"
+  },
+  "site_overrides": {
+    "src/components/shortlet/ShortletOnboarding.tsx:25": "ONLINE_ONLY: workspace onboarding is a connected flow (createFirm first); completing the firm profile offline would be dishonest"
+  },
   "notes": {}
 }

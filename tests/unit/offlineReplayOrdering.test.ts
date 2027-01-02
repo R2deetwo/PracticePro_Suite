@@ -10,10 +10,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { dependencyVerdict, orderReplayable } from '../../src/services/offline/syncPolicy';
+import { dependencyVerdict, orderReplayable, findPendingCreateDependency } from '../../src/services/offline/syncPolicy';
 
 const ROOT = join(__dirname, '..', '..');
 const HOOK = readFileSync(join(ROOT, 'src/hooks/useOfflineQueue.ts'), 'utf8');
+const PROVIDER = readFileSync(join(ROOT, 'src/contexts/DataProvider.tsx'), 'utf8');
 const DB = readFileSync(join(ROOT, 'src/services/offline/localDatabase.ts'), 'utf8');
 
 describe('dependencyVerdict — when a dependent item may replay (Part D2)', () => {
@@ -46,6 +47,29 @@ describe('orderReplayable — FIFO by creation, deterministic on ties', () => {
         expect(orderReplayable(items).map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']); // 'd' has no timestamp → after every known one
         // input untouched
         expect(items[0].id).toBe('b');
+    });
+});
+
+describe('findPendingCreateDependency — the first real dependsOn producer (Part D2)', () => {
+    const queue = [
+        { id: 'create-b', mutationName: 'createItem', status: 'pending', timestamp: 20, args: { table: 'matters', data: { id: 'm-b' } } },
+        { id: 'create-a1', mutationName: 'createItem', status: 'done', timestamp: 5, args: { table: 'matters', data: { id: 'm-a' } } },
+        { id: 'create-a2', mutationName: 'createItem', status: 'pending', timestamp: 30, args: { table: 'matters', data: { id: 'm-a' } } },
+        { id: 'update-x', mutationName: 'updateItem', status: 'pending', timestamp: 40, args: { table: 'matters', data: { id: 'm-c' } } },
+    ];
+    it('finds the earliest still-pending create of the same table + record id', () => {
+        expect(findPendingCreateDependency(queue, { table: 'matters', recordId: 'm-a' })).toBe('create-a2'); // the done one is ignored
+        expect(findPendingCreateDependency(queue, { table: 'matters', recordId: 'm-b' })).toBe('create-b');
+    });
+    it('returns undefined for an unknown record, another table, or a non-create item', () => {
+        expect(findPendingCreateDependency(queue, { table: 'matters', recordId: 'm-c' })).toBeUndefined(); // updateItem is not a create
+        expect(findPendingCreateDependency(queue, { table: 'tasks', recordId: 'm-a' })).toBeUndefined();
+        expect(findPendingCreateDependency([], { table: 'matters', recordId: 'm-a' })).toBeUndefined();
+    });
+    it('DataProvider attaches it to every queued update and delete', () => {
+        expect(PROVIDER).toContain("dependsOn: findPendingCreateDependency(getPendingQueueSnapshot(), { table, recordId: mutationId }),");
+        expect(PROVIDER).toContain("dependsOn: findPendingCreateDependency(getPendingQueueSnapshot(), { table, recordId: id }),");
+        expect(PROVIDER).toContain("import { useOfflineQueue, registerConflictResolver, getPendingQueueSnapshot } from '../hooks/useOfflineQueue';");
     });
 });
 

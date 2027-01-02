@@ -126,6 +126,18 @@ export interface OfflineDocumentRecord {
     /** STORAGE PROTECTION (H1): a document with unsynchronised local edits is
      *  never evicted — set by the document edit path until the change syncs. */
     pendingEdits?: boolean;
+    /** STAGED UPLOAD (Part F): lifecycle of a binary staged for upload while
+     *  offline. Anything not yet `synced` is protected from eviction. */
+    status?: 'staged' | 'uploading' | 'failed' | 'synced';
+    /** SHA-256 of the staged bytes (hex) — integrity is re-verified before upload. */
+    sha256?: string;
+    /** The record this document belongs to; the upload waits for it to exist. */
+    parentId?: string;
+    parentTable?: string;
+    mimeType?: string;
+    sizeBytes?: number;
+    uploadAttempts?: number;
+    lastUploadError?: string;
 }
 
 export interface MetaRecord {
@@ -444,7 +456,7 @@ export interface DocumentUsageRow {
     lastAccessedAt: number;
     protected: boolean;
     /** Why the row is protected (empty when disposable). */
-    protectedReason?: 'pending_edits' | 'queued_operation' | 'caller' ;
+    protectedReason?: 'pending_edits' | 'queued_operation' | 'caller' | 'pending_upload';
 }
 
 export interface EvictionResult {
@@ -483,6 +495,7 @@ export async function listDocumentUsage(protect: Iterable<string> = []): Promise
             if (!rec) continue;
             let protectedReason: DocumentUsageRow['protectedReason'];
             if (rec.pendingEdits) protectedReason = 'pending_edits';
+            else if (rec.status && rec.status !== 'synced') protectedReason = 'pending_upload';
             else if (queuedRefs.has(rec.documentId)) protectedReason = 'queued_operation';
             else if (protectSet.has(rec.documentId)) protectedReason = 'caller';
             rows.push({

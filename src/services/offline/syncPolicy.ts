@@ -293,3 +293,20 @@ export function orderReplayable<T extends ReplayItemLike>(items: T[]): T[] {
     const time = (item: ReplayItemLike) => (typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : Number.MAX_SAFE_INTEGER);
     return [...items].sort((a, b) => time(a) - time(b) || a.id.localeCompare(b.id));
 }
+
+/**
+ * Pure (Part D2): the id of the still-pending `createItem` that will create
+ * `recordId` in `table`, if any — so an update/delete queued for that record
+ * waits for its own create instead of dead-lettering on a missing row. The
+ * earliest matching create wins (a retried create carries the same args).
+ */
+export function findPendingCreateDependency(
+    items: Array<{ id: string; mutationName: string; status?: string; timestamp?: number; args?: Record<string, unknown> }>,
+    target: { table: string; recordId: string },
+): string | undefined {
+    const matches = items
+        .filter((i) => i.mutationName === 'createItem' && i.status !== 'done')
+        .filter((i) => (i.args as any)?.table === target.table && (i.args as any)?.data?.id === target.recordId)
+        .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
+    return matches[0]?.id;
+}

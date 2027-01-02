@@ -19,7 +19,11 @@ against the Part D3 operation classes:
   PRIVILEGED         founder / admin / identity / entitlement / session writes
                      — must remain online (never queued without a security design)
   CONNECTIVITY       uploads, messaging, payments, email/SMS/WhatsApp gateways
-  ONLINE_ONLY        named in scripts/offline_mutation_policy.json (reviewed)
+  CONDITIONAL        core domain record — queueable ONLY with a stable idempotency
+                     key (creates) or a base updatedAt (updates) + conflict
+                     detection; the explicit Stage-3 wiring backlog
+  ONLINE_ONLY        reviewed in scripts/offline_mutation_policy.json (module
+                     rules, name overrides, site overrides) — must stay connected
   UNCLASSIFIED       no decision recorded yet — needs one (count is the to-do)
 
 It also flags call sites with no visible error handling within a few lines
@@ -77,7 +81,13 @@ def load_registry():
 def load_policy():
     if POLICY_FILE.exists():
         return json.loads(POLICY_FILE.read_text(encoding="utf-8"))
-    return {"online_only": [], "notes": {}}
+    return {"online_only": [], "module_rules": {}, "name_overrides": {}, "site_overrides": {}, "notes": {}}
+
+
+def _override(value: str) -> tuple[str, str]:
+    """'CLASS: reason' → (class, reason)."""
+    cls, _, reason = str(value).partition(':')
+    return cls.strip(), (reason or 'reviewed').strip()
 
 
 def scan_tree(registry, policy):
@@ -115,17 +125,32 @@ def scan_tree(registry, policy):
 
 def classify(site, policy):
     full = f"{site['module']}.{site['name']}"
+    site_key = f"{site['file']}:{site['line']}"
     if site["kind"] == "action":
         return "ACTION_READ", "Convex action (read/side-effect via action) — connectivity-dependent by nature; listed, not queued"
     if site["module"] in PRIVILEGED_MODULES or PRIVILEGED_RE.search(site["name"]):
         return "PRIVILEGED", "Founder/admin/identity/entitlement/session write — must remain online"
     if CONNECTIVITY_RE.search(site["name"]):
         return "CONNECTIVITY", "Upload / messaging / payment / email gateway — cannot be replayed offline"
+    # A REGISTERED name reached through the offline write path is queued, whatever its module.
+    if site["registered"] and (site["via_queue_file"] or site["via_provider"]):
+        return "QUEUED", "Registered in the outbox and reached through the offline write path"
+    # Reviewed decisions, most specific first: a single call site, a single name, then the module.
+    for key in (site_key, f"~{site['file']}:{site['line']}"):
+        if key in (policy.get("site_overrides") or {}):
+            cls, reason = _override(policy["site_overrides"][key])
+            return cls, f"site decision: {reason}"
+    if full in (policy.get("name_overrides") or {}):
+        cls, reason = _override(policy["name_overrides"][full])
+        return cls, f"name decision: {reason}"
+    if site["module"] in (policy.get("module_rules") or {}):
+        rule = policy["module_rules"][site["module"]]
+        if rule.get("class") == "CONDITIONAL":
+            return "CONDITIONAL", f"module decision: {rule.get('reason', '')}"
+        return rule.get("class", "ONLINE_ONLY"), f"module decision: {rule.get('reason', 'reviewed')}"
     if site["name"] in policy.get("online_only", []):
         return "ONLINE_ONLY", (policy.get("notes") or {}).get(site["name"], "Reviewed: online only")
     if site["registered"]:
-        if site["via_queue_file"] or site["via_provider"]:
-            return "QUEUED", "Registered in the outbox and reached through the offline write path"
         return "REGISTERED_DIRECT", "Registered, but this call site bypasses the queue — wire it or record an online-only decision"
     return "UNCLASSIFIED", "No decision recorded — needs a queue/online-only classification"
 
@@ -153,10 +178,11 @@ def render_markdown(rep):
            f"Queue registry (`src/hooks/useOfflineQueue.ts` `MUTATION_NAMES`): **{rep['registry_size']}** names. "
            f"Convex call sites in `src/`: **{rep['sites']}** across {rep['files']} files.", "",
            "## Coverage summary", ""]
-    for label in ("QUEUED", "REGISTERED_DIRECT", "PRIVILEGED", "CONNECTIVITY", "ONLINE_ONLY", "UNCLASSIFIED", "ACTION_READ"):
+    for label in ("QUEUED", "REGISTERED_DIRECT", "CONDITIONAL", "PRIVILEGED", "CONNECTIVITY", "ONLINE_ONLY", "UNCLASSIFIED", "ACTION_READ"):
         out.append(f"- **{label}**: {rep['counts'].get(label, 0)}")
     out.append(f"- mutation call sites with no visible error handling within 6 lines: {rep['unhandled_mutation_sites']} (informational)")
     for label, title in (("REGISTERED_DIRECT", "Registered but called directly (wire these or record an online-only decision)"),
+                        ("CONDITIONAL", "Conditionally queueable core records — the Stage-3 wiring backlog (idempotency key / base updatedAt + conflict detection required)"),
                         ("UNCLASSIFIED", "No decision recorded (needs one)")):
         subset = [r for r in rep["rows"] if r["class"] == label]
         by_name = defaultdict(list)

@@ -15,6 +15,8 @@ import StatsWidget from './dashboard/StatsWidget';
 import CalendarWidget from './dashboard/CalendarWidget';
 import RecentPropertiesWidget from './dashboard/RecentPropertiesWidget';
 import { useUI } from '../contexts/UIContext';
+import { useOfflineQueue } from '../hooks/useOfflineQueue';
+import { toEpochMs } from '../services/offline/syncPolicy';
 import { useCoreState } from '../contexts/CoreContext';
 import { useMatterState } from '../contexts/MatterContext';
 import { useExecutionState } from '../contexts/ExecutionContext';
@@ -552,11 +554,33 @@ const Dashboard: React.FC = () => {
     // open→done) through the same dedicated mutation the Kanban uses — a
     // visual-only toggle would drift the feed from the truth.
     const completeTaskMutation = useMutation(api.myFunctions.updateTaskStatus);
+    // OFFLINE (Stage 3, 2027-01-02): completing a task from the feed is a
+    // common field action; queued through the SAME registered mutation the
+    // Kanban/useTasks path uses, so the intent survives and syncs on reconnect.
+    const { queueMutation, isOnline: queueOnline } = useOfflineQueue();
     const [completingTaskKey, setCompletingTaskKey] = useState<string | null>(null);
     const handleCompleteTaskFromFeed = async (item: AttentionItem) => {
         const taskId = item.record?.id || item.key.replace(/^task:/, '');
         if (!taskId) return;
         setCompletingTaskKey(item.key);
+        if (!queueOnline) {
+            queueMutation({
+                mutationName: 'updateTaskStatus',
+                args: {
+                    taskId,
+                    status: 'done',
+                    completionNote: 'Completed from the dashboard Attention Centre',
+                    userEmail: currentUser?.email ?? undefined,
+                },
+                label: 'Task completed from the dashboard (offline)',
+                // PART E2: the feed row's revision, so the server can refuse to clobber a newer edit
+                baseUpdatedAt: toEpochMs((item.record as any)?.updatedAt ?? (item.record as any)?._updatedAt),
+                localBefore: item.record ?? null,
+            });
+            addToast('Task completed — saved on this device; it will sync when you reconnect.', { type: 'info', duration: 5000 });
+            setCompletingTaskKey(null);
+            return;
+        }
         try {
             await completeTaskMutation({
                 taskId,

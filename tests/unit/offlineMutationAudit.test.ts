@@ -39,7 +39,7 @@ describe('offline_audit — the mutation coverage matrix', () => {
     });
 
     it('every site lands in exactly one Part-D3 class', () => {
-        const classes = ['QUEUED', 'REGISTERED_DIRECT', 'PRIVILEGED', 'CONNECTIVITY', 'ONLINE_ONLY', 'UNCLASSIFIED', 'ACTION_READ'];
+        const classes = ['QUEUED', 'REGISTERED_DIRECT', 'CONDITIONAL', 'PRIVILEGED', 'CONNECTIVITY', 'ONLINE_ONLY', 'UNCLASSIFIED', 'ACTION_READ'];
         for (const r of rep.rows) {
             expect(classes).toContain(r.class);
             expect(r.reason.length).toBeGreaterThan(10);
@@ -48,11 +48,30 @@ describe('offline_audit — the mutation coverage matrix', () => {
         expect(sum).toBe(rep.sites);
     });
 
-    it('the registered mutations reach the queue through the offline write path, and the two known direct call sites are named', () => {
-        expect(rep.counts.QUEUED).toBeGreaterThan(20);
-        expect(rep.counts.REGISTERED_DIRECT).toBeGreaterThan(0);
-        const direct = rep.rows.filter((r) => r.class === 'REGISTERED_DIRECT').map((r) => `${r.module}.${r.name}`).sort();
-        expect(direct).toEqual(expect.arrayContaining(['myFunctions.updateItem', 'myFunctions.updateTaskStatus']));
+    it('every registered mutation reaches the queue through the offline write path — the former direct sites are resolved', () => {
+        expect(rep.counts.QUEUED).toBeGreaterThan(30);
+        expect(rep.counts.REGISTERED_DIRECT || 0).toBe(0);
+        const dashboard = rep.rows.filter((r) => r.file.endsWith('components/Dashboard.tsx') && r.name === 'updateTaskStatus');
+        expect(dashboard).toHaveLength(1);
+        expect(dashboard[0].class).toBe('QUEUED'); // wired through useOfflineQueue when offline
+        const onboarding = rep.rows.filter((r) => r.file.endsWith('ShortletOnboarding.tsx') && r.name === 'updateItem');
+        expect(onboarding).toHaveLength(1);
+        expect(onboarding[0].class).toBe('ONLINE_ONLY'); // reviewed site decision: a connected onboarding flow
+        expect(onboarding[0].reason).toMatch(/site decision: workspace onboarding/);
+    });
+
+    it('the matrix is FULLY classified — no write site is left without a decision, and the gate exits 0', () => {
+        expect(rep.counts.UNCLASSIFIED || 0).toBe(0);
+        expect(rep.counts.CONDITIONAL).toBeGreaterThan(100); // the explicit Stage-3 wiring backlog
+        expect(rep.counts.ONLINE_ONLY).toBeGreaterThan(150);
+        expect(rep.counts.CONNECTIVITY).toBeGreaterThan(70);
+        let failed = false;
+        try { execFileSync('python3', ['scripts/offline_audit.py', '--fail-unclassified'], { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' }); } catch (e: any) { failed = true; }
+        expect(failed).toBe(false);
+        // …and the gate runs inside `npm run lint`
+        expect(readFileSync(join(ROOT, 'package.json'), 'utf8')).toContain('python3 scripts/offline_audit.py --fail-unclassified');
+        // every conditional/online decision carries a reason (the matrix says WHY)
+        for (const r of rep.rows) if (r.class === 'CONDITIONAL' || r.class === 'ONLINE_ONLY') expect(r.reason.length).toBeGreaterThan(20);
     });
 
     it('privileged, connectivity-dependent and action calls are never reported as queued', () => {
@@ -66,17 +85,18 @@ describe('offline_audit — the mutation coverage matrix', () => {
         expect(rep.counts.CONNECTIVITY).toBeGreaterThan(5);
     });
 
-    it('the unclassified backlog is counted, not hidden', () => {
-        expect(rep.counts.UNCLASSIFIED).toBeGreaterThan(100);
-        // --fail-unclassified is NOT wired into CI while the backlog stands; it must exit 1 when asked
-        let failed = false;
-        try { execFileSync('python3', ['scripts/offline_audit.py', '--json', '--fail-unclassified'], { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' }); } catch (e: any) { failed = e.status === 1; }
-        expect(failed).toBe(true);
+    it('every conditional rule names the guard it requires (idempotency key / base updatedAt)', () => {
+        const policy = JSON.parse(readFileSync(join(ROOT, 'scripts/offline_mutation_policy.json'), 'utf8'));
+        for (const [module, rule] of Object.entries(policy.module_rules as Record<string, { class: string; reason: string }>)) {
+            if (rule.class === 'CONDITIONAL') expect(rule.reason, module).toMatch(/idempotency|updatedAt|stable key/i);
+        }
+        // identity/session modules are never queueable
+        for (const m of ['sentryPortal', 'gatehouseAccounts', 'wooshGatehouse']) expect(policy.module_rules[m].class, m).toBe('ONLINE_ONLY');
     });
 
     it('the committed matrix artifact is current', () => {
         const artifact = readFileSync(join(ROOT, 'docs/offline-mutation-coverage.md'), 'utf8');
-        const fresh = run([]);
+        const fresh = run(['--fail-unclassified']);
         expect(artifact.replace(/\s+$/,'')).toBe(fresh.replace(/\s+$/,''));
     });
 });
