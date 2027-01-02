@@ -396,8 +396,12 @@ const Dashboard: React.FC = () => {
 
     const attentionFollowUps = useQuery(
         api.invoiceFollowUps.listFollowUps,
-        coreState?.firmDetails?.id && !isDemoSession
-            ? { firmId: coreState.firmDetails.id, sessionToken: bearerToken ?? undefined }
+        canViewBilling && coreState?.firmDetails?.id && bearerToken && !isDemoSession
+            ? {
+                firmId: coreState.firmDetails.id,
+                sessionToken: bearerToken,
+                userEmail: currentUser?.email ?? undefined,
+            }
             : 'skip',
     ) as any[] | undefined;
 

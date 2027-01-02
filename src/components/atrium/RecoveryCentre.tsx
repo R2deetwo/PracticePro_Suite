@@ -86,8 +86,8 @@ export const RecoveryCentre: React.FC<RecoveryCentreProps> = ({
 
     const followUps = useQuery(
         api.invoiceFollowUps.listFollowUps,
-        firmId
-            ? { firmId, userEmail: currentUser?.email ?? undefined, sessionToken: bearerToken ?? undefined }
+        firmId && bearerToken
+            ? { firmId, userEmail: currentUser?.email ?? undefined, sessionToken: bearerToken }
             : 'skip',
     ) as any[] | undefined;
 
@@ -116,7 +116,7 @@ export const RecoveryCentre: React.FC<RecoveryCentreProps> = ({
                 case 'recovery': return item.stage === 'recovery';
                 case 'disputed': return fu?.status === 'disputed';
                 case 'promise_broken':
-                    return fu?.status === 'promise_to_pay' && fu?.surfaces === true;
+                    return fu?.status === 'promise_to_pay' && fu?.surface === 'resurface';
                 case 'snoozed': return fu?.status === 'snoozed' && fu?.visible !== false;
                 default: return true;
             }

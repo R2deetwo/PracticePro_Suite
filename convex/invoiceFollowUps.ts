@@ -228,7 +228,7 @@ export const listFollowUps = query({
     const nowISO = args.todayISO || new Date().toISOString().slice(0, 10);
     return rows
       .filter((r: any) => (args.status ? r.status === args.status : true))
-      .sort((a: any, b: any) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .sort((a: any, b: any) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0))
       .map((r: any) => {
         const surface = resolveFollowUpSurface(r, nowISO);
         return { ...r, _id: String(r._id), ...surface };

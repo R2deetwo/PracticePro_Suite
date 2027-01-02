@@ -274,3 +274,11 @@ While the dispatches ran, a concurrent operator pushed `dbdd4c6` (shared glass m
 - The gated 5 stayed gated (never counted as passes) in both runs — the harness contract held.
 - `atrium-e2e.yml` remains dispatch-only and self-contained, but it builds against a staging backend it does NOT deploy; the staging drift found in step J.2-2 is a standing operational hazard. Recommendation recorded in AT-10: add a staging-convex-deploy (or deploy-verification) step to the workflow.
 - The E2E evidence artifacts (traces, ledger export) for runs #4/#5 are attached to the workflow runs (30-day retention).
+
+---
+
+## K. Reconciliation Addendum (2027-01-02 — Defect D11 Resolved & Verified)
+
+- **D11 Fix Applied:** Gated `api.invoiceFollowUps.listFollowUps` on `canViewBilling && coreState?.firmDetails?.id && bearerToken && !isDemoSession` in `src/components/Dashboard.tsx` and `firmId && bearerToken` in `src/components/atrium/RecoveryCentre.tsx`, fixed `RecoveryCentre.tsx` `promise_broken` filter (`fu?.surface === 'resurface'`), hardened `convex/invoiceFollowUps.ts` sort fallback (`updatedAt ?? createdAt ?? 0`), and added conditional `npx convex deploy` staging sync to `.github/workflows/atrium-e2e.yml`.
+- **Regression Coverage:** Added `tests/unit/invoiceFollowUpsD11.test.ts` (6 tests); all 13 Atrium/financial/auth suites (284/284 tests) and `vite build` pass.
+- **Staging E2E Next Step:** Dispatch `.github/workflows/atrium-e2e.yml` on `main` in GitHub Actions to confirm `A12` and `H1` green against `dev:sincere-avocet-927` (see `docs/audits/2027-01-02-atrium-d11-financial-acceptance.md`).

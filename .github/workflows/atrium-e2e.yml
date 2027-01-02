@@ -49,6 +49,7 @@ jobs:
       ATRIUM_E2E_TEST_PASSWORD: ${{ secrets.ATRIUM_E2E_TEST_PASSWORD }}
       ATRIUM_E2E_FIRM_A_ID: ${{ secrets.ATRIUM_E2E_FIRM_A_ID }}
       ATRIUM_E2E_FIRM_B_ID: ${{ secrets.ATRIUM_E2E_FIRM_B_ID }}
+      CONVEX_STAGING_DEPLOY_KEY: ${{ secrets.CONVEX_STAGING_DEPLOY_KEY }}
       GITHUB_SHA: ${{ github.sha }}
     steps:
       - name: Fail fast if staging secrets are absent
@@ -69,6 +70,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Sync Convex staging backend (prevent function/schema drift)
+        if: env.CONVEX_STAGING_DEPLOY_KEY != ''
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_STAGING_DEPLOY_KEY }}
+        run: npx convex deploy --cmd "echo 'staging functions synced'"
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
