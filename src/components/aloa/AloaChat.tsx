@@ -4323,6 +4323,10 @@ export const AloaChat: React.FC<{
                         const modelMsg: AloaMessage = {
                             id: streamMsgId,
                             role: 'model',
+                            // ORDERING CONTRACT (2026-12-23): the final card
+                            // replaces the stamped placeholder IN PLACE — it
+                            // MUST keep carrying a real createdAt so the fresh
+                            // turn stays at the bottom of the thread.
                             createdAt: Date.now(),
                             content: parsedForm ? '' : validatedText,
                             interactiveForm: parsedForm ?? undefined,
