@@ -169,44 +169,106 @@ jobs:
           esac
           echo "release_ok=true" >> "$GITHUB_OUTPUT"
 
-      - name: Release source — the served release must be THIS repo's writer output
+      - name: Release source — the served release must be THIS repo's writer output, at the expected revision
         # Post-A4 gap (2027-01-01): frontend==backend consistency passed while
         # production served f6eb8bc — a commit from the second writer's repo that
-        # does not exist here and lacks this repo's merged work. The served sha
-        # must be one of this repo's own recent successful CI-writer deploys.
+        # does not exist here and lacks this repo's merged work. Consistency is
+        # not identity. This step proves the full release-source chain:
+        #   repository identity → served metadata → commit membership →
+        #   successful-writer provenance → newest-approved-revision ordering.
+        # It fails closed whenever it cannot prove the chain, and every failure
+        # names the expected and actual commit identifiers.
         id: release_source
         if: env.DRILL != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_REPOSITORY: R2deetwo/PracticePro_Suite
+          EXPECTED_BRANCH: main
+          EXPECTED_APP: practice-pro-suite
+          EXPECTED_ENVIRONMENT: production
+          EXPECTED_BACKEND: curious-warthog-757
+          WRITER_WORKFLOW: deploy-production-frontend.yml
+          SETTLE_GRACE_SECONDS: "1200"
         run: |
           set -uo pipefail
-          FRONT_SHA=$(curl -sS --max-time 20 "$PROD_TARGET/version.json" 2>/dev/null | jq -r '.sha // "missing"' 2>/dev/null)
-          # The last 10 successful writer runs — the APK bot's [skip ci] bumps
-          # trigger the writer too, so every legitimate served sha appears in
-          # this window (a deploy settles well inside 10 runs / ~15 min polls).
+          fail() { echo "::error::$*"; echo "source_ok=false" >> "$GITHUB_OUTPUT"; exit 1; }
+
+          # 0. Repository identity — a copy of this workflow in another repository
+          #    must not be able to certify its own deployments.
+          [ "${{ github.repository }}" = "$EXPECTED_REPOSITORY" ] \
+            || fail "RELEASE-SOURCE REFUSED: this watchdog runs in '${{ github.repository }}', not the authoritative repository '$EXPECTED_REPOSITORY'. Only the authoritative repository's writer may certify production."
+
+          # 1. Served metadata — missing or inconsistent fields are themselves a failure.
+          MANIFEST=$(curl -sS --max-time 20 "$PROD_TARGET/version.json" 2>/dev/null || echo '{}')
+          FRONT_SHA=$(echo "$MANIFEST" | jq -r '.sha // "missing"' 2>/dev/null)
+          FRONT_BRANCH=$(echo "$MANIFEST" | jq -r '.branch // "missing"' 2>/dev/null)
+          FRONT_APP=$(echo "$MANIFEST" | jq -r '.app // "missing"' 2>/dev/null)
+          FRONT_ENV=$(echo "$MANIFEST" | jq -r '.environment // "missing"' 2>/dev/null)
+          FRONT_BACKEND=$(echo "$MANIFEST" | jq -r '.backend // "missing"' 2>/dev/null)
+          FRONT_BUILT=$(echo "$MANIFEST" | jq -r '.builtAt // .commitTime // "missing"' 2>/dev/null)
+          FRONT_STATUS=$(echo "$MANIFEST" | jq -r '.status // "missing"' 2>/dev/null)
+          echo "served_sha=$FRONT_SHA" >> "$GITHUB_OUTPUT"
+          echo "served_built_at=$FRONT_BUILT" >> "$GITHUB_OUTPUT"
+          echo "Served manifest: app=$FRONT_APP branch=$FRONT_BRANCH environment=$FRONT_ENV backend=$FRONT_BACKEND status=$FRONT_STATUS builtAt=$FRONT_BUILT sha=${FRONT_SHA:0:12}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          echo "$FRONT_SHA" | grep -Eq '^[0-9a-f]{40}$' || fail "RELEASE METADATA INVALID: version.json sha is '$FRONT_SHA' (expected a 40-hex commit). Missing or malformed release metadata cannot be certified."
+          [ "$FRONT_APP" = "$EXPECTED_APP" ] || fail "RELEASE METADATA INVALID: version.json app is '$FRONT_APP' (expected '$EXPECTED_APP')."
+          [ "$FRONT_BRANCH" = "$EXPECTED_BRANCH" ] || fail "RELEASE-SOURCE MISMATCH: production declares branch '$FRONT_BRANCH' (expected '$EXPECTED_BRANCH')."
+          [ "$FRONT_ENV" = "$EXPECTED_ENVIRONMENT" ] || fail "RELEASE METADATA INVALID: production declares environment '$FRONT_ENV' (expected '$EXPECTED_ENVIRONMENT')."
+          [ "$FRONT_BACKEND" = "$EXPECTED_BACKEND" ] || fail "RELEASE-SOURCE MISMATCH: production declares backend '$FRONT_BACKEND' (expected '$EXPECTED_BACKEND')."
+          [ "$FRONT_STATUS" = "healthy" ] || fail "RELEASE METADATA INVALID: production declares status '$FRONT_STATUS' (expected 'healthy')."
+          BUILT_EPOCH=$(date -d "$FRONT_BUILT" +%s 2>/dev/null || echo "")
+          [ -n "$BUILT_EPOCH" ] || fail "RELEASE METADATA INVALID: builtAt '$FRONT_BUILT' is not a parseable timestamp."
+
+          # 2. Repository membership — the served commit must exist in THIS repository.
+          COMMIT_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 \
+            -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/commits/$FRONT_SHA")
+          case "$COMMIT_CODE" in
+            200) echo "✅ served commit ${FRONT_SHA:0:12} exists in $EXPECTED_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            404) fail "RELEASE-SOURCE MISMATCH: production serves ${FRONT_SHA:0:12}, which does not exist in the authoritative repository $EXPECTED_REPOSITORY. This is a foreign release — the second writer (the practiceprosystems-ubah pipeline / its Vercel marketplace integration) deployed it over this repository's release. Expected: the head sha of the latest successful 'Deploy to Production (CI writer)' run. Re-run the writer on main and disable the competing pipeline (ARCHITECTURE.md → one production writer)." ;;
+            *) fail "RELEASE-SOURCE UNKNOWN: the commit-membership check could not answer (HTTP $COMMIT_CODE). Fail-closed by design." ;;
+          esac
+
+          # 3. Writer provenance — the served sha must be a successful run of this repo's writer.
           RUNS=$(curl -sS --max-time 20 -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy-production-frontend.yml/runs?status=success&per_page=10")
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/$WRITER_WORKFLOW/runs?status=success&per_page=30")
           if ! echo "$RUNS" | jq -e '.workflow_runs' >/dev/null 2>&1; then
-            echo "::error::RELEASE-SOURCE UNKNOWN: the Actions API did not answer with a runs list — the watchdog cannot verify WHERE the served release came from. Fail-closed by design."
-            exit 1
+            fail "RELEASE-SOURCE UNKNOWN: the Actions API did not answer with a runs list — the watchdog cannot verify WHERE the served release came from. Fail-closed by design."
           fi
-          COUNT=$(echo "$RUNS" | jq '.workflow_runs | length')
-          if [ "$COUNT" -eq 0 ]; then
-            echo "::error::RELEASE-SOURCE UNKNOWN: no successful 'Deploy to Production (CI writer)' run exists in this repository, yet production is serving ${FRONT_SHA:0:12}. Nothing from this repo ever deployed that release."
-            exit 1
+          echo "$RUNS" | jq -r '.workflow_runs | sort_by(-.run_number) | .[] | [.run_number, .head_sha, .run_started_at] | @tsv' > /tmp/writer_runs.tsv
+          COUNT=$(wc -l < /tmp/writer_runs.tsv | tr -d ' ')
+          [ "$COUNT" -gt 0 ] || fail "RELEASE-SOURCE UNKNOWN: no successful 'Deploy to Production (CI writer)' run exists in this repository, yet production is serving ${FRONT_SHA:0:12}. Nothing from this repo ever deployed that release."
+          LATEST_NUM=$(head -1 /tmp/writer_runs.tsv | cut -f1)
+          LATEST_SHA=$(head -1 /tmp/writer_runs.tsv | cut -f2)
+          LATEST_START=$(head -1 /tmp/writer_runs.tsv | cut -f3)
+          LATEST_EPOCH=$(date -d "$LATEST_START" +%s 2>/dev/null || echo "")
+          [ -n "$LATEST_EPOCH" ] || fail "RELEASE-SOURCE UNKNOWN: could not parse the latest writer run's start time ('$LATEST_START')."
+          echo "expected_sha=$LATEST_SHA" >> "$GITHUB_OUTPUT"
+          echo "latest_writer_run=$LATEST_NUM" >> "$GITHUB_OUTPUT"
+          echo "latest_writer_started=$LATEST_START" >> "$GITHUB_OUTPUT"
+          echo "Latest successful writer run: #$LATEST_NUM sha=${LATEST_SHA:0:12} started=$LATEST_START" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ "$FRONT_SHA" != "$LATEST_SHA" ]; then
+            if grep -qFx "$FRONT_SHA" <(cut -f2 /tmp/writer_runs.tsv); then
+              # An older writer release is still serving. Legitimate only while a
+              # newer approved deployment is still settling; after the grace
+              # window it is a silent replacement by an older release.
+              AGE=$(( LATEST_EPOCH - BUILT_EPOCH ))
+              if [ "$AGE" -gt "$SETTLE_GRACE_SECONDS" ]; then
+                fail "RELEASE REGRESSION: production serves ${FRONT_SHA:0:12} (built $FRONT_BUILT) but a NEWER approved deployment exists — writer run #$LATEST_NUM deployed ${LATEST_SHA:0:12} at $LATEST_START, more than $((SETTLE_GRACE_SECONDS / 60)) minutes ago. An older release has replaced the newer one. Re-run the writer on main; do not roll back without an approved incident decision."
+              fi
+              echo "::warning::RELEASE SETTLING: production still serves ${FRONT_SHA:0:12}; the newest approved writer release is ${LATEST_SHA:0:12} (run #$LATEST_NUM, $LATEST_START). Allowed for $((SETTLE_GRACE_SECONDS / 60)) minutes." | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              fail "RELEASE-SOURCE MISMATCH: production serves ${FRONT_SHA:0:12}, which is NOT among this repository's successful writer deploys (newest: run #$LATEST_NUM ${LATEST_SHA:0:12}). The most likely cause is the SECOND WRITER (the practiceprosystems-ubah pipeline / its Vercel marketplace integration) deploying over this repository's release — as it did on 2026-12-30 14:28 UTC with f6eb8bc (1.0.1265), wiping cf044f9/1.0.1262. Re-run 'Deploy to Production (CI writer)' on main and disable the other pipeline (ARCHITECTURE.md → one production writer)."
+            fi
           fi
-          echo "$RUNS" | jq -r '.workflow_runs[].head_sha' > /tmp/writer_shas.txt
-          echo "served sha=${FRONT_SHA:0:12}; this repo's last $COUNT successful writer deploys:" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-          awk '{print "  " substr($0,1,12)}' /tmp/writer_shas.txt | tee -a "$GITHUB_STEP_SUMMARY"
-          if grep -qFx "$FRONT_SHA" /tmp/writer_shas.txt; then
-            echo "✅ the served release was produced by this repository's CI writer" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "source_ok=true" >> "$GITHUB_OUTPUT"
+          if [ "$FRONT_SHA" = "$LATEST_SHA" ]; then
+            echo "✅ the served release ${FRONT_SHA:0:12} is the output of this repository's writer (latest successful run #$LATEST_NUM)" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "::error::RELEASE-SOURCE MISMATCH: production serves ${FRONT_SHA:0:12}, which is NOT among this repo's successful writer deploys. The most likely cause is the SECOND WRITER (the practiceprosystems-ubah pipeline / its Vercel marketplace integration) deploying over this repo's release — as it did on 2026-12-30 14:28 UTC with f6eb8bc (1.0.1265), wiping this repo's cf044f9/1.0.1262. Do not trust the deployed build: re-run 'Deploy to Production (CI writer)' on main and disable the other pipeline (see ARCHITECTURE.md 'one production writer' — an owner-level action)."
-            echo "source_ok=false" >> "$GITHUB_OUTPUT"
-            exit 1
+            echo "✅ the served release ${FRONT_SHA:0:12} is an older successful writer release (settling; newest approved: ${LATEST_SHA:0:12}, run #$LATEST_NUM)" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+          echo "source_ok=true" >> "$GITHUB_OUTPUT"
 
       - name: Probe Cloudflare mirror (report-only — build pins the retired backend until repointed)
         if: env.DRILL != 'true'
@@ -238,7 +300,11 @@ jobs:
           | Frontend root | ${{ steps.frontend.outputs.root_http_code }} (expect 200) |
           | version.json | ${{ steps.frontend.outputs.version_status }} (expect healthy) |
           | Convex backend | ${{ steps.backend.outputs.backend_ok || 'skipped (drill)' }} |
+          | Release source | ${{ steps.release_source.outputs.source_ok || 'not run' }} (expect true) |
+          | Served commit | ${{ steps.release_source.outputs.served_sha || 'unknown' }} |
+          | Expected commit (latest writer run #${{ steps.release_source.outputs.latest_writer_run || '?' }}) | ${{ steps.release_source.outputs.expected_sha || 'unknown' }} |
           | Release source | ${{ steps.release_source.outputs.source_ok || 'skipped (drill)' }} (expect true — served sha from THIS repo's writer) |
+          | Served / expected commit | ${{ steps.release_source.outputs.served_sha || 'unknown' }} / ${{ steps.release_source.outputs.expected_sha || 'unknown' }} |
 
           **Next steps:** follow RUNBOOK.md → "Incident: site down".
           This issue closes automatically when the watchdog recovers.
