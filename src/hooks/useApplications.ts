@@ -24,6 +24,9 @@ import { useCallback } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useAuth } from "../contexts/AuthContext";
+import { useOfflineQueue, getPendingQueueSnapshot } from './useOfflineQueue';
+import { findPendingCreateDependency } from '../services/offline/syncPolicy';
+import { useUI } from '../contexts/UIContext';
 
 // ─── The read ───────────────────────────────────────────────────────────────
 
@@ -112,11 +115,31 @@ export type RecordApplicationInput = {
 export function useRecordApplication() {
   const recordApplicationMutation = useMutation(api.applications.recordApplication);
   const { currentUser, bearerToken } = useAuth();
+  const { queueMutation, isOnline } = useOfflineQueue();
+  const { addToast } = useUI();
 
   return useCallback(
     async (args: RecordApplicationInput) => {
       if (!currentUser?.firmId) {
         throw new Error("Sign in to record applications for your firm.");
+      }
+      // OFFLINE (Offline-First Part D3/D4): a court application recorded in the
+      // field is queued — the idempotency key is generated ONCE here and reused
+      // across every retry, so the server's dedupe can never double-record it.
+      // It waits for the matter's own create if that is still in the outbox.
+      if (!isOnline) {
+        const idempotencyKey = args.idempotencyKey ?? crypto.randomUUID();
+        queueMutation({
+          mutationName: 'recordApplication',
+          args: { userEmail: currentUser?.email, firmId: currentUser.firmId, matterId: args.matterId, proceedingId: args.proceedingId,
+            party: args.party, applicationType: args.applicationType, description: args.description, filedOn: args.filedOn,
+            returnDate: args.returnDate ?? '', source: args.source, note: args.note, idempotencyKey },
+          label: `Application — ${args.applicationType || args.description.slice(0, 40)}`,
+          idempotencyKey,
+          dependsOn: findPendingCreateDependency(getPendingQueueSnapshot(), { table: 'matters', recordId: args.matterId }),
+        });
+        addToast('Application saved offline — it will be recorded when you reconnect.', { type: 'info', duration: 5000 });
+        return { success: true, offline: true, queued: true, idempotencyKey } as any;
       }
       return recordApplicationMutation({
         sessionToken: bearerToken ?? undefined,
@@ -156,11 +179,25 @@ export type UpdateApplicationStatusInput = {
 export function useUpdateApplicationStatus() {
   const updateApplicationStatusMutation = useMutation(api.applications.updateApplicationStatus);
   const { currentUser, bearerToken } = useAuth();
+  const { queueMutation, isOnline } = useOfflineQueue();
+  const { addToast } = useUI();
 
   return useCallback(
     async (args: UpdateApplicationStatusInput) => {
       if (!currentUser?.firmId) {
         throw new Error("Sign in to update applications for your firm.");
+      }
+      // OFFLINE: queued; the server's fromStatus stale-state guard still applies
+      // at replay, so a concurrent transition can never be overwritten.
+      if (!isOnline) {
+        queueMutation({
+          mutationName: 'updateApplicationStatus',
+          args: { userEmail: currentUser?.email, firmId: currentUser.firmId, matterId: args.matterId, applicationId: args.applicationId,
+            fromStatus: args.fromStatus, toStatus: args.toStatus, reason: args.reason, decidedOn: args.decidedOn, outcome: args.outcome },
+          label: `Application status → ${args.toStatus}`,
+        });
+        addToast('Status change saved offline — it will sync when you reconnect.', { type: 'info', duration: 5000 });
+        return { success: true, offline: true, queued: true } as any;
       }
       return updateApplicationStatusMutation({
         sessionToken: bearerToken ?? undefined,

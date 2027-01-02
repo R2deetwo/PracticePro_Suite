@@ -98,6 +98,11 @@ import {
     type ConflictRecord,
 } from '../services/offline/localDatabase';
 import {
+    listPendingUploads, shouldDeferForPendingParent,
+    uploadStagedDocumentOnce, resumeInterruptedUploads,
+} from '../services/offline/offlineDocuments';
+import { getOfflineDocument as _getStagedDocument } from '../services/offline/localDatabase';
+import {
     sanitizeQueueArgs,
     classifyReplayError,
     nextBackoffMs,
@@ -152,7 +157,14 @@ export function markSyncedAt(now = Date.now()): void {
  * Add a name here ONLY when the server function rejects a repeated key by
  * returning the original transaction (never when it would silently double-apply).
  */
-const IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>(['recordTrustTransaction', 'collectRentPayment']);
+const IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>([
+    'recordTrustTransaction',
+    'collectRentPayment',
+    // Vega court process (2027-01-02): the server dedupes creates on idempotencyKey
+    'recordApplication',
+    'recordCourtOrder',
+    'recordFeeEntry',
+]);
 
 /**
  * REVISION-CHECKED MUTATIONS (Part E2): server functions that refuse to
@@ -180,6 +192,16 @@ const MUTATION_NAMES = [
     'createMaintenanceTicket',  // portals.ts — tenant submitting a maintenance ticket
     'cancelMaintenanceTicket',   // portals.ts — tenant cancelling their own ticket
     'settleUnitPeriods',         // sentry.ts — OnboardUnitLedgerModal historical period settlement
+    // Vega court process (Offline-First Stages 3–6, 2027-01-02): every create
+    // below dedupes on idempotencyKey server-side; every status update carries
+    // a fromStatus stale-state guard — a replay can never double-record or
+    // overwrite a concurrent transition.
+    'recordApplication',         // applications.ts — court application recorded in the field
+    'updateApplicationStatus',   // applications.ts — status transitions
+    'recordCourtOrder',          // courtOrders.ts — court order (composed deadline)
+    'updateOrderStatus',         // courtOrders.ts — order status transitions
+    'recordFeeEntry',            // fees.ts — fee recorded in the field
+    'markFeeEntryPaid',          // fees.ts — settlement (refuses an already-paid entry)
 ] as const;
 type MutationName = (typeof MUTATION_NAMES)[number];
 
@@ -525,7 +547,7 @@ export function useOfflineQueue() {
     // created — the queued args can hold a stale (or missing) session token.
     // At replay time we overwrite it with the CURRENT bearer so identity is
     // always freshly verified.
-    const { bearerToken } = useAuth();
+    const { bearerToken, currentUser } = useAuth();
 
     // Mutation registry — one useMutation per registered name.
     // These are stable refs from Convex (memoized), so the `mutations` object
@@ -545,6 +567,15 @@ export function useOfflineQueue() {
     const createMaintenanceTicketMutation = useMutation(api.portals.createMaintenanceTicket);
     const cancelMaintenanceTicketMutation = useMutation(api.portals.cancelMaintenanceTicket);
     const settleUnitPeriodsMutation = useMutation(api.sentry.settleUnitPeriods);
+    // STAGED DOCUMENT UPLOADS (Part F): the storage URL is minted at upload
+    // time with the CURRENT session — never persisted with the staged row.
+    const generateUploadUrlMutation = useMutation(api.myFunctions.generateUploadUrl);
+    const recordApplicationMutation = useMutation(api.applications.recordApplication);
+    const updateApplicationStatusMutation = useMutation(api.applications.updateApplicationStatus);
+    const recordCourtOrderMutation = useMutation(api.courtOrders.recordCourtOrder);
+    const updateOrderStatusMutation = useMutation(api.courtOrders.updateOrderStatus);
+    const recordFeeEntryMutation = useMutation(api.fees.recordFeeEntry);
+    const markFeeEntryPaidMutation = useMutation(api.fees.markFeeEntryPaid);
 
     // Build the dispatch map. Wrapped in a ref so the replay closure stays stable.
     const mutationsRef = useRef<Record<MutationName, (args: any) => Promise<any>>>({
@@ -561,6 +592,12 @@ export function useOfflineQueue() {
         createMaintenanceTicket: createMaintenanceTicketMutation,
         cancelMaintenanceTicket: cancelMaintenanceTicketMutation,
         settleUnitPeriods: settleUnitPeriodsMutation,
+        recordApplication: recordApplicationMutation,
+        updateApplicationStatus: updateApplicationStatusMutation,
+        recordCourtOrder: recordCourtOrderMutation,
+        updateOrderStatus: updateOrderStatusMutation,
+        recordFeeEntry: recordFeeEntryMutation,
+        markFeeEntryPaid: markFeeEntryPaidMutation,
     });
     // Keep the ref current whenever any mutation ref changes (defensive — Convex
     // mutations are stable, but this is cheap insurance).
@@ -578,9 +615,18 @@ export function useOfflineQueue() {
         createMaintenanceTicket: createMaintenanceTicketMutation,
         cancelMaintenanceTicket: cancelMaintenanceTicketMutation,
         settleUnitPeriods: settleUnitPeriodsMutation,
+        recordApplication: recordApplicationMutation,
+        updateApplicationStatus: updateApplicationStatusMutation,
+        recordCourtOrder: recordCourtOrderMutation,
+        updateOrderStatus: updateOrderStatusMutation,
+        recordFeeEntry: recordFeeEntryMutation,
+        markFeeEntryPaid: markFeeEntryPaidMutation,
     };
 
     const isReplaying = useRef(false);
+    // Restart recovery for staged uploads runs ONCE per instance: rows left
+    // `uploading` by a closed process are reset to `staged` for the next pass.
+    const stagedResumeDoneRef = useRef(false);
 
     // Ensure the durable queue is hydrated on first mount of any instance.
     useEffect(() => { void ensureQueueLoaded(); }, []);
@@ -639,6 +685,27 @@ export function useOfflineQueue() {
         queue.push(item);
         void persistQueue(queue);
     }, []);
+
+    // Upload every staged document of this firm whose parent is not still
+    // pending in the outbox, one at a time (integrity first; idempotent —
+    // a synced or in-flight row is never re-uploaded).
+    const flushStagedUploads = useCallback(async () => {
+        const firmId = currentUser?.firmId;
+        if (!firmId) return;
+        const pending = getPendingQueueSnapshot();
+        const uploads = await listPendingUploads(firmId);
+        let synced = 0;
+        for (const up of uploads) {
+            const rec = await _getStagedDocument(firmId, up.documentId);
+            if (rec && shouldDeferForPendingParent(rec, pending)) continue; // its parent lands in the mutation replay, then a later pass uploads it
+            const outcome = await uploadStagedDocumentOnce(firmId, up.documentId, {
+                generateUploadUrl: () => generateUploadUrlMutation({ sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email } as any),
+                commitRecord: (table, data) => mutationsRef.current.createItem({ table, data, userEmail: currentUser?.email, sessionToken: bearerToken ?? undefined }),
+            });
+            if (outcome.status === 'synced') synced += 1;
+        }
+        if (synced > 0) addToast(`${synced} offline document${synced > 1 ? 's' : ''} uploaded.`, { type: 'success', duration: 4000 });
+    }, [addToast, bearerToken, currentUser, generateUploadUrlMutation]);
 
     const replayQueue = useCallback(async (opts?: { force?: boolean }) => {
         if (isReplaying.current) return;
@@ -900,7 +967,24 @@ export function useOfflineQueue() {
             // Cross-tab lock failure or unexpected error — the finally block
             // above already released the flags; the next tick retries.
         }
-    }, [addToast, bearerToken]);
+
+        // STAGED DOCUMENT UPLOADS (Part F): AFTER the mutation replay, so a
+        // queued parent create has landed before its document uploads. Runs
+        // even when the queue itself was empty (documents can be staged with
+        // no queued mutation). Manual / Low-Data modes wait for Sync Now, like
+        // the mutation replay. A failure here never breaks the replay.
+        if (!force && isManualSync()) return;
+        if (!stagedResumeDoneRef.current) {
+            stagedResumeDoneRef.current = true;
+            try { await resumeInterruptedUploads(currentUser?.firmId ?? ''); } catch { /* best effort — retried next instance */ }
+        }
+        try {
+            await flushStagedUploads();
+        } catch (e: any) {
+            console.warn('[OfflineQueue] staged upload flush failed (retried next pass):', e?.message || e);
+        }
+    }, [addToast, bearerToken, flushStagedUploads]);
+
 
     // Replay on 'online' event (with 2s grace period for Convex reconnect)
     useEffect(() => {

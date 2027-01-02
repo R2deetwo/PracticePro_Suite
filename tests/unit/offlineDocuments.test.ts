@@ -10,6 +10,7 @@ import { webcrypto } from 'node:crypto';
 import {
     stageDocumentForUpload, verifyStagedDocument, listStagedUploads, listPendingUploads,
     markStagedUploadStatus, removeStagedUpload, sha256Hex,
+    uploadStagedDocumentOnce, resumeInterruptedUploads, shouldDeferForPendingParent,
 } from '../../src/services/offline/offlineDocuments';
 import {
     getOfflineDocument, listDocumentUsage, evictDisposableDocuments, purgeAllLocalData,
@@ -121,3 +122,98 @@ describe('offline documents — eviction and removal rules', () => {
         expect(await removeStagedUpload(FIRM, 'doc-r1')).toBe(false);
     });
 });
+
+describe('the upload replay (Part F) — integrity first, idempotent, restart-safe, parent-aware', () => {
+    const RECORD = { id: 'doc-up', title: 'Deed', matterId: 'm-1', categoryId: 'uncategorized', file: { name: 'deed.pdf', type: 'application/pdf', size: 40 } };
+    const OK_FETCH = vi.fn(async () => new Response(JSON.stringify({ storageId: 'storage-1' }), { status: 200 }));
+    const makeDeps = (over: Partial<{ generateUploadUrl: () => Promise<string>; commitRecord: (t: string, r: Record<string, unknown>) => Promise<unknown> }> = {}) => ({
+        generateUploadUrl: over.generateUploadUrl ?? (async () => 'https://upload.example/post'),
+        commitRecord: over.commitRecord ?? (async () => ({ ok: true })),
+    });
+
+    beforeEach(async () => {
+        vi.stubGlobal('crypto', webcrypto);
+        vi.stubGlobal('fetch', OK_FETCH);
+        OK_FETCH.mockClear();
+        setLocalDatabaseBackendForTests('indexeddb' as any);
+        await purgeAllLocalData();
+    });
+
+    it('uploads once the device is online: URL → bytes → storageId → record committed through the single writer → synced', async () => {
+        await stageDocumentForUpload({ firmId: FIRM, documentId: 'doc-up', title: 'Deed', parentId: 'm-1', parentTable: 'matters', mimeType: 'application/pdf', bytes: BYTES, record: RECORD });
+        const generateUploadUrl = vi.fn(async () => 'https://upload.example/post');
+        const commitRecord = vi.fn(async () => ({ ok: true }));
+        const out = await uploadStagedDocumentOnce(FIRM, 'doc-up', { generateUploadUrl, commitRecord });
+        expect(out).toEqual({ status: 'synced', storageId: 'storage-1' });
+        expect(generateUploadUrl).toHaveBeenCalledTimes(1);
+        expect(OK_FETCH).toHaveBeenCalledTimes(1);
+        expect(commitRecord).toHaveBeenCalledWith('documents', { ...RECORD, file: { ...RECORD.file, storageId: 'storage-1' } });
+        const [row] = await listStagedUploads(FIRM);
+        expect(row.status).toBe('synced');
+        expect(row.uploadAttempts).toBe(1);
+        expect(await listPendingUploads(FIRM)).toHaveLength(0);
+    });
+
+    it('integrity first: a tampered body is FAILED for review and never uploaded', async () => {
+        await stageDocumentForUpload({ firmId: FIRM, documentId: 'doc-bad', title: 'Bad', bytes: BYTES, record: RECORD });
+        const rec = (await getOfflineDocument(FIRM, 'doc-bad'))!;
+        await putOfflineDocument({ ...rec, file: { ...rec.file!, data: new TextEncoder().encode('tampered').buffer as ArrayBuffer } } as any);
+        const generateUploadUrl = vi.fn(async () => 'x');
+        const out = await uploadStagedDocumentOnce(FIRM, 'doc-bad', makeDeps({ generateUploadUrl }));
+        expect(out.status).toBe('failed');
+        expect(generateUploadUrl).not.toHaveBeenCalled();
+        expect(OK_FETCH).not.toHaveBeenCalled();
+        const [row] = await listStagedUploads(FIRM);
+        expect(row.status).toBe('failed');
+        expect(row.lastUploadError).toMatch(/Integrity check failed/);
+    });
+
+    it('a storage failure persists the error and the attempt; a later pass retries and syncs', async () => {
+        await stageDocumentForUpload({ firmId: FIRM, documentId: 'doc-retry', title: 'Retry', bytes: BYTES, record: RECORD });
+        OK_FETCH.mockResolvedValueOnce(new Response('nope', { status: 500 }) as any);
+        const out = await uploadStagedDocumentOnce(FIRM, 'doc-retry', makeDeps());
+        expect(out).toMatchObject({ status: 'failed', reason: 'storage' });
+        expect((out as { error?: string }).error).toMatch(/Upload failed: 500/);
+        let [row] = await listStagedUploads(FIRM);
+        expect(row.status).toBe('failed');
+        expect(row.uploadAttempts).toBe(1);
+        // the next pass
+        const again = await uploadStagedDocumentOnce(FIRM, 'doc-retry', makeDeps());
+        expect(again.status).toBe('synced');
+        [row] = await listStagedUploads(FIRM);
+        expect(row.status).toBe('synced');
+        expect(row.uploadAttempts).toBe(2);
+    });
+
+    it('a record-commit failure is persisted too; a synced row is skipped; an in-flight row is left alone', async () => {
+        await stageDocumentForUpload({ firmId: FIRM, documentId: 'doc-c', title: 'C', bytes: BYTES, record: RECORD });
+        const out = await uploadStagedDocumentOnce(FIRM, 'doc-c', makeDeps({ commitRecord: async () => { throw new Error('CONFLICT'); } }));
+        expect(out).toMatchObject({ status: 'failed', reason: 'commit', error: 'CONFLICT' });
+        expect(OK_FETCH).toHaveBeenCalledTimes(1); // the bytes went up; the record did not — honest, and retried
+        expect(await uploadStagedDocumentOnce(FIRM, 'doc-c', makeDeps())).toMatchObject({ status: 'synced' });
+        OK_FETCH.mockClear();
+        expect(await uploadStagedDocumentOnce(FIRM, 'doc-c', makeDeps())).toEqual({ status: 'synced', storageId: 'storage-1' });
+        expect(OK_FETCH).not.toHaveBeenCalled(); // synced → never re-uploaded
+        await stageDocumentForUpload({ firmId: FIRM, documentId: 'doc-flight', title: 'F', bytes: BYTES, record: RECORD });
+        await markStagedUploadStatus(FIRM, 'doc-flight', 'uploading');
+        expect(await uploadStagedDocumentOnce(FIRM, 'doc-flight', makeDeps())).toEqual({ status: 'blocked', reason: 'in_flight' });
+        expect(await getOfflineDocument(FIRM, 'doc-flight')).toMatchObject({ status: 'uploading' });
+        expect(await uploadStagedDocumentOnce(FIRM, 'nope', makeDeps())).toEqual({ status: 'blocked', reason: 'missing_record' });
+    });
+
+    it('restart recovery resets a row left uploading, and a pending parent defers the upload', async () => {
+        await stageDocumentForUpload({ firmId: FIRM, documentId: 'doc-int', title: 'I', parentId: 'm-1', parentTable: 'matters', bytes: BYTES, record: RECORD });
+        await markStagedUploadStatus(FIRM, 'doc-int', 'uploading'); // a closed process
+        expect(await resumeInterruptedUploads(FIRM)).toBe(1);
+        const [row] = await listStagedUploads(FIRM);
+        expect(row.status).toBe('staged');
+        expect(await resumeInterruptedUploads(FIRM)).toBe(0); // idempotent
+        const rec = await getOfflineDocument(FIRM, 'doc-int');
+        const pendingParent = [{ id: 'create-m1', mutationName: 'createItem', status: 'pending', timestamp: 1, args: { table: 'matters', data: { id: 'm-1' } } }];
+        expect(shouldDeferForPendingParent(rec, pendingParent)).toBe(true);
+        expect(shouldDeferForPendingParent(rec, [{ ...pendingParent[0], status: 'done' }])).toBe(false); // the parent already synced
+        expect(shouldDeferForPendingParent({ parentId: 'x', parentTable: 'other' }, pendingParent)).toBe(false);
+        expect(shouldDeferForPendingParent({ documentId: 'no-parent' } as any, pendingParent)).toBe(false);
+    });
+});
+

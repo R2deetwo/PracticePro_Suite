@@ -57,8 +57,12 @@ describe("C4: the sanctioned client family (src/hooks/useCourtOrders.ts)", () =>
       }
     };
     scan("src");
+    // Offline-First (2027-01-02): hooks/useOfflineQueue.ts is the REGISTERED replay
+    // executor of the writes useCourtOrders queued (deadline already composed by the
+    // hook); it composes nothing itself. The sanctioned composing family is unchanged.
     expect(consumers.map((p) => p.replace(/\/+$/, ""))).toEqual([
       resolvePath(repoRoot, "src/hooks/useCourtOrders.ts"),
+      resolvePath(repoRoot, "src/hooks/useOfflineQueue.ts"),
     ]);
   });
 

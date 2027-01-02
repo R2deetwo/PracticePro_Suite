@@ -1,11 +1,12 @@
 {
-  "_doc": "ROUND 2 \u2014 Workstream D2: the sole-writer register. convex/applications.ts is the ONLY writer of matter_applications (birth + the status pointer) and the ONLY inserter into the append-only application_events chain. Every convex/src file mentioning the tables is registered here with an honest disposition. The guard (scripts/checkApplicationWriters.mjs, wired into npm run lint) fails CI in BOTH directions: a new unregistered toucher must route writes through convex/applications.ts or register the read; a stale entry must be removed.",
+  "_doc": "ROUND 2 — Workstream D2: the sole-writer register. convex/applications.ts is the ONLY writer of matter_applications (birth + the status pointer) and the ONLY inserter into the append-only application_events chain. Every convex/src file mentioning the tables is registered here with an honest disposition. The guard (scripts/checkApplicationWriters.mjs, wired into npm run lint) fails CI in BOTH directions: a new unregistered toucher must route writes through convex/applications.ts or register the read; a stale entry must be removed.",
   "convex": {
-    "applications": "writer \u2014 recordApplication (the birth transaction) + updateApplicationStatus (the append-only transitions + the ONE status-pointer patch)",
-    "schema": "read \u2014 the tables' definitions (matter_applications + application_events, the D2 schema)",
-    "demoVegaLitigation": "routed writer \u2014 the demo litigation seeder; writes through writeApplicationCore + applyApplicationStatusTransitionCore (the canonical applications.ts cores); internal mutation gated to demo provisioning"
+    "applications": "writer — recordApplication (the birth transaction) + updateApplicationStatus (the append-only transitions + the ONE status-pointer patch)",
+    "schema": "read — the tables' definitions (matter_applications + application_events, the D2 schema)",
+    "demoVegaLitigation": "routed writer — the demo litigation seeder; writes through writeApplicationCore + applyApplicationStatusTransitionCore (the canonical applications.ts cores); internal mutation gated to demo provisioning"
   },
   "src": {
-    "hooks/useApplications.ts": "client-family \u2014 the ONE sanctioned consumer: getApplicationsForMatter (the visibility-filtered read), recordApplication (births), updateApplicationStatus (transitions); bearer sessionToken identity always"
+    "hooks/useApplications.ts": "client-family — the ONE sanctioned consumer: getApplicationsForMatter (the visibility-filtered read), recordApplication (births), updateApplicationStatus (transitions); bearer sessionToken identity always",
+    "hooks/useOfflineQueue.ts": "hooks/useOfflineQueue.ts: offline replay executor — replays the writes the sanctioned hook QUEUED (recordApplication / updateApplicationStatus) with the current bearer; it composes nothing itself (2027-01-02)"
   }
 }

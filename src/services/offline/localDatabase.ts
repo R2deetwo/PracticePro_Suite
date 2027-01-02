@@ -138,6 +138,13 @@ export interface OfflineDocumentRecord {
     sizeBytes?: number;
     uploadAttempts?: number;
     lastUploadError?: string;
+    /** The record row to create once the bytes are uploaded (the upload
+     *  replay commits it with the returned storageId). */
+    record?: Record<string, unknown>;
+    /** The server storage id once the upload synced. */
+    storageId?: string;
+    /** The table the committed record belongs to (default: documents). */
+    recordTable?: string;
 }
 
 export interface MetaRecord {

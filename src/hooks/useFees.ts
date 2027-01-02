@@ -22,6 +22,9 @@ import { useCallback } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useAuth } from "../contexts/AuthContext";
+import { useOfflineQueue, getPendingQueueSnapshot } from './useOfflineQueue';
+import { findPendingCreateDependency } from '../services/offline/syncPolicy';
+import { useUI } from '../contexts/UIContext';
 import { toKobo } from "../utils/money";
 
 export type FeeKind = "professional_fee" | "disbursement";
@@ -209,11 +212,31 @@ export type RecordFeeEntryInput = {
 export function useRecordFeeEntry() {
   const recordFeeEntryMutation = useMutation(api.fees.recordFeeEntry);
   const { currentUser, bearerToken } = useAuth();
+  const { queueMutation, isOnline } = useOfflineQueue();
+  const { addToast } = useUI();
 
   return useCallback(
     async (args: RecordFeeEntryInput) => {
       if (!currentUser?.firmId) {
         throw new Error("Sign in to record fees for your firm.");
+      }
+      // OFFLINE (Offline-First Part D3/D4): a fee recorded in the field is
+      // queued with ONE idempotency key reused across retries (the server dedupes
+      // creates on it, so a replay can never double-book); naira → kobo here, as
+      // online. It waits for the matter's own create if that is still pending.
+      if (!isOnline) {
+        const idempotencyKey = args.idempotencyKey ?? crypto.randomUUID();
+        queueMutation({
+          mutationName: 'recordFeeEntry',
+          args: { userEmail: currentUser?.email, firmId: currentUser.firmId, matterId: args.matterId, templateId: args.templateId,
+            label: args.label, amountKobo: toKobo(args.amountNaira), incurredOn: args.incurredOn, paidOn: args.paidOn, notes: args.notes,
+            feeKind: args.feeKind, billingTiming: args.billingTiming, idempotencyKey },
+          label: `Fee — ${args.label}`,
+          idempotencyKey,
+          dependsOn: findPendingCreateDependency(getPendingQueueSnapshot(), { table: 'matters', recordId: args.matterId }),
+        });
+        addToast('Fee saved offline — it will be recorded when you reconnect.', { type: 'info', duration: 5000 });
+        return { success: true, offline: true, queued: true, idempotencyKey } as any;
       }
       return recordFeeEntryMutation({
         sessionToken: bearerToken ?? undefined,
@@ -244,11 +267,24 @@ export function useRecordFeeEntry() {
 export function useMarkFeeEntryPaid() {
   const markPaidMutation = useMutation(api.fees.markFeeEntryPaid);
   const { currentUser, bearerToken } = useAuth();
+  const { queueMutation, isOnline } = useOfflineQueue();
+  const { addToast } = useUI();
 
   return useCallback(
     async (args: { entryId: string; paidOn?: string; note?: string }) => {
       if (!currentUser?.firmId) {
         throw new Error("Sign in to manage your firm's fees.");
+      }
+      // OFFLINE: queued — the server still refuses an already-paid entry at
+      // replay, so a reconnect can never settle the same fee twice.
+      if (!isOnline) {
+        queueMutation({
+          mutationName: 'markFeeEntryPaid',
+          args: { userEmail: currentUser?.email, firmId: currentUser.firmId, entryId: args.entryId, paidOn: args.paidOn, note: args.note },
+          label: 'Fee marked as paid',
+        });
+        addToast('Marked as paid — saved offline; it will sync when you reconnect.', { type: 'info', duration: 5000 });
+        return { success: true, offline: true, queued: true } as any;
       }
       return markPaidMutation({
         sessionToken: bearerToken ?? undefined,

@@ -50,16 +50,31 @@ Convex call site in `src/` against the Part-D3 classes; the matrix is
 regenerated into `docs/offline-mutation-coverage.md` and the gate
 (`--fail-unclassified`) runs inside `npm run lint`, so a new write path cannot
 land without a reviewed decision. Current state: **591 sites in 177 files** —
-QUEUED 35 (registered and reached through the offline write path),
-REGISTERED_DIRECT 0, CONDITIONAL 147 (core domain records — queueable ONLY with
+QUEUED 48 (19 registered names reached through the offline write path),
+REGISTERED_DIRECT 0, CONDITIONAL 141 (core domain records — queueable ONLY with
 a stable idempotency key for creates or the base `updatedAt` for updates plus
 conflict detection: the explicit wiring backlog), PRIVILEGED 48, CONNECTIVITY
-84, ONLINE_ONLY 193 (reviewed in `scripts/offline_mutation_policy.json` with a
+85, ONLINE_ONLY 193 (reviewed in `scripts/offline_mutation_policy.json` with a
 reason per module/name/site — operator actions, identity, telemetry,
 time-windowed visitor passes, financial workflow), UNCLASSIFIED 0, ACTION_READ
 84. Two former direct sites: the dashboard's task completion is now queued
 through `useOfflineQueue`; the shortlet onboarding's `updateItem` is a reviewed
 online-only SITE decision (a connected onboarding flow).
+
+**First CONDITIONAL modules wired (2027-01-02):** the Vega court process —
+`recordApplication` / `updateApplicationStatus`, `recordCourtOrder` /
+`updateOrderStatus`, `recordFeeEntry` / `markFeeEntryPaid`. Every hook
+(`useApplications`, `useCourtOrders`, `useFees`) queues when offline: the
+creates generate ONE idempotency key before queueing that rides the args AND
+the queue row (reused across every retry; a caller's key is reused verbatim)
+and the server dedupes on it; a record whose matter is still a pending create
+depends on it; the status transitions carry no key because the server's
+`fromStatus` stale-state guard rules at replay; `markFeeEntryPaid` leans on the
+server's already-paid refusal. The court-order deadline is composed by the SAME
+verbatim engine offline and online. The toasts say "saved offline — will
+sync/record on reconnect", never that the record exists. Naira → kobo offline
+as online. Proven through the real hooks in
+`tests/unit/offlineCourtProcessWiring.test.tsx` (9 cases).
 
 What this does NOT say: a CONDITIONAL name is not queueable yet. Wiring one
 means: a stable idempotency key (creates) or `baseUpdatedAt` + `localBefore`
@@ -89,6 +104,10 @@ cross-tab Web Lock, and a merge-back that preserves items appended mid-replay.
    look up the still-pending `createItem` of the same record
    (`findPendingCreateDependency`) and depend on it — an edit of a record
    the server has not yet received can never dead-letter on a missing row.
+   The court-process creates depend on their matter's create the same way.
+   **Staged document uploads** (Part F) flush AFTER the mutation replay of a
+   pass, so a parent create lands first; a staged document whose parent is still
+   a pending create waits for a later pass.
 3. **Stable idempotency keys (Part D4).** `recordTrustTransaction` and
    `collectRentPayment` — the server functions that dedupe on
    `idempotencyKey` by returning the original transaction — replay with the
@@ -125,11 +144,23 @@ mismatch / no checksum); `markStagedUploadStatus` persists every transition
 (staged → uploading → failed | synced, with attempts and the error) so a
 restart resumes the recorded truth; `removeStagedUpload` only ever removes a
 SYNCED upload. Anything not yet `synced` is protected from cache eviction
-(`pending_upload`). NOT DONE: the upload replay itself (storage URL → PUT →
-record mutation) — a staged document shows as "waiting to upload" and
-survives restarts; Capacitor Filesystem for native attachment storage was not
-adopted (no measured need; one store, no redundant systems). The existing
-`putOfflineDocument` text-document cache (DraftPro/indexer bodies) is unchanged.
+(`pending_upload`). THE UPLOAD REPLAY (2027-01-02): once the device is online
+(and past the backend reachability probe), each pending staged document is
+uploaded by `uploadStagedDocumentOnce` — integrity first (a tampered or
+missing body is FAILED for review and never uploaded), then `generateUploadUrl`
+→ the bytes → `storageId`, then the record is committed through the ONE record
+writer (DataProvider's generic `createItem` with `file.storageId`), then
+`synced`. Idempotent: a synced row is never re-uploaded; a row another tab is
+uploading is left alone; every transition is persisted, and a row left
+`uploading` by a closed process is reset to `staged` on the next pass
+(`resumeInterruptedUploads`). Known limit: a crash AFTER the storage POST but
+BEFORE the commit can leave an orphan blob in storage on the retry (the record
+is still committed once — by status). The storage URL is minted at upload time
+with the current session and never persisted with the staged row. Capacitor
+Filesystem for native attachment storage was not adopted (no measured need; one
+store, no redundant systems). The existing `putOfflineDocument` text-document
+cache (DraftPro/indexer bodies) is unchanged; `LocalDocumentManager` does not
+yet stage when offline (it surfaces the upload error) — the next producer.
 
 ## Storage management (Part H1)
 
@@ -292,7 +323,13 @@ the same code path as web.
   task writes and the client's base-revision wiring.
 - `tests/unit/offlineDocuments.test.ts` — staged uploads: checksum
   integrity, tamper/missing-body detection, persisted transitions, eviction
-  protection and the synced-only removal rule (fake-indexeddb, Web Crypto).
+  protection and the synced-only removal rule, AND the upload replay (success,
+  integrity-first refusal, storage/commit failures persisted then retried,
+  synced/in-flight skip, restart recovery, parent-aware deferral)
+  (fake-indexeddb, Web Crypto).
+- `tests/unit/offlineCourtProcessWiring.test.tsx` — the six court-process
+  hooks driven offline through the REAL hooks (stable key, dependsOn,
+  composed deadline, kobo, honest toasts; nothing queued online).
 - `tests/unit/offlineColdBootWiring.test.ts` — the gate's offline-cache rule,
   the single reduced-motion pulse, worker registration and the packaged APK
   shell (`webDir: dist`, no remote `server.url`).

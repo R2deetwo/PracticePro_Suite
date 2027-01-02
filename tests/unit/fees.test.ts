@@ -450,6 +450,7 @@ describe("D3: the money fence — the module never touches the ledger", () => {
   it("the client family converts naira with toKobo BEFORE submit — naira never travels", () => {
     const hooks = readFileSync(resolvePath(repoRoot, "src/hooks/useFees.ts"), "utf8");
     expect(hooks).toContain('import { toKobo } from "../utils/money";');
-    expect((hooks.match(/toKobo\(args\.amountNaira\)/g) ?? []).length).toBe(2);
+    // 2 online paths + 1 offline queue path (Offline-First 2027-01-02) — kobo before it is queued, as online
+    expect((hooks.match(/toKobo\(args\.amountNaira\)/g) ?? []).length).toBe(3);
   });
 });

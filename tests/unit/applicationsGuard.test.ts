@@ -45,7 +45,7 @@ describe("D2: the static sole-writer guard", () => {
       encoding: "utf8",
     });
     expect(out).toContain("applicationWriters: sole-writer guard green");
-    expect(out).toContain("3 convex + 1 src files"); // 3 = applications.ts + schema.ts + demoVegaLitigation.ts (the demo seeder, routed through the canonical cores)
+    expect(out).toContain("3 convex + 2 src files"); // 3 = applications.ts + schema.ts + demoVegaLitigation.ts (the demo seeder, routed through the canonical cores)
   });
 
   // Offline-First Part D3 (2027-01-02): the lint chain gained a NINTH gate (the
@@ -121,7 +121,10 @@ describe("D2: the static sole-writer guard", () => {
         if (entry.isDirectory()) walk(resolvePath(dir, entry.name), `${rel}/${entry.name}`);
         else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
           const src = stripComments(readFileSync(resolvePath(dir, entry.name), "utf8"));
-          if (src.includes("api.applications") && `${rel}/${entry.name}`.replace(/^\//, "") !== "hooks/useApplications.ts") {
+          // Offline-First (2027-01-02): hooks/useOfflineQueue.ts is the REGISTERED replay executor of the writes
+          // this hook queued (already composed by the hook); it composes nothing itself.
+          const sanctioned = `${rel}/${entry.name}`.replace(/^\//, "") === "hooks/useApplications.ts" || `${rel}/${entry.name}`.replace(/^\//, "") === "hooks/useOfflineQueue.ts";
+          if (src.includes("api.applications") && !sanctioned) {
             offenders.push(`${rel}/${entry.name}`);
           }
         }

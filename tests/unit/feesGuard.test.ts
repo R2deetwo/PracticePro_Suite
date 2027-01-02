@@ -39,7 +39,8 @@ describe("D3: the static sole-writer guard (the money domain's teeth)", () => {
       encoding: "utf8",
     });
     expect(out).toContain("feeWriters: sole-writer guard green");
-    expect(out).toContain("3 convex + 1 src files"); // 3 = fees.ts + schema.ts + demoVegaLitigation.ts (routed through the insertFeeEntryCore)
+    // Offline-First (2027-01-02): +1 src = hooks/useOfflineQueue.ts, the registered replay executor.
+    expect(out).toContain("3 convex + 2 src files"); // 3 = fees.ts + schema.ts + demoVegaLitigation.ts (routed through the insertFeeEntryCore)
   });
 
   // Offline-First Part D3 (2027-01-02): the lint chain gained a NINTH gate (the
@@ -91,14 +92,18 @@ describe("D3: the static sole-writer guard (the money domain's teeth)", () => {
 
   it("the client family is the ONE api.fees consumer with the toKobo discipline", () => {
     const hooks = stripComments(read("src/hooks/useFees.ts"));
-    expect((hooks.match(/toKobo\(args\.amountNaira\)/g) ?? []).length).toBe(2);
+    // 2 online paths + 1 offline queue path (Offline-First 2027-01-02) — naira → kobo BEFORE it is queued, as online
+    expect((hooks.match(/toKobo\(args\.amountNaira\)/g) ?? []).length).toBe(3);
     const offenders: string[] = [];
     const walk = (dir: string, rel: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) walk(resolvePath(dir, entry.name), `${rel}/${entry.name}`);
         else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
           const src = stripComments(readFileSync(resolvePath(dir, entry.name), "utf8"));
-          if (src.includes("api.fees") && `${rel}/${entry.name}`.replace(/^\//, "") !== "hooks/useFees.ts") {
+          // Offline-First (2027-01-02): the offline queue is the replay executor of the
+          // writes useFees QUEUED (already in kobo from the hook); it converts nothing.
+          const sanctioned = `${rel}/${entry.name}`.replace(/^\//, "") === "hooks/useFees.ts" || `${rel}/${entry.name}`.replace(/^\//, "") === "hooks/useOfflineQueue.ts";
+          if (src.includes("api.fees") && !sanctioned) {
             offenders.push(`${rel}/${entry.name}`);
           }
         }

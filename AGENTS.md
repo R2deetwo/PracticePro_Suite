@@ -105,7 +105,12 @@ before writing ANY user-visible name. The model, in one breath:
   names in `REVISION_CHECKED_MUTATIONS` and the hook carries the row's
   revision + `localBefore`. Staged document uploads live in
   `src/services/offline/offlineDocuments.ts` — never delete a non-synced
-  staged upload; the upload replay is NOT wired yet.
+  staged upload; the upload replay runs after the mutation replay
+  (`uploadStagedDocumentOnce`: integrity first, idempotent, commits through
+  `createItem`). To make a CONDITIONAL mutation queueable: stable idempotency
+  key or `baseUpdatedAt`+`localBefore`, a test through the REAL hook offline
+  (see tests/unit/offlineCourtProcessWiring.test.tsx), then register it in
+  `MUTATION_NAMES` and the right guard set — and flip its policy rule.
 
 <!-- BEGIN:convex-agent-rules -->
 

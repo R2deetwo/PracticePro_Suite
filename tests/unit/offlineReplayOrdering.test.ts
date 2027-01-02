@@ -73,6 +73,29 @@ describe('findPendingCreateDependency — the first real dependsOn producer (Par
     });
 });
 
+describe('useOfflineQueue — the staged-upload flush rides the replay (Part F)', () => {
+    it('runs AFTER the mutation replay, respects manual sync, resumes interrupted uploads once, and commits through the single record writer', () => {
+        const replayStart = HOOK.indexOf('const replayQueue = useCallback(async (opts');
+        const lockEnd = HOOK.indexOf('await started;', replayStart);
+        const flushAt = HOOK.indexOf('await flushStagedUploads();', replayStart);
+        expect(lockEnd).toBeGreaterThan(0);
+        expect(flushAt).toBeGreaterThan(lockEnd); // parent creates land first
+        expect(HOOK).toContain('if (!force && isManualSync()) return;\n        if (!stagedResumeDoneRef.current) {');
+        expect(HOOK).toContain('stagedResumeDoneRef.current = true;');
+        expect(HOOK).toContain('try { await resumeInterruptedUploads(currentUser?.firmId ?? \'\'); } catch');
+        expect(HOOK).toContain("console.warn('[OfflineQueue] staged upload flush failed (retried next pass):'");
+        // the storage URL is minted with the CURRENT session at upload time — never persisted
+        expect(HOOK).toContain("generateUploadUrl: () => generateUploadUrlMutation({ sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email } as any),");
+        // the committed record goes through the generic createItem (the one record writer)
+        expect(HOOK).toContain("commitRecord: (table, data) => mutationsRef.current.createItem({ table, data, userEmail: currentUser?.email, sessionToken: bearerToken ?? undefined }),");
+        expect(HOOK).toContain('if (rec && shouldDeferForPendingParent(rec, pending)) continue; // its parent lands in the mutation replay, then a later pass uploads it');
+        expect(HOOK).toContain("const generateUploadUrlMutation = useMutation(api.myFunctions.generateUploadUrl);");
+    });
+    it('the flush never re-uploads a synced or in-flight row and reports what it uploaded', () => {
+        expect(HOOK).toContain("if (synced > 0) addToast(`${synced} offline document${synced > 1 ? 's' : ''} uploaded.`");
+    });
+});
+
 describe('useOfflineQueue — the replay wiring', () => {
     it('orders replay through the pure helpers and parks a dependent whose dependency needs attention', () => {
         expect(HOOK).toContain("import { useMutation, useConvex } from 'convex/react';");
@@ -90,7 +113,8 @@ describe('useOfflineQueue — the replay wiring', () => {
     });
 
     it('gives every idempotency-safe mutation a stable key reused across retries — only names whose server function dedupes', () => {
-        expect(HOOK).toContain("const IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>(['recordTrustTransaction', 'collectRentPayment']);");
+        // the two financial names are always in the set; the Vega court-process creates joined it (Stages 3–6)
+        expect(HOOK).toMatch(/const IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>\(\[[\s\S]*'recordTrustTransaction',[\s\S]*'collectRentPayment',[\s\S]*'recordApplication',[\s\S]*'recordCourtOrder',[\s\S]*'recordFeeEntry',[\s\S]*\]\);/);
         expect(HOOK).toContain('if (IDEMPOTENCY_SAFE_MUTATIONS.has(item.mutationName) && !replayArgs.idempotencyKey) {');
         expect(HOOK).toContain("replayArgs.idempotencyKey = item.idempotencyKey ?? `offline:${item.id}`;");
         // the old trust-only special case is gone

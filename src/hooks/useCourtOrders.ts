@@ -24,6 +24,9 @@ import { useCallback } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useAuth } from "../contexts/AuthContext";
+import { useOfflineQueue, getPendingQueueSnapshot } from './useOfflineQueue';
+import { findPendingCreateDependency } from '../services/offline/syncPolicy';
+import { useUI } from '../contexts/UIContext';
 import { computeOrderComplianceDeadline } from "../legal/courtOrderDeadlines";
 
 // ─── The read ───────────────────────────────────────────────────────────────
@@ -126,36 +129,69 @@ function verbatimDeadlineFor(input: {
   return result.deadlineDayKey;
 }
 
+/**
+ * The deadline composition — the determinism rule, client side: a verbatim
+ * window is computed by the SAME engine the server verifies with; a manual
+ * deadline is counsel's own; neither is ever guessed. Shared by the online
+ * path AND the offline queue so both submit the identical composed shape.
+ */
+function composeDeadline(args: RecordCourtOrderInput) {
+  let complianceDeadline: string | undefined;
+  let deadlineSource: string | undefined;
+  let windowDays: number | null | undefined;
+  let counting: "days" | "months" | null | undefined;
+  if (args.windowDays != null && args.windowDays > 0 && args.counting) {
+    complianceDeadline = verbatimDeadlineFor({
+      madeOn: args.madeOn,
+      windowDays: args.windowDays,
+      counting: args.counting,
+    });
+    deadlineSource = "verbatim";
+    windowDays = args.windowDays;
+    counting = args.counting;
+  } else if (args.manualDeadline) {
+    complianceDeadline = args.manualDeadline.slice(0, 10);
+    deadlineSource = "manual";
+  }
+  return {
+    complianceDeadline: complianceDeadline ?? "",
+    deadlineSource,
+    windowDays: windowDays ?? null,
+    counting: counting ?? null,
+  };
+}
+
 export function useRecordCourtOrder() {
   const recordCourtOrderMutation = useMutation(api.courtOrders.recordCourtOrder);
   const { currentUser, bearerToken } = useAuth();
+  const { queueMutation, isOnline } = useOfflineQueue();
+  const { addToast } = useUI();
 
   return useCallback(
     async (args: RecordCourtOrderInput) => {
       if (!currentUser?.firmId) {
         throw new Error("Sign in to record court orders for your firm.");
       }
-      // The deadline composition — the determinism rule, client side:
-      // a verbatim window is computed by the SAME engine the server verifies
-      // with; a manual deadline is counsel's own; neither is ever guessed.
-      let complianceDeadline: string | undefined;
-      let deadlineSource: string | undefined;
-      let windowDays: number | null | undefined;
-      let counting: "days" | "months" | null | undefined;
-      if (args.windowDays != null && args.windowDays > 0 && args.counting) {
-        complianceDeadline = verbatimDeadlineFor({
-          madeOn: args.madeOn,
-          windowDays: args.windowDays,
-          counting: args.counting,
+      // OFFLINE (Offline-First Part D3/D4): the composed deadline is computed by
+      // the SAME verbatim engine the server verifies with, the idempotency key is
+      // generated ONCE and reused across retries, and the order waits for its
+      // matter's own create if that is still in the outbox.
+      if (!isOnline) {
+        const idempotencyKey = args.idempotencyKey ?? crypto.randomUUID();
+        const composed = composeDeadline(args);
+        queueMutation({
+          mutationName: 'recordCourtOrder',
+          args: { userEmail: currentUser?.email, firmId: currentUser.firmId, matterId: args.matterId, proceedingId: args.proceedingId,
+            orderType: args.orderType, description: args.description, madeOn: args.madeOn, source: args.source, note: args.note,
+            idempotencyKey, ...composed },
+          label: `Court order — ${args.orderType || args.description.slice(0, 40)}`,
+          idempotencyKey,
+          dependsOn: findPendingCreateDependency(getPendingQueueSnapshot(), { table: 'matters', recordId: args.matterId }),
         });
-        deadlineSource = "verbatim";
-        windowDays = args.windowDays;
-        counting = args.counting;
-      } else if (args.manualDeadline) {
-        complianceDeadline = args.manualDeadline.slice(0, 10);
-        deadlineSource = "manual";
+        addToast('Court order saved offline — it will be recorded when you reconnect.', { type: 'info', duration: 5000 });
+        return { success: true, offline: true, queued: true, idempotencyKey } as any;
       }
-
+      const composed = composeDeadline(args);
       return recordCourtOrderMutation({
         sessionToken: bearerToken ?? undefined,
         userEmail: currentUser?.email,
@@ -165,10 +201,7 @@ export function useRecordCourtOrder() {
         orderType: args.orderType,
         description: args.description,
         madeOn: args.madeOn,
-        complianceDeadline: complianceDeadline ?? "",
-        deadlineSource,
-        windowDays: windowDays ?? null,
-        counting: counting ?? null,
+        ...composed,
         source: args.source,
         note: args.note,
         idempotencyKey: args.idempotencyKey ?? crypto.randomUUID(),
@@ -193,11 +226,25 @@ export type UpdateOrderStatusInput = {
 export function useUpdateCourtOrderStatus() {
   const updateOrderStatusMutation = useMutation(api.courtOrders.updateOrderStatus);
   const { currentUser, bearerToken } = useAuth();
+  const { queueMutation, isOnline } = useOfflineQueue();
+  const { addToast } = useUI();
 
   return useCallback(
     async (args: UpdateOrderStatusInput) => {
       if (!currentUser?.firmId) {
         throw new Error("Sign in to update court orders for your firm.");
+      }
+      // OFFLINE: queued; the server's fromStatus stale-state guard still applies
+      // at replay, so a concurrent transition can never be overwritten.
+      if (!isOnline) {
+        queueMutation({
+          mutationName: 'updateOrderStatus',
+          args: { userEmail: currentUser?.email, firmId: currentUser.firmId, matterId: args.matterId, orderId: args.orderId,
+            fromStatus: args.fromStatus, toStatus: args.toStatus, reason: args.reason, compliedOn: args.compliedOn },
+          label: `Order status → ${args.toStatus}`,
+        });
+        addToast('Status change saved offline — it will sync when you reconnect.', { type: 'info', duration: 5000 });
+        return { success: true, offline: true, queued: true } as any;
       }
       return updateOrderStatusMutation({
         sessionToken: bearerToken ?? undefined,

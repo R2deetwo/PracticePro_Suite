@@ -43,7 +43,8 @@ describe("C5: the static sole-writer guard", () => {
       encoding: "utf8",
     });
     expect(out).toContain("courtOrderWriters: sole-writer guard green");
-    expect(out).toContain("5 convex + 1 src files"); // 5 = courtOrders.ts + schema.ts + +2 registered readers + demoVegaLitigation.ts (routed through the canonical cores)
+    // Offline-First (2027-01-02): +1 src = hooks/useOfflineQueue.ts, the registered replay executor.
+    expect(out).toContain("5 convex + 2 src files"); // 5 = courtOrders.ts + schema.ts + +2 registered readers + demoVegaLitigation.ts (routed through the canonical cores)
   });
 
   // Offline-First Part D3 (2027-01-02): the lint chain gained a NINTH gate (the

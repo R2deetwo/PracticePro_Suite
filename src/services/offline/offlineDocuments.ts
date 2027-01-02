@@ -34,6 +34,8 @@ import {
     putOfflineDocument, getOfflineDocument, listOfflineDocuments, deleteOfflineDocument,
     documentKey, type OfflineDocumentRecord,
 } from './localDatabase';
+import { findPendingCreateDependency } from './syncPolicy';
+import { uploadBlobToConvex } from '../../utils/convexUpload';
 
 export type StagedUploadStatus = 'staged' | 'uploading' | 'failed' | 'synced';
 
@@ -46,6 +48,10 @@ export interface StageInput {
     name?: string;
     mimeType?: string;
     bytes: ArrayBuffer | Blob | Uint8Array;
+    /** The record row to create once the bytes are on the server (file.storageId is filled in). */
+    record?: Record<string, unknown>;
+    /** The table the committed record belongs to (default: documents). Never the PARENT's table. */
+    recordTable?: string;
 }
 
 export interface StagedUpload {
@@ -107,6 +113,8 @@ export async function stageDocumentForUpload(input: StageInput): Promise<StagedU
         parentId: input.parentId, parentTable: input.parentTable, mimeType: input.mimeType,
         uploadAttempts: existing?.uploadAttempts ?? 0,
         lastUploadError: status === 'staged' ? undefined : existing?.lastUploadError,
+        record: input.record ?? existing?.record,
+        recordTable: input.recordTable ?? existing?.recordTable,
     } as OfflineDocumentRecord);
     return (await listStagedUploads(input.firmId)).find((u) => u.documentId === input.documentId)!;
 }
@@ -156,4 +164,95 @@ export async function removeStagedUpload(firmId: string, documentId: string): Pr
     return true;
 }
 
-export { documentKey };
+// ─── The upload replay (Part F1/F3) ─────────────────────────────────────────
+
+export interface UploadDeps {
+    /** `api.myFunctions.generateUploadUrl` bound to the CURRENT session — called at upload time; a credential is never persisted with the staged row. */
+    generateUploadUrl: () => Promise<string>;
+    /** The ONE record writer for the committed document (DataProvider's generic `createItem` path): `(table, record)`. */
+    commitRecord: (table: string, record: Record<string, unknown>) => Promise<unknown>;
+}
+
+export type UploadOutcome =
+    | { status: 'synced'; storageId: string }
+    | { status: 'failed'; reason: string; error?: string }
+    | { status: 'blocked'; reason: 'in_flight' | 'missing_record' };
+
+/**
+ * Upload ONE staged document once the device is online, end to end:
+ *   integrity first (the stored bytes must still match their checksum — a
+ *   corrupted or missing body is FAILED for review, never uploaded), then
+ *   storage URL → bytes → storageId, then the record is committed through the
+ *   single record writer with `file.storageId` set, then the row is `synced`.
+ * Idempotent: a synced row is skipped; a row another tab is uploading
+ * (`uploading`) is left alone; every transition is persisted, so a restart
+ * resumes the recorded truth (an interrupted `uploading` row is reset by
+ * `resumeInterruptedUploads` and retried by a later pass).
+ */
+export async function uploadStagedDocumentOnce(firmId: string, documentId: string, deps: UploadDeps): Promise<UploadOutcome> {
+    const rec = await getOfflineDocument(firmId, documentId);
+    if (!rec?.status) return { status: 'blocked', reason: 'missing_record' };
+    if (rec.status === 'synced') {
+        const storageId = (rec as any).storageId ?? ((rec.file as any)?.storageId ?? '');
+        return { status: 'synced', storageId };
+    }
+    if (rec.status === 'uploading') return { status: 'blocked', reason: 'in_flight' };
+
+    const verified = await verifyStagedDocument(firmId, documentId);
+    if (!verified.ok) {
+        await markStagedUploadStatus(firmId, documentId, 'failed', `Integrity check failed before upload: ${verified.reason}`);
+        return { status: 'failed', reason: String(verified.reason) };
+    }
+    const data = rec.file!.data as ArrayBuffer;
+    await markStagedUploadStatus(firmId, documentId, 'uploading');
+    let storageId: string;
+    try {
+        storageId = await uploadBlobToConvex(new Blob([data], { type: rec.mimeType || rec.file?.type || 'application/octet-stream' }), deps.generateUploadUrl);
+    } catch (e: any) {
+        const message = String(e?.message || 'Upload failed');
+        await markStagedUploadStatus(firmId, documentId, 'failed', message);
+        return { status: 'failed', reason: 'storage', error: message };
+    }
+    try {
+        // The record's OWN table (documents) — the parent's table only says WHERE it hangs.
+        await deps.commitRecord(rec.recordTable || 'documents', {
+            ...((rec.record ?? {}) as Record<string, unknown>),
+            file: { ...(((rec.record as any)?.file ?? rec.file) as Record<string, unknown>), storageId },
+        });
+    } catch (e: any) {
+        const message = String(e?.message || 'Record commit failed');
+        await markStagedUploadStatus(firmId, documentId, 'failed', message);
+        return { status: 'failed', reason: 'commit', error: message };
+    }
+    // Re-read the row: `rec` is the snapshot from BEFORE the attempt counters moved.
+    const latest = (await getOfflineDocument(firmId, documentId)) ?? rec;
+    await putOfflineDocument({ ...latest, status: 'synced', storageId } as any);
+    await markStagedUploadStatus(firmId, documentId, 'synced');
+    return { status: 'synced', storageId };
+}
+
+/**
+ * Restart recovery: a row left `uploading` by a closed tab/process never
+ * finished — it is reset to `staged` so the next replay retries it.
+ */
+export async function resumeInterruptedUploads(firmId: string): Promise<number> {
+    const docs = await listOfflineDocuments(firmId);
+    let reset = 0;
+    for (const d of docs) {
+        if (d.status === 'uploading') {
+            await markStagedUploadStatus(firmId, d.documentId, 'staged', undefined);
+            reset += 1;
+        }
+    }
+    return reset;
+}
+
+/** True when the staged document's PARENT record is still a pending create in the outbox — the upload waits for it. */
+export function shouldDeferForPendingParent(
+    rec: { parentId?: string; parentTable?: string } | null | undefined,
+    pendingQueue: Array<{ id: string; mutationName: string; status?: string; timestamp?: number; args?: Record<string, unknown> }>,
+): boolean {
+    if (!rec?.parentId || !rec.parentTable) return false;
+    return Boolean(findPendingCreateDependency(pendingQueue, { table: rec.parentTable, recordId: rec.parentId }));
+}
+

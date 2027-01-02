@@ -874,7 +874,7 @@ describe('V2 — one contract on every surface (mirror equivalence + source cont
         // 2027-01-01 (Parts D2/D4): the trust special case became the idempotency-safe
         // set — the meaning is unchanged: a trust replay ALWAYS carries a stable
         // idempotencyKey (the queue item's id) so it can never double-book.
-        expect(offlineQueue).toContain("new Set<string>(['recordTrustTransaction', 'collectRentPayment'])");
+        expect(offlineQueue).toMatch(/IDEMPOTENCY_SAFE_MUTATIONS = new Set<string>\(\[[\s\S]*'recordTrustTransaction',[\s\S]*'collectRentPayment',/);
         expect(offlineQueue).toContain("if (IDEMPOTENCY_SAFE_MUTATIONS.has(item.mutationName) && !replayArgs.idempotencyKey) {");
         expect(offlineQueue).toContain("replayArgs.idempotencyKey = item.idempotencyKey ?? `offline:${item.id}`;");
     });
