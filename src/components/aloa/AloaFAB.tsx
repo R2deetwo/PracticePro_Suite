@@ -15,6 +15,8 @@ import { getAssistantName } from '../../utils/assistantIdentity';
 import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { PWA_INSTALL_VISIBILITY_EVENT } from '../PwaInstallPrompt';
+import { useExecutionState } from '../../contexts/ExecutionContext';
+import { filterLiveInsights } from '../../utils/attentionCentre';
 
 import { Z_CLASS } from '../../overlays/constants';
 const AloaFAB: React.FC = () => {
@@ -22,6 +24,7 @@ const AloaFAB: React.FC = () => {
     const { coreState } = useCoreState();
     const { modal, dockedModalType, isMobileSearchOpen, openModal, navigateTo, view } = useUI();
     const { isProperty } = useProduct();
+    const { executionState } = useExecutionState();
     const { canUseAI, canUseVox } = useFeatures();
     const { currentUser, bearerToken } = useAuth();
     const { light, medium } = useHapticFeedback();
@@ -43,8 +46,9 @@ const AloaFAB: React.FC = () => {
             : 'skip'
     );
     const criticalCount = React.useMemo(
-        () => (proactiveInsights ?? []).filter((i: any) => i.severity === 'critical').length,
-        [proactiveInsights]
+        () => filterLiveInsights(proactiveInsights as any[] | undefined, executionState?.tasks as any[] | undefined)
+            .filter((i: any) => i.severity === 'critical').length,
+        [proactiveInsights, executionState?.tasks]
     );
 
     // ── TAP vs LONG-PRESS (owner brief 2026-11-28) ──────────────────────

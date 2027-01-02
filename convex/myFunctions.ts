@@ -7789,6 +7789,30 @@ export const updateTaskStatus = mutation({
         : { completedAt: undefined, completedByEmail: undefined, completionNote: undefined }),
     });
 
+    if (isDoneStatus) {
+      try {
+        const taskIds = new Set(
+          [String(task._id), task.id ? String(task.id) : ""].filter(Boolean)
+        );
+        const insights = await ctx.db
+          .query("proactive_insights")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .collect();
+        for (const ins of insights) {
+          if (
+            !ins.dismissed &&
+            String(ins.entityType || "").toLowerCase() === "task" &&
+            ins.entityId &&
+            taskIds.has(String(ins.entityId))
+          ) {
+            await ctx.db.patch(ins._id, { dismissed: true, dismissedAt: Date.now() });
+          }
+        }
+      } catch {
+        // Non-blocking: live client filtering also excludes done tasks
+      }
+    }
+
     // Workflow Intelligence: a REAL open→closed transition is a recorded
     // lifecycle event (execution-history ledger + rules). Non-blocking.
     try {
@@ -7889,6 +7913,31 @@ export const updateTask = mutation({
       ...patchData,
       updatedAt: new Date().toISOString(),
     });
+
+    const nextStatus = typeof (patchData as any).status === "string" ? String((patchData as any).status) : null;
+    if (nextStatus && ["done", "completed", "complete"].includes(nextStatus.trim().toLowerCase())) {
+      try {
+        const taskIds = new Set(
+          [String(task._id), task.id ? String(task.id) : ""].filter(Boolean)
+        );
+        const insights = await ctx.db
+          .query("proactive_insights")
+          .withIndex("by_firm", (q: any) => q.eq("firmId", firmId))
+          .collect();
+        for (const ins of insights) {
+          if (
+            !ins.dismissed &&
+            String(ins.entityType || "").toLowerCase() === "task" &&
+            ins.entityId &&
+            taskIds.has(String(ins.entityId))
+          ) {
+            await ctx.db.patch(ins._id, { dismissed: true, dismissedAt: Date.now() });
+          }
+        }
+      } catch {
+        // Non-blocking
+      }
+    }
 
     // Workflow Intelligence: task completion through the dedicated patch
     // path is recorded exactly like updateTaskStatus (non-blocking).

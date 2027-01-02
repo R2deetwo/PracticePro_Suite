@@ -69,7 +69,7 @@ import {
     type ScrollMode,
 } from '../../utils/aloaScrollPolicy';
 import { shouldBlockToolCall } from '../../utils/intentGate';
-import { buildAttentionFeed, topAttentionItems } from '../../utils/attentionCentre';
+import { buildAttentionFeed, topAttentionItems, filterLiveInsights } from '../../utils/attentionCentre';
 import { isFirmWideRole } from '../../utils/workloadScope';
 import { deriveBuckets, derivePriorityActions } from '../atrium/estateOps/overviewModel';
 import { currentPeriodStarts } from '../../utils/operationsCadence';
@@ -96,7 +96,8 @@ import {
     startActivity,
     telemetryIconKeysForTurn,
 } from '../../assistant/core/activity';
-import { buildAloaSuggestions, aloaEmptyStateNotice } from './askSuggestions';
+import { aloaEmptyStateNotice } from './askSuggestions';
+import { classifyAiError, executeWithTransientRecovery } from '../../utils/aiReliability';
 import type { AloaHandoff } from './handoff';
 import { MAX_HANDOFF_TEXT_CHARS } from './handoff';
 // PHASE C (ALOA audit §6/§174): the five Blueprint engines — dead code at
@@ -389,11 +390,15 @@ export const AloaChat: React.FC<{
     // ROUND D (D6): getInsights is now staff-session-authenticated server-side
     // (was: firmId-only, a cross-firm read hole) — pass the bearer + email.
     const showAiSuggestions = (currentUser as any).showAiSuggestions !== false;
-    const proactiveInsights = useQuery(
+    const rawProactiveInsights = useQuery(
         api.proactive.getInsights,
         showAiSuggestions && firmId && bearerToken
             ? { firmId, dismissed: false, limit: 10, sessionToken: bearerToken ?? undefined, userEmail: currentUser?.email ?? undefined }
             : 'skip'
+    );
+    const proactiveInsights = useMemo(
+        () => filterLiveInsights(rawProactiveInsights as any[] | undefined, executionState?.tasks as any[] | undefined),
+        [rawProactiveInsights, executionState?.tasks],
     );
 
     // ─── WORKFLOW INTELLIGENCE: APPROVED AGENT KNOWLEDGE ────────────────
@@ -551,10 +556,7 @@ export const AloaChat: React.FC<{
     // reasoning), reset to 0 when the response completes.
     const [reasoningTime, setReasoningTime] = useState(0);
 
-    // ─── ASK EMPTY STATE — context-aware suggestions ───────────────────
-    // Built from the actual workspace (injected entity, upcoming hearings,
-    // open matters, tasks due soon). Never fabricated stats; the screen has
-    // an honest loading/fallback notice when data has not arrived yet.
+    // ─── ASK EMPTY STATE — honest loading/fallback notice ─────────────
     const askSuggestionInput = useMemo(() => ({
         isAtrium,
         matters: matterState?.matters as any,
@@ -563,7 +565,6 @@ export const AloaChat: React.FC<{
         injectedContext,
         dataLoaded: isDataLoaded,
     }), [isAtrium, matterState?.matters, executionState?.events, executionState?.tasks, injectedContext, isDataLoaded]);
-    const askSuggestions = useMemo(() => buildAloaSuggestions(askSuggestionInput), [askSuggestionInput]);
     const askNotice = useMemo(() => aloaEmptyStateNotice(askSuggestionInput), [askSuggestionInput]);
 
     // ─── CROSS-MODE HANDOFF CONSUMPTION (ALOA OVERHAUL) ─────────────────
@@ -1050,6 +1051,11 @@ export const AloaChat: React.FC<{
         entries.map(e => ({ ...(e as any), __convId: convId })),
     []);
 
+    // Track whether the active view actually has messages so the initial-scroll
+    // policy and ResizeObserver never pin an empty/new Ask screen to the bottom.
+    const hasMessagesRef = useRef(displayMessages.length > 0);
+    hasMessagesRef.current = displayMessages.length > 0;
+
     // ─── FOLLOW-AWARE AUTO-SCROLL (replaces the forced scrollIntoView) ────
     // The old effect scrolled to the bottom on EVERY displayMessages/isLoading
     // identity change — per streamed token — ignoring whether the user had
@@ -1057,11 +1063,17 @@ export const AloaChat: React.FC<{
     // policy keys on the PRIMITIVE last-message id (pure re-renders never
     // re-run it), jumps on the user's own send, stays pinned ONLY while
     // following, and preserves the reading position otherwise. Conversation
-    // switches and first hydration land on the latest message.
+    // switches and first hydration land on the latest message when messages
+    // exist, and at the top (scrollTop = 0) for empty/new Ask conversations.
     const lastDisplayId = displayMessages.length > 0 ? String(displayMessages[displayMessages.length - 1]?.id ?? '') : '';
     const prevLastIdRef = useRef<string | null>(null);
     useLayoutEffect(() => {
-        if (!lastDisplayId) return;
+        if (!lastDisplayId) {
+            prevLastIdRef.current = null;
+            const el = chatScrollRef.current;
+            if (el) el.scrollTo({ top: 0, behavior: 'auto' });
+            return;
+        }
         const firstSight = prevLastIdRef.current === null;
         const isNew = lastDisplayId !== prevLastIdRef.current;
         prevLastIdRef.current = lastDisplayId;
@@ -1073,7 +1085,8 @@ export const AloaChat: React.FC<{
     }, [lastDisplayId, pinToBottom]);
 
     // Conversation switch (or new-chat reset): land on the SELECTED
-    // conversation's latest position with following re-enabled.
+    // conversation's latest position when it has messages, or at the top
+    // when it is an empty/new Ask conversation.
     const prevConvRef = useRef<string | null | undefined>(undefined);
     useLayoutEffect(() => {
         if (prevConvRef.current === activeConversationId) return;
@@ -1081,17 +1094,26 @@ export const AloaChat: React.FC<{
         isFollowingLatestRef.current = true;
         setIsFollowingLatestState(true);
         prevLastIdRef.current = null; // next rows arrive = first sight → jump
-        requestAnimationFrame(() => pinToBottom('immediate'));
-    }, [activeConversationId, pinToBottom]);
+        requestAnimationFrame(() => {
+            if (hasMessagesRef.current) {
+                pinToBottom('immediate');
+            } else {
+                const el = chatScrollRef.current;
+                if (el) {
+                    el.scrollTo({ top: 0, behavior: 'auto' });
+                    syncViewportState();
+                }
+            }
+        });
+    }, [activeConversationId, pinToBottom, syncViewportState]);
 
     // ─── CONTENT-GROWTH RE-PIN (ResizeObserver on the content wrapper) ────
     // Content height changes when markdown, citations, tool output,
     // attachments, error cards, draft previews or expandable panels finish
-    // rendering — none of which change the messages array. While following,
-    // maintain the bottom (immediate, rAF-coalesced — never one smooth
-    // animation per change, and never an observer feedback loop: setting
-    // scrollTop changes neither the wrapper's nor the container's box size).
-    // While reading, leave scrollTop untouched — preserveReadingPosition.
+    // rendering — none of which change the messages array. While following
+    // an active conversation with messages, maintain the bottom (immediate,
+    // rAF-coalesced — never one smooth animation per change, and never an
+    // observer feedback loop). Empty conversations stay at the top.
     useEffect(() => {
         const el = chatScrollRef.current;
         const wrap = contentWrapperRef.current;
@@ -1100,7 +1122,7 @@ export const AloaChat: React.FC<{
             if (resizeRafRef.current !== null) return;
             resizeRafRef.current = requestAnimationFrame(() => {
                 resizeRafRef.current = null;
-                if (isFollowingLatestRef.current) {
+                if (isFollowingLatestRef.current && hasMessagesRef.current) {
                     el.scrollTop = el.scrollHeight; // clamps to the exact bottom
                 }
             });
@@ -3560,6 +3582,10 @@ export const AloaChat: React.FC<{
             };
         }
         const capturedActiveConvId = activeConversationId;
+        const turnDeadlineAtMs = Date.now() + 115_000;
+        const resetProvisionalStreamText = () => {
+            setMessages(prev => prev.map(m => m.id === streamMsgId ? { ...m, content: '' } : m));
+        };
         const capturedAiContext = {
             appState: { ...coreState, ...matterState, ...executionState, ...financeState, ...documentState } as any,
             currentUser: currentUser!,
@@ -3604,6 +3630,7 @@ export const AloaChat: React.FC<{
             // as "stuck at checking rules and forms". onStage lets the service
             // report accurate stage transitions back to the activity bar.
             onStage: (label: string) => setAloaStatus(label),
+            onAttemptReset: resetProvisionalStreamText,
         };
 
         // The execute function runs inside the queue — it receives an
@@ -4212,145 +4239,109 @@ export const AloaChat: React.FC<{
                     // every message first; when the model calls tools we hand the
                     // calls to the tool loop below and stream the follow-up
                     // rounds the same way.
-                    let streamHandoff: { text?: string; toolCalls?: any[]; modelUsed?: string; thoughtSignature?: string } | null = null;
-                    // ALOA overhaul (progress truth): the old label was a flat
-                    // "Writing…" for the whole turn. Name the stage from what
-                    // this turn ACTUALLY did — retrieval, record search or
-                    // first-pass understanding — so the lawyer can tell a
-                    // slow lookup apart from a slow model. Never a fabricated
-                    // percentage or a canned rotating phrase.
-                    setAloaStatus(
-                        (turnRetrievalRef.current.corpus?.state === 'results' ||
-                            turnRetrievalRef.current.corpus?.state === 'partial' ||
-                            turnRetrievalRef.current.web?.state === 'results')
-                            ? 'Analysing legal issues…'
-                            : wantsDataSearch
-                                ? 'Retrieving matter information…'
-                                : 'Understanding your request…'
-                    );
-                    try {
-                        const streamed = await aiService.streamMessage(
-                            aiPayloadMessages,
-                            capturedAiContext,
-                            (chunk) => {
-                                setMessages(prev => prev.map(m =>
-                                    m.id === streamMsgId ? { ...m, content: `${typeof m.content === 'string' ? m.content : ''}${chunk}` } : m
-                                ));
-                            },
-                            effectiveModel,
-                            signal // ── AbortSignal passed for timeout cancellation
-                        );
-                        if (streamed.toolCalls && streamed.toolCalls.length > 0) {
-                            // The model wants tools — execute them via the loop below.
-                            streamHandoff = streamed;
-                        } else if (streamed.text?.trim()) {
-                                const validatedText = validateAIResponse(streamed.text, isProperty);
-                                // ── AI TRUST SIGNALS (Item 3) ── confidence +
-                                // unverified-citation scan + audit log on every
-                                // finalized AI output (this is the streaming path).
-                                // V5: confidence is scored on the RAW model text
-                                // (pre-identity-strip) — scoring the stripped
-                                // text removed the very hedging signals the
-                                // heuristic weighs, inflating the chip.
-                                const trustMarkers = findCitationMarkers(validatedText);
-                                const trustVerified = citationRegistryRef.current.getAll().map((c: any) => Number(c.number)).filter((n: number) => Number.isFinite(n));
-                                // CONFIDENCE GATE (owner directive §5): the score is
-                                // hard-capped by the turn's REAL execution outcomes —
-                                // retrieval states and tool errors — so a failed
-                                // search can never produce HIGH (HEURISTIC).
-                                const turnOutcome = {
-                                    corpusState: turnRetrievalRef.current.corpus?.state,
-                                    webState: turnRetrievalRef.current.web?.state,
-                                    corpusHitCount: turnRetrievalRef.current.corpus?.hitCount ?? 0,
-                                    webResultCount: turnRetrievalRef.current.web?.resultCount ?? 0,
-                                    toolErrors: turnRetrievalRef.current.toolErrors,
-                                };
-                                const trustConfidence = assessConfidence(streamed.text, {
-                                    citationMarkers: trustMarkers,
-                                    verifiedCitationNumbers: trustVerified,
-                                    hasSourcesBlock: trustVerified.length > 0,
-                                    outcome: turnOutcome,
-                                });
-                                const trustUnverified = findUnverifiedCitationNumbers(validatedText, trustVerified);
-                                const parsedForm = tryParseInteractiveForm(validatedText);
-                                const modelMsg: AloaMessage = {
-                                    id: streamMsgId,
-                                    role: 'model',
-                                    // ORDERING CONTRACT: finalized replacement of
-                                    // the streaming placeholder keeps a real
-                                    // createdAt so the reply never re-sorts.
-                                    createdAt: Date.now(),
-                                    content: parsedForm ? '' : validatedText,
-                                    interactiveForm: parsedForm ?? undefined,
-                                    modelUsed: streamed.modelUsed,
-                                    // ROUND 55: the REQUESTED tier rides the message so
-                                    // the reply can disclose a provider fallback (the
-                                    // owner's "doesn't silently fall back" report).
-                                    modelRequested: effectiveModel,
-                                    aiConfidence: trustConfidence,
-                                    unverifiedCitations: trustUnverified,
-                                } as any;
-                                setMessages(prev => prev.map(m => m.id === streamMsgId ? modelMsg : m));
-                                auditAiOutput(validatedText, {
-                                    model: streamed.modelUsed,
-                                    conversationId: currentConvId || undefined,
-                                    messageKind: 'chat',
-                                    confidence: trustConfidence,
-                                    citationCount: trustMarkers.length,
-                                    unverifiedCitationCount: trustUnverified.length,
-                                });
-                                if (!isDemo && currentConvId) {
-                                    // PHASE R: patch the early streaming row to its
-                                    // terminal completed state (content + trust fields).
-                                    persistTurnArtifacts(modelMsg);
-                                }
-                                return modelMsg;
+                    const { result: initialTurnResult } = await executeWithTransientRecovery(
+                        async (recoveryAttempt) => {
+                            if (recoveryAttempt > 0) {
+                                resetProvisionalStreamText();
                             }
-                        } catch (streamErr: any) {
-                            if (signal.aborted) throw streamErr; // timeout — propagate
-                            console.warn('[ALOA] Stream path failed, using tool-capable request:', streamErr);
+                            let streamHandoff: { text?: string; toolCalls?: any[]; modelUsed?: string; thoughtSignature?: string } | null = null;
+                            try {
+                                const streamed = await aiService.streamMessage(
+                                    aiPayloadMessages,
+                                    capturedAiContext,
+                                    (chunk) => {
+                                        setMessages(prev => prev.map(m =>
+                                            m.id === streamMsgId ? { ...m, content: `${typeof m.content === 'string' ? m.content : ''}${chunk}` } : m
+                                        ));
+                                    },
+                                    effectiveModel,
+                                    signal
+                                );
+                                if (streamed.toolCalls && streamed.toolCalls.length > 0) {
+                                    streamHandoff = streamed;
+                                } else if (streamed.text?.trim()) {
+                                    return { kind: 'final' as const, streamed };
+                                }
+                            } catch (streamErr: any) {
+                                if (signal.aborted) throw streamErr;
+                                const streamClass = classifyAiError(streamErr);
+                                if (!streamClass.retryable && (streamClass.category === 'auth_permanent' || streamClass.category === 'config_permanent' || streamClass.category === 'cancelled')) {
+                                    throw streamErr;
+                                }
+                                console.warn('[ALOA] Stream path failed, using tool-capable request:', streamErr);
+                            }
+
+                            if (streamHandoff) {
+                                resetProvisionalStreamText();
+                                return { kind: 'handoff' as const, response: streamHandoff };
+                            }
+
+                            setAloaStatus(pendingAttachments.length > 0 ? `Reading ${pendingAttachments.length} document${pendingAttachments.length > 1 ? 's' : ''}…` : 'Thinking…');
+                            const blockingResp = await aiService.sendMessage(
+                                aiPayloadMessages,
+                                capturedAiContext,
+                                effectiveModel,
+                                signal
+                            );
+                            return { kind: 'handoff' as const, response: blockingResp };
+                        },
+                        {
+                            maxRecoveries: 2,
+                            deadlineAtMs: turnDeadlineAtMs,
+                            signal,
+                            onRecovering: ({ classification }) => {
+                                setAloaStatus(classification.userMessage || 'Connection interrupted — reconnecting…');
+                            },
+                        },
+                    );
+
+                    if (initialTurnResult.kind === 'final') {
+                        const streamed = initialTurnResult.streamed;
+                        const validatedText = validateAIResponse(streamed.text, isProperty);
+                        const trustMarkers = findCitationMarkers(validatedText);
+                        const trustVerified = citationRegistryRef.current.getAll().map((c: any) => Number(c.number)).filter((n: number) => Number.isFinite(n));
+                        const turnOutcome = {
+                            corpusState: turnRetrievalRef.current.corpus?.state,
+                            webState: turnRetrievalRef.current.web?.state,
+                            corpusHitCount: turnRetrievalRef.current.corpus?.hitCount ?? 0,
+                            webResultCount: turnRetrievalRef.current.web?.resultCount ?? 0,
+                            toolErrors: turnRetrievalRef.current.toolErrors,
+                        };
+                        const trustConfidence = assessConfidence(streamed.text, {
+                            citationMarkers: trustMarkers,
+                            verifiedCitationNumbers: trustVerified,
+                            hasSourcesBlock: trustVerified.length > 0,
+                            outcome: turnOutcome,
+                        });
+                        const trustUnverified = findUnverifiedCitationNumbers(validatedText, trustVerified);
+                        const parsedForm = tryParseInteractiveForm(validatedText);
+                        const modelMsg: AloaMessage = {
+                            id: streamMsgId,
+                            role: 'model',
+                            createdAt: Date.now(),
+                            content: parsedForm ? '' : validatedText,
+                            interactiveForm: parsedForm ?? undefined,
+                            modelUsed: streamed.modelUsed,
+                            modelRequested: effectiveModel,
+                            aiConfidence: trustConfidence,
+                            unverifiedCitations: trustUnverified,
+                        } as any;
+                        setMessages(prev => prev.map(m => m.id === streamMsgId ? modelMsg : m));
+                        auditAiOutput(validatedText, {
+                            model: streamed.modelUsed,
+                            conversationId: currentConvId || undefined,
+                            messageKind: 'chat',
+                            confidence: trustConfidence,
+                            citationCount: trustMarkers.length,
+                            unverifiedCitationCount: trustUnverified.length,
+                        });
+                        if (!isDemo && currentConvId) {
+                            persistTurnArtifacts(modelMsg);
                         }
-
-                    // ── TOOL-CAPABLE PATH ── also serves the stream handoff
-                    // (streamHandoff carries toolCalls collected mid-stream) and
-                    // remains the fallback when the stream yields nothing.
-                    setAloaStatus(pendingAttachments.length > 0 ? `Reading ${pendingAttachments.length} document${pendingAttachments.length > 1 ? 's' : ''}…` : 'Thinking…');
-                    // PHASE R: only a TOOL HANDOFF wipes the partial stream text —
-                    // the next round streams fresh into the same bubble. When the
-                    // stream itself FAILED, the partial text is kept and marked:
-                    // the blocking fallback below replaces it, and if even that
-                    // fails, the partial survives into the failed card instead of
-                    // being silently erased (audit F2).
-                    if (streamHandoff) {
-                        setMessages(prev => prev.map(m => m.id === streamMsgId ? { ...m, content: '' } : m));
+                        return modelMsg;
                     }
 
-                    // ── BLOCKING FALLBACK ── serves the stream handoff
-                    // (streamHandoff carries toolCalls collected mid-stream) and
-                    // remains the fallback when the stream yields nothing.
-                    //
-                    // RETRY DISCIPLINE (owner directive §6, 2026-12-27): the
-                    // former ONE-SHOT LEAN RETRY was removed. It silently
-                    // re-submitted a DIFFERENT, truncated prompt (last 6 turns,
-                    // RAG stripped, web content trimmed, flash model) — a
-                    // mutated execution the user never asked for. Retry now
-                    // ALWAYS re-runs the ORIGINAL request through the ORIGINAL
-                    // pipeline, either via the automatic same-payload blocking
-                    // fallback above (same messages, same context) or the
-                    // user-tappable Retry on the error card (resubmits the exact
-                    // prompt, reuses the turn's message id, never duplicates
-                    // persisted work).
-                    let response: any = streamHandoff;
-                    if (!response) {
-                        response = await aiService.sendMessage(
-                            aiPayloadMessages,
-                            capturedAiContext,
-                            effectiveModel,
-                            signal
-                        );
-                    }
-
-                    let currentResponse = response;
+                    let currentResponse: any = initialTurnResult.response;
                     let iterationCount = 0;
                     // 2026-09-24 (Task 69): 3 → 6. A packet-planning turn is a
                     // multi-round sequence (search_web → fetch_web_page →
@@ -4441,42 +4432,55 @@ export const AloaChat: React.FC<{
 
                         turnHistory = [...turnHistory, assistantToolCallMsg, ...toolResultsMsgs];
 
-                        // Tools ran — the next stream is the answer itself.
+                        // Tools ran — recover ONLY the final synthesis round
+                        // from `turnHistory` (never re-executing tools).
                         setAloaStatus('Preparing your response…');
-                        // ── Stream the follow-up round too (2026-09-23 ALOA audit):
-                        // the final answer after tools renders progressively, exactly
-                        // like the first message. Falls back to the blocking request
-                        // if the stream fails for any reason.
-                        try {
-                            const streamedRound = await aiService.streamMessage(
-                                turnHistory,
-                                capturedAiContext,
-                                (chunk) => {
-                                    setMessages(prev => prev.map(m =>
-                                        m.id === streamMsgId ? { ...m, content: `${typeof m.content === 'string' ? m.content : ''}${chunk}` } : m
-                                    ));
-                                },
-                                effectiveModel,
-                                signal
-                            );
-                            if (streamedRound.toolCalls && streamedRound.toolCalls.length > 0) {
-                                // Another tool round — clear the partial text and loop.
-                                setMessages(prev => prev.map(m => m.id === streamMsgId ? { ...m, content: '' } : m));
-                                currentResponse = streamedRound;
-                            } else if (streamedRound.text?.trim()) {
-                                currentResponse = streamedRound;
-                            } else {
-                                currentResponse = await aiService.sendMessage(
+                        const { result: roundResp } = await executeWithTransientRecovery(
+                            async (recoveryAttempt) => {
+                                if (recoveryAttempt > 0) {
+                                    resetProvisionalStreamText();
+                                }
+                                try {
+                                    const streamedRound = await aiService.streamMessage(
+                                        turnHistory,
+                                        capturedAiContext,
+                                        (chunk) => {
+                                            setMessages(prev => prev.map(m =>
+                                                m.id === streamMsgId ? { ...m, content: `${typeof m.content === 'string' ? m.content : ''}${chunk}` } : m
+                                            ));
+                                        },
+                                        effectiveModel,
+                                        signal
+                                    );
+                                    if (streamedRound.toolCalls && streamedRound.toolCalls.length > 0) {
+                                        resetProvisionalStreamText();
+                                        return streamedRound;
+                                    }
+                                    if (streamedRound.text?.trim()) {
+                                        return streamedRound;
+                                    }
+                                } catch (roundErr: any) {
+                                    if (signal.aborted) throw roundErr;
+                                    const roundClass = classifyAiError(roundErr);
+                                    if (!roundClass.retryable && (roundClass.category === 'auth_permanent' || roundClass.category === 'config_permanent' || roundClass.category === 'cancelled')) {
+                                        throw roundErr;
+                                    }
+                                    console.warn('[ALOA] Stream round failed, blocking fallback:', roundErr);
+                                }
+                                return aiService.sendMessage(
                                     turnHistory, capturedAiContext, effectiveModel, signal
                                 );
-                            }
-                        } catch (roundErr: any) {
-                            if (signal.aborted) throw roundErr; // timeout — propagate
-                            console.warn('[ALOA] Stream round failed, blocking fallback:', roundErr);
-                            currentResponse = await aiService.sendMessage(
-                                turnHistory, capturedAiContext, effectiveModel, signal
-                            );
-                        }
+                            },
+                            {
+                                maxRecoveries: 2,
+                                deadlineAtMs: turnDeadlineAtMs,
+                                signal,
+                                onRecovering: ({ classification }) => {
+                                    setAloaStatus(classification.userMessage || 'Connection interrupted — reconnecting…');
+                                },
+                            },
+                        );
+                        currentResponse = roundResp;
                     }
 
                     if (currentResponse.text && currentResponse.text.trim()) {
@@ -4812,6 +4816,10 @@ export const AloaChat: React.FC<{
                 // failed stage, so Retry is an informed action — the user knows
                 // WHAT failed before re-running it.
                 const failedStage = turnRetrievalRef.current.lastStage || '';
+                const errorClass = classifyAiError(error);
+                if (errorClass.category !== 'unknown' && errorMessage === "I couldn't complete that request.") {
+                    errorMessage = errorClass.userMessage;
+                }
                 const stageLine = !isUserCancellation(error) && failedStage && !errorMessage.includes('Request Stopped')
                     ? `\n\nFailed during: ${failedStage.replace(/…$/, '')}.`
                     : '';
@@ -5947,15 +5955,10 @@ export const AloaChat: React.FC<{
                         </div>
                     )}
                     {displayMessages.length === 0 && !(activeConversationId && serverHistory === undefined) && (
-                        <div className="flex flex-col items-center justify-center min-h-[50vh] text-left p-5 sm:p-6 w-full max-w-[380px] mx-auto">
-                            {/* §2.2 (Round 24): the empty state is a greeting +
-                                one-sentence capability line — the stacked icon,
-                                name and subtitle are gone (the panel top row
-                                already names ALOA). ALOA OVERHAUL (2026-12-21):
-                                the greeting is compact and the suggestions
-                                come from the ACTUAL workspace (hearings,
-                                matters, tasks, injected entity) — never
-                                fabricated stats. */}
+                        <div className="flex flex-col items-start text-left pt-2 pb-4 px-2 sm:px-3 w-full max-w-[380px] mx-auto">
+                            {/* Top-aligned empty state: greeting + one-sentence
+                                capability line + retained Briefing / Urgent /
+                                Attention controls + Vox / Court entry links. */}
                             <h3 className="text-base font-bold text-strong dark:text-white mb-0.5">
                                 How can I help{currentUser?.name ? `, ${currentUser.name.split(' ')[0]}` : ''}?
                             </h3>
@@ -5965,7 +5968,7 @@ export const AloaChat: React.FC<{
                                     : 'Drafting, research and matter support — grounded in your records.'}
                             </p>
                             {askNotice && (
-                                <p className="text-3xs text-muted text-center max-w-[320px] mb-1" role="status">
+                                <p className="text-3xs text-muted max-w-[320px] mb-1" role="status">
                                     {askNotice}
                                 </p>
                             )}
@@ -6032,31 +6035,9 @@ export const AloaChat: React.FC<{
                                 </div>
                             )}
 
-                            {/* ─── Context-aware suggestions (ALOA OVERHAUL 2026-12-21)
-                                One compact list, kicker + headline, built from the
-                                real workspace. Tapping only fills the composer —
-                                it never sends. Four max; a drafting action is
-                                always present so the screen is useful even with
-                                no records. */}
-                            <div className="mt-3 w-full space-y-1.5">
-                                {askSuggestions.map(suggestion => (
-                                    <button
-                                        key={suggestion.key}
-                                        onClick={() => setTextInput(suggestion.prompt)}
-                                        className="w-full text-left bg-surface dark:bg-zinc-800/70 text-strong dark:text-zinc-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-700 dark:hover:text-primary-300 transition-all duration-150 active:scale-[0.99] border border-hairline px-3 py-2 min-h-[44px] flex flex-col justify-center"
-                                        aria-label={`Fill the composer: ${suggestion.prompt}`}
-                                    >
-                                        <span className="text-3xs font-bold uppercase tracking-widest text-primary-500 dark:text-primary-400">
-                                            {suggestion.kicker}
-                                        </span>
-                                        <span className="text-2xs font-semibold leading-snug line-clamp-1">{suggestion.label}</span>
-                                    </button>
-                                ))}
-                            </div>
-
                             {/* §2.2: the other two panes are discoverable from the
                                 empty state — quiet text links, one line. */}
-                            <div className="mt-4 flex items-center justify-center gap-4 text-2xs font-semibold">
+                            <div className="mt-4 flex items-center gap-4 text-2xs font-semibold">
                                 {onOpenCapture ? (
                                     <button
                                         onClick={onOpenCapture}

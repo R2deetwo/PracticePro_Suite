@@ -932,9 +932,36 @@ function collectEstateActions(input: AttentionInput, scope: AttentionScope): Att
  * This is what stops a deadline insight about another lawyer's matter reaching
  * a paralegal's dashboard.
  */
+/**
+ * Filter out generated insights whose linked task is already completed/done.
+ * Morning briefings (category === 'briefing' or non-task entities) are
+ * preserved as point-in-time snapshots.
+ */
+export function filterLiveInsights<T extends AttentionInsight>(
+    insights: readonly T[] | null | undefined,
+    tasks: readonly AttentionTask[] | null | undefined,
+): T[] {
+    if (!insights || insights.length === 0) return [];
+    const taskList = tasks || [];
+    return insights.filter((insight) => {
+        if (!insight) return false;
+        const entityType = String(insight.entityType || '').toLowerCase();
+        if (entityType !== 'task') return true;
+        const entityId = insight.entityId ? String(insight.entityId) : '';
+        if (!entityId) return true;
+        const linkedTask = taskList.find(
+            (t) => String(t?.id ?? '') === entityId || String((t as any)?._id ?? '') === entityId,
+        );
+        if (linkedTask && isTaskDone(linkedTask.status)) {
+            return false;
+        }
+        return true;
+    });
+}
+
 function collectInsights(input: AttentionInput, scope: AttentionScope): AttentionItem[] {
     const items: AttentionItem[] = [];
-    for (const insight of input.insights || []) {
+    for (const insight of filterLiveInsights(input.insights, input.tasks)) {
         if (!insight || !insight._id || !insight.title) continue;
 
         const entityType = (insight.entityType || '').toLowerCase();
@@ -943,8 +970,11 @@ function collectInsights(input: AttentionInput, scope: AttentionScope): Attentio
             if (entityType === 'matter') {
                 if (!entityId || !scope.visibleMatterIds.has(entityId)) continue;
             } else if (entityType === 'task') {
-                const task = (input.tasks || []).find((t) => String(t?.id ?? '') === entityId);
+                const task = (input.tasks || []).find(
+                    (t) => String(t?.id ?? '') === entityId || String((t as any)?._id ?? '') === entityId,
+                );
                 if (!task || !canSeeAssignedRecord(task, scope.userId, scope.isFirmWide)) continue;
+                if (isTaskDone(task.status)) continue;
             } else if (entityType === 'event') {
                 const event = (input.events || []).find((e) => String(e?.id ?? '') === entityId);
                 if (!event) continue;

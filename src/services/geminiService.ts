@@ -31,6 +31,7 @@ import { buildJurisdictionContextBlock, buildJurisdictionalReasoning } from '../
 import { bearerStorageKey } from '../utils/authStorage';
 import { auditLegislationReferences } from '../legal/legislationStatus';
 import { assessTerritorialApplicability, detectLagosExemptArea } from '../legal/tenancyTerritory';
+import { AiStreamError, parseRetryAfterMs, parseSseBuffer } from '../utils/aiReliability';
 
 const CONVEX_URL = convexUrlFromEnv();
 const convex = new ConvexHttpClient(CONVEX_URL);
@@ -1302,6 +1303,9 @@ export const streamMessage = async (
         skillCatalogue?: string | null;
         // RELIABILITY FIX (2026-12-27): stage reporter — see sendMessage.
         onStage?: (label: string) => void;
+        // RELIABILITY FIX (2027-01-02): reset provisional partial text when
+        // moving to the next model in the ladder so attempts never concatenate.
+        onAttemptReset?: () => void;
     },
     onChunk: (text: string) => void,
     modelPreference: 'auto' | 'flash' | 'pro' | 'research' = 'auto',
@@ -1498,15 +1502,40 @@ You are operating in RESEARCH MODE. Apply these rules:
     const agent = isPropertyView || isPropertyProduct ? 'ARIA' : 'ALOA';
     let lastStreamError: any = null;
 
-    for (const streamModel of modelsToTry) {
+    for (let attemptIdx = 0; attemptIdx < modelsToTry.length; attemptIdx++) {
+        const streamModel = modelsToTry[attemptIdx];
+        if (attemptIdx > 0) {
+            context.onAttemptReset?.();
+        }
         const stallMs = streamModel.includes('hydrogen') || streamModel.includes('pro') ? 25_000 : 45_000;
+        const idleStallMs = 45_000;
         const attemptController = new AbortController();
         const onOuterAbort = () => attemptController.abort(signal?.reason);
         signal?.addEventListener('abort', onOuterAbort, { once: true });
         let receivedOutput = false;
+        let fullText = '';
+        let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        const resetIdleTimer = () => {
+            if (idleTimer) clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => {
+                attemptController.abort(
+                    new AiStreamError(`${streamModel} stalled mid-stream`, {
+                        partialText: fullText,
+                        failBeforeFirstToken: !receivedOutput,
+                        categoryHint: 'transient_stream_stall',
+                    }),
+                );
+            }, idleStallMs);
+        };
         const stallTimer = setTimeout(() => {
             if (!receivedOutput) {
-                attemptController.abort(new Error(`${streamModel} stalled before first token`));
+                attemptController.abort(
+                    new AiStreamError(`${streamModel} stalled before first token`, {
+                        failBeforeFirstToken: true,
+                        categoryHint: 'transient_stream_stall',
+                    }),
+                );
             }
         }, stallMs);
 
@@ -1530,77 +1559,124 @@ You are operating in RESEARCH MODE. Apply these rules:
             }, attemptController.signal);
 
             if (!response.ok) {
+                const retryAfterMs = parseRetryAfterMs(response.headers?.get?.('retry-after'));
                 const errData = await response.json().catch(() => ({}));
-                throw new Error(`Stream failed (${response.status}): ${errData?.error?.message || response.statusText}`);
+                throw new AiStreamError(
+                    `Stream failed (${response.status}): ${errData?.error?.message || response.statusText}`,
+                    {
+                        httpStatus: response.status,
+                        retryAfterMs,
+                        failBeforeFirstToken: true,
+                    },
+                );
             }
-            if (!response.body) throw new Error('No stream body');
+            if (!response.body) {
+                throw new AiStreamError('No stream body', {
+                    failBeforeFirstToken: true,
+                    categoryHint: 'transient_incomplete_stream',
+                });
+            }
 
-            let fullText = '';
             const collectedToolCalls: any[] = [];
             let collectedThoughtSignature: string | undefined;
             let streamBlockReason = '';
-            const reader = response.body.getReader();
+            let streamErrorMessage = '';
+            let lastFinishReason = '';
+            reader = response.body.getReader();
             const decoder = new TextDecoder('utf-8');
             let buffer = '';
 
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                buffer += decoder.decode(value, { stream: true });
-                const normalized = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-                const parts = normalized.split('\n\n');
-                buffer = parts.pop() || '';
-                for (const part of parts) {
-                    const line = part.trim();
-                    if (!line.startsWith('data: ')) continue;
-                    const dataStr = line.slice(6).trim();
-                    if (!dataStr || dataStr === '[DONE]') continue;
-                    try {
-                        const data = JSON.parse(dataStr);
-                        if (data?.promptFeedback?.blockReason) {
-                            streamBlockReason = String(data.promptFeedback.blockReason);
-                        }
-                        if (data?.error?.message) {
-                            streamBlockReason = streamBlockReason || String(data.error.message);
-                        }
-                        const chunkParts = data?.candidates?.[0]?.content?.parts || [];
-                        const chunkFinish = data?.candidates?.[0]?.finishReason;
-                        if (chunkFinish && chunkFinish !== 'STOP' && chunkFinish !== 'MAX_TOKENS') {
+            const processEventPayload = (dataStr: string) => {
+                try {
+                    const data = JSON.parse(dataStr);
+                    if (data?.promptFeedback?.blockReason) {
+                        streamBlockReason = String(data.promptFeedback.blockReason);
+                    }
+                    if (data?.error?.message) {
+                        streamErrorMessage = streamErrorMessage || String(data.error.message);
+                    }
+                    const chunkParts = data?.candidates?.[0]?.content?.parts || [];
+                    const chunkFinish = data?.candidates?.[0]?.finishReason;
+                    if (chunkFinish) {
+                        lastFinishReason = String(chunkFinish);
+                        if (chunkFinish !== 'STOP' && chunkFinish !== 'MAX_TOKENS') {
                             streamBlockReason = streamBlockReason || String(chunkFinish);
                         }
-                        for (const p of chunkParts) {
-                            if (p.thought === true) {
-                                if (p.thoughtSignature && !collectedThoughtSignature) {
-                                    collectedThoughtSignature = p.thoughtSignature;
-                                }
-                                continue;
+                    }
+                    for (const p of chunkParts) {
+                        if (p.thought === true) {
+                            if (!receivedOutput) {
+                                receivedOutput = true;
+                                clearTimeout(stallTimer);
                             }
-                            if (p.text) {
-                                if (!receivedOutput) {
-                                    receivedOutput = true;
-                                    clearTimeout(stallTimer);
-                                }
-                                fullText += p.text;
-                                onChunk(p.text);
-                            }
-                            if (p.functionCall) {
-                                if (!receivedOutput) {
-                                    receivedOutput = true;
-                                    clearTimeout(stallTimer);
-                                }
-                                collectedToolCalls.push(p.functionCall);
-                            }
+                            resetIdleTimer();
                             if (p.thoughtSignature && !collectedThoughtSignature) {
                                 collectedThoughtSignature = p.thoughtSignature;
                             }
+                            continue;
                         }
-                    } catch { /* skip */ }
+                        if (p.text) {
+                            if (!receivedOutput) {
+                                receivedOutput = true;
+                                clearTimeout(stallTimer);
+                            }
+                            resetIdleTimer();
+                            fullText += p.text;
+                            onChunk(p.text);
+                        }
+                        if (p.functionCall) {
+                            if (!receivedOutput) {
+                                receivedOutput = true;
+                                clearTimeout(stallTimer);
+                            }
+                            resetIdleTimer();
+                            collectedToolCalls.push(p.functionCall);
+                        }
+                        if (p.thoughtSignature && !collectedThoughtSignature) {
+                            collectedThoughtSignature = p.thoughtSignature;
+                        }
+                    }
+                } catch { /* skip malformed non-JSON SSE keepalive */ }
+            };
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) {
+                    buffer += decoder.decode();
+                    const flushed = parseSseBuffer(buffer, true);
+                    for (const evt of flushed.events) {
+                        processEventPayload(evt);
+                    }
+                    break;
+                }
+                buffer += decoder.decode(value, { stream: true });
+                const parsed = parseSseBuffer(buffer, false);
+                buffer = parsed.remaining;
+                for (const evt of parsed.events) {
+                    processEventPayload(evt);
                 }
             }
 
+            if (streamErrorMessage && !lastFinishReason) {
+                throw new AiStreamError(streamErrorMessage, {
+                    partialText: fullText,
+                    failBeforeFirstToken: !receivedOutput,
+                    categoryHint: fullText.trim() ? 'transient_incomplete_stream' : undefined,
+                });
+            }
+
             if (!fullText.trim() && collectedToolCalls.length === 0) {
-                const why = streamBlockReason ? ` (${streamBlockReason})` : '';
-                throw new Error(`The model returned an empty response${why}.`);
+                const why = streamBlockReason || streamErrorMessage ? ` (${streamBlockReason || streamErrorMessage})` : '';
+                throw new AiStreamError(`The model returned an empty response${why}.`, {
+                    failBeforeFirstToken: !receivedOutput,
+                });
+            }
+
+            if (streamBlockReason && lastFinishReason !== 'STOP' && lastFinishReason !== 'MAX_TOKENS' && collectedToolCalls.length === 0) {
+                throw new AiStreamError(`Stream blocked (${streamBlockReason}).`, {
+                    partialText: fullText,
+                    failBeforeFirstToken: !receivedOutput,
+                });
             }
 
             const sanitized = validateAIResponse(fullText, agent === 'ARIA');
@@ -1612,11 +1688,24 @@ You are operating in RESEARCH MODE. Apply these rules:
             };
         } catch (err: any) {
             if (signal?.aborted) throw err;
-            lastStreamError = err;
-            console.warn(`[AI Stream] ${streamModel} failed:`, err?.message || err);
+            const reasonErr = attemptController.signal.aborted && attemptController.signal.reason instanceof Error
+                ? attemptController.signal.reason
+                : err;
+            lastStreamError = reasonErr instanceof AiStreamError
+                ? reasonErr
+                : new AiStreamError(reasonErr?.message || String(reasonErr), {
+                    partialText: fullText || undefined,
+                    failBeforeFirstToken: !receivedOutput,
+                });
+            console.warn(`[AI Stream] ${streamModel} failed:`, lastStreamError.message);
         } finally {
             clearTimeout(stallTimer);
+            if (idleTimer) clearTimeout(idleTimer);
             signal?.removeEventListener('abort', onOuterAbort);
+            if (reader) {
+                try { await reader.cancel(); } catch { /* already closed */ }
+                try { reader.releaseLock(); } catch { /* already released */ }
+            }
         }
     }
 
