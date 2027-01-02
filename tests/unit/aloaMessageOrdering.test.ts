@@ -101,7 +101,10 @@ describe('ordering — no reversal, no duplicate turns (source contract)', () =>
     });
 
     it('streaming updates replace the placeholder by id — no duplicate message is appended', () => {
-        expect(chatSrc).toContain('prev.map(m =>\n                                    m.id === streamMsgId ? { ...m, content:');
+        // 2027-01-02: whitespace-tolerant matching — the stream callback's
+        // nesting depth is layout, not contract; the REPLACE-by-id semantics
+        // (and the absence of any append of streamMsgId) are the contract.
+        expect(chatSrc).toMatch(/prev\.map\(m =>\s*\n\s*m\.id === streamMsgId \? \{ \.\.\.m, content:/);
         expect(chatSrc).toContain('prev.map(m => m.id === streamMsgId ? modelMsg : m)');
     });
 

@@ -59,7 +59,7 @@ Queue registry (`src/hooks/useOfflineQueue.ts` `MUTATION_NAMES`): **23** names. 
 - `myFunctions.joinFirm` — 1 site(s), e.g. src/hooks/useFirm.ts:19
 - `myFunctions.leaveFirm` — 1 site(s), e.g. src/contexts/AuthContext.tsx:305
 - `myFunctions.manageBankAccount` — 2 site(s), e.g. src/components/modals/DockedModal.tsx:90
-- `myFunctions.markAloaActionCompleted` — 2 site(s), e.g. src/components/aloa/AloaChat.tsx:5408
+- `myFunctions.markAloaActionCompleted` — 2 site(s), e.g. src/components/aloa/AloaChat.tsx:5420
 - `myFunctions.markConversationNotificationsRead` — 1 site(s), e.g. src/components/MessagesView.tsx:1038
 - `myFunctions.markNotificationsAsRead` — 2 site(s), e.g. src/components/BroadcastBanner.tsx:328
 - `myFunctions.notifyMatterEndorsement` — 1 site(s), e.g. src/hooks/useEndorsementNotify.ts:31
@@ -70,7 +70,7 @@ Queue registry (`src/hooks/useOfflineQueue.ts` `MUTATION_NAMES`): **23** names. 
 - `myFunctions.removeUnitFromProperty` — 1 site(s), e.g. src/contexts/DataProvider.tsx:172
 - `myFunctions.repairAccountConnection` — 5 site(s), e.g. src/components/auth/ConnectionStatus.tsx:46
 - `myFunctions.restoreContact` — 2 site(s), e.g. src/components/ArchiveView.tsx:32
-- `myFunctions.saveAloaMessage` — 1 site(s), e.g. src/components/aloa/AloaChat.tsx:322
+- `myFunctions.saveAloaMessage` — 1 site(s), e.g. src/components/aloa/AloaChat.tsx:323
 - `myFunctions.saveUserApiKey` — 2 site(s), e.g. src/components/indexer/AloaXView.tsx:595
 - `myFunctions.sendHeartbeat` — 1 site(s), e.g. src/contexts/UIContext.tsx:250
 - `myFunctions.setGettingStartedChecklistDismissed` — 2 site(s), e.g. src/components/GettingStartedChecklist.tsx:236
