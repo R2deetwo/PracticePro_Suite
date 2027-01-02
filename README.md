@@ -84,11 +84,15 @@ npm run apk:vega:release     # product-specific wrappers (:vega, :atrium, :kompl
 
 ## Build, Release & Deployment
 
-- **Authoritative Branch:** `main`
-- **Joint Build Configuration (`vercel.json`):** `node scripts/generate-bundle-sha.cjs && npx convex deploy --cmd 'npm run build'` — builds and deploys both the Convex backend (`curious-warthog-757`) and the Vite frontend (`https://practice-pro-suite.vercel.app`) together so frontend and backend stay version-aligned.
-- **Release Identity:** Every build writes `version.json` (served at `/version.json` with `no-store` caching) and stamps `convex/bundle_sha.ts` (queried live via `bundleMeta:getDeployedBundle`).
-- **Automated CI Gates:** `.github/workflows/tests.yml` (static checks, ESLint, identity audit, unit tests) and `.github/workflows/e2e-smoke.yml` (Playwright smoke) run on pushes and PRs to `main`.
-- **Operations & Rollback:** See [RUNBOOK.md](RUNBOOK.md) for deployment verification, rollback procedures, incident response, and key custody rules.
+- **Authoritative repository:** `R2deetwo/PracticePro_Suite` — the repository that owns the release, the production writer and the verification chain. A second repository, `practiceprosystems-ubah/PracticePro_Suite`, is connected to the same Vercel project through a Vercel Git/marketplace integration and is a **competing production writer**: on 2026-12-30 14:28 UTC it deployed `f6eb8bc` (1.0.1265) over this repository's `cf044f9` (1.0.1262). Never deploy production from it; see [RUNBOOK.md](RUNBOOK.md) → "Second-Writer Overwrite".
+- **Authoritative branch:** `main`.
+- **Sole production writer:** `.github/workflows/deploy-production-frontend.yml` — "Deploy to Production (CI writer)". Every push to `main` runs the full quality gate, pushes the Convex backend, builds and deploys the frontend with the Vercel CLI, and verifies the live release. Rollback = dispatch the same workflow with `sha` = an older `main` commit. The writer refuses to run outside `R2deetwo/PracticePro_Suite`, so a copy of it cannot become a second writer.
+- **Vercel project:** `practice-pro-suite` → production alias `https://practice-pro-suite.vercel.app`; production backend Convex `curious-warthog-757.eu-west-1.convex.cloud` (project `convex-pink-kite`).
+- **Joint build (`vercel.json`):** `node scripts/generate-bundle-sha.cjs && npx convex deploy --cmd 'npm run build'`. The CI writer sets `CONVEX_DEPLOYED_BY_CI=1` so the build-time backend push is skipped — one release, one backend push. Manual Vercel deployments still run the joint build unchanged.
+- **Release identity:** every build writes `version.json` (served at `/version.json` with `no-store` caching) and stamps `convex/bundle_sha.ts` (read live via `bundleMeta:getDeployedBundle`).
+- **Deployment-source verification:** `health-watchdog.yml` (every 15 minutes) proves the release chain — repository identity, served metadata (app, branch, environment, backend, status, build time), commit membership in this repository, successful-writer provenance, and newest-approved ordering. A foreign sha, a commit absent from this repository, an older release replacing a newer approved deployment, or missing metadata fails the watchdog and names the expected and actual commit identifiers.
+- **Quality gates:** the writer runs the release gate (root and Convex typecheck, identity audit, UI-primitives ratchet, unit suite). The standalone `tests.yml` and `e2e-smoke.yml` workflows are disabled at the repository level so they cannot form a second deployment path.
+- **Operations & recovery:** see [RUNBOOK.md](RUNBOOK.md) for deployment verification, release-source verification, second-writer detection and recovery.
 
 ---
 

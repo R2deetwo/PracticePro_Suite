@@ -71,28 +71,33 @@ One Vite + React SPA (`src/main.tsx`, `src/App.tsx`) serves multiple product-sco
 
 ```mermaid
 flowchart LR
-  GH["GitHub: R2deetwo/PracticePro_Suite (main)"] --> CI["GitHub Actions: tests.yml + e2e-smoke.yml"]
-  GH -->|"push to main: THE production writer"| WRITER["deploy-production-frontend.yml (CI writer)"]
+  GH["GitHub: R2deetwo/PracticePro_Suite (main) — AUTHORITATIVE"] -->|"push to main: THE production writer"| WRITER["deploy-production-frontend.yml (CI writer)"]
   WRITER -->|"Convex push (deploy key)"| CVX["Convex Production: curious-warthog-757 (eu-west-1)"]
   WRITER -->|"Vercel CLI build + deploy"| FE["Production Frontend: https://practice-pro-suite.vercel.app"]
   FE <-->|"HTTPS / WebSocket + bundleMeta:getDeployedBundle"| CVX
-  WRITER -.->|"release-identity verify"| WATCH["health-watchdog.yml (every 15 min: frontend sha == backend marker sha)"]
+  WRITER -.->|"release identity + release SOURCE verify"| WATCH["health-watchdog.yml (every 15 min)"]
+  UBAH["practiceprosystems-ubah/PracticePro_Suite (private)"] -.->|"Vercel Git/marketplace integration — COMPETING WRITER, must be disconnected"| FE
   CF["Cloudflare Workers mirror: pins RETIRED backend — availability-only, not failover"]
   GH -.->|"APK builds"| APK["GitHub Releases (Capacitor Android APK)"]
 ```
 
-> The Vercel Git/marketplace integration is NOT part of this diagram because it
-> is not a writer: it has created no deployments for this repository since
-> September 2026. `production-deploy.yml` is retired (disabled + neutered).
+> The Vercel Git/marketplace integration is NOT a writer for this repository (it
+> has created no deployments here since September 2026). It IS a competing
+> writer through the second repository `practiceprosystems-ubah/PracticePro_Suite`,
+> whose integration deploys to the same Vercel project `practice-pro-suite` — on
+> 2026-12-30 14:28 UTC it replaced this repository's `cf044f9` release with
+> `f6eb8bc`. The watchdog's release-source check exists to catch exactly that.
 
 ### Deployment Paths Classification
 
 | Path | Role | Status |
 | --- | --- | --- |
 | **`.github/workflows/deploy-production-frontend.yml` ("CI writer")** | **Authoritative production writer — the ONLY writer** (2026-12-30, per deployment evidence: it runs on every push to main, pushes the Convex bundle, builds and deploys the frontend, verifies release identity) | Active |
-| **`.github/workflows/tests.yml` & `e2e-smoke.yml`** | Mandatory CI quality gates & public Playwright smoke | Active |
+| **`practiceprosystems-ubah/PracticePro_Suite` (private) + Vercel Git/marketplace integration** | **Competing production writer** — same Vercel project `practice-pro-suite`; deployed `f6eb8bc` over this repository's `cf044f9` on 2026-12-30 14:28 UTC. Must be disconnected; never a deployment source. | Unauthorized — disable |
+| **`health-watchdog.yml` (release-source check)** | Proves the served release is this repository's writer output at the expected revision: repository identity → served metadata → commit membership → successful-writer provenance → newest-approved ordering. Fails closed and names the expected/actual commits. | Active |
+| **`.github/workflows/tests.yml` & `e2e-smoke.yml`** | Standalone quality-gate workflows — disabled at the repository level; the release gate runs inside the CI writer | Disabled |
 | **Cloudflare Workers (`practice-pro-vega.woosh-mail.workers.dev`)** | Availability-only mirror. Its out-of-band build pins the retired `grand-starfish-982` backend, so it CANNOT serve current data — not application failover | Secondary / Availability-only |
-| **Vercel Git / marketplace integration (`vercel.json`)** | NOT a writer — has created no deployments for this repository since September 2026 (no GitHub webhook); any doc claiming otherwise is superseded | Inactive |
+| **Vercel Git / marketplace integration (`vercel.json`)** | NOT a writer for THIS repository — no deployments here since September 2026 (no GitHub webhook). The same integration is a competing writer through `practiceprosystems-ubah/PracticePro_Suite` (row above); any doc claiming it is this repository's writer is superseded. | Inactive here / unauthorized via the other repo |
 | **`practice-pro-vega.vercel.app` & `gregarious-malamute-537`** | Pre-cutover frontend & Convex deployment | Retired |
 | **`grand-starfish-982`** | Pre-cutover continuation deployment | Retired / Migration source |
 | **`shiny-echidna-432` (`staging-deploy.yml`)** | Staging deployment | Degraded (data-plane disabled on free plan) |
