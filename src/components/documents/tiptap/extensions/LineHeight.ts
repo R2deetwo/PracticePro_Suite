@@ -38,6 +38,19 @@ export const LineHeight = Extension.create({
                             return { style: `line-height: ${attributes.lineHeight}` };
                         },
                     },
+                    // Role round-trip (DraftPro typography round): the AST and
+                    // the free-form classifier stamp `data-role` on every
+                    // paragraph; it must survive load → edit → save → export
+                    // so the DOCX writer and print CSS can resolve the same
+                    // role styles the editor shows.
+                    role: {
+                        default: null,
+                        parseHTML: element => element.getAttribute('data-role') || null,
+                        renderHTML: attributes => {
+                            if (!attributes.role) return {};
+                            return { 'data-role': attributes.role };
+                        },
+                    },
                 },
             },
         ];

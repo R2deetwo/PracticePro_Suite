@@ -44,6 +44,7 @@ export interface HtmlPagePreviewProps {
 }
 
 import { A4, PAGE_MARGIN, PAGE_TYPOGRAPHY } from '../../utils/pageFormat';
+import { getRoleStyleCss } from '../../legal/drafting/typography';
 import { paginateHtml } from './draftpro/pagination/measure';
 
 const MIN_ZOOM = 25;
@@ -91,6 +92,14 @@ const pageSheetCss = `
     .html-page-sheet blockquote { border-left: 3px solid #ccc; padding-left: 12pt; margin: 8pt 0; color: #555; }
     .html-page-sheet pre { background: #f5f5f5; padding: 8pt; border-radius: 4pt; overflow: auto; }
     .html-page-sheet code { font-family: 'Courier New', monospace; font-size: 0.9em; }
+    /* ROLE TYPOGRAPHY PARITY (pagination owner adoption, 2026-12-30): the
+       stored-content preview now renders the SAME role rules print applies
+       (PAGE_CSS_PRINT carries getRoleStyleCss('general','body')). Before
+       this, a preview laid every paragraph at the uniform 1.5 while print
+       used the role spacing — the preview lied about the filed page. The
+       measured flow engine (measure.ts) applies the same rules, so
+       preview breaks == print breaks. */
+    ${getRoleStyleCss('general', '.html-page-sheet')}
 `;
 
 // ─── Pagination ─────────────────────────────────────────────────────

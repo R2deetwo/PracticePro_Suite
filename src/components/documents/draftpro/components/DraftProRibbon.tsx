@@ -56,6 +56,11 @@ import {
     visibleTabsFor, HOME_GROUP_ORDER, STYLE_GALLERY, LINE_SPACING_OPTIONS,
     type RibbonTab, type StyleGalleryItem,
 } from '../ribbonModel';
+import type { DocumentProfileId } from '../documentProfiles';
+import {
+    applyPreset, resolveProfile, getRoleStyle, BODY_CLASS_ROLES, SPACING_PRESETS,
+    type SpacingPreset, type SpacingRole,
+} from '../../../../legal/drafting/typography';
 
 export type RibbonModal =
     | 'placeholder' | 'link' | 'image' | 'table'
@@ -133,11 +138,14 @@ export const DraftProRibbon: React.FC<{
     changeCount?: number;
     commentCount?: number;
     hasSelection?: boolean;
+    /** Document profile whose role defaults the spacing controls display. */
+    documentProfile?: DocumentProfileId;
 }> = ({
     editor, title, isSaved, isDrafting, isSavingFile, isProperty, showAiPulse, placeholderCount,
     hasCitations, hasBundle, watermark, setWatermark, pageNumberConfig, setPageNumberConfig,
     zoom, setZoom, setFocusMode, outlineOpen, setOutlineOpen, onClassicMode, actions,
     tracking = false, changeCount = 0, commentCount = 0, hasSelection = false,
+    documentProfile = 'general',
 }) => {
     const [tab, setTab] = useState<RibbonTab>('Home');
     // Owner brief 2026-12-29 §3.2: compact by default — the tab strip is the one
@@ -155,6 +163,32 @@ export const DraftProRibbon: React.FC<{
     const moreStylesAnchor = useRef<HTMLDivElement | null>(null);
 
     const ch = () => (editor ? editor.chain().focus() : null) as any;
+    // ── Role-aware spacing (DraftPro typography round) ──────────────────
+    // The line-spacing control shows the EFFECTIVE spacing of the selected
+    // paragraph's role (a manual override wins; otherwise the role default).
+    // "Reset to style" restores the role default; the preset switch scales
+    // body-class roles only — captions, signatures and jurats are structural
+    // and never scale.
+    const [spacingPreset, setSpacingPreset] = useState<SpacingPreset>('standard');
+    const selectedParagraphAttrs = (editor?.getAttributes('paragraph') ?? {}) as { role?: string; lineHeight?: string };
+    const selectedRole = ((selectedParagraphAttrs.role as string) || 'body') as SpacingRole;
+    const roleDefaultLineHeight = getRoleStyle(documentProfile, selectedRole).lineHeight;
+    const effectiveLineHeight = String(selectedParagraphAttrs.lineHeight || roleDefaultLineHeight);
+    const resetToStyle = () => { editor?.chain().focus().unsetLineHeight().run(); };
+    const applyPresetToDocument = (preset: SpacingPreset) => {
+        setSpacingPreset(preset);
+        if (!editor) return;
+        const scaled = applyPreset(resolveProfile(documentProfile), preset);
+        editor.chain().focus().command(({ tr }: { tr: any }) => {
+            tr.doc.descendants((node: any, pos: number) => {
+                if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return;
+                const role = ((node.attrs.role as string) || 'body') as SpacingRole;
+                if (!BODY_CLASS_ROLES.includes(role)) return;
+                tr.setNodeMarkup(pos, undefined, { ...node.attrs, lineHeight: String(scaled[role].lineHeight) });
+            });
+            return true;
+        }).run();
+    };
     const insert = (html: string) => ch()?.insertContent(html).run();
     // FULL-SCREEN (reactive) — the View tab toggle + active state.
     const editorFullscreenActive = useEditorFullscreen();
@@ -348,11 +382,33 @@ export const DraftProRibbon: React.FC<{
                                     styleVariant="bare"
                                     selectClassName="w-[60px] text-xs h-7 ml-1 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1 outline-none appearance-none shrink-0"
                                     onChange={(e) => ch()?.setLineHeight(e.target.value).run()}
-                                    value={(editor?.getAttributes('paragraph').lineHeight as string) || '1.5'}
+                                    value={effectiveLineHeight}
                                     disabled={!editor}
-                                    title="Line spacing"
+                                    title={`Line spacing — ${selectedRole} role (default ${roleDefaultLineHeight})`}
                                 >
                                     {LINE_SPACING_OPTIONS.map((lh) => <option key={lh} value={lh}>{lh}</option>)}
+                                </Select>
+                                <Button
+                                    variant="bare"
+                                    size="sm"
+                                    onClick={resetToStyle}
+                                    disabled={!editor}
+                                    title={`Reset to style (${selectedRole} default ${roleDefaultLineHeight})`}
+                                    className="h-7 px-1.5 text-xs shrink-0"
+                                >
+                                    Reset
+                                </Button>
+                                <Select
+                                    styleVariant="bare"
+                                    selectClassName="w-[76px] text-xs h-7 ml-1 bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded px-1 outline-none appearance-none shrink-0"
+                                    onChange={(e) => applyPresetToDocument(e.target.value as SpacingPreset)}
+                                    value={spacingPreset}
+                                    disabled={!editor}
+                                    title="Spacing preset — scales body text only, never captions or signature blocks"
+                                >
+                                    {(Object.keys(SPACING_PRESETS) as SpacingPreset[]).map((id) => (
+                                        <option key={id} value={id}>{SPACING_PRESETS[id].label}</option>
+                                    ))}
                                 </Select>
                             </div>
                         </ToolbarGroup>

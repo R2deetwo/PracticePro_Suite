@@ -194,6 +194,10 @@ export interface CaptureProjection {
   notePageId: string | null;
   eventId: string | null;
   error: string | null;
+  /** VOX RECOVERY (2026-12-30): true when this FAILED capture still has
+   *  archived server-side audio — finalize can re-transcribe it, so the UI
+   *  offers a Retry affordance. Absent/false = nothing to re-transcribe. */
+  retryable?: boolean;
   // slim projection extras
   snippet?: string;
   hasSmartClean?: boolean;
@@ -368,9 +372,29 @@ export async function getCaptureByLocalId(clientLocalId: string): Promise<Captur
   }
 }
 
+/** listRecentCaptures — the "Recent voice notes" strip (slim projection). */
 export async function listRecentCaptures(limit = 15): Promise<CaptureProjection[]> {
   return convex.query(api.voiceCapture.listRecentCaptures, {
     limit,
+    sessionToken: readSessionBearer(),
+  });
+}
+
+/**
+ * retryCapture — VOX RECOVERY (2026-12-30, "fix voice notes once and for
+ * all"): re-run the finalize pipeline for a FAILED capture. The server
+ * side re-transcribes the ARCHIVED audio segments (retryArchivedSegments)
+ * — the recording was never lost, only the transcription attempt was. This
+ * is the path the failed-note error banner promises ("tap Retry"); before
+ * this function existed the banner had no such button and a failed note was
+ * a dead end even though the audio was preserved server-side.
+ *
+ * Throws the raw finalize error (ConvexError messages are user-facing
+ * already — e.g. the Vox upsell gate) so the caller can render it directly.
+ */
+export async function retryCapture(clientLocalId: string): Promise<FinalizeCaptureResult> {
+  return await convex.action(api.voiceCapture.finalizeCapture, {
+    clientLocalId,
     sessionToken: readSessionBearer(),
   });
 }

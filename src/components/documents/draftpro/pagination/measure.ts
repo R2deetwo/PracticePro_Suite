@@ -14,6 +14,7 @@
  * the same contract — never from a private constant.
  */
 import { A4_SHEET_PX, PAGE_MARGIN, PAGE_TYPOGRAPHY, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../../utils/pageFormat';
+import { getRoleStyleCss } from '../../../../legal/drafting/typography';
 import { assignPages, type FlowNode } from './flow';
 
 const PAGE_WIDTH_PX = A4_SHEET_PX.width;            // 794
@@ -23,7 +24,21 @@ const USABLE_HEIGHT_PX = PAGE_HEIGHT_PX - MARGIN_PX * 2 - PAGE_HEADER_RESERVE_PX
 const FIRST_CONTENT_TOP = MARGIN_PX + PAGE_HEADER_RESERVE_PX;
 const PAGE_STRIDE = PAGE_HEIGHT_PX + PAGE_SHEET_GAP_PX;
 
-/** Sheet CSS for the measuring container — contract typography, no chrome. */
+/** Sheet CSS for the measuring container — contract typography, no chrome.
+ *
+ * PAGINATION OWNER ADOPTION (2026-12-30, owner go: "deal with the pagination
+ * files as best as you see fit"): the measuring sheet now carries the SAME
+ * role-typography rules the print pipeline and the page-sheet preview use
+ * (getRoleStyleCss — SpacingRole registry; the values are the house
+ * defaults that encode Nigerian civil litigation conventions: single-spaced
+ * caption/party blocks, 1.5 body, single-spaced indented block quotes,
+ * cohesive signature/jurat/franking blocks). Before this, the measurer
+ * laid EVERY block out at the uniform 1.5 while print applied role
+ * spacing — multi-page boundaries in the preview/print could drift from
+ * the editor's measured flow (one dense page per role-dense document).
+ * Measurement and print now share one typography contract; blocks stamped
+ * with data-role measure at their role's real height, unstamped legacy
+ * content falls back to the same base rules print uses. */
 export const MEASURE_SHEET_CSS = `
   .dp-measure-sheet, .dp-measure-sheet * { box-sizing: border-box; }
   .dp-measure-sheet { font-family: ${PAGE_TYPOGRAPHY.fontFamily}; font-size: ${PAGE_TYPOGRAPHY.fontSizePt}pt; line-height: ${PAGE_TYPOGRAPHY.lineHeight}; color: ${PAGE_TYPOGRAPHY.color}; }
@@ -39,6 +54,7 @@ export const MEASURE_SHEET_CSS = `
   .dp-measure-sheet img { max-width: 100%; height: auto; margin: 1em 0; }
   .dp-measure-sheet blockquote { border-left: 3px solid #ccc; padding-left: 12pt; margin: 8pt 0; color: #555; }
   .dp-measure-sheet [data-type="page-break"] { display: none; }
+  ${getRoleStyleCss('general', '.dp-measure-sheet')}
 `;
 
 const PAGE_BREAK_RE = /<div[^>]*data-type="page-break"[^>]*><\/div>|<div[^>]*class="[^"]*page-break[^"]*"[^>]*><\/div>|<div[^>]*style="[^"]*page-break[^"]*"[^>]*><\/div>|<hr[^>]*class="[^"]*page-break[^"]*"[^>]*\/?>(?:<\/hr>)?/i;
@@ -137,13 +153,29 @@ function boxHeight(el: HTMLElement): number {
     return el.getBoundingClientRect().height + margin;
 }
 
+/** The measuring heuristic's line-height anchor: the body role's spacing for
+ *  the general profile (the same value the print contract uses for the
+ *  paragraphs that dominate a litigation document's page area). */
+const HEURISTIC_BODY_LINE_HEIGHT = (() => {
+    try {
+        const css = getRoleStyleCss('general', '.dp-measure-sheet');
+        const m = css.match(/\.dp-measure-sheet \[data-role="body"\]\s*\{[^}]*line-height:\s*([\d.]+)/);
+        if (m) return parseFloat(m[1]);
+    } catch { /* registry unavailable — fall through */ }
+    return PAGE_TYPOGRAPHY.lineHeight;
+})();
+
 /**
  * Fallback for environments without layout: ~3000 characters of text per
- * page (derived from the contract's content area: 607 × 934 px at 12pt/1.5).
+ * page (derived from the contract's content area: 607 × 934 px). The line
+ * height used is the BODY role's spacing from the active profile — body
+ * text dominates every Nigerian litigation document's page area (the
+ * single-spaced caption/party/signature roles occupy comparatively little),
+ * so the body-class value, not the legacy uniform 1.5, is the honest bound.
  * Oversized blocks become their own page, exactly like the flow engine.
  */
 export const HEURISTIC_CHARS_PER_PAGE = Math.round(
-    (A4_SHEET_PX.width - 2 * Math.round(PAGE_MARGIN.px)) * (USABLE_HEIGHT_PX / (PAGE_TYPOGRAPHY.fontSizePt * 1.333 * PAGE_TYPOGRAPHY.lineHeight)) * 0.09,
+    (A4_SHEET_PX.width - 2 * Math.round(PAGE_MARGIN.px)) * (USABLE_HEIGHT_PX / (PAGE_TYPOGRAPHY.fontSizePt * 1.333 * HEURISTIC_BODY_LINE_HEIGHT)) * 0.09,
 );
 
 export function heuristicAssign(blocks: string[]): string[][] {

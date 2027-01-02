@@ -44,6 +44,7 @@ import { Input } from "../ui/Input";
 import { Menu, MenuItem, MenuSeparator } from "../ui";
 import { useConfirm } from "../ui/ConfirmDialog";
 import {
+  ArrowPathIcon,
   CalendarIcon,
   CheckIcon,
   ChevronLeftIcon,
@@ -758,6 +759,27 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
   //    records and are NOT touched.
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // VOX RECOVERY (2026-12-30): per-row retry busy flag for failed notes whose
+  // audio is archived server-side — mirrors the banner's Retry affordance so
+  // recovery is reachable from BOTH the error surface and the list row.
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+
+  const handleRetryCapture = useCallback(
+    (row: CaptureProjection) => {
+      if (retryingId) return;
+      setRetryingId(row.clientLocalId);
+      void qc
+        .retryCapture(row.clientLocalId)
+        .then(() => {
+          // The triage card already opened via the hook's state machine;
+          // refresh the strip so the row no longer reads "failed".
+          void refreshRecent();
+        })
+        .catch(() => undefined)
+        .finally(() => setRetryingId(null));
+    },
+    [retryingId, qc, refreshRecent]
+  );
 
   const handleDeleteCapture = useCallback(
     async (row: CaptureProjection) => {
@@ -1584,6 +1606,26 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                     Your recording is saved and the transcription is still running on the server.
                     It will appear in Recent voice notes when it is ready — you can keep working.
                   </p>
+                  {/* VOX RECOVERY: a reopened row that qualifies as retryable
+                      (archived audio, no text yet — e.g. left behind by a
+                      provider outage) offers an immediate re-finalize instead
+                      of an indefinite wait. */}
+                  {qc.retryableCaptureId ? (
+                    <div className="mt-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={retryingId === qc.retryableCaptureId}
+                        onClick={() => {
+                          if (!qc.retryableCaptureId) return;
+                          setRetryingId(qc.retryableCaptureId);
+                          void qc.retryCapture(qc.retryableCaptureId).finally(() => setRetryingId(null));
+                        }}
+                      >
+                        Retry transcription now
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
               <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
@@ -1609,6 +1651,26 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                 <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-4 py-3">
                   {qc.error || "Something went wrong."}
                 </p>
+                {/* VOX RECOVERY (2026-12-30): when the failed note's audio is
+                    archived server-side, "Retry transcription" re-finalizes it —
+                    the recording was preserved, only the transcription attempt
+                    failed. This is the button the backend's failure copy promises
+                    ("tap Retry"); without it the banner's Try again merely reset
+                    the recorder and the note stayed failed forever. */}
+                {qc.retryableCaptureId ? (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    loading={retryingId === qc.retryableCaptureId}
+                    onClick={() => {
+                      if (!qc.retryableCaptureId) return;
+                      setRetryingId(qc.retryableCaptureId);
+                      void qc.retryCapture(qc.retryableCaptureId).finally(() => setRetryingId(null));
+                    }}
+                  >
+                    Retry transcription
+                  </Button>
+                ) : null}
                 <Button variant="outline" size="md" onClick={qc.reset}>
                   Try again
                 </Button>
@@ -1731,6 +1793,28 @@ export const QuickCaptureView: React.FC<QuickCaptureViewProps> = ({
                       {/* Delete — a first-class, obvious action (owner report:
                           "how do we delete a quick capture?"). Two-tap
                           confirm: trash → "Delete? ✓ / ✕" inline. */}
+                      {/* VOX RECOVERY (2026-12-30): a note whose audio was
+                          archived server-side but never transcribed carries an
+                          inline Retry — one tap re-finalizes the preserved
+                          recording (covers both status:'failed' rows and the
+                          stale-'transcribing' rows a provider outage leaves
+                          behind; the projection encodes which rows qualify).
+                          Without this affordance the row was a dead end. */}
+                      {r.retryable && !confirming ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          icon={ArrowPathIcon}
+                          aria-label={`Retry transcription: ${r.triageMeta?.summary || "Voice note"}`}
+                          className="!text-primary-600 hover:!text-primary-700 shrink-0"
+                          loading={retryingId === r.clientLocalId}
+                          onClick={() => {
+                            light();
+                            handleRetryCapture(r);
+                          }}
+                        />
+                      ) : null}
                       {confirming ? (
                         <div className="flex items-center gap-1 pr-2 shrink-0 bg-rose-50 border-l border-rose-200">
                           <span className="text-xs font-semibold text-rose-700 whitespace-nowrap">Delete?</span>

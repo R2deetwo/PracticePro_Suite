@@ -76,7 +76,10 @@ describe('classifyRequest — seven-tier adaptive routing', () => {
   it('routes tiers to the documented execution policy', () => {
     expect(routingFor('SIMPLE')).toMatchObject({ model: 'flash', retrieval: 'none' });
     expect(routingFor('CONTEXTUAL')).toMatchObject({ retrieval: 'required' });
-    expect(routingFor('RESEARCH')).toMatchObject({ model: 'pro', verifySources: true });
+    // OWNER BRIEF §4 (2026-12-30): RESEARCH routes to the RESEARCH capability
+    // (retrieval hierarchy: corpus → decomposed web), not plain 'pro' — the
+    // old collapse silently skipped external research for Auto turns.
+    expect(routingFor('RESEARCH')).toMatchObject({ model: 'research', verifySources: true });
     expect(routingFor('HIGH_STAKES')).toMatchObject({ model: 'pro', verifySources: true });
     expect(routingFor('HIGH_STAKES').budgetMs).toBeGreaterThan(routingFor('SIMPLE').budgetMs);
   });

@@ -1657,6 +1657,19 @@ You are operating in RESEARCH MODE. Apply these rules:
                 }
             }
 
+            // COMPLETION HONESTY (fork PR #10, ported 2027-01-02): a reader that
+            // ends WITHOUT a finishReason is an interrupted response (dropped
+            // connection, proxy cut) — the partial text is never returned as a
+            // success; the model ladder treats it like any other transient
+            // failure and the partial text is reported for honest recovery.
+            if (!lastFinishReason && (fullText.trim() || collectedToolCalls.length > 0)) {
+                throw new AiStreamError('The stream ended before completion (no finish reason — interrupted response).', {
+                    partialText: fullText,
+                    failBeforeFirstToken: !receivedOutput,
+                    categoryHint: 'transient_incomplete_stream',
+                });
+            }
+
             if (streamErrorMessage && !lastFinishReason) {
                 throw new AiStreamError(streamErrorMessage, {
                     partialText: fullText,

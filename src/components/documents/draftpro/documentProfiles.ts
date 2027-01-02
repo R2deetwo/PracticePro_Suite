@@ -138,24 +138,24 @@ const ph = (label: string) =>
  *  + parties group. Same shapes astToHtml emits. */
 export function courtCaptionHtml(): string {
     return (
-        `<p data-align="center" style="text-align: center;"><strong>IN THE ${ph('COURT')} OF ${ph('STATE')}</strong></p>` +
-        `<p data-align="center" style="text-align: center;"><strong>IN THE ${ph('DIVISION')} JUDICIAL DIVISION</strong></p>` +
-        `<p data-align="center" style="text-align: center;"><strong>HOLDEN AT ${ph('JUDICIAL DIVISION')}</strong></p>` +
-        `<p data-align="right" style="text-align: right;">${ph('SUIT NO')}</p>` +
-        `<div data-type="legal-parties-group"><p>${ph('CLAIMANT NAME')}</p><p>AND</p><p>${ph('DEFENDANT NAME')}</p></div>`
+        `<p data-align="center" data-role="caption" style="text-align: center;"><strong>IN THE ${ph('COURT')} OF ${ph('STATE')}</strong></p>` +
+        `<p data-align="center" data-role="caption" style="text-align: center;"><strong>IN THE ${ph('DIVISION')} JUDICIAL DIVISION</strong></p>` +
+        `<p data-align="center" data-role="caption" style="text-align: center;"><strong>HOLDEN AT ${ph('JUDICIAL DIVISION')}</strong></p>` +
+        `<p data-align="right" data-role="caption" style="text-align: right;">${ph('SUIT NO')}</p>` +
+        `<div data-type="legal-parties-group"><p data-role="party">${ph('CLAIMANT NAME')}</p><p data-role="party">AND</p><p data-role="party">${ph('DEFENDANT NAME')}</p></div>`
     );
 }
 
 /** Letter/notice signature block (right-aligned). */
 export function signatureBlockHtml(): string {
     return (
-        `<p style="text-align: right;"><br></p>` +
-        `<p style="text-align: right;"><strong>Yours faithfully,</strong></p>` +
-        `<p style="text-align: right;"><br></p>` +
-        `<p style="text-align: right;">_______________________________</p>` +
-        `<p style="text-align: right;"><strong>${ph('SIGNATORY NAME')}</strong></p>` +
-        `<p style="text-align: right;">${ph('SIGNATORY TITLE')}</p>` +
-        `<p style="text-align: right;">${ph('FIRM NAME')}</p>`
+        `<p data-role="signature" style="text-align: right;"><br></p>` +
+        `<p data-role="signature" style="text-align: right;"><strong>Yours faithfully,</strong></p>` +
+        `<p data-role="signature" style="text-align: right;"><br></p>` +
+        `<p data-role="signature" style="text-align: right;">_______________________________</p>` +
+        `<p data-role="signature" style="text-align: right;"><strong>${ph('SIGNATORY NAME')}</strong></p>` +
+        `<p data-role="signature" style="text-align: right;">${ph('SIGNATORY TITLE')}</p>` +
+        `<p data-role="signature" style="text-align: right;">${ph('FIRM NAME')}</p>`
     );
 }
 
@@ -163,17 +163,17 @@ export function signatureBlockHtml(): string {
  *  draftpro/pagination/flow.ts markers). */
 export function juratBlockHtml(): string {
     return (
-        `<p>SWORN TO at ${ph('PLACE')} this _____ day of _______________, 20___</p>` +
-        `<p data-align="center" style="text-align: center;">BEFORE ME</p>` +
-        `<p data-align="center" style="text-align: center;">________________________</p>` +
-        `<p data-align="center" style="text-align: center;"><strong>COMMISSIONER FOR OATHS</strong></p>`
+        `<p data-role="jurat">SWORN TO at ${ph('PLACE')} this _____ day of _______________, 20___</p>` +
+        `<p data-align="center" data-role="jurat" style="text-align: center;">BEFORE ME</p>` +
+        `<p data-align="center" data-role="jurat" style="text-align: center;">________________________</p>` +
+        `<p data-align="center" data-role="jurat" style="text-align: center;"><strong>COMMISSIONER FOR OATHS</strong></p>`
     );
 }
 
 /** Numbered schedule with a title heading. */
 export function scheduleHtml(title = 'SCHEDULE'): string {
     return (
-        `<h3>${title}</h3>` +
-        `<ol><li><p>${ph('SCHEDULE ITEM')}</p></li><li><p>${ph('SCHEDULE ITEM')}</p></li></ol>`
+        `<h3 data-role="heading">${title}</h3>` +
+        `<ol><li><p data-role="body">${ph('SCHEDULE ITEM')}</p></li><li><p data-role="body">${ph('SCHEDULE ITEM')}</p></li></ol>`
     );
 }

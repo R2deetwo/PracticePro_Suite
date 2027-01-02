@@ -3736,9 +3736,14 @@ export const AloaChat: React.FC<{
                             }) as any);
                             // Persist the new conversation ID immediately so
                             // it survives page reloads (the AloaProvider's
-                            // session persistence uses this).
+                            // session persistence uses this). The PRODUCT-QUALIFIED
+                            // key is what the provider restores from — writing
+                            // only the bare 'global' key left the qualified slot
+                            // stale when a conversation was created mid-session
+                            // (fork PR #11, ported 2027-01-02). saveAloaSession
+                            // also mirrors to the 'global' pointer automatically.
                             try {
-                                saveAloaSession('global', {
+                                saveAloaSession(`global:${String(currentUser?.product ?? coreState.firmDetails?.product ?? '')}`, {
                                     conversationId: currentConvId,
                                     lastMessageAt: Date.now(),
                                 });

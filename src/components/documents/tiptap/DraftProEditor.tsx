@@ -60,6 +60,7 @@ import { getAssistantName } from '../../../utils/assistantIdentity';
 // packet drafting — previously four slightly-different inline copies, and
 // none of them stripped the "weird gaps" (2026-09-24 user report).
 import { cleanDraftHtml, finalizeDraftHtml } from '../../../utils/draftHtml';
+import { guessDocumentProfile } from '../draftpro/documentProfiles';
 import { safeGetHTML, isEditorLive } from '../../../utils/editorHtml';
 import GenerationOverlay from './GenerationOverlay';
 import { LegalPartiesGroup } from './extensions/LegalPartiesGroup';
@@ -71,7 +72,6 @@ import { FontSize } from './extensions/FontSize';
 import { LineHeight } from './extensions/LineHeight';
 import { ParagraphSpacing } from './extensions/ParagraphSpacing';
 import { exportHtmlToDocxBlob } from '../../../utils/docxExport';
-import { guessDocumentProfile } from '../draftpro/documentProfiles';
 import { runCourtProcessPreflight } from '../../../legal/preflight';
 import { PAGE_CSS_PRINT, A4, A4_SHEET_PX, PAGE_MARGIN as PAGE_MARGIN_CONTRACT, PAGE_HEADER_RESERVE_PX, PAGE_FOOTER_RESERVE_PX, PAGE_SHEET_GAP_PX } from '../../../utils/pageFormat';
 import { AutoPagination } from '../draftpro/extensions/AutoPagination';
@@ -2200,7 +2200,10 @@ ${sourceList}
                     // (utils/draftHtml.ts). The pipeline's finalisation already
                     // stripped fences and filler; this pass is the editor's
                     // placeholder-atom ingestion contract.
-                    const processedDraft = finalizeDraftHtml(String(result.draft || ''));
+                    const processedDraft = finalizeDraftHtml(
+                        String(result.draft || ''),
+                        guessDocumentProfile(title || '').id,
+                    );
                     if (processedDraft.trim()) {
                         try {
                             editor.commands.setContent(processedDraft);
@@ -3772,6 +3775,7 @@ const saveAsFile = useCallback(async (format: 'docx' | 'pdf'): Promise<boolean> 
                 <DraftProRibbon
                     editor={editor}
                     title={title || 'Untitled Document'}
+                    documentProfile={guessDocumentProfile(title).id}
                     isSaved={isSaved}
                     isDrafting={isDrafting}
                     isSavingFile={isSavingFile}

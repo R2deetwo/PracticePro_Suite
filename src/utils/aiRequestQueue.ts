@@ -33,6 +33,16 @@ interface InternalTask<T> extends QueuedTask<T> {
     /** Set in processNext when the task ACTUALLY starts executing — see the
      *  timer-at-execution fix below. */
     timeoutId?: ReturnType<typeof setTimeout>;
+    /** Per-task deadline override (TIMEOUT COORDINATION, owner brief §6,
+     *  2026-12-30): the classifier's routing grants high-complexity tiers up
+     *  to 150 s (routingFor().budgetMs) — a flat 120 s queue deadline killed
+     *  exactly those valid long-running turns mid-flight (the "Failed during:
+     *  Writing" card after a 120 s abort of a 150 s budget). The turn caller
+     *  passes max(default, budget + grace) here; everything else keeps the
+     *  constructor default. Stalled-request detection stays INSIDE the
+     *  execution (geminiService's per-attempt watchdog) — the queue deadline
+     *  is the outer bound for legitimate long work, not the stall detector. */
+    timeoutMsOverride?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -82,14 +92,21 @@ export class AIRequestQueue {
      * "Request timed out" for a request that never executed). The deadline
      * now starts in processNext, when the task actually begins executing,
      * so every turn gets its full budget of real execution time.
+     *
+     * TIMEOUT COORDINATION (owner brief §6, 2026-12-30): opts.timeoutMs
+     * overrides the constructor deadline for THIS task only — the turn
+     * caller passes the classifier's routing budget (+ grace) so a 150 s
+     * HIGH_STAKES turn is never aborted at 120 s, while simple requests
+     * keep the default bound.
      */
-    enqueue<T>(task: QueuedTask<T>): Promise<T> {
+    enqueue<T>(task: QueuedTask<T>, opts?: { timeoutMs?: number }): Promise<T> {
         return new Promise<T>((resolve, reject) => {
             const controller = new AbortController();
 
             const internalTask: InternalTask<T> = {
                 ...task,
                 controller,
+                timeoutMsOverride: opts?.timeoutMs,
                 onSuccess: (result: T) => {
                     task.onSuccess(result);
                     resolve(result);
@@ -150,9 +167,12 @@ export class AIRequestQueue {
         // RELIABILITY FIX (2026-12-27): the deadline arms HERE — at execution
         // start — not at enqueue. clearTimeout(undefined) in cancelAll is a
         // safe no-op for tasks that never started.
+        // TIMEOUT COORDINATION (owner brief §6): the effective deadline is the
+        // per-task override when one was granted, else the constructor value.
+        const effectiveTimeoutMs = task.timeoutMsOverride ?? this.timeoutMs;
         task.timeoutId = setTimeout(() => {
             task.controller.abort();
-        }, this.timeoutMs);
+        }, effectiveTimeoutMs);
 
         // TASK 63 FIX: the timeout used to only abort the signal — if
         // execute() ignored it (Convex mutations do), the `await` below
@@ -186,7 +206,7 @@ export class AIRequestQueue {
                     this.cancelledCurrent = false;
                     task.onError(new Error(CANCELLED_TEXT));
                 } else {
-                    const timeoutSeconds = Math.max(1, Math.round(this.timeoutMs / 1000));
+                    const timeoutSeconds = Math.max(1, Math.round(effectiveTimeoutMs / 1000));
                     const timeoutError = new Error(
                         `Request timed out after ${timeoutSeconds} seconds. Please check your connection and try again.`
                     );
