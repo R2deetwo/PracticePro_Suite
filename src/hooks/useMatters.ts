@@ -4,6 +4,7 @@ import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useOfflineQueue } from './useOfflineQueue';
 
 /**
  * Hook for managing legal matters (cases).
@@ -31,6 +32,18 @@ export const useMatters = (appState: any, actions: any) => {
         userEmail: currentUser?.email,
         sessionToken: (bearerToken ?? undefined),
     }), [currentUser, bearerToken]);
+    // OFFLINE (Offline-First Stages 3–6): the matter lifecycle transitions are
+    // state-machine guarded server-side (the transition graph, already-closed /
+    // already-active returns, already-archived refusal) — safe to queue when
+    // offline; the server re-validates at replay, so a concurrent change can
+    // never be overwritten. Manual refresh clears the optimistic row only when
+    // the server confirms.
+    const { queueMutation, isOnline } = useOfflineQueue();
+    const queueLifecycle = useCallback((mutationName: 'closeMatter' | 'reopenMatter' | 'archiveMatter' | 'restoreMatter', args: Record<string, unknown>, label: string) => {
+        queueMutation({ mutationName, args: { userEmail: currentUser?.email, ...args }, label });
+        addToast(`${label} — saved offline; it will sync when you reconnect.`, { type: 'info', duration: 5000 });
+        return { success: true, offline: true, queued: true } as any;
+    }, [queueMutation, currentUser?.email, addToast]);
 
     /**
      * Add a new matter.
@@ -261,6 +274,7 @@ export const useMatters = (appState: any, actions: any) => {
      * activity and persists the closing note.
      */
     const handleCloseMatter = useCallback(async (id: string, closingNote?: string) => {
+        if (!isOnline) return queueLifecycle('closeMatter', { matterId: id, closingNote: closingNote || '' }, 'Matter closed');
         try {
             const result = await closeMatterMutation({ matterId: id, closingNote: closingNote || '', ...authArgs() });
             addToast(result?.alreadyClosed ? 'Matter was already closed.' : 'Matter closed.', { type: 'success' });
@@ -269,7 +283,7 @@ export const useMatters = (appState: any, actions: any) => {
             addToast(e?.message || 'Failed to close matter.', { type: 'error' });
             throw e;
         }
-    }, [closeMatterMutation, authArgs, addToast]);
+    }, [closeMatterMutation, authArgs, addToast, isOnline, queueLifecycle]);
 
     /**
      * Reopen a closed matter through the validated lifecycle mutation
@@ -277,6 +291,7 @@ export const useMatters = (appState: any, actions: any) => {
      * but no component ever called it.
      */
     const handleReopenMatter = useCallback(async (id: string) => {
+        if (!isOnline) return queueLifecycle('reopenMatter', { matterId: id }, 'Matter reopened');
         try {
             const result = await reopenMatterMutation({ matterId: id, ...authArgs() });
             addToast(result?.alreadyActive ? 'Matter is already active.' : 'Matter reopened.', { type: 'success' });
@@ -285,7 +300,7 @@ export const useMatters = (appState: any, actions: any) => {
             addToast(e?.message || 'Failed to reopen matter.', { type: 'error' });
             throw e;
         }
-    }, [reopenMatterMutation, authArgs, addToast]);
+    }, [reopenMatterMutation, authArgs, addToast, isOnline, queueLifecycle]);
 
     /**
      * Bulk-assign users to many matters (V-MATTER-15) — the server mutation
@@ -307,6 +322,7 @@ export const useMatters = (appState: any, actions: any) => {
      * Restore a matter from the archive (V-MATTER-4).
      */
     const handleRestoreMatter = useCallback(async (opts: { matterId?: string; archiveRowId?: string }) => {
+        if (!isOnline) return queueLifecycle('restoreMatter', { ...opts }, 'Matter restored');
         try {
             await restoreMatterMutation({ ...opts, ...authArgs() });
             addToast('Matter restored from the archive.', { type: 'success' });
@@ -378,6 +394,7 @@ export const useMatters = (appState: any, actions: any) => {
      */
     const archiveItem = useCallback(async (type: string, id: string, name: string, data?: any) => {
         if (type === 'matters' || type === 'Matter') {
+            if (!isOnline) return queueLifecycle('archiveMatter', { matterId: id }, 'Matter archived');
             try {
                 await archiveMatterMutation({ matterId: id, ...authArgs() });
                 addToast(`Archived "${name}". Restore it any time from the Archive page.`, { type: 'success' });

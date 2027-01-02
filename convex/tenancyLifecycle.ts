@@ -43,6 +43,7 @@
  * a different spelling of the same unit.
  */
 import { query, mutation } from "./_generated/server";
+import { assertRowRevision } from "./rowRevision";
 import { v } from "convex/values";
 import { requireStaffCaller } from "./callerAuth";
 import { createUnitResolver, ResolvedUnitRef } from "./unitLookup";
@@ -1178,6 +1179,9 @@ export const renewTenancy = mutation({
     newRentAmount: v.optional(v.number()),
     newRentFrequency: v.optional(v.string()),
     notes: v.optional(v.string()),
+    // PART E2 (2027-01-02): the revision the caller edited against — refuses to
+    // overwrite a concurrent change to the lease (same contract as updateItem).
+    expectedUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const caller = await requireStaffCaller(ctx, {
@@ -1192,6 +1196,9 @@ export const renewTenancy = mutation({
     if (String(t.status ?? "") !== "active") {
       throw new Error("Only an active tenancy can be renewed. Allocate a new tenancy instead.");
     }
+    // SERVER-SIDE REVISION CHECK (Part E2): a queued offline change must never
+    // clobber a colleague's concurrent edit of this tenancy.
+    assertRowRevision("tenancy", t, args.expectedUpdatedAt);
 
     const start = isoDay(args.newLeaseStart, "New lease start");
     const end = args.newLeaseEnd ? isoDay(args.newLeaseEnd, "New lease end") : null;
@@ -1317,6 +1324,8 @@ export const endTenancy = mutation({
     endReason: v.string(),
     notes: v.optional(v.string()),
     markUnitVacant: v.optional(v.boolean()),
+    // PART E2 (2027-01-02): the revision the caller edited against.
+    expectedUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const caller = await requireStaffCaller(ctx, {
@@ -1336,6 +1345,9 @@ export const endTenancy = mutation({
     if (String(t.status ?? "") !== "active") {
       throw new Error("This tenancy is already ended.");
     }
+    // SERVER-SIDE REVISION CHECK (Part E2): a queued offline change must never
+    // clobber a colleague's concurrent edit of this tenancy.
+    assertRowRevision("tenancy", t, args.expectedUpdatedAt);
 
     const vacate = args.markUnitVacant !== false;
     const now = new Date().toISOString();
@@ -1407,6 +1419,9 @@ export const transferTenant = mutation({
     newRentAmount: v.optional(v.number()),
     newRentFrequency: v.optional(v.string()),
     notes: v.optional(v.string()),
+    // PART E2 (2027-01-02): the revision the caller edited against — refuses to
+    // overwrite a concurrent change to the lease (same contract as updateItem).
+    expectedUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const caller = await requireStaffCaller(ctx, {
@@ -1421,6 +1436,9 @@ export const transferTenant = mutation({
     if (String(t.status ?? "") !== "active") {
       throw new Error("Only an active tenancy can be transferred.");
     }
+    // SERVER-SIDE REVISION CHECK (Part E2): a queued offline change must never
+    // clobber a colleague's concurrent edit of this tenancy.
+    assertRowRevision("tenancy", t, args.expectedUpdatedAt);
 
     const start = isoDay(args.newLeaseStart, "New lease start");
     const end = args.newLeaseEnd ? isoDay(args.newLeaseEnd, "New lease end") : null;

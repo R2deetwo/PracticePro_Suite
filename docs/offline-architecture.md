@@ -122,9 +122,17 @@ cross-tab Web Lock, and a merge-back that preserves items appended mid-replay.
    queue passes `baseUpdatedAt` for every revision-checked name
    (`REVISION_CHECKED_MUTATIONS`); `useTasks` and the dashboard attach the
    row's revision + pre-edit row to queued task writes. A concurrent change
-   is a CONFLICT error for review — never a silent last-write-wins. OTHER
-   consequential updates (ledger entries, tenancies, properties…) still
-   have NO server-side guard — they are the Stage-4 remainder.
+   is a CONFLICT error for review — never a silent last-write-wins.
+   **Tenancy lifecycle (2027-01-02):** `renewTenancy`, `endTenancy` and
+   `transferTenant` had ONLY status guards (`status === "active"`, "already
+   ended") — a queued renew replayed after a colleague's concurrent change
+   would silently overwrite their lease terms. All three now take
+   `expectedUpdatedAt` and run the ONE shared guard (`convex/rowRevision.ts`,
+   `assertRowRevision("tenancy", …)`) after the status check and before any
+   write; `TenancyLifecyclePanel` passes the row the user actually saw
+   (`tests/unit/tenancyRevisionGuard.test.ts`). OTHER consequential updates
+   (ledger entries, properties…) still have no server-side guard — the
+   remaining Stage-4 work.
 5. **States.** pending → syncing → done (purged after a short dedup window);
    network failure → failed with exponential backoff, 8 attempts → dead-letter
    for review; expired session → parked (`requiresAuth`) until sign-in;
@@ -159,8 +167,13 @@ is still committed once — by status). The storage URL is minted at upload time
 with the current session and never persisted with the staged row. Capacitor
 Filesystem for native attachment storage was not adopted (no measured need; one
 store, no redundant systems). The existing `putOfflineDocument` text-document
-cache (DraftPro/indexer bodies) is unchanged; `LocalDocumentManager` does not
-yet stage when offline (it surfaces the upload error) — the next producer.
+cache (DraftPro/indexer bodies) is unchanged. **The first real producer
+(2027-01-02): `LocalDocumentManager`** — copying a file to a matter while
+offline now STAGES it on the device (bytes, checksum, the parent matter, the
+document record to create) and says "saved on this device — it will be
+uploaded to <matter> when you reconnect"; the replay uploads and commits it
+once online, after the matter's own create if that is still pending. Online,
+the copy path is unchanged.
 
 ## Storage management (Part H1)
 

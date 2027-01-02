@@ -202,6 +202,12 @@ const MUTATION_NAMES = [
     'updateOrderStatus',         // courtOrders.ts — order status transitions
     'recordFeeEntry',            // fees.ts — fee recorded in the field
     'markFeeEntryPaid',          // fees.ts — settlement (refuses an already-paid entry)
+    // Vega matter lifecycle (2027-01-02): state-machine guarded server-side (the
+    // transition graph, already-closed/active returns, already-archived refusal).
+    'closeMatter',               // matterLifecycle.ts
+    'reopenMatter',              // matterLifecycle.ts
+    'archiveMatter',            // matterLifecycle.ts
+    'restoreMatter',            // matterLifecycle.ts
 ] as const;
 type MutationName = (typeof MUTATION_NAMES)[number];
 
@@ -576,6 +582,10 @@ export function useOfflineQueue() {
     const updateOrderStatusMutation = useMutation(api.courtOrders.updateOrderStatus);
     const recordFeeEntryMutation = useMutation(api.fees.recordFeeEntry);
     const markFeeEntryPaidMutation = useMutation(api.fees.markFeeEntryPaid);
+    const closeMatterMutation = useMutation(api.matterLifecycle.closeMatter);
+    const reopenMatterMutation = useMutation(api.matterLifecycle.reopenMatter);
+    const archiveMatterMutation = useMutation(api.matterLifecycle.archiveMatter);
+    const restoreMatterMutation = useMutation(api.matterLifecycle.restoreMatter);
 
     // Build the dispatch map. Wrapped in a ref so the replay closure stays stable.
     const mutationsRef = useRef<Record<MutationName, (args: any) => Promise<any>>>({
@@ -598,6 +608,10 @@ export function useOfflineQueue() {
         updateOrderStatus: updateOrderStatusMutation,
         recordFeeEntry: recordFeeEntryMutation,
         markFeeEntryPaid: markFeeEntryPaidMutation,
+        closeMatter: closeMatterMutation,
+        reopenMatter: reopenMatterMutation,
+        archiveMatter: archiveMatterMutation,
+        restoreMatter: restoreMatterMutation,
     });
     // Keep the ref current whenever any mutation ref changes (defensive — Convex
     // mutations are stable, but this is cheap insurance).
@@ -621,6 +635,10 @@ export function useOfflineQueue() {
         updateOrderStatus: updateOrderStatusMutation,
         recordFeeEntry: recordFeeEntryMutation,
         markFeeEntryPaid: markFeeEntryPaidMutation,
+        closeMatter: closeMatterMutation,
+        reopenMatter: reopenMatterMutation,
+        archiveMatter: archiveMatterMutation,
+        restoreMatter: restoreMatterMutation,
     };
 
     const isReplaying = useRef(false);

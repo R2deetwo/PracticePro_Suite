@@ -100,10 +100,13 @@ before writing ANY user-visible name. The model, in one breath:
   `npm run lint` FAILS on an unclassified write site — record the decision in
   `scripts/offline_mutation_policy.json` with a reason.
 - Consequential updates (2027-01-02): server functions that can overwrite a
-  record take `expectedUpdatedAt` and call the revision guard before patching
-  (`convex/taskRevision.ts` pattern); the queue passes `baseUpdatedAt` for
-  names in `REVISION_CHECKED_MUTATIONS` and the hook carries the row's
-  revision + `localBefore`. Staged document uploads live in
+  record take `expectedUpdatedAt` and call `assertRowRevision` (the ONE guard,
+  `convex/rowRevision.ts`) after their state guard and before any write; the
+  queue passes `baseUpdatedAt` for names in `REVISION_CHECKED_MUTATIONS` and
+  the hook carries the row's revision + `localBefore`. State-machine-guarded
+  transitions (matter lifecycle, application/order status) queue WITHOUT a
+  key — the server's own state machine rules at replay; creates always
+  carry a stable idempotency key. Staged document uploads live in
   `src/services/offline/offlineDocuments.ts` — never delete a non-synced
   staged upload; the upload replay runs after the mutation replay
   (`uploadStagedDocumentOnce`: integrity first, idempotent, commits through

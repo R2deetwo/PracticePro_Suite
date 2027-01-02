@@ -17,6 +17,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { uploadBlobToConvex, surfaceUploadError } from '../utils/convexUpload';
+import { stageDocumentForUpload } from '../services/offline/offlineDocuments';
 import { useConfirm } from './ui/ConfirmDialog';
 
 interface LocalDocumentManagerProps {
@@ -47,7 +48,7 @@ export const LocalDocumentManager: React.FC<LocalDocumentManagerProps> = ({ onPr
     const { matterState } = useMatterState();
     const { documentState } = useDocumentState();
     const { coreState, isDataLoaded } = useCoreState();
-    const { addToast } = useUI();
+    const { addToast, isOnline } = useUI();
     const { confirm, ConfirmDialog } = useConfirm();
 
     // Firm Settings
@@ -230,13 +231,47 @@ export const LocalDocumentManager: React.FC<LocalDocumentManagerProps> = ({ onPr
         try {
             const rawFile = await getFileContent(file);
             if (!rawFile) throw new Error("No content");
+            const matter = matterState.matters.find(m => m.id === matterId);
+            // OFFLINE (Offline-First Part F): the bytes are STAGED on this device
+            // with their checksum, the parent matter and the record to create;
+            // the upload replay uploads and commits them once the device is
+            // online (after the matter's own create, if that is still pending).
+            // A document is offline-available only when its bytes are here.
+            if (!isOnline) {
+                const stagedId = uuidv4();
+                await stageDocumentForUpload({
+                    firmId: currentUser?.firmId || 'local',
+                    documentId: stagedId,
+                    title: rawFile.name,
+                    parentId: matterId,
+                    parentTable: 'matters',
+                    mimeType: rawFile.type || undefined,
+                    bytes: rawFile,
+                    recordTable: 'documents',
+                    record: {
+                        id: stagedId,
+                        firmId: currentUser?.firmId || 'local',
+                        title: rawFile.name,
+                        matterId,
+                        ...(matter ? { matter: { id: matter.id, title: matter.title } } : {}),
+                        categoryId: 'uncategorized',
+                        dateFiled: new Date().toISOString(),
+                        assignedUsers: [currentUser?.id || ''],
+                        uploadedBy: currentUser?.id,
+                        file: { name: rawFile.name, type: rawFile.type, size: rawFile.size, filePath: '' },
+                        analysisState: 'pending',
+                        content: 'Pending analysis...',
+                    },
+                });
+                addToast(`"${rawFile.name}" saved on this device — it will be uploaded to "${matter?.title || 'the matter'}" when you reconnect.`, { type: 'info', duration: 6000 });
+                return;
+            }
             // V4 (V-DOC-5): real stored bytes. The record carries a
             // storageId; the blob: URL dies with the session and could never
             // serve a later download.
             const storageId = await uploadBlobToConvex(rawFile, () =>
                 generateUploadUrl({ sessionToken: bearerToken ?? undefined })
             );
-            const matter = matterState.matters.find(m => m.id === matterId);
             const newDoc: Document = {
                 id: uuidv4(),
                 firmId: currentUser?.firmId || 'local',

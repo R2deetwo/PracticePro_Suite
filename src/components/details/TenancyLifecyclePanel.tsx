@@ -35,6 +35,7 @@
  *     double-submits (the server re-checks the active-tenancy invariant).
  */
 import React, { useMemo, useRef, useState } from 'react';
+import { toEpochMs } from '../../services/offline/syncPolicy';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -750,6 +751,8 @@ const RenewForm: React.FC<{
                 newLeaseEnd: end || undefined,
                 newRentAmount: rentNum ?? undefined,
                 newRentFrequency: frequency,
+                // Part E2: the row's revision — the server refuses to clobber a concurrent edit
+                expectedUpdatedAt: toEpochMs(tenancy?.updatedAt ?? tenancy?._updatedAt),
             });
             toast.success(`Lease renewed for ${tenancy?.tenantName || 'the resident'}.`);
             onDone();
@@ -827,6 +830,8 @@ const EndForm: React.FC<{
                 endReason: reason,
                 notes: notes.trim() || undefined,
                 markUnitVacant: true,
+                // Part E2: the row's revision — the server refuses to clobber a concurrent edit
+                expectedUpdatedAt: toEpochMs(tenancy?.updatedAt ?? tenancy?._updatedAt),
             });
             toast.success(`Tenancy ended for ${tenancy?.tenantName || 'the resident'} — history preserved.`);
             onDone();
@@ -916,6 +921,8 @@ const TransferForm: React.FC<{
                 newLeaseEnd: end || undefined,
                 newRentAmount: rentNum ?? undefined,
                 newRentFrequency: tenancy?.paymentFrequency || undefined,
+                // Part E2: the row's revision — the server refuses to clobber a concurrent edit
+                expectedUpdatedAt: toEpochMs(tenancy?.updatedAt ?? tenancy?._updatedAt),
             });
             toast.success(`${tenancy?.tenantName || 'The resident'} transferred to ${targetLabel}.`);
             onDone();

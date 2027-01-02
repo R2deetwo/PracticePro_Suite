@@ -12,12 +12,15 @@ import {
     markStagedUploadStatus, removeStagedUpload, sha256Hex,
     uploadStagedDocumentOnce, resumeInterruptedUploads, shouldDeferForPendingParent,
 } from '../../src/services/offline/offlineDocuments';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
     getOfflineDocument, listDocumentUsage, evictDisposableDocuments, purgeAllLocalData,
     setLocalDatabaseBackendForTests, putOfflineDocument,
 } from '../../src/services/offline/localDatabase';
 
 const FIRM = 'firm-doc-test';
+const ROOT_DIR = join(__dirname, '..', '..');
 const BYTES = new TextEncoder().encode('Deed of assignment — Okafor v Nwosu').buffer as ArrayBuffer;
 
 describe('offline documents — staging with integrity', () => {
@@ -214,6 +217,23 @@ describe('the upload replay (Part F) — integrity first, idempotent, restart-sa
         expect(shouldDeferForPendingParent(rec, [{ ...pendingParent[0], status: 'done' }])).toBe(false); // the parent already synced
         expect(shouldDeferForPendingParent({ parentId: 'x', parentTable: 'other' }, pendingParent)).toBe(false);
         expect(shouldDeferForPendingParent({ documentId: 'no-parent' } as any, pendingParent)).toBe(false);
+    });
+});
+
+describe('the first real producer — LocalDocumentManager stages a copied file when offline', () => {
+    const read = (p: string) => readFileSync(join(ROOT_DIR, p), 'utf8');
+    const SRC = read('src/components/LocalDocumentManager.tsx');
+    it('stages bytes + checksum + parent matter + the record to create, and says so honestly', () => {
+        expect(SRC).toContain("import { stageDocumentForUpload } from '../services/offline/offlineDocuments';");
+        expect(SRC).toContain("const { addToast, isOnline } = useUI();");
+        expect(SRC).toContain('if (!isOnline) {');
+        expect(SRC).toContain("parentTable: 'matters',");
+        expect(SRC).toContain("recordTable: 'documents',");
+        expect(SRC).toContain('bytes: rawFile,');
+        expect(SRC).toMatch(/saved on this device — it will be uploaded to/);
+        // the staging branch precedes the online upload; the online path is unchanged
+        expect(SRC.indexOf('if (!isOnline) {')).toBeLessThan(SRC.indexOf('uploadBlobToConvex(rawFile'));
+        expect(SRC).toContain('await handleAddDocumentAndAnalyze(newDoc);');
     });
 });
 
