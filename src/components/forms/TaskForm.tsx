@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Task, Matter, User, TaskStatus, ChecklistTemplate, Checklist, AppMode, Document, TaskPriority } from '../../types';
+import { Task, Matter, User, UserRole, TaskStatus, ChecklistTemplate, Checklist, AppMode, Document, TaskPriority } from '../../types';
 import { getInitials, getUserColor } from '../../utils/colorUtils';
 import { TasksIcon, CalendarIcon, OfficeBuildingIcon, PlusIcon, XIcon, SaveIcon, UserCircleIcon, ShieldCheckIcon } from '../../constants';
 import { inputModern } from '../../utils/formStyles';
@@ -14,6 +14,17 @@ import { useUI } from '../../contexts/UIContext';
 import { useProduct } from '../../contexts/ProductContext';
 import { useStreamingVox } from '../../hooks/useStreamingVox';
 import { VoxTrigger } from '../vox/VoxTrigger';
+import { Button } from '../ui/Button';
+// 2027-01-02 (dark-mode contrast brief): the assignee picker is a CUSTOM
+// listbox on the shared Menu system — never native <select>/<option>, whose
+// popup rows are painted by the OS in dark mode (white-on-white in the
+// Edit Task modal). Menu = portal + glass-elevated surface + explicit
+// light/dark row colors, hover and focus states (src/components/ui/Menu.tsx).
+import { Menu, MenuItem, MenuLabel } from '../ui/Menu';
+// ACTIVE-MEMBER LAW (2027-01-02): the single pure rule behind the team
+// picker, the empty state AND the smart sole-member default lives in
+// utils so the unit suite pins it directly.
+import { activeInternalMembersOf } from '../../utils/activeMembers';
 
 interface TaskFormProps {
   matters: Matter[];
@@ -72,6 +83,10 @@ const TaskForm: React.FC<TaskFormProps> = ({
   // Owner brief §1.4: the cadence block rides with the task into createTask
   // so the dispatch row (task ↔ checklist item ↔ period) is born atomically.
   const [cadenceDispatch, setCadenceDispatch] = useState<any>(null);
+  // 2027-01-02 (dark-mode contrast brief): the assignee picker is a custom
+  // listbox — this pair drives the trigger button and the Menu panel.
+  const [assignPickerOpen, setAssignPickerOpen] = useState(false);
+  const assignPickerRef = useRef<HTMLButtonElement>(null);
 
   const isEditing = !!taskToEdit;
 
@@ -141,11 +156,27 @@ const TaskForm: React.FC<TaskFormProps> = ({
     }, [addToast]);
 
   useEffect(() => {
+    // ── SMART SOLE-MEMBER ASSIGNMENT (2027-01-02, owner brief) ──
+    // In a firm with exactly ONE active internal member, assignment is not
+    // a choice the user should have to make: any task that would open with
+    // no assignee is auto-assigned to that member. The chip is visible and
+    // removable like any other (removing it restores the mandatory-
+    // assignment guard — the decision is always honest), and the save-time
+    // validation passes with no manual pick. Firms with 2+ active members
+    // keep the normal picker flow untouched.
+    const activeStaff = activeInternalMembersOf(users);
+    const soleActiveId = activeStaff.length === 1 ? activeStaff[0].id : null;
+
     if (isEditing && taskToEdit) {
       setTitle(taskToEdit.title);
       setDescription(taskToEdit.description || '');
       setDueDate(taskToEdit.dueDate ?? null);
-      setAssignedUsers(new Set(taskToEdit.assignedUsers));
+      const initial = new Set(taskToEdit.assignedUsers);
+      // A task that carries NO assignee (legacy rows, imports, unassigned
+      // drafts) opens WITH the sole active member pre-assigned instead of
+      // opening in a state only a manual pick can save.
+      if (initial.size === 0 && soleActiveId) initial.add(soleActiveId);
+      setAssignedUsers(initial);
       setMatterId(taskToEdit.matterId);
       setPriority(taskToEdit.priority || TaskPriority.Medium);
       setStatus(taskToEdit.status);
@@ -172,14 +203,19 @@ const TaskForm: React.FC<TaskFormProps> = ({
       if (context.assigneeType) setAssigneeType(context.assigneeType);
       if (context.cadenceDispatch) setCadenceDispatch(context.cadenceDispatch);
 
-      if (context.assignedUsers) {
+      if (context.assignedUsers && context.assignedUsers.length > 0) {
         setAssignedUsers(new Set(context.assignedUsers));
       } else if (appMode === 'multi' && currentUser) {
-        setAssignedUsers(new Set([currentUser.id]));
+        // Team-scoped prefills take the sole active member when the firm
+        // has exactly one; external segments (client/resident) and
+        // multi-member firms keep the current-user default.
+        const contextType = context.assigneeType || 'team';
+        const smartId = contextType === 'team' ? soleActiveId : null;
+        setAssignedUsers(new Set([smartId || currentUser.id]));
       }
     } else {
       if (appMode === 'multi' && currentUser) {
-        setAssignedUsers(new Set([currentUser.id]));
+        setAssignedUsers(new Set([soleActiveId || currentUser.id]));
       }
     }
   }, [isEditing, taskToEdit, initialContext, currentUser.id, appMode]);
@@ -246,20 +282,48 @@ const TaskForm: React.FC<TaskFormProps> = ({
     return Array.from(map.values());
   }, [users]);
 
-  // Segmented assignee lists — Internal Team vs External Stakeholders
-  const internalTeamMembers = uniqueUsers.filter(u =>
-    u.role !== 'Client' && u.role !== 'Tenant' && u.role !== 'External Counsel' && u.role !== 'Pending'
-  );
+  // Segmented assignee lists — Internal Team vs External Stakeholders.
+  // ACTIVE-MEMBER LAW (2027-01-02): the team segment is the LIVE internal
+  // roster via activeInternalMembersOf (deduped, client/resident/external
+  // counsel/pending excluded AND deactivated records excluded — the same
+  // rule AssignUsersForm applies), so the picker, the honest empty state
+  // and the sole-member smart default all read one list.
+  const activeInternalTeamMembers = useMemo(() => activeInternalMembersOf(users), [users]);
   const externalClients = uniqueUsers.filter(u => u.role === 'Client');
   const externalResidents = uniqueUsers.filter(u => u.role === 'Tenant');
 
   // The assignable list depends on the selected assigneeType
-  const assignableUsers = assigneeType === 'team' ? internalTeamMembers
+  const assignableUsers = assigneeType === 'team' ? activeInternalTeamMembers
     : assigneeType === 'client' ? externalClients
     : assigneeType === 'tenant' ? externalResidents
-    : internalTeamMembers;
+    : activeInternalTeamMembers;
 
   const selectedUsers = uniqueUsers.filter(u => assignedUsers.has(u.id));
+
+  // SMART SOLE-MEMBER LAW (2027-01-02, owner brief): with exactly one
+  // active member there is nobody else the task could belong to — the
+  // form opens assigned to them (chip visible, removable), the save-time
+  // validation passes, and firms with 2+ members keep the normal flow.
+  const soleActiveMember = activeInternalTeamMembers.length === 1 ? activeInternalTeamMembers[0] : null;
+
+  // Skin-aware, ACCURATE role labels in the picker rows — never
+  // "Paralegal" for an Admin (same mapping as AssignUsersForm).
+  const roleLabel = (u: User): string => {
+    switch (u.role) {
+      case UserRole.Admin: return isProperty ? 'Portfolio Manager' : 'Admin';
+      case UserRole.Founder: return isProperty ? 'Owner' : 'Founder';
+      case UserRole.Lawyer: return isProperty ? 'Manager' : 'Lawyer';
+      case UserRole.Tenant: return isProperty ? 'Resident' : 'Tenant';
+      case UserRole.Client: return 'Client';
+      case UserRole.ExternalCounsel: return 'External Counsel';
+      case UserRole.Pending: return 'Pending';
+      default: return u.role || 'Member';
+    }
+  };
+
+  // Only members NOT already assigned are offered by the picker (the old
+  // native select filtered the same way via `!assignedUsers.has`).
+  const availableAssignees = assignableUsers.filter(u => !assignedUsers.has(u.id));
 
   // Notification dispatch preview — shown when external stakeholder is selected
   const notificationPreviewText = (() => {
@@ -336,8 +400,11 @@ const TaskForm: React.FC<TaskFormProps> = ({
               <div className="relative">
                   <OfficeBuildingIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   <select id="taskMatter" value={matterId || ''} onChange={e => setMatterId(e.target.value || undefined)} className={`${commonInputClass} pl-11`}>
-                    <option value="">-- Independent Task --</option>
-                    {matters.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
+                    {/* 2027-01-02 dark-mode hardening: native popup rows get an
+                        EXPLICIT surface + text pair in both themes — never the
+                        OS default (white-on-white in dark mode). */}
+                    <option value="" className="bg-white text-slate-800 dark:bg-zinc-900 dark:text-zinc-100">-- Independent Task --</option>
+                    {matters.map(m => <option key={m.id} value={m.id} className="bg-white text-slate-800 dark:bg-zinc-900 dark:text-zinc-100">{m.title}</option>)}
                   </select>
               </div>
             </div>
@@ -345,9 +412,9 @@ const TaskForm: React.FC<TaskFormProps> = ({
               <div className="space-y-2 group">
                 <label htmlFor="taskStatus" className={labelClass}>Status</label>
                 <select id="taskStatus" value={status} onChange={e => setStatus(e.target.value as TaskStatus)} className={commonInputClass}>
-                  <option value={TaskStatus.Todo}>To Do</option>
-                  <option value={TaskStatus.InProgress}>In Progress</option>
-                  <option value={TaskStatus.Done}>Completed</option>
+                  <option value={TaskStatus.Todo} className="bg-white text-slate-800 dark:bg-zinc-900 dark:text-zinc-100">To Do</option>
+                  <option value={TaskStatus.InProgress} className="bg-white text-slate-800 dark:bg-zinc-900 dark:text-zinc-100">In Progress</option>
+                  <option value={TaskStatus.Done} className="bg-white text-slate-800 dark:bg-zinc-900 dark:text-zinc-100">Completed</option>
                 </select>
               </div>
             )}
@@ -429,16 +496,60 @@ const TaskForm: React.FC<TaskFormProps> = ({
                 ))}
               </div>
 
-              <div className="relative group/delegate">
-                <select onChange={e => { handleUserToggle(e.target.value); e.target.value = ''; }} className="w-full pl-4 pr-12 py-4 text-2xs font-black uppercase tracking-label bg-white dark:bg-zinc-900 border-none ring-1 ring-slate-200 dark:ring-zinc-700/50 rounded-2xl outline-none appearance-none cursor-pointer hover:ring-primary-600 hover:shadow-sm hover:shadow-primary-500/10 transition-all shadow-sm text-slate-800 dark:text-zinc-100" value="">
-                  <option value="" disabled>+ Assign {assigneeType === 'team' ? 'Team Member' : assigneeType === 'client' ? 'Client' : 'Resident'}</option>
-                  {assignableUsers.filter(u => !assignedUsers.has(u.id)).map(user => (
-                    <option key={user.id} value={user.id}>{user.name || 'Unknown User'} ({user.role})</option>
-                  ))}
-                </select>
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-300 rounded-lg pointer-events-none group-hover/delegate:scale-110 transition-transform">
+              {/* 2027-01-02 (dark-mode contrast brief): the picker is a CUSTOM
+                  listbox on the shared Menu system — the native <select> is
+                  gone. Why: native <option> rows are painted by the OS, and
+                  in dark mode the popup rendered white-on-white (unreadable).
+                  The Menu panel is the app's ONE dropdown grammar — glass
+                  elevated surface (theme-tracked tint, 1px edge ring,
+                  elevation shadow), rows with explicit light/dark colors,
+                  hover + focus-visible states, disabled-safe, Escape/outside
+                  close, portaled so nothing clips it. The placeholder row is
+                  NOT an option at all — it is the trigger's own label. */}
+              <div className="relative group/pick">
+                {/* ADR-0004: the trigger is the shared Button primitive (variant
+                    'bare' + the verbatim measured class string — the documented
+                    way to keep a hand-tuned look without growing raw elements). */}
+                <Button
+                  type="button"
+                  variant="bare"
+                  ref={assignPickerRef}
+                  onClick={() => setAssignPickerOpen(o => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={assignPickerOpen}
+                  className="w-full justify-start pl-4 pr-12 py-4 text-2xs font-black uppercase tracking-label bg-white dark:bg-zinc-900 border-none ring-1 ring-slate-200 dark:ring-zinc-700/50 rounded-2xl cursor-pointer hover:ring-primary-600 hover:shadow-sm hover:shadow-primary-500/10 transition-all shadow-sm text-slate-800 dark:text-zinc-100 text-left"
+                >
+                  + Assign {assigneeType === 'team' ? 'Team Member' : assigneeType === 'client' ? 'Client' : 'Resident'}
+                </Button>
+                <div className="absolute right-4 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-300 rounded-lg pointer-events-none group-hover/pick:scale-110 transition-transform">
                     <PlusIcon className="w-4 h-4" />
                 </div>
+                <Menu
+                  anchorRef={assignPickerRef}
+                  open={assignPickerOpen}
+                  onClose={() => setAssignPickerOpen(false)}
+                  align="start"
+                  minWidth={264}
+                  maxWidth={320}
+                  ariaLabel={`Assign ${assigneeType === 'team' ? 'a team member' : assigneeType === 'client' ? 'a client' : 'a resident'}`}
+                >
+                  {availableAssignees.length === 0 ? (
+                    <MenuLabel>No {assigneeType === 'team' ? 'team members' : assigneeType === 'client' ? 'clients' : 'residents'} available</MenuLabel>
+                  ) : availableAssignees.map(user => (
+                    <MenuItem
+                      key={user.id}
+                      onClick={() => { handleUserToggle(user.id); setAssignPickerOpen(false); }}
+                      icon={
+                        <div className={`h-6 w-6 rounded-md flex items-center justify-center text-white text-3xs font-black flex-shrink-0 ${getUserColor(user.name || 'User')}`} aria-hidden="true">
+                          {getInitials(user.name || 'U')}
+                        </div>
+                      }
+                      description={roleLabel(user)}
+                    >
+                      {user.name || 'Unknown User'}
+                    </MenuItem>
+                  ))}
+                </Menu>
               </div>
             </div>
           </div>
