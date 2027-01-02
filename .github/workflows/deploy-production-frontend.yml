@@ -77,6 +77,17 @@ jobs:
     outputs:
       resolved_sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      - name: Refuse to run outside the authoritative repository
+        # The sole production writer may run only in the repository that owns
+        # the release. A copy of this workflow in another repository (the
+        # documented second-writer failure mode) must fail closed, not deploy.
+        run: |
+          [ "${{ github.repository }}" = "R2deetwo/PracticePro_Suite" ] || {
+            echo "::error::This workflow is the sole production writer and may run only in R2deetwo/PracticePro_Suite (found '${{ github.repository }}'). Do not deploy production from a copy.";
+            exit 1;
+          }
+          echo "✅ authoritative repository confirmed: ${{ github.repository }}"
+
       - name: Resolve the commit to deploy
         id: resolve
         env:
